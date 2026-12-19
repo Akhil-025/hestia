@@ -1,5 +1,5 @@
 # tests/test_process_split.py
-"""Backlog #20: the three-process split (core / voice / jobs) and its supervisor."""
+""": the three-process split (core / voice / jobs) and its supervisor."""
 import os
 import sys
 import threading
@@ -17,6 +17,15 @@ from core.process_split import (
 
 
 def _wait(cond, timeout=3.0):
+    """Wait.
+
+    Args:
+        cond: The cond.
+        timeout (float): Timeout in seconds. Defaults to ``3.0``.
+
+    Returns:
+        The result of wait.
+    """
     end = time.time() + timeout
     while time.time() < end:
         if cond():
@@ -28,6 +37,7 @@ def _wait(cond, timeout=3.0):
 # ---------------------------------------------------------------- profiles
 
 def test_all_role_is_the_original_single_process():
+    """Check that all role is the original single process."""
     p = profile_for("all")
     assert (p.stt, p.tts, p.wake_word, p.barge_in, p.heartbeat, p.chronos_scheduler,
             p.web_ui, p.telegram, p.sync_api) == (True,) * 9
@@ -35,6 +45,7 @@ def test_all_role_is_the_original_single_process():
 
 
 def test_core_has_no_microphone_and_no_background_jobs():
+    """Check that core has no microphone and no background jobs."""
     p = profile_for("core")
     assert not p.wake_word and not p.barge_in
     assert not p.heartbeat and not p.chronos_scheduler
@@ -43,6 +54,7 @@ def test_core_has_no_microphone_and_no_background_jobs():
 
 
 def test_jobs_has_only_background_work_and_exports_speech():
+    """Check that jobs has only background work and exports speech."""
     p = profile_for("jobs")
     assert p.heartbeat and p.chronos_scheduler
     assert not (p.stt or p.tts or p.wake_word or p.barge_in or p.web_ui or p.telegram or p.sync_api)
@@ -50,12 +62,14 @@ def test_jobs_has_only_background_work_and_exports_speech():
 
 
 def test_voice_and_supervisor_do_not_build_an_assistant():
+    """Check that voice and supervisor do not build an assistant."""
     for role in ("voice", "supervisor", "bogus"):
         with pytest.raises(ValueError):
             profile_for(role)
 
 
 def test_every_background_job_runs_in_exactly_one_process():
+    """Check that every background job runs in exactly one process."""
     owners = [r for r in ("core", "jobs") if profile_for(r).heartbeat]
     assert owners == ["jobs"]
     owners = [r for r in ("core", "jobs") if profile_for(r).chronos_scheduler]
@@ -63,6 +77,7 @@ def test_every_background_job_runs_in_exactly_one_process():
 
 
 def test_queue_path_default_and_override():
+    """Check that queue path default and override."""
     assert str(queue_path({})).endswith("events.db")
     assert str(queue_path({"processes": {"queue_path": "x/y.db"}})) == os.path.join("x", "y.db")
 
@@ -70,6 +85,11 @@ def test_queue_path_default_and_override():
 # ---------------------------------------------------------------- core server
 
 def test_core_query_server_answers_the_voice_process(tmp_path):
+    """Check that core query server answers the voice process.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     from core.event_queue import QueueRPC
     path = tmp_path / "e.db"
     server = CoreQueryServer(EventQueue(path, "core"), lambda t: f"you said {t}")
@@ -82,6 +102,11 @@ def test_core_query_server_answers_the_voice_process(tmp_path):
 
 
 def test_core_query_server_ignores_blank_text(tmp_path):
+    """Check that core query server ignores blank text.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     from core.event_queue import QueueRPC
     path = tmp_path / "e.db"
     called = []
@@ -95,20 +120,56 @@ def test_core_query_server_ignores_blank_text(tmp_path):
 # ---------------------------------------------------------------- voice frontend
 
 class FakeTTS:
-    def __init__(self): self.said = []
-    def speak(self, text, voice=None): self.said.append((text, voice))
-    def wait_until_done(self): pass
-    def stop(self): pass
+    """Fake TTS used in place of the real one."""
+    def __init__(self): 
+        """Initialise the instance."""
+        self.said = []
+    def speak(self, text, voice=None): 
+        """Speak the ``FakeTTS``.
+
+        Args:
+            text: The text to work on.
+            voice: The voice. Optional.
+        """
+        self.said.append((text, voice))
+    def wait_until_done(self): 
+        """Wait until done."""
+        pass
+    def stop(self): 
+        """Stop the ``FakeTTS``."""
+        pass
 
 
 class FakeBarge:
-    def __init__(self): self.started = self.stopped = 0
-    def reset(self): pass
-    def start(self, on_barge_in=None): self.started += 1
-    def stop(self): self.stopped += 1
+    """Fake barge used in place of the real one."""
+    def __init__(self): 
+        """Initialise the instance."""
+        self.started = self.stopped = 0
+    def reset(self): 
+        """Reset the ``FakeBarge``."""
+        pass
+    def start(self, on_barge_in=None): 
+        """Start the ``FakeBarge``.
+
+        Args:
+            on_barge_in: The on barge in. Optional.
+        """
+        self.started += 1
+    def stop(self): 
+        """Stop the ``FakeBarge``."""
+        self.stopped += 1
 
 
 def _frontend(tmp_path, barge=None):
+    """Return the frontend.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+        barge: The barge. Optional.
+
+    Returns:
+        The frontend.
+    """
     q = EventQueue(tmp_path / "e.db", "voice")
     tts = FakeTTS()
     return VoiceFrontend(stt=object(), tts=tts, wake_detector=object(), barge_in=barge, queue=q,
@@ -116,6 +177,11 @@ def _frontend(tmp_path, barge=None):
 
 
 def test_pump_speaks_queued_utterances_in_order(tmp_path):
+    """Check that pump speaks queued utterances in order.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     vf, tts, core_q = _frontend(tmp_path)
     core_q.publish(SAY_TOPIC, {"text": "one"})
     core_q.publish(SAY_TOPIC, {"text": "two", "voice": "calm"})
@@ -126,6 +192,11 @@ def test_pump_speaks_queued_utterances_in_order(tmp_path):
 
 
 def test_pump_arms_barge_in_around_speech(tmp_path):
+    """Check that pump arms barge in around speech.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     barge = FakeBarge()
     vf, tts, core_q = _frontend(tmp_path, barge)
     core_q.publish(SAY_TOPIC, {"text": "hi"})
@@ -134,6 +205,11 @@ def test_pump_arms_barge_in_around_speech(tmp_path):
 
 
 def test_handle_text_sends_to_core_then_speaks_the_reply(tmp_path):
+    """Check that it handle text sends to core then speaks the reply.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     vf, tts, core_q = _frontend(tmp_path)
     server = CoreQueryServer(core_q, lambda t: (core_q.publish(SAY_TOPIC, {"text": f"re: {t}"}), f"re: {t}")[1])
     server.start()
@@ -143,6 +219,11 @@ def test_handle_text_sends_to_core_then_speaks_the_reply(tmp_path):
 
 
 def test_handle_text_apologises_when_core_is_down(tmp_path):
+    """Check that it handle text apologises when core is down.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     vf, tts, _ = _frontend(tmp_path)
     vf.query_timeout = 0.3
     assert vf.handle_text("hello") == ""
@@ -150,6 +231,11 @@ def test_handle_text_apologises_when_core_is_down(tmp_path):
 
 
 def test_voice_run_refuses_without_working_stt(tmp_path):
+    """Check that voice run refuses without working stt.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     q = EventQueue(tmp_path / "e.db", "voice")
     vf = VoiceFrontend(None, FakeTTS(), None, None, q)
     with pytest.raises(RuntimeError, match="speech-to-text"):
@@ -157,24 +243,70 @@ def test_voice_run_refuses_without_working_stt(tmp_path):
 
 
 class _OneShotWake:
-    def __init__(self, stop_after): self.n = 0
+    """One shot wake."""
+    def __init__(self, stop_after): 
+        """Initialise the instance.
+
+        Args:
+            stop_after: The stop after.
+        """
+        self.n = 0
     def listen_for_wake_word(self, timeout=None):
+        """Listen for wake word.
+
+        Args:
+            timeout: Timeout in seconds. Optional.
+
+        Returns:
+            The result of listen for wake word.
+        """
         self.n += 1
         return self.n == 1
-    def flush_audio_queue(self): pass
+    def flush_audio_queue(self): 
+        """Flush audio queue."""
+        pass
 
 
 class _Stt:
-    def __init__(self, phrases): self.phrases = list(phrases)
-    def listen_once(self, max_duration=10): return self.phrases.pop(0)
+    """Stt."""
+    def __init__(self, phrases): 
+        """Initialise the instance.
+
+        Args:
+            phrases: The phrases.
+        """
+        self.phrases = list(phrases)
+    def listen_once(self, max_duration=10): 
+        """Listen once.
+
+        Args:
+            max_duration (int): Maximum duration. Defaults to ``10``.
+
+        Returns:
+            The result of listen once.
+        """
+        return self.phrases.pop(0)
 
 
 def test_voice_loop_wake_listen_ask_speak_then_exit_word(tmp_path):
+    """Check that voice loop wake listen ask speak then exit word.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     q = EventQueue(tmp_path / "e.db", "voice")
     tts = FakeTTS()
     wake = types.SimpleNamespace(calls=0, flush_audio_queue=lambda: None)
 
     def listen(timeout=None):
+        """Stand-in for ``listen`` used by this test.
+
+        Args:
+            timeout: Timeout in seconds. Optional.
+
+        Returns:
+            The result of listen.
+        """
         wake.calls += 1
         return True
     wake.listen_for_wake_word = listen
@@ -192,24 +324,55 @@ def test_voice_loop_wake_listen_ask_speak_then_exit_word(tmp_path):
 # ---------------------------------------------------------------- supervisor
 
 class FakeProc:
+    """Fake proc used in place of the real one."""
     def __init__(self, cmd, script):
+        """Initialise the instance.
+
+        Args:
+            cmd: The cmd.
+            script: The script.
+        """
         self.cmd, self.pid, self._codes = cmd, id(self) % 1000, list(script)
         self.terminated = self.killed = False
         self._polls = 0
 
     def poll(self):
+        """Poll the ``FakeProc``.
+
+        Returns:
+            The result of poll.
+        """
         if self.terminated or self.killed:
             return -15
         return self._codes[0] if self._codes else None
 
-    def terminate(self): self.terminated = True
-    def kill(self): self.killed = True
+    def terminate(self): 
+        """Terminate."""
+        self.terminated = True
+    def kill(self): 
+        """Kill the ``FakeProc``."""
+        self.killed = True
 
 
 class Launcher:
-    def __init__(self, scripts): self.scripts, self.spawned = scripts, []
+    """Launcher."""
+    def __init__(self, scripts): 
+        """Initialise the instance.
+
+        Args:
+            scripts: The scripts.
+        """
+        self.scripts, self.spawned = scripts, []
 
     def __call__(self, cmd):
+        """Call the object.
+
+        Args:
+            cmd: The cmd.
+
+        Returns:
+            The result.
+        """
         role = cmd[cmd.index("--role") + 1]
         script = self.scripts.get(role, [])
         code = script.pop(0) if isinstance(script, list) and script else None
@@ -217,10 +380,28 @@ class Launcher:
         self.spawned.append((role, p))
         return p
 
-    def count(self, role): return sum(1 for r, _ in self.spawned if r == role)
+    def count(self, role): 
+        """Count the ``Launcher``.
+
+        Args:
+            role: The role.
+
+        Returns:
+            The computed value.
+        """
+        return sum(1 for r, _ in self.spawned if r == role)
 
 
 def _sup(scripts, **kw):
+    """Return the sup.
+
+    Args:
+        scripts: The scripts.
+        **kw: Extra keyword arguments, passed through.
+
+    Returns:
+        The sup.
+    """
     launcher = Launcher(scripts)
     clock = types.SimpleNamespace(t=0.0)
     sleeps = []
@@ -230,16 +411,19 @@ def _sup(scripts, **kw):
 
 
 def test_supervisor_commands_carry_the_role():
+    """Check that supervisor commands carry the role."""
     sup, _, _ = _sup({})
     assert sup.command_for("jobs") == ["py", "main.py", "--role", "jobs"]
 
 
 def test_supervisor_rejects_roles_it_cannot_run():
+    """Check that supervisor rejects roles it cannot run."""
     with pytest.raises(ValueError):
         Supervisor(roles=["core", "all"])
 
 
 def test_supervisor_starts_every_role_in_order():
+    """Check that supervisor starts every role in order."""
     sup, launcher, _ = _sup({})
     for r in sup.children:
         sup._spawn(sup.children[r])
@@ -247,6 +431,7 @@ def test_supervisor_starts_every_role_in_order():
 
 
 def test_crashed_child_restarts_with_backoff_others_untouched():
+    """Check that crashed child restarts with backoff others untouched."""
     sup, launcher, sleeps = _sup({"jobs": [1, 1]})
     for r in sup.children:
         sup._spawn(sup.children[r])
@@ -257,6 +442,7 @@ def test_crashed_child_restarts_with_backoff_others_untouched():
 
 
 def test_clean_exit_is_not_restarted():
+    """Check that clean exit is not restarted."""
     sup, launcher, _ = _sup({"voice": [0]})
     for r in sup.children:
         sup._spawn(sup.children[r])
@@ -265,6 +451,7 @@ def test_clean_exit_is_not_restarted():
 
 
 def test_crash_loop_gives_up_on_that_child_only():
+    """Check that crash loop gives up on that child only."""
     sup, launcher, _ = _sup({"voice": [1] * 20}, max_restarts=3)
     for r in sup.children:
         sup._spawn(sup.children[r])
@@ -276,6 +463,7 @@ def test_crash_loop_gives_up_on_that_child_only():
 
 
 def test_stop_terminates_children_and_kills_stragglers():
+    """Check that it stop terminates children and kills stragglers."""
     sup, launcher, _ = _sup({})
     for r in sup.children:
         sup._spawn(sup.children[r])

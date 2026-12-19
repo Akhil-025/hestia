@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type_name": "email.reply_overdue",
+  "owner": "hermes",
+  "topic": "hermes.email_reply_overdue",
+  "schema_version": 1,
+  "sensitivity": "private",
+  "description": "A follow-up is due and the person still hasn't replied; others decide what to do.",
+  "payload": {
+    "type": "object",
+    "required": [
+      "person"
+    ],
+    "properties": {
+      "person": {
+        "type": "string"
+      },
+      "address": {
+        "type": "string"
+      },
+      "about": {
+        "type": "string"
+      },
+      "due": {
+        "type": "string"
+      },
+      "follow_up_id": {
+        "type": "integer"
+      }
+    }
+  }
+}

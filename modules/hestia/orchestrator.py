@@ -25,8 +25,26 @@ from modules.base import BaseModule
 from modules.hecate.engine import HecateEngine
 from modules.hecate.intent_registry import strip_module_prefix as _strip_module_prefix
 from modules.hecate.intent_registry import (
-    DESTRUCTIVE, ORCHESTRATOR_CONFIRMED, risk_for,
+    DESTRUCTIVE, INTENT_MODULE_MAP, ORCHESTRATOR_CONFIRMED, risk_for,
 )
+
+
+def _registry_name(module: str, intent: str) -> str:
+    """The registry's name for *intent* as dispatched to *module*. Dispatch strips the module prefix
+    ("iris_forget_faces" -> "forget_faces"), but the risk table and ORCHESTRATOR_CONFIRMED use registry names, so
+    checking the stripped name let five destructive intents skip their confirmation step.
+
+    Args:
+        module (str): The registry's name for *intent* as dispatched to *module*.
+        intent (str): The registry's name for *intent* as dispatched to *module*.
+
+    Returns:
+        str: The registry name.
+    """
+    if intent in INTENT_MODULE_MAP:
+        return intent
+    prefixed = f"{module}_{intent}"
+    return prefixed if INTENT_MODULE_MAP.get(prefixed) == module else intent
 from core.circuit_breaker import CircuitBreakerOpen, CircuitBreakerRegistry
 from core.entity_coerce import coerce_entities
 
@@ -68,7 +86,7 @@ _GENERIC_ERROR = "I'm sorry, something went wrong. Please try again."
 _CONFIRMATION_TTL_SECONDS = 120
 
 # Phrases that cancel a pending slot-fill instead of being taken as the
-# literal missing value (backlog #29) — "never mind" as an email recipient
+# literal missing value — "never mind" as an email recipient
 # would be a strange thing to actually try sending to.
 _CANCEL_PHRASES = frozenset({
     "never mind", "nevermind", "cancel", "forget it", "nvm", "stop",
@@ -99,10 +117,15 @@ _NEGATIVE_LEAD_WORDS: frozenset[str] = frozenset(
 
 
 def _classify_yes_no(text: str) -> Optional[bool]:
-    """
-    Return True for an affirmative reply, False for a negative one, or None
+    """Return True for an affirmative reply, False for a negative one, or None
     if *text* doesn't clearly look like either (in which case the caller
     should NOT guess — see the pending-confirmation handling in dispatch()).
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        Optional[bool]: The result of classify yes no.
     """
     q = (text or "").strip().lower().rstrip(".!?")
     if not q:
@@ -155,7 +178,7 @@ class DispatchResult:
 @dataclass
 class PendingSlotFill:
     """
-    A single missing entity value a module is waiting on (backlog #29).
+    A single missing entity value a module is waiting on.
 
     Distinct from PendingConfirmation: that one waits for a yes/no verdict
     on an already-fully-specified action; this one waits for the ONE
@@ -203,13 +226,18 @@ class OrchestratorContext:
     active_modules: list[str] = field(default_factory=list)
     time_context: dict[str, Any] = field(default_factory=dict)
     memory_context: dict[str, Any] = field(default_factory=dict)
-    # Wall-clock time of the last dispatch (backlog #12), used to detect a
+    # Wall-clock time of the last dispatch, used to detect a
     # session gap — see maybe_expire_session below. 0.0 means "no turn
     # yet", which is deliberately never treated as a gap on the very first
     # query of a run.
     last_active: float = 0.0
 
     def as_dict(self) -> dict[str, Any]:
+        """Return the as dict.
+
+        Returns:
+            dict[str, Any]: The as dict.
+        """
         return {
             "recent_intents": list(self.recent_intents),
             "entities": dict(self.entities),
@@ -219,11 +247,21 @@ class OrchestratorContext:
         }
 
     def push_intent(self, intent: str) -> None:
+        """Push intent.
+
+        Args:
+            intent (str): Intent name.
+        """
         self.recent_intents.append(intent)
         if len(self.recent_intents) > _MAX_RECENT_INTENTS:
             self.recent_intents = self.recent_intents[-_MAX_RECENT_INTENTS:]
 
     def apply_update(self, update: dict[str, Any]) -> None:
+        """Apply update.
+
+        Args:
+            update (dict[str, Any]): The incoming Telegram update.
+        """
         for key, value in update.items():
             if hasattr(self, key):
                 if key == "recent_intents" and not isinstance(value, list):
@@ -235,18 +273,24 @@ class OrchestratorContext:
                 )
 
     def maybe_expire_session(self, now: float, ttl_seconds: float) -> bool:
-        """
-        Clear conversational state (recent_intents, entities,
+        """Clear conversational state (recent_intents, entities,
         time_context, memory_context — everything EXCEPT active_modules,
         which is process-lifetime registration state, not conversation
         state) if more than *ttl_seconds* has elapsed since the last turn.
 
         Returns True if a reset happened. Called at the top of every
-        dispatch() (backlog #12): without this, "add it to my list" three
+        dispatch: without this, "add it to my list" three
         hours after an unrelated conversation about a completely different
         topic still had that topic's entities and recent_intents sitting
         in context, because nothing ever cleared them between turns short
         of a full restart.
+
+        Args:
+            now (float): Current time (injectable for tests).
+            ttl_seconds (float): The ttl seconds.
+
+        Returns:
+            bool: True if so, otherwise False.
         """
         if ttl_seconds <= 0 or self.last_active <= 0.0:
             self.last_active = now
@@ -290,19 +334,25 @@ class HestiaOrchestrator:
         ollama_cfg: Optional[dict] = None,
         session_ttl_seconds: float = 1800.0,
     ) -> None:
+        """Initialise the ``HestiaOrchestrator``.
+
+        Args:
+            ollama_cfg (Optional[dict]): Ollama settings (``model``, ``host``, ``port``). Optional.
+            session_ttl_seconds (float): The session ttl seconds. Defaults to ``1800.0``.
+        """
         self._modules: dict[str, BaseModule] = {}
         self._hecate: Optional[HecateEngine] = None
-        # Backlog #159. Optional tension-surfacing layer (core/consensus.py);
+        # Optional tension-surfacing layer (core/consensus.py);
         # None means off. It only ever appends a note to a reply.
         self._consensus: Optional[Any] = None
-        # Backlog #158 / #160. Orchestrator-level reasoning that spans modules
+        # Orchestrator-level reasoning that spans modules
         # (core/conference.py, core/whatif.py). The orchestrator is the only
         # component holding every module, so it is where these are convened;
         # None means off, and CoreModule then answers honestly that it can't.
         self._conference: Optional[Any] = None
         self._whatif: Optional[Any] = None
         self._ctx = OrchestratorContext()
-        # Backlog #12. Default 30 minutes: long enough that a normal back-
+        # Default 30 minutes: long enough that a normal back-
         # and-forth conversation is never interrupted, short enough that
         # coming back to Hestia after lunch starts a clean context instead
         # of carrying entities from a three-hour-old unrelated topic.
@@ -314,7 +364,7 @@ class HestiaOrchestrator:
         # Set only while a confirmation-gated action (see "Confirmation
         # gating" above) is awaiting the user's yes/no on the *next* query.
         self._pending: Optional[PendingConfirmation] = None
-        # Backlog #29. Separate from self._pending (see PendingSlotFill's
+        # Separate from self._pending (see PendingSlotFill's
         # docstring) — the two are mutually exclusive at any moment (a
         # module response sets at most one of needs_confirmation /
         # needs_clarification-with-missing_slot), but kept as distinct
@@ -325,44 +375,63 @@ class HestiaOrchestrator:
         # instead of silently falling back to core.ollama_client's hardcoded defaults.
         self._ollama_cfg: dict = ollama_cfg or {}
         # Last decision Hecate returned, kept so the routing log and the
-        # "why did you route this there?" intent (backlog #3, #5) can
+        # "why did you route this there?" intent can
         # report the module actually chosen and Hecate's stated reason.
         # dispatch() returns only a response string, so without this the
         # routing decision was observable in debug logs and nowhere else.
         self._last_decision: Optional[dict[str, Any]] = None
-        # Per-module circuit breakers (backlog #7). A module whose
+        # Per-module circuit breakers. A module whose
         # handle() keeps raising is skipped entirely — with a fast, honest
         # fallback — for a cooldown window instead of being called fresh
         # (and failing slowly) on every query that routes to it.
         self._breakers = CircuitBreakerRegistry()
-        # Backlog #10. Module-to-module events (core/module_events.py);
+        # Module-to-module events (core/module_events.py);
         # None until attach_event_bus() is called.
         self._events: Optional[Any] = None
-        # Backlog #16. Shadow-mode comparison of a new handler against the
+        # Shadow-mode comparison of a new handler against the
         # current one (core/shadow.py); None means off.
         self._shadow: Optional[Any] = None
+        # Read-only cross-module questions (core/query_port.py). Each module's
+        # manifest.yaml lists the queries it may offer.
+        from core.query_port import QueryPort
+        self.query_port = QueryPort()
+        try:
+            from core.manifest import load_all
+            for man in load_all().values():
+                self.query_port.allow(man.module, [q["name"] for q in man.queries_exposed])
+        except Exception:
+            logger.warning("Could not read module manifests; queries are not allow-listed.", exc_info=True)
+        # Multi-step plans run by Hecate (core/plans.py); attach_plans() makes them persistent.
+        self._plans: Optional[Any] = None
 
     # ------------------------------------------------------------------
     # Registration
     # ------------------------------------------------------------------
 
     def register_hecate(self, hecate: HecateEngine) -> None:
-        """Attach the Hecate routing engine."""
+        """Attach the Hecate routing engine.
+
+        Args:
+            hecate (HecateEngine): The hecate.
+
+        Raises:
+            TypeError: If ``not isinstance(hecate, HecateEngine)``.
+        """
         if not isinstance(hecate, HecateEngine):
             raise TypeError(f"Expected HecateEngine, got {type(hecate).__name__!r}.")
         self._hecate = hecate
         logger.info("Hecate engine registered.")
 
     def register(self, module: BaseModule) -> None:
-        """
-        Register a module.
+        """Register a module.
 
         Call once per module during Hestia startup.
 
-        Raises
-        ------
-        TypeError
-            If *module* does not implement BaseModule.
+        Args:
+            module (BaseModule): Raises: TypeError: If *module* does not implement BaseModule.
+
+        Raises:
+            TypeError: If *module* does not implement BaseModule.
         """
         if not isinstance(module, BaseModule):
             raise TypeError(
@@ -378,20 +447,70 @@ class HestiaOrchestrator:
             self._ctx.active_modules.append(name)
         if self._events is not None:
             self._events.attach(module)
+        try:
+            self.query_port.register_module(module)
+        except Exception:
+            logger.warning("Could not register %s's queries.", name, exc_info=True)
+        try:
+            from core.module_ports import ModuleActions, ModuleQueries
+            module.queries = ModuleQueries(self.query_port, name)
+            module.actions = ModuleActions(self, name)
+        except Exception:
+            logger.debug("Could not bind ports on %s.", name, exc_info=True)
         logger.debug("Registered module: %s", name)
 
     def unregister(self, name: str) -> None:
-        """Remove a module from the registry at runtime."""
+        """Remove a module from the registry at runtime.
+
+        Args:
+            name (str): Name to use.
+        """
         self._modules.pop(name, None)
         if self._events is not None:
             self._events.detach(name)
+        self.query_port.unregister_module(name)
         if name in self._ctx.active_modules:
             self._ctx.active_modules.remove(name)
         logger.info("Unregistered module: %s", name)
 
+    def attach_plans(self, store_path: Optional[str] = None, policy_path: Optional[str] = None) -> Any:
+        """Create the plan runner, keeping plans and the autonomy policy on disk when paths are given.
+
+        Args:
+            store_path (Optional[str]): SQLite file for plans. Optional; in memory when omitted.
+            policy_path (Optional[str]): JSON file for autonomy levels and the trust ledger. Optional.
+
+        Returns:
+            Any: The ``PlanRunner``.
+        """
+        from pathlib import Path as _Path
+        from core.autonomy import AutonomyPolicy
+        from core.plans import PlanRunner, PlanStore
+        self._plans = PlanRunner(
+            self.call_module, self._modules.get,
+            policy=AutonomyPolicy(_Path(policy_path) if policy_path else None),
+            store=PlanStore(_Path(store_path) if store_path else None),
+        )
+        return self._plans
+
+    @property
+    def plans(self) -> Any:
+        """The plan runner, created in memory on first use if ``attach_plans`` was not called.
+
+        Returns:
+            Any: The ``PlanRunner``.
+        """
+        if self._plans is None:
+            self.attach_plans()
+        return self._plans
+
     @property
     def registered_modules(self) -> list[str]:
-        """Names of all currently registered modules."""
+        """Names of all currently registered modules.
+
+        Returns:
+            list[str]: The registered modules.
+        """
         return list(self._modules)
 
     # ------------------------------------------------------------------
@@ -399,24 +518,65 @@ class HestiaOrchestrator:
     # ------------------------------------------------------------------
 
     def attach_consensus(self, consensus: Optional[Any]) -> None:
-        """Install (or clear, with None) the tension-surfacing layer."""
+        """Install (or clear, with None) the tension-surfacing layer.
+
+        Args:
+            consensus (Optional[Any]): The consensus.
+        """
         self._consensus = consensus
 
     def attach_conference(self, conference: Optional[Any]) -> None:
-        """Install (or clear, with None) the multi-module conference (#158)."""
+        """Install (or clear, with None) the multi-module conference.
+
+        Args:
+            conference (Optional[Any]): The conference.
+        """
         self._conference = conference
 
+    def inbox_providers(self) -> dict[str, Any]:
+        """{module name: its ``inbox_items`` callable} for every registered module that offers one.
+        The orchestrator holds the modules, so it is the one place that can gather them; no module reads another.
+
+        Returns:
+            dict[str, Any]: The inbox providers.
+        """
+        out: dict[str, Any] = {}
+        for name, mod in list(self._modules.items()):
+            fn = getattr(mod, "inbox_items", None)
+            if callable(fn):
+                out[name] = fn
+        return out
+
+    def daily_score_providers(self) -> dict[str, Any]:
+        """{module name: its ``daily_score_parts`` callable}, gathered here like inbox_providers.
+
+        Returns:
+            dict[str, Any]: The daily score providers.
+        """
+        return {name: fn for name, mod in list(self._modules.items())
+                if callable(fn := getattr(mod, "daily_score_parts", None))}
+
     def attach_whatif(self, whatif: Optional[Any]) -> None:
-        """Install (or clear, with None) the what-if simulator (#160)."""
+        """Install (or clear, with None) the what-if simulator.
+
+        Args:
+            whatif (Optional[Any]): The whatif.
+        """
         self._whatif = whatif
 
     def attach_event_bus(self, bus: Optional[Any]) -> Optional[Any]:
-        """Let modules publish and subscribe to each other's events (#10).
+        """Let modules publish and subscribe to each other's events.
 
         Gives every registered module (and any registered later) a ``.events``
         publishing port and subscribes its ``EVENT_SUBSCRIPTIONS``; see
         core/module_events.py. Pass None to turn it off. Returns the wiring
         (its ``.ledger`` is the record of what was published).
+
+        Args:
+            bus (Optional[Any]): Event bus to publish to.
+
+        Returns:
+            Optional[Any]: The result of attach event bus.
         """
         from core.module_events import ModuleEventWiring
         if self._events is not None:
@@ -428,12 +588,31 @@ class HestiaOrchestrator:
         breakers = self._breakers
 
         class _Guard:
+            """Guard."""
             @staticmethod
-            def before(name): breakers.before_call(name)
+            def before(name): 
+                """Helper used by ``attach_event_bus``: before.
+
+                Args:
+                    name: Name to use.
+                """
+                breakers.before_call(name)
             @staticmethod
-            def success(name): breakers.record_success(name)
+            def success(name): 
+                """Helper used by ``attach_event_bus``: success.
+
+                Args:
+                    name: Name to use.
+                """
+                breakers.record_success(name)
             @staticmethod
-            def failure(name): breakers.record_failure(name)
+            def failure(name): 
+                """Helper used by ``attach_event_bus``: failure.
+
+                Args:
+                    name: Name to use.
+                """
+                breakers.record_failure(name)
 
         self._events = ModuleEventWiring(bus, _Guard)
         for mod in self._modules.values():
@@ -441,12 +620,20 @@ class HestiaOrchestrator:
         return self._events
 
     def attach_classifier(self, classifier: Optional[Any]) -> None:
-        """Give Hecate the trained intent classifier (#4); None removes it."""
+        """Give Hecate the trained intent classifier; None removes it.
+
+        Args:
+            classifier (Optional[Any]): The classifier.
+        """
         if self._hecate is not None:
             self._hecate.attach_classifier(classifier)
 
     def attach_shadow(self, recorder: Optional[Any]) -> None:
-        """Install (or clear, with None) the shadow-mode recorder (#16)."""
+        """Install (or clear, with None) the shadow-mode recorder.
+
+        Args:
+            recorder (Optional[Any]): The recorder.
+        """
         self._shadow = recorder
         if recorder is not None:
             recorder.set_runner(
@@ -455,10 +642,22 @@ class HestiaOrchestrator:
 
     @property
     def event_ledger(self) -> Optional[Any]:
+        """The event ledger.
+
+        Returns:
+            Optional[Any]: The event ledger.
+        """
         return self._events.ledger if self._events is not None else None
 
     def _publish_handled(self, module: str, intent: str, ok: bool, ms: float) -> None:
-        """Publish ``intent.handled`` (never raises)."""
+        """Publish ``intent.handled`` (never raises).
+
+        Args:
+            module (str): The module to work with.
+            intent (str): Intent name.
+            ok (bool): If True, ok.
+            ms (float): The ms.
+        """
         if self._events is None:
             return
         try:
@@ -479,6 +678,15 @@ class HestiaOrchestrator:
 
         This is the one sanctioned way for cross-module reasoning to read a
         module: a module never holds another module, the orchestrator does.
+
+        Args:
+            name (str): Name to use.
+            intent (str): Intent name.
+            entities (dict): Entities the NLU extracted for this request.
+            context (Optional[dict]): Conversation context (recent turns, user details and similar). Optional.
+
+        Returns:
+            Optional[dict]: Response dict with the reply text under ``response``.
         """
         mod = self._modules.get(name)
         if mod is None:
@@ -502,8 +710,29 @@ class HestiaOrchestrator:
         return raw if isinstance(raw, dict) else None
 
     def dispatch(self, raw_query: str, nlu_result: dict[str, Any]) -> str:
+        """Route a query to the appropriate module and return a response string.
+
+        Runs inside a request trace (``core/trace.py``), so every event, plan step
+        and Query Port read caused by this query shares one correlation id.
+
+        Args:
+            raw_query (str): The user's text.
+            nlu_result (dict[str, Any]): The NLU result for it.
+
+        Returns:
+            str: The reply text.
         """
-        Route a query to the appropriate module and return a response string.
+        from core import trace
+        from modules.hecate.intent_registry import canonical_intent
+        if isinstance(nlu_result, dict) and nlu_result.get("intent"):
+            renamed = canonical_intent(str(nlu_result["intent"]))
+            if renamed != nlu_result["intent"]:
+                nlu_result = {**nlu_result, "intent": renamed}
+        with trace.request():
+            return self._dispatch_untraced(raw_query, nlu_result)
+
+    def _dispatch_untraced(self, raw_query: str, nlu_result: dict[str, Any]) -> str:
+        """Route a query to the appropriate module and return a response string.
 
         Steps
         -----
@@ -515,10 +744,17 @@ class HestiaOrchestrator:
         6. Update rolling context.
 
         Never raises; all internal errors produce a graceful string response.
+
+        Args:
+            raw_query (str): The raw query.
+            nlu_result (dict[str, Any]): The nlu result.
+
+        Returns:
+            str: The result of dispatch.
         """
         t_start = time.perf_counter()
 
-        # Session expiry (backlog #12): clears recent_intents/entities/
+        # Session expiry: clears recent_intents/entities/
         # time_context/memory_context after a long enough gap since the
         # last turn, so "add it to the list" three hours later doesn't
         # inherit entities from an unrelated earlier topic. Deliberately
@@ -533,7 +769,7 @@ class HestiaOrchestrator:
 
         # A missing-entity clarification from the previous turn takes
         # priority over normal routing, same reasoning as the pending
-        # confirmation check just below (backlog #29).
+        # confirmation check just below.
         pending_slot_response = self._resolve_pending_slot(raw_query)
         if pending_slot_response is not None:
             return pending_slot_response
@@ -561,7 +797,7 @@ class HestiaOrchestrator:
             return str(nlu_result["clarify"])
 
         # Nothing claimed an ambiguous "search X": ask where to look rather
-        # than answering with a generic chat reply (Hardening Plan 6.5).
+        # than answering with a generic chat reply.
         if primary_name == "core":
             from core.clarify import clarification_for
             ask = clarification_for(raw_query, raw_intent,
@@ -597,7 +833,7 @@ class HestiaOrchestrator:
             context = self._ctx.as_dict()
         context, secondary_ctx_cache = self._enrich_context(context, secondary_names)
 
-        # Shadow mode (#16): for an intent with a rule, either serve the
+        # Shadow mode: for an intent with a rule, either serve the
         # baseline and compare the candidate off-path, or serve the candidate
         # and compare the baseline, or (live) just serve the candidate.
         shadow_rule = None
@@ -666,7 +902,7 @@ class HestiaOrchestrator:
             and response.data.get("missing_slot")
         ):
             # The module recognised the intent but is missing exactly one
-            # required piece of information (backlog #29) — see
+            # required piece of information — see
             # modules/hermes/engine.py's _clarify() for the producing
             # side. Hold it and hand the question back as this turn's
             # response; _resolve_pending_slot consumes the next query
@@ -698,7 +934,7 @@ class HestiaOrchestrator:
                         secondary_ctx,
                     )
 
-            # Cross-module reasoning (#158, #160): Hecate sent these to core
+            # Cross-module reasoning: Hecate sent these to core
             # because no single module owns them; the real answer is built
             # here, where every module is reachable. Anything that goes wrong
             # leaves core's own honest "couldn't" reply in place.
@@ -707,7 +943,7 @@ class HestiaOrchestrator:
                     response, intent, raw_query, entities, decision, context
                 )
 
-            # Tension surfacing (#159): append-only, whitelisted intents
+            # Tension surfacing: append-only, whitelisted intents
             # only, and never allowed to break the reply it decorates.
             if self._consensus is not None:
                 try:
@@ -736,8 +972,7 @@ class HestiaOrchestrator:
         return response  # type: ignore[return-value]
 
     def try_stream_chat(self, raw_query: str, nlu_result: dict[str, Any]):
-        """
-        Return a generator of text chunks for a plain conversational turn
+        """Return a generator of text chunks for a plain conversational turn
         that can be streamed straight into TTS as it's produced, or
         ``None`` when this turn needs the full dispatch() machinery
         instead.
@@ -755,6 +990,13 @@ class HestiaOrchestrator:
         dispatch(). That keeps this additive: it never changes *what*
         gets answered, only whether — and how — the answer gets to start
         speaking before the whole thing exists.
+
+        Args:
+            raw_query (str): The raw query.
+            nlu_result (dict[str, Any]): The nlu result.
+
+        Returns:
+            The result of try stream chat.
         """
         with self._lock:
             if self._pending is not None:
@@ -797,6 +1039,11 @@ class HestiaOrchestrator:
                 context_block = _build_context_block(secondary_ctx_cache)
 
         def _generator():
+            """Helper used by ``try_stream_chat``: generator.
+
+            Yields:
+                Each item in turn.
+            """
             try:
                 yield from core.stream_chat(raw_query, context_block)
             finally:
@@ -810,11 +1057,10 @@ class HestiaOrchestrator:
     # ------------------------------------------------------------------
 
     def _resolve_pending_slot(self, raw_query: str) -> Optional[str]:
-        """
-        If a module is waiting on exactly one missing entity value from a
+        """If a module is waiting on exactly one missing entity value from a
         previous turn's clarifying question, consume this query VERBATIM
         as that value and re-dispatch straight to the module, bypassing
-        Hecate and the NLU (backlog #29).
+        Hecate and the NLU.
 
         The whole-query-is-the-answer contract is deliberate, not a
         shortcut: after "Who should I send it to?", running the reply
@@ -828,6 +1074,13 @@ class HestiaOrchestrator:
 
         Returns None if there is nothing pending (or it just expired), in
         which case *raw_query* should be routed normally instead.
+
+        Args:
+            raw_query (str): Returns None if there is nothing pending (or it just expired), in which case
+                *raw_query* should be routed normally instead.
+
+        Returns:
+            Optional[str]: The result of resolve pending slot.
         """
         with self._lock:
             pending = self._pending_slot
@@ -917,12 +1170,18 @@ class HestiaOrchestrator:
         return result.response
 
     def is_pending_reply(self, text: str) -> bool:
-        """True if a confirmation is pending and *text* is a clear yes/no."""
+        """True if a confirmation is pending and *text* is a clear yes/no.
+
+        Args:
+            text (str): True if a confirmation is pending and *text* is a clear yes/no.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return self._pending is not None and _classify_yes_no(text) is not None
 
     def _resolve_pending(self, raw_query: str) -> Optional[str]:
-        """
-        If a confirmation-gated action is awaiting a reply, consume this
+        """If a confirmation-gated action is awaiting a reply, consume this
         query as that reply and return the resulting response string.
         Returns None if there is nothing pending (or it just expired), in
         which case *raw_query* should be routed normally instead.
@@ -932,6 +1191,13 @@ class HestiaOrchestrator:
         follow-up question about something unrelated must not later have a
         stray "yes" accidentally send the email. The user simply has to
         re-ask if they actually wanted it.
+
+        Args:
+            raw_query (str): Returns None if there is nothing pending (or it just expired), in which case
+                *raw_query* should be routed normally instead.
+
+        Returns:
+            Optional[str]: The result of resolve pending.
         """
         with self._lock:
             pending = self._pending
@@ -971,11 +1237,16 @@ class HestiaOrchestrator:
         return None
 
     def _execute_confirmed(self, pending: PendingConfirmation) -> str:
-        """
-        Actually perform a previously-confirmed action by re-dispatching
+        """Actually perform a previously-confirmed action by re-dispatching
         straight to the module that asked for confirmation, bypassing
         Hecate — the routing decision was already made when the
         confirmation question was first asked.
+
+        Args:
+            pending (PendingConfirmation): The pending.
+
+        Returns:
+            str: The result of execute confirmed.
         """
         entities = dict(pending.entities)
         entities["_confirmed"] = True
@@ -1014,22 +1285,36 @@ class HestiaOrchestrator:
 
     @property
     def circuit_breaker_status(self) -> dict[str, dict]:
-        """Per-module circuit breaker state, for diagnostics (backlog #7)."""
+        """Per-module circuit breaker state, for diagnostics.
+
+        Returns:
+            dict[str, dict]: The circuit breaker status.
+        """
         return self._breakers.snapshot()
 
     @property
     def last_decision(self) -> Optional[dict[str, Any]]:
-        """
-        The most recent routing decision, or None before the first query.
+        """The most recent routing decision, or None before the first query.
 
         A copy, so a caller inspecting it (the routing log, the
         explain_routing intent) can't mutate the orchestrator's state.
+
+        Returns:
+            Optional[dict[str, Any]]: The last decision.
         """
         with self._lock:
             return dict(self._last_decision) if self._last_decision else None
 
     def _route(self, raw_query: str, nlu_result: dict[str, Any]) -> dict[str, Any]:
-        """Return a Hecate routing decision, falling back gracefully."""
+        """Return a Hecate routing decision, falling back gracefully.
+
+        Args:
+            raw_query (str): The raw query.
+            nlu_result (dict[str, Any]): The nlu result.
+
+        Returns:
+            dict[str, Any]: The result of route.
+        """
         decision: dict[str, Any]
         if self._hecate is None:
             logger.debug("Hecate not registered; using fallback decision.")
@@ -1058,7 +1343,17 @@ class HestiaOrchestrator:
         context: dict[str, Any],
     ) -> None:
         """Replace *response* in place with the conference / what-if result
-        when that layer is attached and produced one. Never raises."""
+        when that layer is attached and produced one. Never raises.
+
+        Args:
+            response ('DispatchResult'): Replace *response* in place with the conference / what-if result when
+                that layer is attached and produced one.
+            intent (str): Intent name.
+            raw_query (str): The raw query.
+            entities (dict[str, Any]): Entities the NLU extracted for this request.
+            decision (dict[str, Any]): The decision.
+            context (dict[str, Any]): Conversation context (recent turns, user details and similar).
+        """
         try:
             if intent == "conference":
                 seats = list(decision.get("conference") or [])
@@ -1085,11 +1380,17 @@ class HestiaOrchestrator:
     def _enrich_context(
         self, context: dict[str, Any], module_names: list[str]
     ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
-        """
-        Update *context* in-place with each secondary module's get_context().
+        """Update *context* in-place with each secondary module's get_context().
 
         Failures are logged and skipped; a partial enrichment is always
         better than aborting the request.
+
+        Args:
+            context (dict[str, Any]): Update *context* in-place with each secondary module's get_context().
+            module_names (list[str]): The module names.
+
+        Returns:
+            tuple[dict[str, Any], dict[str, dict[str, Any]]]: The result of enrich context.
         """
         cache: dict[str, dict[str, Any]] = {}
         for name in module_names:
@@ -1131,10 +1432,21 @@ class HestiaOrchestrator:
         raw_query: str,
         nlu_result: dict[str, Any],
     ) -> DispatchResult | str:
-        """
-        Invoke the primary module's handle() and return a DispatchResult.
+        """Invoke the primary module's handle() and return a DispatchResult.
 
         Falls back to chat on routing or capability mismatches.
+
+        Args:
+            primary_name (str): The primary name.
+            intent (str): Intent name.
+            raw_intent (str): The raw intent.
+            entities (dict[str, Any]): Entities the NLU extracted for this request.
+            context (dict[str, Any]): Conversation context (recent turns, user details and similar).
+            raw_query (str): The raw query.
+            nlu_result (dict[str, Any]): The nlu result.
+
+        Returns:
+            DispatchResult | str: The result of dispatch primary.
         """
         mod = self._modules.get(primary_name)
         if mod is None:
@@ -1187,11 +1499,12 @@ class HestiaOrchestrator:
                 confidence=0.3,
             )
 
-        # Risk-class gate (Hardening Plan, Phase 3.2): destructive intents
+        # Risk-class gate: destructive intents
         # whose module has no confirmation flow of its own are held until the
         # user says yes; the confirmed re-dispatch carries _confirmed=True.
-        if (intent in ORCHESTRATOR_CONFIRMED
-                and risk_for(intent) == DESTRUCTIVE
+        registry_intent = _registry_name(primary_name, intent)
+        if (registry_intent in ORCHESTRATOR_CONFIRMED
+                and risk_for(registry_intent) == DESTRUCTIVE
                 and not (entities or {}).get("_confirmed")):
             label = intent.replace("_", " ")
             subject = next((str(entities[k]).strip() for k in
@@ -1211,6 +1524,15 @@ class HestiaOrchestrator:
             )
 
         t_call = time.perf_counter()
+        # Snapshot the module's local data before a destructive action, so "undo that" can put back
+        # exactly what it removed (core/undo.py). Never blocks or fails the action itself.
+        undo_pending = None
+        if risk_for(registry_intent) == DESTRUCTIVE:
+            try:
+                from core.undo import UNDO
+                undo_pending = UNDO.begin(primary_name, mod, registry_intent, intent.replace("_", " "))
+            except Exception:
+                logger.debug("undo snapshot skipped", exc_info=True)
         try:
             entities = coerce_entities(entities)
             raw_result = mod.handle(intent, entities, context)
@@ -1242,13 +1564,21 @@ class HestiaOrchestrator:
 
         self._breakers.record_success(primary_name)
         self._publish_handled(primary_name, intent, True, (time.perf_counter() - t_call) * 1000)
+        if undo_pending is not None:
+            try:
+                from core.undo import UNDO
+                if UNDO.commit(undo_pending) is not None and isinstance(raw_result, dict) \
+                        and isinstance(raw_result.get("response"), str) and raw_result["response"]:
+                    raw_result = dict(raw_result)
+                    raw_result["response"] += " (Say \"undo that\" within a few minutes if that was a mistake.)"
+            except Exception:
+                logger.debug("undo journal commit skipped", exc_info=True)
         return _to_dispatch_result(raw_result)
 
     def _find_alternate_module(
         self, intent: str, exclude: str
     ) -> Optional[tuple[str, BaseModule]]:
-        """
-        Look for a registered module (other than *exclude*) whose
+        """Look for a registered module (other than *exclude*) whose
         ``can_handle(intent)`` returns True.
 
         Used only as a recovery path when Hecate's routing decision names
@@ -1257,6 +1587,14 @@ class HestiaOrchestrator:
         is exact-set membership (never a wildcard), so this can't
         accidentally hijack an unrelated query; it only catches genuinely
         misrouted-but-validly-named intents.
+
+        Args:
+            intent (str): Intent name.
+            exclude (str): Look for a registered module (other than *exclude*) whose ``can_handle(intent)``
+                returns True.
+
+        Returns:
+            Optional[tuple[str, BaseModule]]: The alternate module.
         """
         for name, candidate in self._modules.items():
             if name == exclude:
@@ -1282,10 +1620,18 @@ class HestiaOrchestrator:
         primary_response: str,
         secondary_context: dict[str, dict[str, Any]],
     ) -> str:
-        """
-        Ask the LLM to merge the primary response with secondary context.
+        """Ask the LLM to merge the primary response with secondary context.
 
         Returns *primary_response* unchanged if synthesis fails.
+
+        Args:
+            query (str): The user's query.
+            primary_name (str): The primary name.
+            primary_response (str): Returns *primary_response* unchanged if synthesis fails.
+            secondary_context (dict[str, dict[str, Any]]): The secondary context.
+
+        Returns:
+            str: The result of synthesize.
         """
         from core.ollama_client import generate  # late import – optional dep
 
@@ -1315,6 +1661,14 @@ class HestiaOrchestrator:
     # ------------------------------------------------------------------
 
     def _chat_fallback(self, nlu_result: dict[str, Any]) -> str:
+        """Return the chat fallback.
+
+        Args:
+            nlu_result (dict[str, Any]): The nlu result.
+
+        Returns:
+            str: The chat fallback.
+        """
         core = self._modules.get("core")
         if core and core.can_handle("chat"):
             try:
@@ -1329,11 +1683,16 @@ class HestiaOrchestrator:
 # ---------------------------------------------------------------------------
 
 def _to_dispatch_result(raw: Any) -> DispatchResult:
-    """
-    Coerce a module's handle() return value to a DispatchResult.
+    """Coerce a module's handle() return value to a DispatchResult.
 
     Modules are expected to return a dict with at least a ``response`` key,
     but we handle strings and unexpected types defensively.
+
+    Args:
+        raw (Any): The raw.
+
+    Returns:
+        DispatchResult: The value as dispatch result.
     """
     if isinstance(raw, DispatchResult):
         return raw
@@ -1362,7 +1721,14 @@ def _to_dispatch_result(raw: Any) -> DispatchResult:
 
 
 def _build_context_block(secondary_context: dict[str, dict[str, Any]]) -> str:
-    """Render secondary context dicts as a readable block for the prompt."""
+    """Render secondary context dicts as a readable block for the prompt.
+
+    Args:
+        secondary_context (dict[str, dict[str, Any]]): The secondary context.
+
+    Returns:
+        str: The context block.
+    """
     parts: list[str] = []
     for mod_name, ctx in secondary_context.items():
         if not ctx:
@@ -1378,7 +1744,17 @@ def _build_synthesis_prompt(
     primary_response: str,
     context_block: str,
 ) -> str:
-    """Build the LLM synthesis prompt."""
+    """Build the LLM synthesis prompt.
+
+    Args:
+        query (str): The user's query.
+        primary_name (str): The primary name.
+        primary_response (str): The primary response.
+        context_block (str): The context block.
+
+    Returns:
+        str: The synthesis prompt.
+    """
     extra = (
         f"Additional context from other sources:\n{context_block}\n\n"
         if context_block
@@ -1392,3 +1768,11 @@ def _build_synthesis_prompt(
         "Use the additional context to enrich the answer where relevant. "
         "Do not mention source names. Just answer the question directly."
     )
+
+
+# Per-module call, error and latency counters (core/metrics.py). Wrapping _dispatch_primary keeps modules, and
+# the mocks tests use for them, untouched. METRICS is imported here so tests can patch modules.hestia.orchestrator.METRICS.
+from core.metrics import METRICS, instrument_orchestrator_class  # noqa: E402
+
+instrument_orchestrator_class(HestiaOrchestrator)
+

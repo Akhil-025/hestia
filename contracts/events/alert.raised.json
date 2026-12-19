@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type_name": "alert.raised",
+  "owner": "*",
+  "topic": "*.alert_raised",
+  "schema_version": 1,
+  "sensitivity": "normal",
+  "description": "A module wants the user's attention; Hestia ranks and delivers it.",
+  "payload": {
+    "type": "object",
+    "required": [
+      "text",
+      "urgency"
+    ],
+    "properties": {
+      "text": {
+        "type": "string"
+      },
+      "urgency": {
+        "type": "string",
+        "enum": [
+          "low",
+          "normal",
+          "high",
+          "urgent"
+        ]
+      },
+      "kind": {
+        "type": "string"
+      },
+      "deadline": {
+        "type": "string"
+      },
+      "why": {
+        "type": "string"
+      }
+    }
+  }
+}

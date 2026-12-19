@@ -1,5 +1,5 @@
 """
-core/whatif.py  (backlog #160: lightweight what-if simulator)
+core/whatif.py  (lightweight what-if simulator)
 
 "What if I cancel Netflix?" / "What if I stop meditating?" / "What if I slept
 an hour less?" Each of these has a downstream effect that already sits in
@@ -78,7 +78,14 @@ def _stem(word: str) -> str:
     """Crude suffix stripping so 'meditating', 'meditate' and 'meditation'
     all compare equal. Deliberately simple: a wrong match here only means a
     habit isn't recognised, in which case the user is asked, never that a
-    wrong habit is projected, because a habit must still match by name."""
+    wrong habit is projected, because a habit must still match by name.
+
+    Args:
+        word (str): The word to work on.
+
+    Returns:
+        str: The stem.
+    """
     for suf in _SUFFIXES:
         if word.endswith(suf) and len(word) - len(suf) >= 3:
             word = word[: -len(suf)]
@@ -89,6 +96,14 @@ def _stem(word: str) -> str:
 
 
 def _words(text: str) -> set[str]:
+    """Return the words.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        set[str]: The words.
+    """
     return {
         _stem(w) for w in re.findall(r"[a-z]+", (text or "").lower())
         if w not in _STOP and len(w) > 2
@@ -96,11 +111,20 @@ def _words(text: str) -> set[str]:
 
 
 def _money(value: float, fmt: Optional[Callable[[float], str]] = None) -> str:
+    """Return the money.
+
+    Args:
+        value (float): The value to work on.
+        fmt (Optional[Callable[[float], str]]): The fmt. Optional.
+
+    Returns:
+        str: The money.
+    """
     if fmt is not None:
         try:
             return fmt(value)
         except Exception:
-            pass
+            logging.getLogger(__name__).debug("ignored error in _money", exc_info=True)
     return f"{value:,.0f}" if abs(value - round(value)) < 0.005 else f"{value:,.2f}"
 
 
@@ -110,6 +134,12 @@ def parse_amount_per_month(text: str) -> Optional[float]:
     "cut 500 a month", "save 1,200 per week" (x 52/12), "spend 50 less every
     day" (x 365/12), "6000 a year" (/12). A bare number with no period is
     taken as monthly, the unit people mean by default for bills.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        Optional[float]: The parsed amount per month.
     """
     m = re.search(r"(?<![\d.])(\d[\d,]*(?:\.\d+)?)\s*(k\b)?", text or "")
     if not m:
@@ -135,7 +165,14 @@ def parse_amount_per_month(text: str) -> Optional[float]:
 
 def parse_sleep_change(text: str) -> Optional[dict[str, Any]]:
     """``{"delta": hours}`` for "an hour less" / "2 hours more", or
-    ``{"target": hours}`` for "only 5 hours of sleep"; None if neither."""
+    ``{"target": hours}`` for "only 5 hours of sleep"; None if neither.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        Optional[dict[str, Any]]: The parsed sleep change.
+    """
     t = (text or "").lower()
     if not _SLEEP_WORDS.search(t):
         return None
@@ -165,6 +202,14 @@ class WhatIfEngine:
         apollo: Optional[Any] = None,
         today: Optional[Callable[[], date]] = None,
     ) -> None:
+        """Initialise the ``WhatIfEngine``.
+
+        Args:
+            pluto (Optional[Any]): The Pluto finance engine. Optional.
+            artemis (Optional[Any]): The Artemis habit engine. Optional.
+            apollo (Optional[Any]): The Apollo health engine. Optional.
+            today (Optional[Callable[[], date]]): Today's date (injectable for tests). Optional.
+        """
         self.pluto = pluto
         self.artemis = artemis
         self.apollo = apollo
@@ -175,7 +220,15 @@ class WhatIfEngine:
     # ------------------------------------------------------------------
 
     def project(self, query: str, entities: Optional[dict] = None) -> dict:
-        """``{"response", "data", "confidence"}``. Never raises."""
+        """``{"response", "data", "confidence"}``. Never raises.
+
+        Args:
+            query (str): The user's query.
+            entities (Optional[dict]): Entities the NLU extracted for this request. Optional.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         try:
             return self._project(query or "", entities or {})
         except Exception:
@@ -187,6 +240,15 @@ class WhatIfEngine:
             }
 
     def _project(self, query: str, entities: dict) -> dict:
+        """Project the ``WhatIfEngine``.
+
+        Args:
+            query (str): The user's query.
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: The result of project.
+        """
         kind = str(entities.get("change") or entities.get("kind") or "").strip().lower()
         order = ([kind] if kind in ("quit_habit", "cut_expense", "change_sleep") else []) + [
             "quit_habit", "cut_expense", "change_sleep"]
@@ -201,6 +263,11 @@ class WhatIfEngine:
     # ------------------------------------------------------------------
 
     def _habits(self) -> dict:
+        """Return the habits.
+
+        Returns:
+            dict: The habits.
+        """
         tracker = getattr(self.artemis, "tracker", None)
         if tracker is None:
             return {}
@@ -212,6 +279,15 @@ class WhatIfEngine:
 
     @staticmethod
     def _match_habit(query: str, habits: dict) -> Optional[str]:
+        """Match habit.
+
+        Args:
+            query (str): The user's query.
+            habits (dict): The habits.
+
+        Returns:
+            Optional[str]: The result of match habit.
+        """
         q = query.lower()
         q_words = _words(query)
         best, best_score = None, 0
@@ -229,6 +305,15 @@ class WhatIfEngine:
         return best
 
     def _quit_habit(self, query: str, entities: dict) -> Optional[dict]:
+        """Return the quit habit.
+
+        Args:
+            query (str): The user's query.
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            Optional[dict]: Response dict with the reply text under ``response``.
+        """
         habits = self._habits()
         if not habits:
             return None
@@ -294,6 +379,11 @@ class WhatIfEngine:
         }
 
     def _workouts_last_week(self) -> Optional[int]:
+        """Return the workouts last week.
+
+        Returns:
+            Optional[int]: The workouts last week.
+        """
         db = getattr(self.apollo, "db", None)
         try:
             return int(db.workout_count(7)) if db is not None else None
@@ -301,6 +391,14 @@ class WhatIfEngine:
             return None
 
     def _related_goal(self, habit_name: str) -> Optional[str]:
+        """Return the related goal.
+
+        Args:
+            habit_name (str): The habit name.
+
+        Returns:
+            Optional[str]: The related goal.
+        """
         tracker = getattr(self.artemis, "tracker", None)
         if tracker is None:
             return None
@@ -320,6 +418,11 @@ class WhatIfEngine:
     # ------------------------------------------------------------------
 
     def _recurring(self) -> list[dict]:
+        """Return the recurring.
+
+        Returns:
+            list[dict]: The recurring.
+        """
         if self.pluto is None:
             return []
         try:
@@ -332,6 +435,15 @@ class WhatIfEngine:
 
     @staticmethod
     def _match_recurring(query: str, rows: list[dict]) -> Optional[dict]:
+        """Match recurring.
+
+        Args:
+            query (str): The user's query.
+            rows (list[dict]): Database rows.
+
+        Returns:
+            Optional[dict]: The result of match recurring.
+        """
         q_words = _words(query)
         best, best_hits = None, 0
         for r in rows:
@@ -342,10 +454,24 @@ class WhatIfEngine:
         return best
 
     def _fmt(self) -> Optional[Callable[[float], str]]:
+        """Format the value as text.
+
+        Returns:
+            Optional[Callable[[float], str]]: The formatted text.
+        """
         planner = getattr(self.pluto, "planner", None)
         return getattr(planner, "_m", None)
 
     def _cut_expense(self, query: str, entities: dict) -> Optional[dict]:
+        """Cut expense.
+
+        Args:
+            query (str): The user's query.
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            Optional[dict]: Response dict with the reply text under ``response``.
+        """
         if not _CUT_WORDS.search(query):
             return None
         rows = self._recurring()
@@ -409,6 +535,11 @@ class WhatIfEngine:
         return {"response": " ".join(parts), "data": data, "confidence": 0.85}
 
     def _safe_to_spend(self) -> Optional[dict]:
+        """Return the safe to spend.
+
+        Returns:
+            Optional[dict]: The safe to spend.
+        """
         if self.pluto is None:
             return None
         try:
@@ -421,7 +552,14 @@ class WhatIfEngine:
 
     def _still_due_this_month(self, item: dict) -> bool:
         """Same rule Pluto's safe-to-spend uses: the next charge falls after
-        today and before the month ends."""
+        today and before the month ends.
+
+        Args:
+            item (dict): The item to work on.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         try:
             due = date.fromisoformat(str(item.get("next_expected")))
         except ValueError:
@@ -435,6 +573,15 @@ class WhatIfEngine:
     # ------------------------------------------------------------------
 
     def _change_sleep(self, query: str, entities: dict) -> Optional[dict]:
+        """Change sleep.
+
+        Args:
+            query (str): The user's query.
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            Optional[dict]: Response dict with the reply text under ``response``.
+        """
         change = parse_sleep_change(query)
         if change is None:
             return None
@@ -489,6 +636,11 @@ class WhatIfEngine:
 
     @staticmethod
     def _unsupported() -> dict:
+        """Return the unsupported.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         examples = "; ".join(f"'{e}'" for e in SUPPORTED_EXAMPLES)
         return {
             "response": (

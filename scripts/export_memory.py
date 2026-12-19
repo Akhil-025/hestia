@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-scripts/export_memory.py - back up Hestia's memory without starting Hestia (#44).
+scripts/export_memory.py - back up Hestia's memory without starting Hestia.
 
     python scripts/export_memory.py                     # JSON file next to the database
     python scripts/export_memory.py --format markdown   # readable Markdown instead
@@ -19,6 +19,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
 def main(argv=None) -> int:
+    """Return the main.
+
+    Args:
+        argv: Command-line arguments (defaults to ``sys.argv``).
+
+    Returns:
+        int: The main.
+    """
     ap = argparse.ArgumentParser(description="Export Hestia's facts, summaries and goals.")
     ap.add_argument("--db", help="path to mnemosyne.db (default: the configured one)")
     ap.add_argument("--out", help="directory for the export file (default: <db dir>/exports)")

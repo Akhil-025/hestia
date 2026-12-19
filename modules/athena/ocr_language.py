@@ -1,7 +1,7 @@
 """
 modules/athena/ocr_language.py
 
-OCR language auto-detection (backlog #68).
+OCR language auto-detection.
 
 OCR used to be hard-wired to ``-l eng``. Approach, in order:
 
@@ -43,7 +43,11 @@ _PROBE_PRIORITY = [
 
 
 def installed_languages() -> set[str]:
-    """Tesseract packs actually installed (``osd`` excluded). {"eng"} on any error."""
+    """Tesseract packs actually installed (``osd`` excluded). {"eng"} on any error.
+
+    Returns:
+        set[str]: The installed languages.
+    """
     try:
         import pytesseract
         langs = {l for l in pytesseract.get_languages(config="") if l and l != "osd"}
@@ -54,14 +58,28 @@ def installed_languages() -> set[str]:
 
 
 def probe_language_string(installed: Iterable[str]) -> str:
-    """``eng+fra+deu``-style string for the probe pass; just ``eng`` if nothing else is installed."""
+    """``eng+fra+deu``-style string for the probe pass; just ``eng`` if nothing else is installed.
+
+    Args:
+        installed (Iterable[str]): The installed.
+
+    Returns:
+        str: The result of probe language string.
+    """
     have = set(installed)
     extras = [l for l in _PROBE_PRIORITY if l in have][: _MAX_PROBE_LANGS - 1]
     return "+".join([DEFAULT_LANG] + extras) if extras else DEFAULT_LANG
 
 
 def detect_language(text: str) -> Optional[str]:
-    """ISO 639-1 code of *text*, or None when it can't be told (too short, no langdetect)."""
+    """ISO 639-1 code of *text*, or None when it can't be told (too short, no langdetect).
+
+    Args:
+        text (str): ISO 639-1 code of *text*, or None when it can't be told (too short, no langdetect).
+
+    Returns:
+        Optional[str]: The result of detect language.
+    """
     sample = " ".join((text or "").split())
     if len(sample) < _MIN_SAMPLE_CHARS:
         return None
@@ -75,7 +93,15 @@ def detect_language(text: str) -> Optional[str]:
 
 
 def choose_ocr_language(detected_iso: Optional[str], installed: Iterable[str]) -> str:
-    """Tesseract ``-l`` value for a detected language; ``eng`` if unknown or pack missing."""
+    """Tesseract ``-l`` value for a detected language; ``eng`` if unknown or pack missing.
+
+    Args:
+        detected_iso (Optional[str]): The detected iso.
+        installed (Iterable[str]): The installed.
+
+    Returns:
+        str: The result of choose ocr language.
+    """
     if not detected_iso:
         return DEFAULT_LANG
     pack = ISO_TO_TESSERACT.get(detected_iso.lower())
@@ -91,9 +117,16 @@ def choose_ocr_language(detected_iso: Optional[str], installed: Iterable[str]) -
 
 
 def auto_ocr_language(probe_ocr, sample_image, installed: Optional[Iterable[str]] = None) -> str:
-    """
-    Full pipeline for one document. *probe_ocr(image, lang)* runs OCR and
+    """Full pipeline for one document. *probe_ocr(image, lang)* runs OCR and
     returns text (injected so this is testable without Tesseract). Never raises.
+
+    Args:
+        probe_ocr: The probe ocr.
+        sample_image: The sample image.
+        installed (Optional[Iterable[str]]): The installed. Optional.
+
+    Returns:
+        str: The auto ocr language.
     """
     try:
         have = set(installed) if installed is not None else installed_languages()

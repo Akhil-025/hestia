@@ -1,0 +1,107 @@
+# config/pluto_risk.yaml
+#
+# Settings for Pluto's portfolio risk layer (modules/pluto/risk.py): how holdings map to asset classes, the stress
+# scenarios, liquidity tiers and default risk limits. Edit freely; a missing or broken section falls back to the built-in
+# default in risk.py and logs a warning. Your own limits ("set my max single holding to 20%") are stored in Pluto's
+# database and override `default_limits`.
+
+# Words in an investment's type (as you logged it) -> asset class. First match wins; anything else is "other".
+asset_classes:
+  crypto: [crypto, bitcoin, btc, eth, coin, token]
+  gold: [gold, sgb, sovereign gold, silver]
+  debt: [bond, debt, fd, fixed deposit, gilt, g-sec, liquid fund, ppf, epf, nsc, rd, recurring deposit]
+  real_estate: [property, real estate, reit, land, flat, house]
+  equity_fund: [mutual fund, mf, fund, etf, index, elss, sip]
+  equity: [stock, share, equity]
+  cash: [cash, savings, bank]
+
+# Rough market beta by class, used when there is no price history to measure it (equity funds track the market closely).
+default_beta:
+  equity: 1.0
+  equity_fund: 0.95
+  debt: 0.05
+  gold: -0.05
+  crypto: 1.5
+  real_estate: 0.4
+  cash: 0.0
+  other: 0.6
+
+# Market measurements
+benchmark: "^NSEI"                # Nifty 50, for beta; set to "" to skip
+risk_free_rate: 6.5               # % a year, for Sharpe and Sortino (roughly the 1-year T-bill yield; check it)
+history_range: "1y"               # how much daily history to fetch for VaR, volatility and correlation
+
+# Stress scenarios: an instant shock to each asset class, in percent. "market" applies to equity and equity funds
+# scaled by each holding's beta (so a 1.3-beta stock falls 1.3x the market). These are rounded, illustrative versions of
+# past peak-to-trough moves, not forecasts.
+scenarios:
+  gfc_2008:
+    name: "2008 global financial crisis"
+    shocks: {market: -55, debt: 4, gold: 15, crypto: -75, real_estate: -30, other: -30}
+  covid_2020:
+    name: "2020 Covid crash (Feb-Mar)"
+    shocks: {market: -38, debt: 2, gold: 3, crypto: -50, real_estate: -10, other: -20}
+  market_minus_20:
+    name: "Stock market falls 20%"
+    shocks: {market: -20, crypto: -30, other: -10}
+  rates_up_2pct:
+    name: "Interest rates rise 2 percentage points"
+    shocks: {market: -10, debt: -8, gold: -5, real_estate: -8, other: -5}
+  rupee_minus_15:
+    name: "Rupee falls 15% against the dollar"
+    shocks: {market: -5, gold: 12, crypto: 15, other: 0}
+  crypto_winter:
+    name: "Crypto winter"
+    shocks: {crypto: -75, market: -3}
+  equity_crash_40:
+    name: "Equity market crash of 40%"
+    shocks: {market: -40, crypto: -60, real_estate: -10, other: -20}
+  rates_up_300bps:                # rates_bps moves debt by -duration x the change (bond book durations, else debt_duration)
+    name: "Interest rates up 3 percentage points"
+    shocks: {rates_bps: 300, market: -15, gold: -5, real_estate: -12, other: -5}
+  inflation_10:
+    name: "Inflation shock to 10%"
+    shocks: {rates_bps: 200, market: -15, gold: 10, real_estate: 0, other: -5}
+  currency_minus_20:
+    name: "Rupee falls 20%"
+    shocks: {market: -8, gold: 16, crypto: 20, other: 0}
+  real_estate_minus_30:
+    name: "Real estate correction of 30%"
+    shocks: {real_estate: -30, market: -8, other: -5}
+  oil_plus_80:
+    name: "Oil price up 80%"
+    shocks: {market: -12, rates_bps: 75, gold: 6, crypto: -15, other: -5}
+
+# Assumed modified duration (years) of debt holdings that aren't in the bond book, for rates_bps shocks.
+debt_duration: 4.0
+
+# How quickly each class turns into cash, in days (settlement plus typical redemption time).
+liquidity_days:
+  cash: 0
+  debt: 3
+  equity: 1
+  equity_fund: 3
+  gold: 2
+  crypto: 1
+  real_estate: 120
+  other: 30
+
+# Used until you set your own.
+default_limits:
+  max_single_holding_pct: 25      # no one holding above this share of the portfolio
+  max_asset_class_pct: 70         # no one asset class above this share
+  max_crypto_pct: 10
+  max_var_95_pct: 5               # one-day 95% value at risk, as % of the portfolio
+  min_liquid_months: 6            # money you can raise within a week, in months of expenses
+
+# Long-run assumptions per class (% a year), used for Monte Carlo and goal odds when there is no price history.
+# They are planning assumptions, not forecasts.
+assumptions:
+  equity: {return: 12, vol: 18}
+  equity_fund: {return: 11, vol: 16}
+  debt: {return: 7, vol: 3}
+  gold: {return: 8, vol: 15}
+  crypto: {return: 15, vol: 70}
+  real_estate: {return: 7, vol: 10}
+  cash: {return: 4, vol: 0.5}
+  other: {return: 8, vol: 15}

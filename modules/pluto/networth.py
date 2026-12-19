@@ -1,7 +1,7 @@
 """
 modules/pluto/networth.py
 
-Multi-currency net worth (backlog #136).
+Multi-currency net worth.
 
 Pluto's ``investments`` table has no currency column and every other feature
 assumes one currency. Rather than change that schema, the currency of a holding
@@ -44,7 +44,14 @@ KNOWN = {"USD", "EUR", "GBP", "INR", "JPY", "AED", "SGD", "CAD", "AUD", "CHF", "
 
 
 def parse_currency(raw: Any) -> Optional[str]:
-    """ISO code for '$', 'dollars', 'usd', 'EUR' ...; None when not recognised."""
+    """ISO code for '$', 'dollars', 'usd', 'EUR' ...; None when not recognised.
+
+    Args:
+        raw (Any): The raw.
+
+    Returns:
+        Optional[str]: The parsed currency.
+    """
     if not isinstance(raw, str):
         return None
     text = raw.strip()
@@ -59,15 +66,38 @@ def parse_currency(raw: Any) -> Optional[str]:
 
 
 def base_code(symbol: str) -> str:
+    """Return the base code.
+
+    Args:
+        symbol (str): Ticker symbol.
+
+    Returns:
+        str: The base code.
+    """
     return _SYMBOLS.get(symbol, "INR")
 
 
 def _key(name: str) -> str:
+    """Return the key.
+
+    Args:
+        name (str): Name to use.
+
+    Returns:
+        str: The key.
+    """
     return re.sub(r"\s+", " ", str(name).strip().lower())
 
 
 def aggregate_lots(investments: list[dict]) -> dict:
-    """name(lower) -> {name, type, quantity, cost}, summing every lot of that holding."""
+    """name(lower) -> {name, type, quantity, cost}, summing every lot of that holding.
+
+    Args:
+        investments (list[dict]): The investments.
+
+    Returns:
+        dict: The result of aggregate lots.
+    """
     out: dict = {}
     for row in investments:
         name = str(row.get("name") or "").strip()
@@ -83,9 +113,19 @@ def aggregate_lots(investments: list[dict]) -> dict:
 
 
 class NetWorth:
+    """Net worth."""
     def __init__(self, db: Any, base_currency: str = "INR", symbol: str = "\u20b9",
                  price_fn: Optional[Callable[[str, str], Optional[float]]] = None,
                  fx_fn: Optional[Callable[[str, str], float]] = None):
+        """Initialise the ``NetWorth``.
+
+        Args:
+            db (Any): Database handle.
+            base_currency (str): The base currency. Defaults to ``'INR'``.
+            symbol (str): Ticker symbol. Defaults to ``'₹'``.
+            price_fn (Optional[Callable[[str, str], Optional[float]]]): Callback for price. Optional.
+            fx_fn (Optional[Callable[[str, str], float]]): Callback for fx. Optional.
+        """
         self.db = db
         self.base = base_currency
         self.symbol = symbol
@@ -95,6 +135,11 @@ class NetWorth:
     # -- stored currency map ---------------------------------------------------
 
     def _load(self) -> dict:
+        """Load the ``NetWorth``.
+
+        Returns:
+            dict: The requested value.
+        """
         try:
             data = json.loads(self.db.get_setting(SETTING_KEY) or "{}")
             return data if isinstance(data, dict) else {}
@@ -102,10 +147,23 @@ class NetWorth:
             return {}
 
     def _save(self, mapping: dict) -> None:
+        """Save the ``NetWorth``.
+
+        Args:
+            mapping (dict): The mapping.
+        """
         self.db.set_setting(SETTING_KEY, json.dumps(mapping, sort_keys=True))
 
     def _currency_of(self, name: str, mapping: dict) -> tuple[str, bool]:
-        """(ISO code, was_assumed)."""
+        """(ISO code, was_assumed).
+
+        Args:
+            name (str): Name to use.
+            mapping (dict): The mapping.
+
+        Returns:
+            tuple[str, bool]: The currency of.
+        """
         k = _key(name)
         if k in mapping:
             return mapping[k], False
@@ -114,6 +172,14 @@ class NetWorth:
         return self.base, True
 
     def set_currency(self, entities: dict) -> dict:
+        """Set currency.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         name = str(entities.get("name") or entities.get("ticker") or "").strip()
         if not name:
             return _reply("Which holding, and which currency? e.g. 'my AAPL holding is in USD'.", 0.5)
@@ -138,6 +204,14 @@ class NetWorth:
     # -- the aggregate ---------------------------------------------------------
 
     def net_worth(self, entities: Optional[dict] = None) -> dict:
+        """Return the net worth.
+
+        Args:
+            entities (Optional[dict]): Entities the NLU extracted for this request. Optional.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         held = aggregate_lots(self.db.get_investments())
         held = {k: h for k, h in held.items() if h["quantity"] > 0}
         if not held:
@@ -146,6 +220,14 @@ class NetWorth:
         rates: dict = {}
 
         def rate(src: str) -> Optional[float]:
+            """Rate.
+
+            Args:
+                src (str): Source path or text.
+
+            Returns:
+                Optional[float]: The result of rate.
+            """
             if src == self.base:
                 return 1.0
             if src not in rates:
@@ -207,4 +289,14 @@ class NetWorth:
 
 
 def _reply(text: str, confidence: float = 0.9, data: Optional[dict] = None) -> dict:
+    """Reply.
+
+    Args:
+        text (str): The text to work on.
+        confidence (float): The confidence. Defaults to ``0.9``.
+        data (Optional[dict]): Input data. Optional.
+
+    Returns:
+        dict: Response dict with the reply text under ``response``.
+    """
     return {"response": text, "data": data or {}, "confidence": confidence}

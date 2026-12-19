@@ -17,7 +17,7 @@ from psycopg2 import pool
 import redis
 from qdrant_client import QdrantClient
 
-from core import crypto_store as _cs  # backlog #198: descriptions encrypted at rest when enabled
+from core import crypto_store as _cs  # Descriptions encrypted at rest when enabled
 from .config import PlutoConfig
 from .logging_config import get_logger
 
@@ -32,6 +32,11 @@ class DatabaseManager:
     _qdrant_client: Optional[QdrantClient] = None
 
     def __init__(self, config: PlutoConfig):
+        """Initialise the ``DatabaseManager``.
+
+        Args:
+            config (PlutoConfig): Configuration mapping.
+        """
         self.config = config
         self._lock = threading.RLock()
         self._init_redis()
@@ -39,6 +44,14 @@ class DatabaseManager:
 
     @classmethod
     def get_instance(cls, config: PlutoConfig) -> "DatabaseManager":
+        """Return the instance.
+
+        Args:
+            config (PlutoConfig): Configuration mapping.
+
+        Returns:
+            'DatabaseManager': The instance.
+        """
         if cls._instance is None:
             cls._instance = cls(config)
         return cls._instance
@@ -53,7 +66,11 @@ class DatabaseManager:
                 retry_on_timeout=True,
                 health_check_interval=30,
             )
-            logger.info("Redis client initialized")
+            try:
+                self._redis_client.ping()
+                logger.info("Redis client initialized")
+            except Exception as exc:
+                logger.warning("Redis not reachable (%s); analysis cache disabled.", exc)
 
     def _init_qdrant(self) -> None:
         """Initialize Qdrant client."""
@@ -63,7 +80,12 @@ class DatabaseManager:
                 port=self.config.qdrant_port,
                 timeout=self.config.qdrant_timeout,
             )
-            logger.info("Qdrant client initialized")
+            try:
+                self._qdrant_client.get_collections()
+                logger.info("Qdrant client initialized")
+            except Exception as exc:
+                logger.warning("Qdrant client created but server unreachable (%s); "
+                               "similarity search will fail until it is running.", type(exc).__name__)
 
     def _init_pg_pool(self) -> None:
         """Initialize PostgreSQL connection pool."""
@@ -81,7 +103,11 @@ class DatabaseManager:
 
     @contextmanager
     def get_pg_connection(self) -> Generator:
-        """Context manager for PostgreSQL connections."""
+        """Context manager for PostgreSQL connections.
+
+        Yields:
+            Each item in turn.
+        """
         self._init_pg_pool()
         conn = self._pg_pool.getconn()
         try:
@@ -90,11 +116,19 @@ class DatabaseManager:
             self._pg_pool.putconn(conn)
 
     def get_redis_client(self) -> redis.Redis:
-        """Return the Redis client."""
+        """Return the Redis client.
+
+        Returns:
+            redis.Redis: The redis client.
+        """
         return self._redis_client
 
     def get_qdrant_client(self) -> QdrantClient:
-        """Return the Qdrant client."""
+        """Return the Qdrant client.
+
+        Returns:
+            QdrantClient: The qdrant client.
+        """
         return self._qdrant_client
 
     def close_all(self) -> None:
@@ -115,6 +149,11 @@ class PlutoDB:
     """
 
     def __init__(self, db_path: str):
+        """Initialise the ``PlutoDB``.
+
+        Args:
+            db_path (str): Path of the SQLite database file.
+        """
         self._lock = threading.RLock()
         self._db_path = db_path
         # Use a single connection with WAL and auto-commit mode
@@ -130,6 +169,7 @@ class PlutoDB:
         self._init_schema()
 
     def _init_schema(self) -> None:
+        """Initialise schema."""
         with self._conn:
             self._conn.executescript(
                 """
@@ -176,12 +216,79 @@ class PlutoDB:
                     key     TEXT PRIMARY KEY,
                     sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 );
+
+                -- Wealth tools (modules/pluto/wealth.py): debts and savings goals.
+                CREATE TABLE IF NOT EXISTS loans (
+                    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    balance     REAL NOT NULL,
+                    annual_rate REAL NOT NULL,
+                    emi         REAL NOT NULL,
+                    updated_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+
+                -- Everyday tools (modules/pluto/everyday.py): monthly bills and a ledger of money between people.
+                CREATE TABLE IF NOT EXISTS bills (
+                    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    amount     REAL NOT NULL,
+                    due_day    INTEGER NOT NULL CHECK (due_day BETWEEN 1 AND 31),
+                    category   TEXT NOT NULL DEFAULT 'Bills',
+                    paid_month TEXT
+                );
+
+                CREATE TABLE IF NOT EXISTS ious (
+                    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                    person     TEXT NOT NULL COLLATE NOCASE,
+                    amount     REAL NOT NULL,       -- positive: they owe you; negative: you owe them
+                    note       TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL DEFAULT (date('now'))
+                );
+
+                CREATE TABLE IF NOT EXISTS bonds (
+                    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name      TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    face      REAL NOT NULL,
+                    coupon    REAL NOT NULL,
+                    maturity  TEXT NOT NULL,
+                    freq      INTEGER NOT NULL DEFAULT 2,
+                    price     REAL NOT NULL,
+                    quantity  REAL NOT NULL,
+                    rating    TEXT NOT NULL DEFAULT '',
+                    kind      TEXT NOT NULL DEFAULT 'bond'
+                );
+
+                CREATE TABLE IF NOT EXISTS decisions (
+                    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                    decided_on  TEXT NOT NULL,
+                    decision    TEXT NOT NULL,
+                    reason      TEXT NOT NULL DEFAULT '',
+                    expected    TEXT NOT NULL DEFAULT '',
+                    review_on   TEXT NOT NULL DEFAULT '',
+                    outcome     TEXT NOT NULL DEFAULT '',
+                    verdict     TEXT NOT NULL DEFAULT ''
+                );
+
+                CREATE TABLE IF NOT EXISTS goals (
+                    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name         TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    target_today REAL NOT NULL,
+                    due_date     TEXT NOT NULL,
+                    inflation    REAL NOT NULL,
+                    return_pct   REAL NOT NULL,
+                    saved        REAL NOT NULL DEFAULT 0,
+                    created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
                 """
             )
 
     @contextmanager
     def transaction(self) -> Generator:
-        """Context manager for transactions (explicit BEGIN/COMMIT)."""
+        """Context manager for transactions (explicit BEGIN/COMMIT).
+
+        Yields:
+            Each item in turn.
+        """
         with self._lock:
             cursor = self._conn.cursor()
             try:
@@ -199,7 +306,18 @@ class PlutoDB:
     def log_expense(self, amount: float, description: str, category: str,
                     logged_at: Optional[str] = None) -> int:
         """``logged_at`` ("YYYY-MM-DD HH:MM:SS", UTC) is for imports and tests;
-        normally the database stamps the time itself."""
+        normally the database stamps the time itself.
+
+        Args:
+            amount (float): Amount of money.
+            description (str): The description.
+            category (str): Category name.
+            logged_at (Optional[str]): ``logged_at`` ("YYYY-MM-DD HH:MM:SS", UTC) is for imports and tests;
+                normally the database stamps the time itself. Optional.
+
+        Returns:
+            int: The result of log expense.
+        """
         with self.transaction() as cur:
             if logged_at is None:
                 cur.execute(
@@ -220,7 +338,15 @@ class PlutoDB:
             return cur.lastrowid
 
     def get_expenses_between(self, start: str, end: str) -> list[dict]:
-        """Expenses with ``start <= logged_at < end`` (ISO dates), oldest first."""
+        """Expenses with ``start <= logged_at < end`` (ISO dates), oldest first.
+
+        Args:
+            start (str): Start of the range.
+            end (str): End of the range.
+
+        Returns:
+            list[dict]: The expenses between.
+        """
         cur = self._conn.execute(
             "SELECT * FROM expenses WHERE logged_at >= ? AND logged_at < ? ORDER BY logged_at",
             (start, end),
@@ -228,6 +354,15 @@ class PlutoDB:
         return [dict(r) for r in cur.fetchall()]
 
     def get_totals_between(self, start: str, end: str) -> list[dict]:
+        """Return the totals between.
+
+        Args:
+            start (str): Start of the range.
+            end (str): End of the range.
+
+        Returns:
+            list[dict]: The totals between.
+        """
         cur = self._conn.execute(
             """
             SELECT category, SUM(amount) AS total, COUNT(*) AS count
@@ -241,6 +376,12 @@ class PlutoDB:
     # ---- Budgets, settings, alert markers ----
 
     def set_budget(self, category: str, monthly_limit: float) -> None:
+        """Set budget.
+
+        Args:
+            category (str): Category name.
+            monthly_limit (float): The monthly limit.
+        """
         with self.transaction() as cur:
             cur.execute(
                 """
@@ -252,15 +393,346 @@ class PlutoDB:
             )
 
     def get_budgets(self) -> dict[str, float]:
+        """Return the budgets.
+
+        Returns:
+            dict[str, float]: The budgets.
+        """
         cur = self._conn.execute("SELECT category, monthly_limit FROM budgets ORDER BY category")
         return {r["category"]: float(r["monthly_limit"]) for r in cur.fetchall()}
 
     def delete_budget(self, category: str) -> bool:
+        """Delete budget.
+
+        Args:
+            category (str): Category name.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         with self.transaction() as cur:
             cur.execute("DELETE FROM budgets WHERE category = ?", (category,))
             return cur.rowcount > 0
 
+    # ---- Bills and IOUs (everyday.py) ----
+
+    def upsert_bill(self, name: str, amount: float, due_day: int, category: str = "Bills") -> None:
+        """Upsert bill.
+
+        Args:
+            name (str): Name to use.
+            amount (float): Amount of money.
+            due_day (int): The due day.
+            category (str): Category name. Defaults to ``'Bills'``.
+        """
+        with self.transaction() as cur:
+            cur.execute(
+                """
+                INSERT INTO bills (name, amount, due_day, category) VALUES (?, ?, ?, ?)
+                ON CONFLICT(name) DO UPDATE SET amount = excluded.amount, due_day = excluded.due_day,
+                    category = excluded.category
+                """,
+                (name, amount, due_day, category),
+            )
+
+    def get_bills(self) -> list[dict]:
+        """Return the bills.
+
+        Returns:
+            list[dict]: The bills.
+        """
+        cur = self._conn.execute(
+            "SELECT name, amount, due_day, category, paid_month FROM bills ORDER BY due_day, name COLLATE NOCASE")
+        return [dict(r) for r in cur.fetchall()]
+
+    def delete_bill(self, name: str) -> bool:
+        """Delete bill.
+
+        Args:
+            name (str): Name to use.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
+        with self.transaction() as cur:
+            cur.execute("DELETE FROM bills WHERE name = ?", (name,))
+            return cur.rowcount > 0
+
+    def set_bill_paid(self, name: str, month: str) -> bool:
+        """Set bill paid.
+
+        Args:
+            name (str): Name to use.
+            month (str): The month.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
+        with self.transaction() as cur:
+            cur.execute("UPDATE bills SET paid_month = ? WHERE name = ?", (month, name))
+            return cur.rowcount > 0
+
+    def add_iou(self, person: str, amount: float, note: str = "", created_on: Optional[str] = None) -> None:
+        """Add iou.
+
+        Args:
+            person (str): The person.
+            amount (float): Amount of money.
+            note (str): Note text. Defaults to ``''``.
+            created_on (Optional[str]): The created on. Optional.
+        """
+        with self.transaction() as cur:
+            # Keep one spelling per person: the first one used, whatever case later entries are typed in.
+            cur.execute("SELECT person FROM ious WHERE person = ? COLLATE NOCASE ORDER BY id LIMIT 1", (person,))
+            row = cur.fetchone()
+            cur.execute("INSERT INTO ious (person, amount, note, created_at) VALUES (?, ?, ?, COALESCE(?, date('now')))",
+                        (row["person"] if row else person, amount, note, created_on))
+
+    def get_iou_totals(self) -> list[dict]:
+        """Net per person, largest first. Positive: they owe you. People who net to zero are left out.
+
+        Returns:
+            list[dict]: The iou totals.
+        """
+        cur = self._conn.execute(
+            "SELECT person, ROUND(SUM(amount), 2) AS net, COUNT(*) AS entries FROM ious GROUP BY person COLLATE NOCASE "
+            "HAVING ABS(SUM(amount)) > 0.004 ORDER BY ABS(SUM(amount)) DESC, person COLLATE NOCASE")
+        return [dict(r) for r in cur.fetchall()]
+
+    def count_iou_people(self) -> int:
+        """Count iou people.
+
+        Returns:
+            int: The computed iou people.
+        """
+        return int(self._conn.execute("SELECT COUNT(DISTINCT person COLLATE NOCASE) FROM ious").fetchone()[0])
+
+    # ---- Loans and goals (wealth.py) ----
+
+    def upsert_loan(self, name: str, balance: float, annual_rate: float, emi: float) -> None:
+        """Upsert loan.
+
+        Args:
+            name (str): Name to use.
+            balance (float): The balance.
+            annual_rate (float): The annual rate.
+            emi (float): The emi.
+        """
+        with self.transaction() as cur:
+            cur.execute(
+                """
+                INSERT INTO loans (name, balance, annual_rate, emi) VALUES (?, ?, ?, ?)
+                ON CONFLICT(name) DO UPDATE SET balance = excluded.balance,
+                    annual_rate = excluded.annual_rate, emi = excluded.emi,
+                    updated_at = CURRENT_TIMESTAMP
+                """,
+                (name, balance, annual_rate, emi),
+            )
+
+    def get_loans(self) -> list[dict]:
+        """Return the loans.
+
+        Returns:
+            list[dict]: The loans.
+        """
+        cur = self._conn.execute(
+            "SELECT name, balance, annual_rate, emi FROM loans ORDER BY name COLLATE NOCASE")
+        return [dict(r) for r in cur.fetchall()]
+
+    def delete_loan(self, name: str) -> bool:
+        """Delete loan.
+
+        Args:
+            name (str): Name to use.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
+        with self.transaction() as cur:
+            cur.execute("DELETE FROM loans WHERE name = ?", (name,))
+            return cur.rowcount > 0
+
+    def total_loan_emi(self) -> float:
+        """Return the total loan emi.
+
+        Returns:
+            float: The total loan emi.
+        """
+        row = self._conn.execute("SELECT COALESCE(SUM(emi), 0) AS t FROM loans").fetchone()
+        return float(row["t"])
+
+    def upsert_goal(self, name: str, target_today: float, due_date: str, inflation: float,
+                    return_pct: float, saved: float, created_on: Optional[str] = None) -> None:
+        """Add or restate a goal. *created_on* (ISO date) is the day the target is priced in; default today.
+
+        Args:
+            name (str): Name to use.
+            target_today (float): The target today.
+            due_date (str): The due date.
+            inflation (float): The inflation.
+            return_pct (float): The return pct.
+            saved (float): The saved.
+            created_on (Optional[str]): *created_on* (ISO date) is the day the target is priced in; default
+                today.
+        """
+        with self.transaction() as cur:
+            cur.execute(
+                """
+                INSERT INTO goals (name, target_today, due_date, inflation, return_pct, saved, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, date('now')))
+                ON CONFLICT(name) DO UPDATE SET target_today = excluded.target_today,
+                    due_date = excluded.due_date, inflation = excluded.inflation,
+                    return_pct = excluded.return_pct, saved = excluded.saved,
+                    created_at = excluded.created_at
+                """,
+                (name, target_today, due_date, inflation, return_pct, saved, created_on),
+            )
+
+    def get_goals(self) -> list[dict]:
+        """Return the goals.
+
+        Returns:
+            list[dict]: The goals.
+        """
+        cur = self._conn.execute(
+            "SELECT name, target_today, due_date, inflation, return_pct, saved, created_at FROM goals "
+            "ORDER BY due_date, name COLLATE NOCASE")
+        return [dict(r) for r in cur.fetchall()]
+
+    def add_to_goal(self, name: str, amount: float) -> Optional[float]:
+        """Add *amount* to a goal's saved total; the new total, or None if there is no such goal.
+
+        Args:
+            name (str): Name to use.
+            amount (float): Add *amount* to a goal's saved total; the new total, or None if there is no such
+                goal.
+
+        Returns:
+            Optional[float]: The result of add to goal.
+        """
+        with self.transaction() as cur:
+            cur.execute("UPDATE goals SET saved = MAX(0, saved + ?) WHERE name = ?", (amount, name))
+            if cur.rowcount == 0:
+                return None
+            cur.execute("SELECT saved FROM goals WHERE name = ?", (name,))
+            return float(cur.fetchone()["saved"])
+
+    def delete_goal(self, name: str) -> bool:
+        """Delete goal.
+
+        Args:
+            name (str): Name to use.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
+        with self.transaction() as cur:
+            cur.execute("DELETE FROM goals WHERE name = ?", (name,))
+            return cur.rowcount > 0
+
+    # ---- bonds (modules/pluto/fixed_income.py) ----
+
+    def upsert_bond(self, name: str, face: float, coupon: float, maturity: str, freq: int, price: float,
+                    quantity: float, rating: str = "", kind: str = "bond") -> None:
+        """Upsert bond.
+
+        Args:
+            name (str): Name to use.
+            face (float): The face.
+            coupon (float): The coupon.
+            maturity (str): The maturity.
+            freq (int): The freq.
+            price (float): Price.
+            quantity (float): Quantity.
+            rating (str): The rating. Defaults to ``''``.
+            kind (str): Kind of item. Defaults to ``'bond'``.
+        """
+        with self.transaction() as cur:
+            cur.execute(
+                """
+                INSERT INTO bonds (name, face, coupon, maturity, freq, price, quantity, rating, kind)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(name) DO UPDATE SET face = excluded.face, coupon = excluded.coupon,
+                    maturity = excluded.maturity, freq = excluded.freq, price = excluded.price,
+                    quantity = excluded.quantity, rating = excluded.rating, kind = excluded.kind
+                """,
+                (name, face, coupon, maturity, freq, price, quantity, rating, kind),
+            )
+
+    def get_bonds(self) -> list[dict]:
+        """Return the bonds.
+
+        Returns:
+            list[dict]: The bonds.
+        """
+        cur = self._conn.execute("SELECT name, face, coupon, maturity, freq, price, quantity, rating, kind FROM bonds "
+                                 "ORDER BY maturity, name COLLATE NOCASE")
+        return [dict(r) for r in cur.fetchall()]
+
+    def delete_bond(self, name: str) -> bool:
+        """Delete bond.
+
+        Args:
+            name (str): Name to use.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
+        with self.transaction() as cur:
+            cur.execute("DELETE FROM bonds WHERE name = ?", (name,))
+            return cur.rowcount > 0
+
+    # ---- decision journal (modules/pluto/lifeplan.py) ----
+
+    def add_decision(self, decided_on: str, decision: str, reason: str, expected: str, review_on: str) -> int:
+        """Add decision.
+
+        Args:
+            decided_on (str): The decided on.
+            decision (str): The decision.
+            reason (str): The reason.
+            expected (str): The expected.
+            review_on (str): The review on.
+
+        Returns:
+            int: The result of add decision.
+        """
+        with self.transaction() as cur:
+            cur.execute("INSERT INTO decisions (decided_on, decision, reason, expected, review_on) VALUES (?, ?, ?, ?, ?)",
+                        (decided_on, decision, reason, expected, review_on))
+            return cur.lastrowid
+
+    def get_decisions(self) -> list[dict]:
+        """Return the decisions.
+
+        Returns:
+            list[dict]: The decisions.
+        """
+        cur = self._conn.execute("SELECT * FROM decisions ORDER BY decided_on DESC, id DESC")
+        return [dict(r) for r in cur.fetchall()]
+
+    def review_decision(self, decision_id: int, outcome: str, verdict: str) -> bool:
+        """Review decision.
+
+        Args:
+            decision_id (int): Identifier of the decision.
+            outcome (str): The outcome.
+            verdict (str): The verdict.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
+        with self.transaction() as cur:
+            cur.execute("UPDATE decisions SET outcome = ?, verdict = ? WHERE id = ?", (outcome, verdict, decision_id))
+            return cur.rowcount > 0
+
     def set_setting(self, key: str, value: str) -> None:
+        """Set setting.
+
+        Args:
+            key (str): Lookup key.
+            value (str): The value to work on.
+        """
         with self.transaction() as cur:
             cur.execute(
                 "INSERT INTO settings (key, value) VALUES (?, ?) "
@@ -269,23 +741,59 @@ class PlutoDB:
             )
 
     def get_setting(self, key: str) -> Optional[str]:
+        """Return the setting.
+
+        Args:
+            key (str): Lookup key.
+
+        Returns:
+            Optional[str]: The setting.
+        """
         row = self._conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
         return row["value"] if row else None
 
     def delete_setting(self, key: str) -> bool:
-        """Remove a setting; True if it existed."""
+        """Remove a setting; True if it existed.
+
+        Args:
+            key (str): Lookup key.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         with self.transaction() as cur:
             cur.execute("DELETE FROM settings WHERE key = ?", (key,))
             return cur.rowcount > 0
 
     def alert_already_sent(self, key: str) -> bool:
+        """Return the alert already sent.
+
+        Args:
+            key (str): Lookup key.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return self._conn.execute("SELECT 1 FROM alerts_sent WHERE key = ?", (key,)).fetchone() is not None
 
     def mark_alert_sent(self, key: str) -> None:
+        """Mark alert sent.
+
+        Args:
+            key (str): Lookup key.
+        """
         with self.transaction() as cur:
             cur.execute("INSERT OR IGNORE INTO alerts_sent (key) VALUES (?)", (key,))
 
     def get_expenses(self, limit: int = 100) -> list[dict]:
+        """Return the expenses.
+
+        Args:
+            limit (int): Maximum number of items to return. Defaults to ``100``.
+
+        Returns:
+            list[dict]: The expenses.
+        """
         cur = self._conn.execute(
             """
             SELECT * FROM expenses
@@ -297,6 +805,11 @@ class PlutoDB:
         return [dict(r) for r in cur.fetchall()]
 
     def get_totals_by_category(self) -> list[dict]:
+        """Return the totals by category.
+
+        Returns:
+            list[dict]: The totals by category.
+        """
         cur = self._conn.execute(
             """
             SELECT
@@ -311,6 +824,11 @@ class PlutoDB:
         return [dict(r) for r in cur.fetchall()]
 
     def get_grand_total(self) -> float:
+        """Return the grand total.
+
+        Returns:
+            float: The grand total.
+        """
         cur = self._conn.execute(
             "SELECT COALESCE(SUM(amount), 0) FROM expenses"
         )
@@ -325,6 +843,17 @@ class PlutoDB:
         quantity: float,
         buy_price: float,
     ) -> int:
+        """Log investment.
+
+        Args:
+            name (str): Name to use.
+            type_ (str): The type.
+            quantity (float): Quantity.
+            buy_price (float): The buy price.
+
+        Returns:
+            int: The result of log investment.
+        """
         with self.transaction() as cur:
             cur.execute(
                 """
@@ -336,6 +865,11 @@ class PlutoDB:
             return cur.lastrowid
 
     def get_investments(self) -> list[dict]:
+        """Return the investments.
+
+        Returns:
+            list[dict]: The investments.
+        """
         cur = self._conn.execute(
             """
             SELECT * FROM investments
@@ -345,20 +879,33 @@ class PlutoDB:
         return [dict(r) for r in cur.fetchall()]
 
     def close(self) -> None:
+        """Close the ``PlutoDB``."""
         self._conn.close()
 
 
 # Backward compatibility functions (use DatabaseManager instead)
 def get_pg_connection():
-    """Deprecated: use DatabaseManager.get_pg_connection."""
+    """Deprecated: use DatabaseManager.get_pg_connection.
+
+    Raises:
+        NotImplementedError: Always; subclasses provide the implementation.
+    """
     raise NotImplementedError("Use DatabaseManager.get_pg_connection context manager.")
 
 
 def get_redis_client():
-    """Deprecated: use DatabaseManager.get_redis_client."""
+    """Deprecated: use DatabaseManager.get_redis_client.
+
+    Raises:
+        NotImplementedError: Always; subclasses provide the implementation.
+    """
     raise NotImplementedError("Use DatabaseManager.get_redis_client.")
 
 
 def get_vector_db():
-    """Deprecated: use DatabaseManager.get_qdrant_client."""
+    """Deprecated: use DatabaseManager.get_qdrant_client.
+
+    Raises:
+        NotImplementedError: Always; subclasses provide the implementation.
+    """
     raise NotImplementedError("Use DatabaseManager.get_qdrant_client.")

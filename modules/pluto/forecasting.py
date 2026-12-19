@@ -18,7 +18,7 @@ The model is deliberately tiny (LightGBM with a handful of trees, no
 external labels) — this is meant to answer "at this rate, what will I
 spend next week", not to be a rigorous forecasting product.
 
-Uncertainty ranges (backlog #139)
+Uncertainty ranges
 ---------------------------------
 Every forecast also carries an 80% range, not just a point estimate. How it
 is built, so nobody mistakes it for more than it is:
@@ -63,24 +63,51 @@ HORIZON_WIDENING = 0.10        # +10% of the one-day width per day ahead
 
 
 def _ok(response: str, data: Optional[dict] = None, confidence: float = 0.85) -> dict:
+    """Return the ok.
+
+    Args:
+        response (str): Response to inspect.
+        data (Optional[dict]): Input data. Optional.
+        confidence (float): The confidence. Defaults to ``0.85``.
+
+    Returns:
+        dict: Response dict with the reply text under ``response``.
+    """
     return {"response": response, "data": data or {}, "confidence": confidence}
 
 
 def _err(response: str) -> dict:
+    """Return the err.
+
+    Args:
+        response (str): Response to inspect.
+
+    Returns:
+        dict: Response dict with the reply text under ``response``.
+    """
     return {"response": response, "data": {}, "confidence": 0.0}
 
 
 class SpendForecaster:
+    """Spend forecaster."""
     def __init__(self, db: PlutoDB, currency: str = "\u20b9"):
+        """Initialise the ``SpendForecaster``.
+
+        Args:
+            db (PlutoDB): Database handle.
+            currency (str): Currency code. Defaults to ``'₹'``.
+        """
         self.db = db
         self.currency = currency
 
     def _daily_totals(self) -> dict[date, float]:
-        """
-        Bucket every logged expense into its calendar day and sum. Days
+        """Bucket every logged expense into its calendar day and sum. Days
         with zero spending are NOT present here yet — _dense_series()
         below fills those gaps with 0.0 so the model sees genuine "no
         spend that day" signal rather than a hole in the index.
+
+        Returns:
+            dict[date, float]: The daily totals.
         """
         totals: dict[date, float] = defaultdict(float)
         for row in self.db.get_expenses(limit=100_000):
@@ -97,6 +124,14 @@ class SpendForecaster:
 
     @staticmethod
     def _dense_series(totals: dict[date, float]) -> tuple[list[date], list[float]]:
+        """Return the dense series.
+
+        Args:
+            totals (dict[date, float]): The totals.
+
+        Returns:
+            tuple[list[date], list[float]]: The dense series.
+        """
         if not totals:
             return [], []
         start, end = min(totals), max(totals)
@@ -111,11 +146,17 @@ class SpendForecaster:
 
     @staticmethod
     def _build_features(days: list[date], values: list[float]) -> tuple[list[list[float]], list[float]]:
-        """
-        For each day i >= LOOKBACK_WINDOW, build a feature row from the
+        """For each day i >= LOOKBACK_WINDOW, build a feature row from the
         preceding LOOKBACK_WINDOW days plus day-of-week, with `values[i]`
         as the label. Pure lag/rolling features — no leakage from the
         future.
+
+        Args:
+            days (list[date]): Number of days.
+            values (list[float]): The values.
+
+        Returns:
+            tuple[list[list[float]], list[float]]: The features.
         """
         X: list[list[float]] = []
         y: list[float] = []
@@ -136,6 +177,13 @@ class SpendForecaster:
     def _walk_forward_residuals(self, X: list[list[float]], y: list[float]) -> list[float]:
         """Actual minus predicted for the most recent days, each predicted by a
         model that never saw that day. Returns [] when there is too little data.
+
+        Args:
+            X (list[list[float]]): The x.
+            y (list[float]): The y.
+
+        Returns:
+            list[float]: The result of walk forward residuals.
         """
         n = len(X)
         first = max(MIN_TRAIN_ROWS, n - MAX_BACKTEST_POINTS)
@@ -152,7 +200,15 @@ class SpendForecaster:
 
     @staticmethod
     def _interval_sigma(residuals: list[float], values: list[float]) -> tuple[float, str]:
-        """(typical one-day error, where it came from)."""
+        """(typical one-day error, where it came from).
+
+        Args:
+            residuals (list[float]): The residuals.
+            values (list[float]): The values.
+
+        Returns:
+            tuple[float, str]: The interval sigma.
+        """
         if len(residuals) >= MIN_RESIDUALS:
             return math.sqrt(sum(r * r for r in residuals) / len(residuals)), "walk-forward backtest"
         recent = values[-28:]
@@ -162,7 +218,15 @@ class SpendForecaster:
 
     @staticmethod
     def _build_interval(predictions: list[float], sigma: float) -> dict:
-        """80% range per day and for the total, from the one-day error ``sigma``."""
+        """80% range per day and for the total, from the one-day error ``sigma``.
+
+        Args:
+            predictions (list[float]): The predictions.
+            sigma (float): 80% range per day and for the total, from the one-day error ``sigma``.
+
+        Returns:
+            dict: The interval.
+        """
         lower: list[float] = []
         upper: list[float] = []
         var_total = 0.0
@@ -181,6 +245,14 @@ class SpendForecaster:
         }
 
     def forecast(self, horizon_days: int = FORECAST_HORIZON_DAYS) -> dict:
+        """Forecast the ``SpendForecaster``.
+
+        Args:
+            horizon_days (int): The horizon days. Defaults to ``FORECAST_HORIZON_DAYS``.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         totals = self._daily_totals()
         if len(totals) < MIN_DISTINCT_DAYS:
             return _err(
@@ -234,7 +306,7 @@ class SpendForecaster:
         total_forecast = sum(predictions)
         recent_avg_daily = sum(values[-LOOKBACK_WINDOW:]) / min(LOOKBACK_WINDOW, len(values))
 
-        # Uncertainty (#139). Never let this fail the forecast itself.
+        # Uncertainty. Never let this fail the forecast itself.
         interval: Optional[dict] = None
         residuals: list[float] = []
         sigma = 0.0
@@ -289,6 +361,15 @@ class SpendForecaster:
 
     @staticmethod
     def _fit_model(X: list[list[float]], y: list[float]):
+        """Fit model.
+
+        Args:
+            X (list[list[float]]): The x.
+            y (list[float]): The y.
+
+        Returns:
+            The result of fit model.
+        """
         import lightgbm as lgb
 
         # A handful of tiny, shallow trees — this is meant to smooth a
@@ -307,4 +388,12 @@ class SpendForecaster:
         return model
 
     def _fmt(self, amount: float) -> str:
+        """Format the value as text.
+
+        Args:
+            amount (float): Amount of money.
+
+        Returns:
+            str: The formatted text.
+        """
         return f"{self.currency}{amount:,.2f}"

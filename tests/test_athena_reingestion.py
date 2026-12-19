@@ -1,7 +1,7 @@
 # tests/test_athena_reingestion.py
 """
-Tests for change-aware re-ingestion (backlog #61) and the "what's new
-since I last checked" digest (backlog #57).
+Tests for change-aware re-ingestion and the "what's new
+since I last checked" digest.
 
 Reuses tests/test_athena.py's `make_engine`/`_ensure_stubs()` fixtures via
 import, the same pattern as tests/test_mnemosyne_extended.py uses for
@@ -19,17 +19,26 @@ sys.path.insert(0, os.path.dirname(__file__))
 from test_athena import make_engine  # noqa: E402
 
 
+from conftest import requires_real_chromadb  # noqa: E402
+
 def write_file(path, content):
+    """Write file.
+
+    Args:
+        path: Filesystem path to work on.
+        content: Content to work on.
+    """
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         f.write(content)
 
 
 # ---------------------------------------------------------------------------
-# Re-ingestion is change-aware, not just presence-aware (#61)
+# Re-ingestion is change-aware, not just presence-aware
 # ---------------------------------------------------------------------------
 
 def test_unchanged_file_is_skipped_on_second_ingest():
+    """Check that unchanged file is skipped on second ingest."""
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)
@@ -50,6 +59,7 @@ def test_unchanged_file_is_skipped_on_second_ingest():
 
 
 def test_modified_file_is_reingested_not_skipped():
+    """Check that modified file is reingested not skipped."""
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)
@@ -70,10 +80,11 @@ def test_modified_file_is_reingested_not_skipped():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+@requires_real_chromadb
 def test_modified_file_search_reflects_new_content_not_stale_content():
-    # The real point of change detection: searching for the OLD content
-    # should no longer find it once the file has genuinely changed, and
-    # the NEW content should be findable.
+    """The real point of change detection: searching for the OLD content should no longer find it once
+    the file has genuinely changed, and the NEW content should be findable.
+    """
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)
@@ -94,6 +105,7 @@ def test_modified_file_search_reflects_new_content_not_stale_content():
 
 
 def test_stale_chunks_are_removed_not_left_alongside_new_ones():
+    """Check that stale chunks are removed not left alongside new ones."""
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)
@@ -115,6 +127,7 @@ def test_stale_chunks_are_removed_not_left_alongside_new_ones():
 
 
 def test_new_and_existing_files_are_both_handled_in_one_pass():
+    """Check that new and existing files are both handled in one pass."""
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)
@@ -133,10 +146,11 @@ def test_new_and_existing_files_are_both_handled_in_one_pass():
 
 
 # ---------------------------------------------------------------------------
-# "What's new since I last checked" digest (#57) — a dry preview
+# "What's new since I last checked" digest — a dry preview
 # ---------------------------------------------------------------------------
 
 def test_check_updates_reports_new_files_without_ingesting():
+    """Check that check updates reports new files without ingesting."""
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)
@@ -153,6 +167,7 @@ def test_check_updates_reports_new_files_without_ingesting():
 
 
 def test_check_updates_reports_updated_files():
+    """Check that check updates reports updated files."""
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)
@@ -171,6 +186,7 @@ def test_check_updates_reports_updated_files():
 
 
 def test_check_updates_with_no_changes_reports_clean():
+    """Check that check updates with no changes reports clean."""
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)
@@ -187,6 +203,7 @@ def test_check_updates_with_no_changes_reports_clean():
 
 
 def test_check_updates_intent_is_dispatchable_prefixed_and_stripped():
+    """Check that check updates intent is dispatchable prefixed and stripped."""
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)
@@ -199,6 +216,7 @@ def test_check_updates_intent_is_dispatchable_prefixed_and_stripped():
 
 
 def test_check_updates_survives_an_empty_directory():
+    """Check that check updates survives an empty directory."""
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)

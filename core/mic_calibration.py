@@ -1,7 +1,7 @@
 # core/mic_calibration.py
 
 """
-Per-device microphone calibration (backlog #174).
+Per-device microphone calibration.
 
 ``barge_in.min_rms`` and the VAD aggressiveness settings used to be tuned by
 hand ("raise this if Hestia interrupts herself, lower it if she misses you").
@@ -32,6 +32,7 @@ recorder so the whole flow can be tested without a microphone.
 """
 
 from __future__ import annotations
+import logging
 
 import json
 import os
@@ -59,6 +60,7 @@ SPEECH_CEILING_FRACTION = 0.8
 
 @dataclass
 class CalibrationResult:
+    """Calibration result record."""
     device: str = ""
     created: float = 0.0
     noise_rms_mean: float = 0.0
@@ -71,6 +73,11 @@ class CalibrationResult:
     notes: list = field(default_factory=list)
 
     def suggested(self) -> dict:
+        """Return the suggested.
+
+        Returns:
+            dict: The suggested.
+        """
         return {
             "min_rms": self.min_rms,
             "vad_aggressiveness": self.vad_aggressiveness,
@@ -83,7 +90,15 @@ class CalibrationResult:
 # ---------------------------------------------------------------------------
 
 def frame_rms_values(audio: np.ndarray, frame: int = FRAME) -> list[float]:
-    """Per-frame RMS of an int16-scale mono array."""
+    """Per-frame RMS of an int16-scale mono array.
+
+    Args:
+        audio (np.ndarray): Audio samples.
+        frame (int): One frame of image or audio data. Defaults to ``FRAME``.
+
+    Returns:
+        list[float]: The frame rms values.
+    """
     audio = np.asarray(audio).reshape(-1)
     out: list[float] = []
     for i in range(0, len(audio) - frame + 1, frame):
@@ -93,13 +108,30 @@ def frame_rms_values(audio: np.ndarray, frame: int = FRAME) -> list[float]:
 
 
 def _pct(values: Sequence[float], q: float) -> float:
+    """Return the pct.
+
+    Args:
+        values (Sequence[float]): The values.
+        q (float): The search query.
+
+    Returns:
+        float: The pct.
+    """
     return float(np.percentile(np.asarray(values, dtype=np.float64), q))
 
 
 def _speech_active_p25(speech: Sequence[float], noise_p95: float) -> Optional[float]:
     """25th percentile of the frames that are actually speech. The speech
     recording includes pauses and tails, so frames near the noise floor are
-    excluded before taking the percentile."""
+    excluded before taking the percentile.
+
+    Args:
+        speech (Sequence[float]): The speech.
+        noise_p95 (float): The noise p95.
+
+    Returns:
+        Optional[float]: The speech active p25.
+    """
     active = [v for v in speech if v > max(noise_p95 * 1.5, 1.0)]
     if len(active) < 3:
         return None
@@ -117,6 +149,18 @@ def recommend_settings(
     *noise_rms* is required; *speech_rms* and *echo_rms* sharpen the answer
     when available. Never raises on odd input — an empty noise list falls
     back to defaults with a note.
+
+    Args:
+        noise_rms (Sequence[float]): *noise_rms* is required; *speech_rms* and *echo_rms* sharpen the answer
+            when available.
+        speech_rms (Optional[Sequence[float]]): *noise_rms* is required; *speech_rms* and *echo_rms* sharpen
+            the answer when available. Optional.
+        echo_rms (Optional[Sequence[float]]): *noise_rms* is required; *speech_rms* and *echo_rms* sharpen the
+            answer when available. Optional.
+        device (str): The device. Defaults to ``''``.
+
+    Returns:
+        CalibrationResult: The result of recommend settings.
     """
     notes: list[str] = []
     result = CalibrationResult(device=device, created=time.time())
@@ -178,18 +222,31 @@ def recommend_settings(
 # ---------------------------------------------------------------------------
 
 def current_input_device_name() -> str:
-    """Name of the default input device, or "" if it can't be determined."""
+    """Name of the default input device, or "" if it can't be determined.
+
+    Returns:
+        str: The current input device name.
+    """
     try:
         import sounddevice as sd
         info = sd.query_devices(kind="input")
         if isinstance(info, dict):
             return str(info.get("name", ""))
     except Exception:
-        pass
+        logging.getLogger(__name__).debug("ignored error in current_input_device_name", exc_info=True)
     return ""
 
 
 def save_calibration(result: CalibrationResult, path: str = DEFAULT_PATH) -> str:
+    """Save calibration.
+
+    Args:
+        result (CalibrationResult): Result to inspect.
+        path (str): Filesystem path to work on. Defaults to ``DEFAULT_PATH``.
+
+    Returns:
+        str: The result of save calibration.
+    """
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(asdict(result), fh, indent=2)
@@ -204,6 +261,13 @@ def load_calibration(
     If *device* is given and the saved calibration was made on a different
     (non-empty) device name, it is ignored — thresholds measured on a laptop
     mic say nothing about a USB headset. Never raises.
+
+    Args:
+        path (str): Filesystem path to work on. Defaults to ``DEFAULT_PATH``.
+        device (Optional[str]): The device. Optional.
+
+    Returns:
+        Optional[dict]: The calibration.
     """
     try:
         with open(path, "r", encoding="utf-8") as fh:
@@ -226,6 +290,14 @@ def load_calibration(
 
 
 def format_report(result: CalibrationResult) -> str:
+    """Format report as text.
+
+    Args:
+        result (CalibrationResult): Result to inspect.
+
+    Returns:
+        str: The formatted report.
+    """
     lines = [
         "Mic calibration" + (f" — {result.device}" if result.device else ""),
         f"  noise floor      mean {result.noise_rms_mean}, p95 {result.noise_rms_p95}",
@@ -256,7 +328,15 @@ Recorder = Callable[[float], list]
 
 
 def record_rms(seconds: float, samplerate: int = SAMPLERATE) -> list[float]:
-    """Record *seconds* from the default mic and return per-frame RMS."""
+    """Record *seconds* from the default mic and return per-frame RMS.
+
+    Args:
+        seconds (float): Record *seconds* from the default mic and return per-frame RMS.
+        samplerate (int): The samplerate. Defaults to ``SAMPLERATE``.
+
+    Returns:
+        list[float]: The result of record rms.
+    """
     import sounddevice as sd
 
     n_frames = max(1, int(seconds * samplerate / FRAME))
@@ -283,7 +363,25 @@ def run_calibration(
 ) -> CalibrationResult:
     """Interactive three-step calibration. Returns the recommendation (not
     saved — the caller decides). *recorder*, *say* and *wait* are injectable
-    so tests can drive it without hardware or a terminal."""
+    so tests can drive it without hardware or a terminal.
+
+    Args:
+        tts: The tts. Optional.
+        recorder (Recorder): *recorder*, *say* and *wait* are injectable so tests can drive it without
+            hardware or a terminal. Defaults to ``record_rms``.
+        say (Callable[[str], None]): *recorder*, *say* and *wait* are injectable so tests can drive it without
+            hardware or a terminal. Defaults to ``print``.
+        wait (Callable[[str], object]): *recorder*, *say* and *wait* are injectable so tests can drive it
+            without hardware or a terminal. Defaults to ``input``.
+        quiet_seconds (float): The quiet seconds. Defaults to ``3.0``.
+        speech_seconds (float): The speech seconds. Defaults to ``4.0``.
+        echo_seconds (float): The echo seconds. Defaults to ``4.0``.
+        echo_phrase (str): The echo phrase.
+        device (Optional[str]): The device. Optional.
+
+    Returns:
+        CalibrationResult: The result of run calibration.
+    """
     if device is None:
         device = current_input_device_name()
 
@@ -306,7 +404,7 @@ def run_calibration(
             try:
                 tts.stop()
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("ignored error in run_calibration", exc_info=True)
     else:
         say("Step 3/3 — skipped (no TTS engine available for the echo test).")
 
@@ -314,7 +412,14 @@ def run_calibration(
 
 
 def main(argv: Optional[list] = None) -> int:
-    """Standalone entry point: ``python -m core.mic_calibration``."""
+    """Standalone entry point: ``python -m core.mic_calibration``.
+
+    Args:
+        argv (Optional[list]): Command-line arguments (defaults to ``sys.argv``).
+
+    Returns:
+        int: The main.
+    """
     argv = list(sys.argv[1:] if argv is None else argv)
     path = DEFAULT_PATH
     if "--path" in argv:

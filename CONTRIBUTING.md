@@ -40,6 +40,11 @@ simply didn't exist from the user's side.
 
 ### The full checklist for a new intent
 
+> **Shortcut for steps 1, 4 and 5 below:** `python scripts/new_intent.py --module <module> --intent <name> --example "<utterance>" --alias "<phrase>"`
+> edits the registry (and bumps `REGISTRY_VERSION`), the prompt (list and example), the aliases and `tests/snapshots/intent_snapshot.json`, regenerates
+> `nlu_examples.yaml`, and prints the handler stub for steps 2 and 3. `--dry-run` shows what it would do. See `docs/OPERATIONS.md`.
+
+
 1. **Register it.** One entry in `INTENT_MODULE_MAP`.
 2. **Declare it in the owning module.** Add the *unprefixed* name to that
    module's `_INTENTS` set — `"log_stretching"`, not
@@ -87,9 +92,9 @@ conscious decision, not a refactor.
 - **SQLite + ChromaDB.** Structured data in SQLite, vectors in Chroma. No
   third store.
 - **No module calls another module.** Cross-module work goes through
-  Hecate's routing decision (`secondary` + `synthesize`) or the event bus
-  in `core/event_bus.py`. A module importing another module's engine is a
-  bug.
+  Hecate's routing decision (`secondary` + `synthesize`), events, the Query
+  Port or a plan (see "Module boundaries" below). A module importing another
+  module's engine is a bug.
 - **Hecate is the only component that routes.** `HecateEngine.decide()`
   is called once per query, by the orchestrator. Nothing else decides
   where a query goes.
@@ -101,13 +106,68 @@ conscious decision, not a refactor.
   subsystems; `Hestia.__init__` decides dependency order and connects
   them. New subsystems get a `build_*` factory, so they stay
   independently testable.
+## Module boundaries: one owner for everything
+
+Every module is the only authority inside its domain and has none outside it.
+`tests/test_boundaries.py` enforces this; it is not a guideline.
+
+- **Manifests.** Each module has a `manifest.yaml` next to its engine (core's is
+  in `modules/hestia/`): its domain, the nouns it owns, the noun each of its
+  tables holds, the queries it offers, its scheduled jobs and health checks.
+  `intents`, `publishes`, `subscribes` and `autonomy_defaults` are generated:
+  run `python scripts/build_manifests.py` after changing intents, events or
+  tables. `config/ownership.yaml` (noun, intent, table and event to owner) is
+  generated too; never edit it by hand.
+- **Events announce facts.** Publish with `self.events.publish("expense_logged",
+  {...})`. An event with a contract in `contracts/events/<type>.json` may only be
+  published by its owner and only with a valid payload; anything else is refused
+  and shows up in the event ledger. Payloads carry references and a few fields,
+  never whole records. Handlers must be idempotent: a redelivered envelope is
+  dropped, but don't rely on that alone. `alert.raised` is the one type every
+  module may publish.
+- **Reads go through the Query Port.** To offer data, add `QUERIES = {"name":
+  "method"}` to the module (`build_manifests.py` lists it under `queries_exposed`,
+  using the method's docstring). Inside a module, ask with
+  `self.queries.ask(module, name, params, default=None)`; it never raises, and
+  returns *default* when the owner is missing or refuses.
+- **Doing things in other modules takes a plan.** `self.actions.request(intent,
+  entities, label=...)` runs a one-step plan under the autonomy policy and
+  returns the owner's response, `{"proposed": id, ...}` when it waits for the
+  user, or None when it failed or was refused. `self.actions.propose(title,
+  steps)` always saves a proposal, which never runs until the user approves it
+  ("what plans are waiting", "approve plan <id>"). Plans preview, pause, resume
+  after a restart, and undo as one action.
+- **Holding another module is not allowed.** Don't keep another engine on
+  `self` (an `attach_*` method may stay, as a documented no-op, for older
+  wiring). Old tables a new owner migrated from are listed under
+  `legacy_tables` in the old owner's manifest; read-only analysis of nouns other
+  modules own (the Oracle) is declared under `reads_nouns`.
+- **Hestia decides what is said.** Modules publish `alert.raised` (or a typed
+  event such as `risk.raised` or `goal.at_risk`) instead of speaking; the
+  attention engine (`core/attention.py`) ranks and delivers. User rules
+  (`core/event_rules.py`) react to contracted event types.
+- **Autonomy has hard ceilings.** `core/autonomy.py` sets each intent's level
+  from its risk class. Deleting, sending, external calls and anything that moves
+  money never go above "confirm", whatever the user's settings say.
+- **Tracing.** Every dispatch runs inside `core.trace.request()`, so events,
+  plan steps and queries carry one `correlation_id`; an event published while
+  handling another carries that event as `causation_id`.
+
+### The boundary checks
+
+`core/boundaries.py` runs eight checks: cross-module imports and held modules,
+intent ownership, near-duplicate intents across modules, writes to another
+module's tables, event contracts, table nouns, intents acting on another
+module's noun, and aliases. `config/boundary_baseline.yaml` is empty: every
+check passes, and any new violation fails the build. To rename an intent, add
+`old: new` to `config/intent_renames.yaml` (the old name keeps working) and bump
+the registry's MAJOR version.
 
 ---
 
 ## Observability
 
-Added for the backlog's #3/#5/#8/#17/#259 cluster; all of it lives in
-`core/observability.py`.
+All of it lives in `core/observability.py`.
 
 - **Request IDs.** Every query gets one, stamped onto every log record via
   a `contextvars` ContextVar and `RequestIdFilter`. To trace one query end
@@ -296,8 +356,7 @@ recoverable instead of silent.
 - **Hindi/Hinglish phrases go in the existing intent's alias block, not a
   new top-level YAML key.** `config/intent_aliases.yaml` is a flat mapping
   of intent name -> phrase list; a repeated top-level key silently
-  overwrites the earlier one when the YAML loads (this happened once
-  already — see CHANGELOG.md). If `apollo_track_sleep:` already has
+  overwrites the earlier one when the YAML loads. If `apollo_track_sleep:` already has
   English phrases, add the Hinglish ones as more list items under that
   SAME key, not a second `apollo_track_sleep:` block further down the
   file. `tests/test_intent_aliases.py`'s shipped-file tests would have
@@ -340,7 +399,7 @@ Some answers span modules. They are built in the orchestrator layer, not in a mo
   after months of no access; nothing ever auto-deletes a fact. If you add
   a new decay-adjacent feature, keep that boundary — deletion stays an
   explicit `forget()`/`forget_matching()` call the user asked for.
-- **Contradiction (#37) vs. deduplication (#42) are mirror images, on
+- **Contradiction detection vs. deduplication are mirror images, on
   purpose.** Contradiction detection compares KEYS (fuzzy string match,
   different value = possible conflict). Deduplication compares VALUES
   (embedding similarity, different key = possible duplicate). Don't merge
@@ -370,11 +429,10 @@ Some answers span modules. They are built in the orchestrator layer, not in a mo
 - **The quiz engine (`core/quiz_engine.py`, `core/quiz_store.py`) is
   intentionally its own schema**, not bolted onto Mnemosyne's facts
   table — multiple-choice questions and per-subject scoring are a
-  different shape from key/value facts. It's also not yet wired to a
-  user-facing intent (see CHANGELOG.md) — if you pick that up, follow the
-  standard intent checklist above, and feed `generate_quiz` from Athena's
-  search/query results for the "ingested notes/documents" source the
-  backlog asks for, rather than Mnemosyne facts.
+  different shape from key/value facts. It isn't wired to a user-facing
+  intent; to expose it, follow the standard intent checklist above and feed
+  `generate_quiz` from Athena's search/query results (the "ingested
+  notes/documents" source) rather than Mnemosyne facts.
 
 ---
 
@@ -452,10 +510,9 @@ Some answers span modules. They are built in the orchestrator layer, not in a mo
   `executescript` as `CREATE TABLE IF NOT EXISTS`.** That statement is a
   no-op against a pre-existing table, so an index referencing a NEW
   column has to be created separately, after the `ALTER TABLE` migration
-  loop that actually adds the column to old databases — this bit a real
-  edit while adding the EXIF columns (see CHANGELOG.md's "Fixed" note),
-  caught only because the test run happened to hit the real persisted
-  `data/iris/iris.db`, not a fresh one.
+  loop that actually adds the column to old databases. A test against a fresh
+  database won't catch this; test the migration against an old-schema
+  database too.
 - **Album clustering re-runs from scratch, never incrementally.**
   `organize_into_albums` calls `clear_all_events()` before reclustering —
   don't change this to "only cluster new photos" without thinking through

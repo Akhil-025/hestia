@@ -1,7 +1,7 @@
 """
 modules/pluto/brokers.py
 
-Broker holdings sync (backlog #131).
+Broker holdings sync.
 
 Two sources, both read-only (Pluto never places orders):
 
@@ -57,6 +57,7 @@ class BrokerError(Exception):
 
 @dataclass(frozen=True)
 class BrokerHolding:
+    """Broker holding record."""
     symbol: str
     exchange: str
     quantity: float
@@ -64,6 +65,14 @@ class BrokerHolding:
 
 
 def _num(value: Any) -> Optional[float]:
+    """Return the num.
+
+    Args:
+        value (Any): The value to work on.
+
+    Returns:
+        Optional[float]: The num.
+    """
     if isinstance(value, bool):
         return None
     try:
@@ -74,7 +83,17 @@ def _num(value: Any) -> Optional[float]:
 
 
 def parse_kite_holdings(payload: Any) -> list[BrokerHolding]:
-    """Holdings from Kite's JSON. Skips rows that are unusable instead of failing the lot."""
+    """Holdings from Kite's JSON. Skips rows that are unusable instead of failing the lot.
+
+    Args:
+        payload (Any): Request or event payload.
+
+    Returns:
+        list[BrokerHolding]: The parsed kite holdings.
+
+    Raises:
+        BrokerError: If ``not isinstance(payload, dict) or payload.get('status') not in (None...``.
+    """
     if not isinstance(payload, dict) or payload.get("status") not in (None, "success"):
         raise BrokerError("Kite returned an error response.")
     out = []
@@ -92,7 +111,19 @@ def parse_kite_holdings(payload: Any) -> list[BrokerHolding]:
 
 
 def fetch_kite_holdings(api_key: str, access_token: str, get: Callable = requests.get) -> list[BrokerHolding]:
-    """Call Kite. Raises BrokerError with a user-facing message on any failure."""
+    """Call Kite. Raises BrokerError with a user-facing message on any failure.
+
+    Args:
+        api_key (str): The api key.
+        access_token (str): The access token.
+        get (Callable): The get. Defaults to ``requests.get``.
+
+    Returns:
+        list[BrokerHolding]: The kite holdings.
+
+    Raises:
+        BrokerError: When the wrapped operation fails.
+    """
     import time as _t
     if MONITOR.cooldown_remaining(SOURCE) > 0:
         raise BrokerError(f"Kite asked us to slow down; try again in about "
@@ -129,6 +160,15 @@ _PRICE_HEADERS = ("average buy price", "avg. cost", "avg cost", "average price",
 
 
 def _pick(headers: dict, wanted: tuple) -> Optional[str]:
+    """Pick.
+
+    Args:
+        headers (dict): The headers.
+        wanted (tuple): The wanted.
+
+    Returns:
+        Optional[str]: The result of pick.
+    """
     for w in wanted:
         if w in headers:
             return headers[w]
@@ -136,6 +176,17 @@ def _pick(headers: dict, wanted: tuple) -> Optional[str]:
 
 
 def parse_holdings_csv(path_text: str) -> list[BrokerHolding]:
+    """Parse holdings csv.
+
+    Args:
+        path_text (str): The path text.
+
+    Returns:
+        list[BrokerHolding]: The parsed holdings csv.
+
+    Raises:
+        BrokerError: If ``not out``.
+    """
     path = Path(str(path_text).strip().strip("'\"")).expanduser()
     if path.suffix.lower() != ".csv":
         raise BrokerError("I can read .csv holdings files only. Export the holdings as CSV first.")
@@ -174,18 +225,43 @@ def parse_holdings_csv(path_text: str) -> list[BrokerHolding]:
 # ---- the sync ------------------------------------------------------------------
 
 def _match_key(name: str) -> str:
+    """Match key.
+
+    Args:
+        name (str): Name to use.
+
+    Returns:
+        str: The result of match key.
+    """
     return re.sub(r"(\.NS|\.BO)$", "", re.sub(r"\s+", "", str(name).upper()))
 
 
 class BrokerSync:
+    """Broker sync."""
     def __init__(self, db: Any, symbol: str = "\u20b9",
                  env: Optional[dict] = None, kite_fn: Callable = fetch_kite_holdings):
+        """Initialise the ``BrokerSync``.
+
+        Args:
+            db (Any): Database handle.
+            symbol (str): Ticker symbol. Defaults to ``'₹'``.
+            env (Optional[dict]): The env. Optional.
+            kite_fn (Callable): Callback for kite. Defaults to ``fetch_kite_holdings``.
+        """
         self.db = db
         self.symbol = symbol
         self._env = env if env is not None else os.environ
         self._kite = kite_fn
 
     def sync(self, entities: dict) -> dict:
+        """Sync the ``BrokerSync``.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         confirm = str(entities.get("confirm") or "").strip().lower() in _TRUE
         csv_path = entities.get("csv_path") or entities.get("file_path") or entities.get("path")
         broker = str(entities.get("broker") or "zerodha").strip().lower()
@@ -253,4 +329,14 @@ class BrokerSync:
 
 
 def _reply(text: str, confidence: float, data: Optional[dict] = None) -> dict:
+    """Reply.
+
+    Args:
+        text (str): The text to work on.
+        confidence (float): The confidence.
+        data (Optional[dict]): Input data. Optional.
+
+    Returns:
+        dict: Response dict with the reply text under ``response``.
+    """
     return {"response": text, "data": data or {}, "confidence": confidence}

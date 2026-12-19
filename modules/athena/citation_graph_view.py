@@ -1,7 +1,7 @@
 """
 modules/athena/citation_graph_view.py
 
-Draws a citation graph (backlog #60). Three outputs, none needing a library:
+Draws a citation graph. Three outputs, none needing a library:
 
 * **HTML** - one self-contained file: inline SVG, inline CSS, inline JS. No CDN,
   no network, so it opens offline from the exports folder and inside the web
@@ -406,13 +406,29 @@ blockquote { margin: 4px 0; padding: 6px 10px; border-left: 3px solid var(--line
 
 
 def _json_for_script(obj: Any) -> str:
-    """JSON that is safe inside <script>: no raw '<' (so no '</script>' or '<!--') and no U+2028/9."""
+    """JSON that is safe inside <script>: no raw '<' (so no '</script>' or '<!--') and no U+2028/9.
+
+    Args:
+        obj (Any): The obj.
+
+    Returns:
+        str: The json for script.
+    """
     text = json.dumps(obj, ensure_ascii=False)
     return text.replace("<", "\\u003c").replace(">", "\\u003e").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 
 def render_html(graph: dict, focus_id: Optional[str] = None) -> str:
-    """The interactive page. *graph* is ``CitationGraph.to_dict()``; *focus_id* a node id to open on."""
+    """The interactive page. *graph* is ``CitationGraph.to_dict()``; *focus_id* a node id to open on.
+
+    Args:
+        graph (dict): *graph* is ``CitationGraph.to_dict()``; *focus_id* a node id to open on.
+        focus_id (Optional[str]): *graph* is ``CitationGraph.to_dict()``; *focus_id* a node id to open on.
+            Optional.
+
+    Returns:
+        str: The html.
+    """
     payload = dict(graph)
     payload["focus"] = focus_id
     title = "Citation graph" + (f" \u2014 {graph['subject']}" if graph.get("subject") else "")
@@ -438,6 +454,14 @@ def render_html(graph: dict, focus_id: Optional[str] = None) -> str:
 
 
 def _esc(text: str) -> str:
+    """Return the esc.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        str: The esc.
+    """
     return (str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;"))
 
 
@@ -446,6 +470,15 @@ def _esc(text: str) -> str:
 # ---------------------------------------------------------------------------
 
 def _dot_label(text: str, width: int = 34) -> str:
+    """Return the dot label.
+
+    Args:
+        text (str): The text to work on.
+        width (int): Width in pixels. Defaults to ``34``.
+
+    Returns:
+        str: The dot label.
+    """
     words, lines, cur = (text or "").split(), [], ""
     for w in words:
         if cur and len(cur) + 1 + len(w) > width:
@@ -460,7 +493,15 @@ def _dot_label(text: str, width: int = 34) -> str:
 
 
 def to_dot(graph: dict, include_isolated: bool = False) -> str:
-    """Graphviz source; an arrow runs from the citing paper to the cited one."""
+    """Graphviz source; an arrow runs from the citing paper to the cited one.
+
+    Args:
+        graph (dict): The graph to work on.
+        include_isolated (bool): If True, include isolated. Defaults to ``False``.
+
+    Returns:
+        str: The value as dot.
+    """
     linked = {l["source"] for l in graph["links"]} | {l["target"] for l in graph["links"]}
     out = ["digraph citations {", "  rankdir=LR;",
            '  node [shape=box, style="rounded", fontsize=10, fontname="Helvetica"];',
@@ -487,7 +528,19 @@ _FORMATS = ("html", "json", "dot")
 def write_graph_files(graph: dict, out_dir: str, stem: str, date: str,
                       formats: tuple[str, ...] = ("html", "json"),
                       focus_id: Optional[str] = None) -> list[str]:
-    """Write the requested renderings to *out_dir*; returns the paths. Raises OSError if it cannot write."""
+    """Write the requested renderings to *out_dir*; returns the paths. Raises OSError if it cannot write.
+
+    Args:
+        graph (dict): The graph to work on.
+        out_dir (str): Write the requested renderings to *out_dir*; returns the paths.
+        stem (str): The stem.
+        date (str): The date to use.
+        formats (tuple[str, ...]): The formats. Defaults to ``('html', 'json')``.
+        focus_id (Optional[str]): Identifier of the focus. Optional.
+
+    Returns:
+        list[str]: The result of write graph files.
+    """
     slug = re.sub(r"[^a-z0-9]+", "-", (stem or "").lower()).strip("-")[:40] or "citation-graph"
     base = Path(out_dir) / f"{slug}-{date}"
     base.parent.mkdir(parents=True, exist_ok=True)

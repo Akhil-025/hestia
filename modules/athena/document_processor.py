@@ -28,7 +28,17 @@ def _make_page(
     file_path: str,
     total_pages: int,
 ) -> PageData:
-    """Single source of truth for the page-data schema."""
+    """Single source of truth for the page-data schema.
+
+    Args:
+        text (str): The text to work on.
+        page_number (int): The page number.
+        file_path (str): Path of the file to work on.
+        total_pages (int): The total pages.
+
+    Returns:
+        PageData: The page.
+    """
     return {
         "text": text,
         "page_number": page_number,
@@ -43,8 +53,10 @@ def _make_page(
 # ---------------------------------------------------------------------------
 
 def extract_text_from_file(file_path: str) -> List[PageData]:
-    """
-    Extract text from a supported non-PDF file.
+    """Extract text from a supported non-PDF file.
+
+    Args:
+        file_path (str): Path of the file to work on.
 
     Returns:
         List of page dicts.  Empty list for unsupported / empty / corrupt files.
@@ -76,7 +88,14 @@ def extract_text_from_file(file_path: str) -> List[PageData]:
 # ---------------------------------------------------------------------------
 
 def _from_docx(file_path: str) -> List[PageData]:
-    """Extract text from a .docx (treated as a single logical page)."""
+    """Extract text from a .docx (treated as a single logical page).
+
+    Args:
+        file_path (str): Path of the file to work on.
+
+    Returns:
+        List[PageData]: The from docx.
+    """
     from docx import Document
 
     doc = Document(file_path)
@@ -87,7 +106,14 @@ def _from_docx(file_path: str) -> List[PageData]:
 
 
 def _from_pptx(file_path: str) -> List[PageData]:
-    """Extract text from a .pptx (one page per slide)."""
+    """Extract text from a .pptx (one page per slide).
+
+    Args:
+        file_path (str): Path of the file to work on.
+
+    Returns:
+        List[PageData]: The from pptx.
+    """
     from pptx import Presentation
 
     prs = Presentation(file_path)
@@ -108,7 +134,14 @@ def _from_pptx(file_path: str) -> List[PageData]:
 
 
 def _from_text(file_path: str) -> List[PageData]:
-    """Extract text from a plain-text or markdown file."""
+    """Extract text from a plain-text or markdown file.
+
+    Args:
+        file_path (str): Path of the file to work on.
+
+    Returns:
+        List[PageData]: The from text.
+    """
     with open(file_path, "r", encoding="utf-8", errors="replace") as f:
         text = f.read()
     if not text.strip():
@@ -127,23 +160,47 @@ class _HTMLTextExtractor(HTMLParser):
     })
 
     def __init__(self) -> None:
+        """Initialise the ``_HTMLTextExtractor``."""
         super().__init__()
         self.parts: List[str] = []
 
     def handle_starttag(self, tag: str, attrs: Any) -> None:
+        """Handle starttag.
+
+        Args:
+            tag (str): The tag.
+            attrs (Any): The attrs.
+        """
         if tag.lower() in self._BLOCK_TAGS:
             self.parts.append("\n")
 
     def handle_data(self, data: str) -> None:
+        """Handle data.
+
+        Args:
+            data (str): Input data.
+        """
         self.parts.append(data)
 
     def get_text(self) -> str:
+        """Return the text.
+
+        Returns:
+            str: The text.
+        """
         raw = "".join(self.parts)
         return re.sub(r"\s+", " ", raw).strip()
 
 
 def _from_epub(file_path: str) -> List[PageData]:
-    """Extract text from an .epub (one page per document item)."""
+    """Extract text from an .epub (one page per document item).
+
+    Args:
+        file_path (str): Path of the file to work on.
+
+    Returns:
+        List[PageData]: The from epub.
+    """
     import ebooklib
     from ebooklib import epub
 

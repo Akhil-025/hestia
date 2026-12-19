@@ -1,7 +1,7 @@
 """
 core/route_guards.py
 
-Post-classification routing guards (Hardening Plan, Phase 2.4 / 3.3 / 3.6).
+Post-classification routing guards.
 Each guard fixes a *logged* misroute using evidence in the utterance itself and
 only ever moves an intent to a sibling in the same family:
 
@@ -35,12 +35,30 @@ _OBJECT_WORDS = frozenset({
 
 
 def _query_from(text: str) -> str:
+    """Query from.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        str: The from.
+    """
     m = re.search(r"\b(?:about|for|of)\s+(.+)$", text or "", re.I)
     return (m.group(1) if m else text or "").strip(" .?!")
 
 
 def apply_guards(intent: str, entities: Dict[str, Any], text: str
                  ) -> Tuple[str, Dict[str, Any]]:
+    """Apply guards.
+
+    Args:
+        intent (str): Intent name.
+        entities (Dict[str, Any]): Entities the NLU extracted for this request.
+        text (str): The text to work on.
+
+    Returns:
+        Tuple[str, Dict[str, Any]]: The result of apply guards.
+    """
     ents = dict(entities or {})
     text = text or ""
 

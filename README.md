@@ -1,60 +1,66 @@
 # Hestia
 
-**Hestia** is a local-first, modular personal AI system that unifies your documents, memory, media, and personal context into a single intelligent assistant—running entirely on your own machine.
+**Hestia** is a local-first, modular personal AI assistant. It brings your documents, memory, photos, email, calendar,
+money, health, habits, writing and engineering work together in one assistant that runs on your own machine.
 
-Think of it as a **private, extensible AI operating system for your life**.
+Think of it as a **private, extensible operating system for your life**.
 
 ---
 
 ## Overview
 
-Most AI tools are fragmented—one for notes, one for documents, one for media.
+Most AI tools are fragmented: one for notes, one for documents, one for photos, one for money.
 
-**Hestia is a synthesis system.**
-
-It integrates multiple data sources into a single assistant capable of **cross-domain reasoning**, while ensuring **full data ownership** and **local execution**.
+Hestia is a **synthesis system**. Fifteen modules, each named after a Greek god, share one router, one memory and
+one event bus, so a single question can draw on several of them at once. Everything is stored locally, and nothing
+leaves your machine unless you turn on an integration that needs it (Gmail, Telegram, web search).
 
 ---
 
 ## What Hestia Can Do
 
-- Chat with your personal documents (RAG)
-- Remember facts, preferences, and past interactions
-- Search and understand images using AI-generated captions
-- Combine memory, documents, and context in a single query
-- Execute actions like scheduling, planning, and tracking
-- Run fully locally (no data leaves your system unless enabled)
+- Answer from your own documents, with page-cited sources, and search every drive on your laptop
+- Remember facts, preferences and past conversations, linked into a memory web
+- Understand photos and screenshots: captions, text, places, faces (opt-in) and measured parts
+- Handle email, calendar, reminders, timers, time zones and scheduling
+- Track money, investments, risk, health, sleep, habits and goals
+- Proofread and edit writing, including Word documents
+- Do mechanical engineering work: calculations, materials, CAD, meshing, FEM, CFD, manufacturing and 3D printing
+- Browse the web and automate pages
+- Talk with you in real time by voice, in the web UI, on the desktop or over Telegram
 
 ---
 
 ## Why Hestia
 
-- **Local-first** — your data never leaves your machine
-- **Unified intelligence** — memory + documents + media in one system
-- **Cross-module reasoning** — answers combine multiple data sources
-- **Modular architecture** — easily extensible and maintainable
-- **Deterministic routing** — the same input always reaches the same module; routing is a fixed set of rules (registry lookup, then ordered fallback tiers), not an LLM call, so behavior is repeatable and auditable — though the fallback tiers are hand-tuned heuristics, not a formal grammar (see Hecate's engine.py)
+- **Local-first**: your data stays on your machine
+- **Unified**: memory, documents, media and personal data in one system
+- **Cross-module reasoning**: one answer can combine several modules
+- **Modular**: each module is self-contained and can be switched off
+- **Deterministic routing**: Hecate routes by registry lookup and ordered rules, not by a model call, so the same
+  input always reaches the same module and every decision can be traced
+- **Self-checking**: it logs its mistakes, learns from corrections and reports its own health
 
 ---
 
-## System Architecture
+## Architecture
 
-### Execution Flow
+### Execution flow
 
-Every query follows the same repeatable path through the system — Hecate resolves routing from a fixed, ordered set of rules rather than a model call, so a given input always reaches the same module. No module calls another directly — all routing is centralized through Hecate.
+Every request takes the same path. Modules never call each other directly; Hecate owns routing.
 
 ```mermaid
 flowchart TD
-    U([User Input]) --> H[Hestia Core\ NLU + context extraction]
-    H --> HE{Hecate\nRouting engine}
+    U([User input]) --> H[Hestia core\nNLU + context]
+    H --> HE{Hecate\nrouting}
 
-    HE -->|primary route| M1[Primary Module]
-    HE -.->|context enrichment| M2[Secondary Module]
+    HE -->|primary route| M1[Primary module]
+    HE -.->|context enrichment| M2[Supporting module]
 
     M2 -.->|context| M1
 
-    M1 --> S[Hestia Core\ Response synthesis]
-    S --> R([User Response])
+    M1 --> S[Hestia core\nresponse]
+    S --> R([Reply: text, voice, web or Telegram])
 
     style U   fill:#E1F5EE,stroke:#0F6E56,color:#085041
     style R   fill:#E1F5EE,stroke:#0F6E56,color:#085041
@@ -65,49 +71,72 @@ flowchart TD
     style M2  fill:#EAF3DE,stroke:#3B6D11,color:#27500A
 ```
 
-> **Design contract:** Modules never call each other. Hecate is the single source of routing truth. Context enrichment (dashed lines) is additive — the primary module always owns the response.
+> **Design contract:** Hecate is the single source of routing truth. Context enrichment (dashed lines) only adds
+> information; the primary module always owns the reply.
 
----
+### How modules cooperate
 
-### Module Tiers
+Every piece of data has exactly one owning module (`config/ownership.yaml`), and no module imports or holds
+another. They cooperate in three ways, all through Hestia's platform layer:
 
-Hestia is organized into five tiers. Tier 1 orchestrates everything; lower tiers handle progressively more specialized domains.
+| Channel | Use | Example |
+|---|---|---|
+| **Events** (`contracts/events/`) | "This happened"; any module may react | Iris publishes `receipt.detected`; Pluto offers to log it |
+| **Queries** (`QUERIES`, read-only) | "What do you know about X?" | Dionysus asks Chronos for free time and Pluto for budget left |
+| **Plans** (Hecate) | "Please do X", as a step the autonomy policy checks | Metis asks Orpheus to draft; Orpheus asks Metis to polish |
+
+Plans run under an **autonomy policy**: reading never needs a yes, local changes run and tell you, and anything
+that sends, pays or deletes always asks first (a hard ceiling you can't lift). Each action earns trust as you
+accept it, and you can let a trusted one run on its own ("you can log water without asking").
+
+Hestia decides what reaches you. Modules raise alerts, risks, overdue follow-ups and goals at risk; the
+**attention engine** ranks them, speaks only what is urgent or important (a few an hour at most, held during focus
+sessions), and puts the rest in your inbox and morning brief. You can mute a kind ("stop reading out price
+alerts"), and set your own **rules** ("when I finish a focus session, log a glass of water").
+
+`python scripts/build_manifests.py --check` and `tests/test_boundaries.py` keep this honest: imports, ownership,
+single writers, event contracts and duplicate intents are checked on every test run, against an empty baseline.
+
+### Modules
 
 ```mermaid
 graph TD
-    subgraph T1["Tier 1 — Control"]
-        HESTIA[Hestia\nOrchestration + NLU]
-        HECATE[Hecate\nRouting engine]
+    subgraph T1["Control"]
+        HESTIA[Hestia\norchestration + NLU]
+        HECATE[Hecate\nrouting + decisions]
     end
 
-    subgraph T2["Tier 2 — Intelligence"]
-        MNEM[Mnemosyne\nLong-term memory]
-        ATHENA[Athena\nDocument RAG]
-        IRIS[Iris\nMedia intelligence]
-        CHRONOS[Chronos\nScheduling]
+    subgraph T2["Knowledge"]
+        MNEM[Mnemosyne\nmemory web]
+        ATHENA[Athena\ndocuments + research]
+        IRIS[Iris\nphotos + vision]
     end
 
-    subgraph T3["Tier 3 — Execution"]
-        HERMES[Hermes\nGmail + Calendar]
-        HEPH[Hephaestus\nBrowser automation]
+    subgraph T3["Action"]
+        HERMES[Hermes\nemail + calendar]
+        CHRONOS[Chronos\ntime + reminders]
+        HEPH[Hephaestus\nengineering + browser + tools]
     end
 
-    subgraph T4["Tier 4 — Personal Systems"]
-        ARTEMIS[Artemis\nGoals + habits]
-        APOLLO[Apollo\nHealth tracking]
-        DIONYSUS[Dionysus\nEntertainment]
-        PLUTO[Pluto\nFinance]
+    subgraph T4["Personal"]
+        PLUTO[Pluto\nfinance]
+        APOLLO[Apollo\nhealth]
+        ARTEMIS[Artemis\nhabits + goals]
+        DIONYSUS[Dionysus\nleisure]
     end
 
-    subgraph T5["Tier 5 — Cognitive Layer"]
-        ARES[Ares\nPlanning + strategy]
+    subgraph T5["Thinking + creating"]
+        ARES[Ares\nstrategy + decisions]
+        METIS[Metis\nwriting]
+        ORPHEUS[Orpheus\ncreative work]
+        ORACLE[Oracle\nforesight]
     end
 
     HESTIA --> HECATE
-    HECATE --> MNEM & ATHENA & IRIS & CHRONOS
-    HECATE --> HERMES & HEPH
-    HECATE --> ARTEMIS & APOLLO & DIONYSUS & PLUTO
-    HECATE --> ARES
+    HECATE --> MNEM & ATHENA & IRIS
+    HECATE --> HERMES & CHRONOS & HEPH
+    HECATE --> PLUTO & APOLLO & ARTEMIS & DIONYSUS
+    HECATE --> ARES & METIS & ORPHEUS & ORACLE
 
     style T1 fill:#EEEDFE,stroke:#534AB7,color:#26215C
     style T2 fill:#E6F1FB,stroke:#185FA5,color:#042C53
@@ -116,85 +145,115 @@ graph TD
     style T5 fill:#FAECE7,stroke:#993C1D,color:#4A1B0C
 ```
 
----
+| Module | Area | Highlights |
+|---|---|---|
+| **Hestia** | Core | NLU, conversation context, attention engine (what to say and when), inbox, undo, plans waiting for a yes, autonomy and trust, your "when X, do Y" rules |
+| **Hecate** | Routing | Intent registry and renames, routing rules, clarification, multi-step plans with preview, pause and undo |
+| **Mnemosyne** | Memory | Facts and preferences, notes, people you mention, a lifelog of what you did, where each fact came from, contradictions kept for you to settle, memory web, quizzes |
+| **Athena** | Documents | Hybrid search over PDFs, Word, slides and ebooks; citations; reading progress; where documents disagree; paper discovery; laptop-wide index |
+| **Iris** | Vision | Captions, OCR, places, similar photos, face grouping, part identification and measurement; typed detections (receipts, food, parts) for the module that owns them |
+| **Hermes** | Email + calendar | Gmail and Google Calendar (the gateway for both, and for Todoist), digests, inbox triage, a send guard, follow-ups that report when nobody replied |
+| **Chronos** | Time | Reminders (recurring, location, holiday-aware), time blocks, backward planning from deadlines, check-ins when a block ends, snoozing until you're free, timers, time zones, sky and air quality |
+| **Hephaestus** | Engineering + tools | Mechanical calculations, materials, CAD with design versions, meshing, FEM, CFD, manufacturing and 3D-printing estimates, browser automation |
+| **Pluto** | Finance | Spending, budgets, savings targets, subscriptions, autopilot proposals (never acts alone), portfolio, risk, backtests, Indian tax rules |
+| **Apollo** | Health | Sleep, meals, hydration, workouts, pain, health targets, what's normal for you, a regimen you keep |
+| **Artemis** | Habits + goals | Streaks, goals and milestones, drift (deadline, pace, stalled), next steps, focus sessions |
+| **Dionysus** | Leisure | Watchlists, reading, music, outings that fit your free time, budget and energy |
+| **Ares** | Strategy | Decision journal (money decisions too), outcomes and calibration, red team, playbooks, decision matrices |
+| **Metis** | Writing | Proofreading, translation, email wording in your voice, writing projects with targets, citations from your library |
+| **Orpheus** | Creative | Drafts and versions, story bibles and continuity checks, word sprints |
+| **Oracle** | Foresight | Habit-mood links, burnout risk, collisions, pace forecasts, weekly foresight, its own calibration (read-only across modules) |
 
-### Data Flow by Module
-
-Where each query type goes and what storage it touches:
+### Storage
 
 ```mermaid
 flowchart LR
-    subgraph IN["Input"]
-        Q([Query])
-    end
+    Q([Query]) --> HESTIA[Hestia] --> HECATE[Hecate]
+    HECATE --> MOD[Modules]
+    MOD --> SQLITE[(SQLite\nfacts, logs, records)]
+    MOD --> CHROMA[(ChromaDB\nembeddings)]
+    MOD --> FILES[(Files\ndocuments, photos)]
 
-    subgraph CTL["Control — Tier 1"]
-        HESTIA[Hestia]
-        HECATE[Hecate]
-    end
-
-    subgraph INT["Intelligence — Tier 2"]
-        MNEM[Mnemosyne]
-        ATHENA[Athena]
-        IRIS[Iris]
-    end
-
-    subgraph STORE["Local Storage"]
-        SQLITE[(SQLite\nfacts · logs · metadata)]
-        CHROMA[(ChromaDB\nembeddings · semantic index)]
-        FILES[(Files\ndocs · images)]
-    end
-
-    Q --> HESTIA --> HECATE
-
-    HECATE --> MNEM --> SQLITE & CHROMA
-    HECATE --> ATHENA --> FILES & CHROMA
-    HECATE --> IRIS --> FILES
-
-    style IN   fill:#E1F5EE,stroke:#0F6E56,color:#04342C
-    style CTL  fill:#EEEDFE,stroke:#534AB7,color:#26215C
-    style INT  fill:#E6F1FB,stroke:#185FA5,color:#042C53
-    style STORE fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A
+    style SQLITE fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A
+    style CHROMA fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A
+    style FILES  fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A
 ```
 
-> All storage lives under `/data`. No external calls are made unless explicitly configured.
+> All runtime data lives under `data/`. Encryption at rest is available (`encrypt_at_rest` in the config).
 
 ---
 
-## Key Features
+## Example queries
 
-### Core Capabilities
-- Natural language query routing across modules
-- Retrieval-Augmented Generation (RAG) over personal documents
-- Long-term memory with semantic recall
-- Image understanding via captioning + tagging
-- Cross-module reasoning and synthesis
+### Time
+- "What time is it in Tokyo?", "What's 3 pm IST in London?", "Best time for a call with London and New York?"
+- "Count down to my thesis defence on 20 January", then "how many days until my thesis defence?"
+- "Working days until month end", "what day is 15 August 2027"
+- "Set a timer for 10 minutes for the pasta", "add 5 minutes", "start a stopwatch"
+- "When am I free tomorrow afternoon?", "How's the air in Pune?", "When is sunset?"
 
-### Interfaces
-- CLI
-- Web UI (Flask)
-- Voice mode (optional)
-- Telegram bot (optional)
+### Writing
+- "Check this for units, acronyms and references: ...", then "fix the units"
+- "Convert this to British English: ..."
+- "Proofread C:/Users/me/Documents/chapter3.docx" (you get an edited copy and a report; your file is untouched)
 
----
-
-## Example Queries
+### Talking
+- 🎧 in the web chat: a hands-free voice conversation; she answers when you pause and stops when you talk over her
+- On the desktop, after "Hestia, ..." she keeps listening for a follow-up ("and tomorrow?") without the wake word
+- Telegram: send a voice note and get one back (`/voice on|off|auto`); ask "what is this?" in a photo caption
 
 ### Memory
-- "What do you know about me?"
-- "What did I tell you yesterday?"
+- "What do you know about me?", "What did I tell you yesterday?"
+- "What do you associate with my thesis?", "Show my memory web"
+- Ordinary chat uses what Hestia remembers: your name, relevant facts and the last few exchanges
+- "Priya is my manager and likes green tea", then "who is Priya?"
+- "How do you know my city?", "Does anything contradict what I told you?"
+- "What did I do last week?" (habits, workouts, books, writing and focus sessions other modules reported)
 
 ### Documents
-- "Explain entropy from my notes"
-- "Search for turbulence modeling papers"
+- "Explain entropy from my notes" (answers cite [n] with page numbers; unsupported claims are marked ⚠)
+- "What papers do I have about fuel cells?", "Summarise doc 2"
+- "In pemfc_review.pdf, what catalyst loading did they use?"
+- "Extract all power density values from my papers" (a table with page references and min/max/median)
+- "Remove old_notes.pdf from my library" (asks first; the file stays on disk)
+- "Scan my laptop" once, then "search my whole laptop for the gearbox efficiency calc"
+- "I'm on page 40 of the PEM review", "What am I reading?"
+- "Do my documents disagree about membrane humidification?"
 
-### Images
-- "Find photos where someone is reading"
-- "Describe the latest image"
+### Photos
+- "Find photos where someone is reading", "Describe the latest image"
+- "Read the text in my latest screenshot", "Find the screenshot that says invoice"
+- "Name the places in my photos", then "Photos from Goa"
+- 📎 a photo of a part beside a credit card or coin: Iris identifies and measures it, and Hephaestus works out
+  strength, mass, print and machining cost and a CAD model; then "it's 6 mm thick, 7075" to refine
 
-### Cross-Module
+### Engineering
+- "Shaft diameter for 5 kW at 1440 rpm, factor of safety 2"
+- "Compare 6061 and 7075 for a bracket", "cost to 3D print this part in PETG"
+- "Make a flange OD 120, PCD 90 for the pump mount", then "compare v1 and v2 of the pump mount" or "go back to v1"
+
+### Money, health and habits
+- "How risky is my portfolio?", "Forecast my spending next month"
+- "How did I sleep this week?", "Log 2 litres of water"
+- "Pause running for a week", "How consistent have I been with reading?"
+- "What's normal for me?", "Add knee stretches to my regimen every morning"
+- "Which of my goals are off track?", "What are the next steps on my goals?"
+- "What would autopilot do?", "What subscriptions am I paying for?"
+
+### Time and writing
+- "Block 2 to 4 tomorrow for thesis writing", "I need 6 hours for the report before Friday"
+- "Snooze that until I'm free", "Give me 30 more minutes" (when a block ends)
+- "Start a writing project: thesis report, 15000 words by 1 March", "Wrote 800 words on the thesis report"
+- "Add to the bible for Ash Kingdom: Mira is the captain", "Check my draft for continuity"
+
+### Across modules
 - "Compare what I've studied with my goals"
-- "Summarize my recent work and highlight gaps"
+- "Summarise my recent work and highlight gaps"
+- "What can I do tonight that fits my day?" (free time from Chronos, budget from Pluto, sleep from Apollo)
+- "Is my habit linked to my mood?", "Am I at risk of burning out?", "Weekly foresight" (the Oracle)
+- "When I finish a focus session, log a glass of water", "List my rules"
+- "What plans are waiting for me?", "Approve plan 3f2a", "What can you do without asking me?"
+- "What needs my attention most?", "Stop reading out price alerts"
 
 ---
 
@@ -202,9 +261,9 @@ flowchart LR
 
 ### Prerequisites
 
-- Python 3.10+
-- Ollama
-- (Optional) Tesseract OCR
+- Python 3.10+ (developed on 3.12)
+- [Ollama](https://ollama.com)
+- Optional: Tesseract OCR, ffmpeg (voice notes) and Playwright's Chromium (browser automation)
 
 ### Setup
 
@@ -216,124 +275,153 @@ python -m venv .venv
 
 # Windows
 .venv\Scripts\activate
-
 # Linux/macOS
 source .venv/bin/activate
 
+# Install the PyTorch build for your machine first (see the end of requirements.txt), then:
 pip install -r requirements.txt
+playwright install chromium      # optional: browser automation
 
-# Install models
+# Models
 ollama pull mistral
 ollama pull llava:7b
+
+# Configuration
+cp config/laptop_config.example.yaml config/laptop_config.yaml
+cp .env.example .env              # add your keys here; never commit this file
+python main.py --check-config     # checks the config and exits
 ```
 
-### Running Hestia
+For Gmail and Calendar, put your Google OAuth client file at `config/google_credentials.json`
+(see `config/google_credentials.example.json`).
+
+---
+
+## Running Hestia
 
 **CLI**
 ```bash
 python main.py
 ```
 
+| Flag | What it does |
+|---|---|
+| `--config PATH` | Use another config file |
+| `--voice` | Start in voice mode |
+| `--calibrate-mic` | Tune barge-in, voice detection and the wake word for your microphone |
+| `--enroll-voice` / `--forget-voice` | Teach Hestia your voice, or remove it |
+| `--headed` | Show the browser window for this run |
+| `--dry-run` | Route and plan without carrying out actions |
+| `--check-config` | Validate the config and exit |
+| `--train-classifier`, `--label QUERY INTENT` | Train the intent classifier, or add a labelled example |
+| `--shadow-report` | Compare the router with the classifier on logged queries |
+| `--verbose` / `--quiet` | More or less logging |
+
 **Web UI**
 ```bash
 python web_ui.py
-# Access: http://localhost:5000
+# http://localhost:5000
 ```
 
-Opens on a **Today** page (top priority, agenda, deadlines, habits, health,
-spending). Also: a live **Activity** feed, search across memory, documents and
-photos (press `/`), a "Why this answer?" panel on chat replies, CSV/JSON export per
-module, and a **Settings** page for the on/off switches in `laptop_config.yaml`.
+It opens on a **Today** page (top priority, agenda, deadlines, habits, health, spending). It also has a live
+**Activity** feed, search across memory, documents and photos (press `/`), a "Why this answer?" panel on replies,
+live voice chat, photo questions by paste or drag, CSV/JSON export per module and a **Settings** page.
 
-To reach it from a phone or another machine, bind to a LAN address *and* set a
-password (Hestia refuses to start otherwise):
+To reach it from a phone or another machine, bind to a LAN address *and* set a password (Hestia refuses to start
+otherwise):
 ```bash
 python scripts/hash_web_password.py     # prints a webui.password_hash line for the config
 # laptop_config.yaml:  webui: { host: "0.0.0.0", port: 5000, password_hash: '...' }
 ```
-It is plain HTTP; put it behind HTTPS (and set `cookie_secure: true`) before
-exposing it beyond your own network.
+It serves plain HTTP; put it behind HTTPS (and set `cookie_secure: true`) before exposing it beyond your network.
 
-**Voice Mode**
+**Voice**
 ```bash
 python main.py --voice
-python main.py --calibrate-mic   # one-off: tune barge-in / VAD / wake word for this mic
 ```
+Commands handled before NLU: "repeat that", "do not disturb [for 30 minutes]", "resume notifications",
+"I'm in a noisy room", "quiet room". If the microphone or speech model can't load, Hestia falls back to typed input.
 
-Voice commands handled before NLU: "repeat that", "do not disturb [for 30
-minutes]" / "resume notifications", "I'm in a noisy room" / "quiet room". If
-the microphone or speech model can't load, voice mode drops to typed input
-instead of crashing. The web UI shows a live listening indicator.
-
-**Telegram Bot (optional)**
+**Telegram (optional)**
 ```bash
 python -m core.telegram_bot
+```
+Buttons, file uploads, roles, voice notes in both directions and photo questions.
+
+**API**
+```bash
+uvicorn api:app --port 8000      # includes /health
 ```
 
 ---
 
 ## Configuration
 
-Main config: `config/laptop_config.yaml`
+Settings live in `config/laptop_config.yaml` (start from `laptop_config.example.yaml`):
 
-Controls:
-- Model settings
-- Module enable/disable
-- Data paths
-- External integrations
+- Language model (`ollama`), speech-to-text, text-to-speech and wake word
+- Module switches and data paths
+- Web UI host, port and password
+- Google, Telegram and Todoist integrations
+- Chronos time zone, reminder scheduler and holidays
+- Hephaestus browser and engineering defaults
+- Iris faces and camera (both off by default)
+- `attention` (how many alerts are spoken an hour, muted kinds), `rules`, `plans` (where plans and the autonomy
+  policy are kept) and `focus.hold_notifications`
+- `oracle` (which signals it may combine; spending is off by default) and `athena.papers` (paper discovery)
+- Encryption at rest
+
+Other files in `config/`: intent aliases and renames (`intent_renames.yaml`), NLU examples and prompt, the
+ownership map (`ownership.yaml`, generated) and boundary baseline, Indian tax rules (`india_rules.yaml`) and
+Pluto's risk assumptions (`pluto_risk.yaml`). Event contracts live in `contracts/events/`.
 
 ---
 
 ## Workflows
 
-### Document Ingestion (Athena)
-1. Add files to `data/athena/documents/`
-2. Run ingestion via CLI or Web UI
+### Documents (Athena)
+1. Add files to `data/athena/documents/`, or say "scan my laptop" to index every drive.
+2. Ask questions; answers come with page-cited sources.
 
 ### Memory (Mnemosyne)
-- Automatically stores facts and interactions
-- Enables semantic recall across conversations
+- Facts and preferences are stored as you talk and recalled when they matter.
+- Old, unimportant memories fade; contradictions are flagged.
 
-### Image Processing (Iris)
-1. Add images and videos to configured directory
-2. Run captioning + indexing (videos are sampled into a few frames)
+### Photos (Iris)
+1. Point Iris at your photo folders in the config.
+2. Run captioning and indexing (videos are sampled into a few frames).
 
-Optional extras, all off or degrading gracefully when their libraries/models are missing:
-- **Semantic search / find similar / re-index** (CLIP + Chroma)
-- **Face grouping** (`iris.faces`, local only, off by default; needs OpenCV 4.5.4+ and two ONNX model files)
-- **Camera object detection** (`iris.camera`, off by default; needs `ultralytics`)
+Optional extras switch themselves off when their libraries or models are missing:
+- Semantic search, find similar, re-index (CLIP + Chroma)
+- Face grouping (`iris.faces`, local only, off by default; needs OpenCV 4.5.4+ and two ONNX models)
+- Camera object detection (`iris.camera`, off by default; needs `ultralytics`)
 
 ---
 
-## Current Status
+## Development
 
-| Module | Status |
-|---|---|
-| Document RAG (Athena) | Stable |
-| Memory system (Mnemosyne) | Stable |
-| Image understanding (Iris) | Functional |
-| Web UI | Basic but usable |
-| Voice & Telegram | Optional, working |
+```bash
+pip install -r requirements-dev.txt
+python -m pytest tests/ -q        # about 7,800 tests, no network needed
+python scripts/smoke_test.py      # end-to-end check (needs Ollama running)
+```
+
+- Every function has a Google-style docstring.
+- New intents go through `scripts/new_intent.py`; `modules/hecate/intent_registry.py` is the source of truth.
+- Read **CONTRIBUTING.md** before changing routing, and **docs/OPERATIONS.md** for backups, logs, export,
+  health checks and data imports.
+- `audit_secrets.py` (also a pre-commit hook) stops keys from being committed.
+- Each module declares what it owns in a `manifest.yaml`; `tests/test_boundaries.py` fails if modules start to
+  overlap. Modules cooperate only through events, the read-only Query Port and plans (see CONTRIBUTING.md).
 
 ---
 
 ## Limitations
 
-- Image search is caption-based (no full visual similarity yet)
-- Requires local model setup (resource intensive)
-- Routing is improving (partially heuristic)
-- No multi-device sync
-
-
----
-
-## Roadmap
-
-- [ ] Learning-based routing
-- [x] CLIP-based semantic image search (Iris; see `modules/iris/embeddings.py`)
-- [ ] Background ingestion pipelines
-- [ ] Multi-device synchronization
-- [ ] Deeper planning + reasoning capabilities
+- Needs local models; a GPU helps, and low-RAM machines run with smaller models.
+- Routing is rule-based; unusual phrasing may need a clarifying question.
+- Gmail, Calendar, Telegram and web search need their own accounts and keys.
+- No sync between devices; the web UI and Telegram are the way in from elsewhere.
 
 ---
 
@@ -341,16 +429,16 @@ Optional extras, all off or degrading gracefully when their libraries/models are
 
 - Local-first over cloud-dependent
 - Modular over monolithic
-- Deterministic, rule-based routing over opaque model-driven behavior
-- User data ownership as a core constraint
+- Deterministic, rule-based routing over opaque model-driven behaviour
+- Your data belongs to you
 
 ---
 
 ## Maintainer
 
-**Akhil Pillai**  
-Mechanical Engineering, SPCE Mumbai  
-Focus: AI systems, simulation, and applied intelligence
+**Akhil Pillai**
+Mechanical Engineering, SPCE Mumbai
+Focus: AI systems, simulation and applied intelligence
 
 GitHub: [https://github.com/Akhil-025](https://github.com/Akhil-025)
 
@@ -358,5 +446,5 @@ GitHub: [https://github.com/Akhil-025](https://github.com/Akhil-025)
 
 > Hestia is not just an assistant.
 >
-> It's an attempt to build a personal intelligence layer—  
-> one that understands your data, evolves with you, and stays entirely under your control.
+> It's a personal intelligence layer that understands your data, grows with you and stays entirely under your
+> control.

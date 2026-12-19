@@ -7,7 +7,13 @@ from typing import Optional
 
 
 class DionysusDB:
+    """Dionysus DB."""
     def __init__(self, db_path: str):
+        """Initialise the ``DionysusDB``.
+
+        Args:
+            db_path (str): Path of the SQLite database file.
+        """
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(db_path, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
@@ -16,6 +22,7 @@ class DionysusDB:
         self._init_schema()
 
     def _init_schema(self):
+        """Initialise schema."""
         with self._conn:
             self._conn.executescript("""
 CREATE TABLE IF NOT EXISTS recommendations (
@@ -30,6 +37,17 @@ CREATE TABLE IF NOT EXISTS recommendations (
     dismissed_at TIMESTAMP,
     feedback     INTEGER DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS my_list (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind        TEXT NOT NULL,                  -- watch | read | play | listen
+    title       TEXT NOT NULL,
+    note        TEXT NOT NULL DEFAULT '',
+    added_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    finished_at TIMESTAMP,
+    rating      REAL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS my_list_open ON my_list (kind, title COLLATE NOCASE) WHERE finished_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS recharge_routines (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -61,7 +79,7 @@ CREATE INDEX IF NOT EXISTS idx_recs_seen      ON recommendations(seen);
                 self._conn.execute(
                     "ALTER TABLE recommendations ADD COLUMN seen BOOLEAN DEFAULT 0"
                 )
-            # Backlog #147: dismissals can expire, so we need to know when they
+            # Dismissals can expire, so we need to know when they
             # happened. Dismissals made before this column existed are dated
             # "now" so an upgrade doesn't make them all expire at once.
             if "dismissed_at" not in cols:
@@ -72,13 +90,24 @@ CREATE INDEX IF NOT EXISTS idx_recs_seen      ON recommendations(seen);
                     "UPDATE recommendations SET dismissed_at = CURRENT_TIMESTAMP "
                     "WHERE dismissed = 1"
                 )
-            # Backlog #269: +1 "more like this", -1 "less like this", 0 none.
+            # +1 "more like this", -1 "less like this", 0 none.
             if "feedback" not in cols:
                 self._conn.execute(
                     "ALTER TABLE recommendations ADD COLUMN feedback INTEGER DEFAULT 0"
                 )
 
     def log(self, type_: str, title: str, detail: str = "", rating: float = None) -> int:
+        """Log the ``DionysusDB``.
+
+        Args:
+            type_ (str): The type.
+            title (str): Title text.
+            detail (str): The detail. Defaults to ``''``.
+            rating (float): The rating. Optional.
+
+        Returns:
+            int: The result of log.
+        """
         with self._lock, self._conn:
             cur = self._conn.execute(
                 "INSERT INTO recommendations (type, title, detail, rating) VALUES (?, ?, ?, ?)",
@@ -87,6 +116,11 @@ CREATE INDEX IF NOT EXISTS idx_recs_seen      ON recommendations(seen);
             return cur.lastrowid
 
     def dismiss(self, title: str) -> None:
+        """Dismiss the ``DionysusDB``.
+
+        Args:
+            title (str): Title text.
+        """
         with self._lock, self._conn:
             self._conn.execute(
                 "UPDATE recommendations SET dismissed=1, dismissed_at=CURRENT_TIMESTAMP "
@@ -96,8 +130,17 @@ CREATE INDEX IF NOT EXISTS idx_recs_seen      ON recommendations(seen);
 
     def dismissed_titles(self, type_: str, expire_days: Optional[float] = None) -> list[str]:
         """Titles the user dismissed. With ``expire_days`` set, dismissals older
-        than that many days no longer count (backlog #147), so a title can come
-        back after a long enough gap. ``None`` or 0 means never expire."""
+        than that many days no longer count, so a title can come
+        back after a long enough gap. ``None`` or 0 means never expire.
+
+        Args:
+            type_ (str): The type.
+            expire_days (Optional[float]): With ``expire_days`` set, dismissals older than that many days no
+                longer count, so a title can come back after a long enough gap. Optional.
+
+        Returns:
+            list[str]: The dismissed titles.
+        """
         sql = "SELECT title FROM recommendations WHERE type=? AND dismissed=1"
         params: list = [type_]
         if expire_days:
@@ -111,12 +154,18 @@ CREATE INDEX IF NOT EXISTS idx_recs_seen      ON recommendations(seen);
             return [r["title"] for r in cur.fetchall()]
 
     def mark_seen(self, title: str, type_: str = "movie") -> bool:
-        """
-        Mark the most recent matching recommendation as watched/seen.
+        """Mark the most recent matching recommendation as watched/seen.
 
         Returns True if a row was updated, False if no matching (type,
         title) recommendation exists. Matching is case-insensitive since
         the title usually round-trips through an LLM.
+
+        Args:
+            title (str): Title text.
+            type_ (str): The type. Defaults to ``'movie'``.
+
+        Returns:
+            bool: True if so, otherwise False.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -133,6 +182,14 @@ CREATE INDEX IF NOT EXISTS idx_recs_seen      ON recommendations(seen);
             return cur.rowcount > 0
 
     def seen_titles(self, type_: str) -> list[str]:
+        """Return the seen titles.
+
+        Args:
+            type_ (str): The type.
+
+        Returns:
+            list[str]: The seen titles.
+        """
         with self._lock:
             cur = self._conn.execute(
                 "SELECT title FROM recommendations WHERE type=? AND seen=1",
@@ -140,13 +197,110 @@ CREATE INDEX IF NOT EXISTS idx_recs_seen      ON recommendations(seen);
             )
             return [r["title"] for r in cur.fetchall()]
 
-    # -- #269: more / less like this ----------------------------------------
+    # -- more / less like this ----------------------------------------
+
+    # ── my lists: watch / read / play / listen ───────────────────────────────
+
+    def list_add(self, kind: str, title: str, note: str = "") -> Optional[int]:
+        """Add *title* to the *kind* list. None if it is already there (and not finished).
+
+        Args:
+            kind (str): Add *title* to the *kind* list.
+            title (str): Add *title* to the *kind* list.
+            note (str): Note text. Defaults to ``''``.
+
+        Returns:
+            Optional[int]: The add.
+        """
+        with self._lock, self._conn:
+            try:
+                cur = self._conn.execute("INSERT INTO my_list (kind, title, note) VALUES (?, ?, ?)", (kind, title, note))
+                return cur.lastrowid
+            except sqlite3.IntegrityError:
+                return None
+
+    def list_open(self, kind: Optional[str] = None) -> list[dict]:
+        """List open.
+
+        Args:
+            kind (Optional[str]): Kind of item. Optional.
+
+        Returns:
+            list[dict]: The open.
+        """
+        sql = "SELECT * FROM my_list WHERE finished_at IS NULL"
+        params: list = []
+        if kind:
+            sql += " AND kind = ?"
+            params.append(kind)
+        with self._lock:
+            return [dict(r) for r in self._conn.execute(sql + " ORDER BY added_at, id", params)]
+
+    def list_finished(self, kind: Optional[str] = None, since: Optional[str] = None) -> list[dict]:
+        """List finished.
+
+        Args:
+            kind (Optional[str]): Kind of item. Optional.
+            since (Optional[str]): The since. Optional.
+
+        Returns:
+            list[dict]: The finished.
+        """
+        sql = "SELECT * FROM my_list WHERE finished_at IS NOT NULL"
+        params: list = []
+        if kind:
+            sql += " AND kind = ?"
+            params.append(kind)
+        if since:
+            sql += " AND finished_at >= ?"
+            params.append(since)
+        with self._lock:
+            return [dict(r) for r in self._conn.execute(sql + " ORDER BY finished_at DESC, id DESC", params)]
+
+    def list_find(self, title: str, kind: Optional[str] = None) -> Optional[dict]:
+        """The open item best matching *title*: exact (case-insensitive), else the only one containing it.
+
+        Args:
+            title (str): The open item best matching *title*: exact (case-insensitive), else the only one
+                containing it.
+            kind (Optional[str]): Kind of item. Optional.
+
+        Returns:
+            Optional[dict]: The find.
+        """
+        items = self.list_open(kind)
+        t = title.strip().lower()
+        exact = [i for i in items if i["title"].lower() == t]
+        if exact:
+            return exact[0]
+        partial = [i for i in items if t and t in i["title"].lower()]
+        return partial[0] if len(partial) == 1 else None
+
+    def list_finish(self, item_id: int, rating: Optional[float] = None) -> None:
+        """List finish.
+
+        Args:
+            item_id (int): Identifier of the item.
+            rating (Optional[float]): The rating. Optional.
+        """
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE my_list SET finished_at=CURRENT_TIMESTAMP, rating=? WHERE id=?",
+                               (rating, item_id))
 
     def set_feedback(self, title: str, value: int, type_: Optional[str] = None) -> Optional[dict]:
         """Record +1 (more like this) or -1 (less like this) on the most recent
         matching recommendation. Matching is case-insensitive. ``type_=None``
         matches any type. Returns ``{"title", "type"}`` of the row updated, or
-        None if nothing matched."""
+        None if nothing matched.
+
+        Args:
+            title (str): Title text.
+            value (int): The value to work on.
+            type_ (Optional[str]): The type. Optional.
+
+        Returns:
+            Optional[dict]: The result of set feedback.
+        """
         value = 1 if value > 0 else -1
         sql = "SELECT id, type, title FROM recommendations WHERE title = ? COLLATE NOCASE"
         params: list = [title]
@@ -164,7 +318,14 @@ CREATE INDEX IF NOT EXISTS idx_recs_seen      ON recommendations(seen);
             return {"title": row["title"], "type": row["type"]}
 
     def latest(self, type_: Optional[str] = None) -> Optional[dict]:
-        """Most recently logged recommendation (optionally of one type)."""
+        """Most recently logged recommendation (optionally of one type).
+
+        Args:
+            type_ (Optional[str]): The type. Optional.
+
+        Returns:
+            Optional[dict]: The latest.
+        """
         sql = "SELECT * FROM recommendations"
         params: list = []
         if type_:
@@ -176,7 +337,16 @@ CREATE INDEX IF NOT EXISTS idx_recs_seen      ON recommendations(seen);
             return dict(row) if row else None
 
     def feedback_titles(self, type_: str, value: int, limit: int = 8) -> list[str]:
-        """Distinct titles with the given feedback (+1 / -1), newest first."""
+        """Distinct titles with the given feedback (+1 / -1), newest first.
+
+        Args:
+            type_ (str): The type.
+            value (int): The value to work on.
+            limit (int): Maximum number of items to return. Defaults to ``8``.
+
+        Returns:
+            list[str]: The feedback titles.
+        """
         with self._lock:
             cur = self._conn.execute(
                 "SELECT title FROM recommendations WHERE type=? AND feedback=? "
@@ -193,7 +363,15 @@ CREATE INDEX IF NOT EXISTS idx_recs_seen      ON recommendations(seen);
 
     def recent_titles(self, type_: str, limit: int = 10) -> list[str]:
         """Distinct recently logged titles, including dismissed ones, so
-        "surprise me" can tell what the user's current taste looks like."""
+        "surprise me" can tell what the user's current taste looks like.
+
+        Args:
+            type_ (str): The type.
+            limit (int): Maximum number of items to return. Defaults to ``10``.
+
+        Returns:
+            list[str]: The recent titles.
+        """
         with self._lock:
             cur = self._conn.execute(
                 "SELECT title FROM recommendations WHERE type=? "
@@ -208,9 +386,19 @@ CREATE INDEX IF NOT EXISTS idx_recs_seen      ON recommendations(seen);
                     break
             return out
 
-    # -- #152: recharge routines --------------------------------------------
+    # -- recharge routines --------------------------------------------
 
     def add_routine(self, label: str, schedule: str, reminder_id: Optional[str] = None) -> int:
+        """Add routine.
+
+        Args:
+            label (str): Label text.
+            schedule (str): The schedule.
+            reminder_id (Optional[str]): Identifier of the reminder. Optional.
+
+        Returns:
+            int: The result of add routine.
+        """
         with self._lock, self._conn:
             cur = self._conn.execute(
                 "INSERT INTO recharge_routines (label, schedule, reminder_id) VALUES (?, ?, ?)",
@@ -219,6 +407,11 @@ CREATE INDEX IF NOT EXISTS idx_recs_seen      ON recommendations(seen);
             return cur.lastrowid
 
     def list_routines(self) -> list[dict]:
+        """List routines.
+
+        Returns:
+            list[dict]: The routines.
+        """
         with self._lock:
             cur = self._conn.execute(
                 "SELECT * FROM recharge_routines ORDER BY id DESC"
@@ -226,6 +419,15 @@ CREATE INDEX IF NOT EXISTS idx_recs_seen      ON recommendations(seen);
             return [dict(r) for r in cur.fetchall()]
 
     def get_history(self, type_: str, limit: int = 20) -> list[dict]:
+        """Return the history.
+
+        Args:
+            type_ (str): The type.
+            limit (int): Maximum number of items to return. Defaults to ``20``.
+
+        Returns:
+            list[dict]: The history.
+        """
         with self._lock:
             cur = self._conn.execute(
                 """
@@ -237,10 +439,16 @@ CREATE INDEX IF NOT EXISTS idx_recs_seen      ON recommendations(seen);
             )
             return [dict(r) for r in cur.fetchall()]
 
-    # ---- group outings (backlog #148) ----
+    # ---- group outings ----
 
     def upsert_person(self, grp: str, person: str, fields: dict) -> None:
-        """Create or update one person; only the keys present in ``fields`` change."""
+        """Create or update one person; only the keys present in ``fields`` change.
+
+        Args:
+            grp (str): The grp.
+            person (str): The person.
+            fields (dict): Create or update one person; only the keys present in ``fields`` change.
+        """
         allowed = ("availability", "likes", "dislikes", "budget")
         with self._lock, self._conn:
             self._conn.execute("INSERT OR IGNORE INTO outing_people (grp, person) VALUES (?, ?)", (grp, person))
@@ -251,19 +459,52 @@ CREATE INDEX IF NOT EXISTS idx_recs_seen      ON recommendations(seen);
                         "WHERE grp = ? AND person = ?", (fields[key], grp, person))
 
     def get_group(self, grp: str) -> list[dict]:
+        """Return the group.
+
+        Args:
+            grp (str): The grp.
+
+        Returns:
+            list[dict]: The group.
+        """
         cur = self._conn.execute(
             "SELECT person, availability, likes, dislikes, budget FROM outing_people "
             "WHERE grp = ? ORDER BY person", (grp,))
         return [dict(r) for r in cur.fetchall()]
 
     def count_group_people(self, grp: str) -> int:
+        """Count group people.
+
+        Args:
+            grp (str): The grp.
+
+        Returns:
+            int: The computed group people.
+        """
         return self._conn.execute("SELECT COUNT(*) FROM outing_people WHERE grp = ?", (grp,)).fetchone()[0]
 
     def delete_person(self, grp: str, person: str) -> bool:
+        """Delete person.
+
+        Args:
+            grp (str): The grp.
+            person (str): The person.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         with self._lock, self._conn:
             return self._conn.execute(
                 "DELETE FROM outing_people WHERE grp = ? AND person = ?", (grp, person)).rowcount > 0
 
     def delete_group(self, grp: str) -> int:
+        """Delete group.
+
+        Args:
+            grp (str): The grp.
+
+        Returns:
+            int: The result of delete group.
+        """
         with self._lock, self._conn:
             return self._conn.execute("DELETE FROM outing_people WHERE grp = ?", (grp,)).rowcount

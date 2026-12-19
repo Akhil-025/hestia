@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 
 
 class AnswerQuality(Enum):
+    """Possible answer quality values."""
     HIGH         = "high"
     MEDIUM       = "medium"
     LOW          = "low"
@@ -28,6 +29,7 @@ class AnswerQuality(Enum):
 
 @dataclass
 class QueryMetrics:
+    """Query metrics record."""
     search_time_ms:     float                  = 0
     generation_time_ms: float                  = 0
     total_time_ms:      float                  = 0
@@ -38,6 +40,11 @@ class QueryMetrics:
     answer_quality:     Optional[AnswerQuality] = None
 
     def to_dict(self) -> Dict[str, Any]:
+        """Convert to dict.
+
+        Returns:
+            Dict[str, Any]: The value as dict.
+        """
         return {
             "search_time_ms":     self.search_time_ms,
             "generation_time_ms": self.generation_time_ms,
@@ -52,6 +59,7 @@ class QueryMetrics:
 
 @dataclass
 class QueryContext:
+    """Query context record."""
     question:       str
     use_cloud:      bool
     subject_filter: Optional[str]    = None
@@ -66,6 +74,7 @@ class QueryContext:
 
 
 class AnswerQualityAssessor:
+    """Answer quality assessor."""
     INSUFFICIENT_PATTERNS = [
         "i don't", "i cannot", "i'm not sure",
         "not in the context", "no information", "cannot find",
@@ -75,6 +84,14 @@ class AnswerQualityAssessor:
 
     @classmethod
     def assess(cls, answer: str) -> AnswerQuality:
+        """Return the assess.
+
+        Args:
+            answer (str): The answer.
+
+        Returns:
+            AnswerQuality: The assess.
+        """
         answer_lower = answer.lower().strip()
         word_count   = len(answer.split())
 
@@ -90,10 +107,21 @@ class AnswerQualityAssessor:
 
 
 class CacheManager:
+    """Cache manager."""
     CACHE_VERSION = "v2"
 
     @classmethod
     def generate_key(cls, question: str, sources: List[SourceDocument], use_cloud: bool) -> str:
+        """Generate key.
+
+        Args:
+            question (str): The user's question.
+            sources (List[SourceDocument]): The sources.
+            use_cloud (bool): If True, use cloud.
+
+        Returns:
+            str: The generated key.
+        """
         context_ids = [
             f"{s.file_name}:{s.page_number}:{s.chunk_number or 0}:{hashlib.sha1((s.text or '').encode('utf-8')).hexdigest()[:12]}"
             for s in sources
@@ -104,6 +132,14 @@ class CacheManager:
 
     @classmethod
     def load(cls, cache_key: str) -> Optional[Dict[str, Any]]:
+        """Load the ``CacheManager``.
+
+        Args:
+            cache_key (str): The cache key.
+
+        Returns:
+            Optional[Dict[str, Any]]: The requested value.
+        """
         try:
             cached = load_cached_answer(cache_key)
             if cached and cached.get("version") == cls.CACHE_VERSION:
@@ -114,6 +150,18 @@ class CacheManager:
 
     @classmethod
     def save(cls, cache_key, answer, sources, use_cloud, quality) -> bool:
+        """Save the ``CacheManager``.
+
+        Args:
+            cache_key: The cache key.
+            answer: The answer.
+            sources: The sources.
+            use_cloud: Whether to use cloud.
+            quality: The quality.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         try:
             payload = {
                 "version":   cls.CACHE_VERSION,
@@ -131,6 +179,15 @@ class CacheManager:
 
     @classmethod
     def reconstruct_sources(cls, cached_data: Dict[str, Any], fallback: List[SourceDocument]) -> List[SourceDocument]:
+        """Return the reconstruct sources.
+
+        Args:
+            cached_data (Dict[str, Any]): The cached data.
+            fallback (List[SourceDocument]): The fallback.
+
+        Returns:
+            List[SourceDocument]: The reconstruct sources.
+        """
         cached_sources = cached_data.get("sources", [])
         if not cached_sources or not isinstance(cached_sources[0], dict):
             return fallback
@@ -160,7 +217,8 @@ class QueryService:
     """
 
     def __init__(self, rag, ai_integration):
-        """
+        """Initialise the ``QueryService``.
+
         Args:
             rag:            MergedLocalRAG instance
             ai_integration: HestiaLLMAdapter (wraps Hestia's LLM)
@@ -180,6 +238,22 @@ class QueryService:
         n_results: Optional[int] = None,
         force_refresh: bool = False,
     ) -> QueryResult:
+        """Execute the ``QueryService``.
+
+        Args:
+            question (str): The user's question.
+            use_cloud (bool): If True, use cloud. Defaults to ``False``.
+            subject_filter (Optional[str]): The subject filter. Optional.
+            module_filter (Optional[str]): The module filter. Optional.
+            n_results (Optional[int]): Number of results. Optional.
+            force_refresh (bool): If True, force refresh. Defaults to ``False``.
+
+        Returns:
+            QueryResult: The result of execute.
+
+        Raises:
+            QueryError: When the wrapped operation fails.
+        """
         start_time = time.time()
 
         ctx = QueryContext(
@@ -220,6 +294,14 @@ class QueryService:
             raise QueryError(f"Query execution failed: {e}") from e
 
     def _execute_search(self, ctx: QueryContext) -> None:
+        """Execute search.
+
+        Args:
+            ctx (QueryContext): Conversation context (recent turns, user details and similar).
+
+        Raises:
+            RAGError: When the wrapped operation fails.
+        """
         logger.info(f"Searching: {ctx.question[:100]}")
         search_start = time.time()
         try:
@@ -239,6 +321,14 @@ class QueryService:
             raise RAGError(f"Failed to search documents: {e}") from e
 
     def _try_cache(self, ctx: QueryContext) -> Optional[QueryResult]:
+        """Try cache.
+
+        Args:
+            ctx (QueryContext): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            Optional[QueryResult]: The result of try cache.
+        """
         ctx.cache_key = self.cache.generate_key(ctx.question, ctx.sources, ctx.use_cloud)
         cached = self.cache.load(ctx.cache_key)
         if not cached:
@@ -257,6 +347,17 @@ class QueryService:
         )
 
     def _generate_answer(self, ctx: QueryContext) -> str:
+        """Generate answer.
+
+        Args:
+            ctx (QueryContext): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            str: The generated answer.
+
+        Raises:
+            LLMError: If ``result.get('error')``.
+        """
         if not ctx.sources:
             return "No relevant information found in your documents."
 
@@ -268,6 +369,17 @@ class QueryService:
         )
         sources_to_use       = ctx.sources[:max_sources]
         ctx.metrics.sources_used = len(sources_to_use)
+
+        if not ctx.use_cloud and getattr(self.config, "grounded_answers", True):
+            # Whole passages within a real budget, numbered file/page citations, every citation checked, and a quoted
+            # answer instead of an error when the model is down (modules/athena/grounded.py).
+            from modules.athena.grounded import GroundedAnswerer
+            g = GroundedAnswerer(self.ai, int(getattr(self.config, "answer_max_chars", 9000)),
+                                 int(getattr(self.config, "answer_max_sources", 8))).answer(ctx.question, ctx.sources)
+            ctx.grounded = g
+            ctx.metrics.sources_used = len(g.packed)
+            ctx.metrics.generation_time_ms = (time.time() - gen_start) * 1000
+            return g.full()
 
         # Build prompt
         builder = (
@@ -287,11 +399,29 @@ class QueryService:
         return answer
 
     def _try_fallback(self, ctx, current_answer, current_quality) -> str:
-        # Only fallback from local → cloud; adapter doesn't distinguish, so skip
+        """Only fallback from local → cloud; adapter doesn't distinguish, so skip.
+
+        Args:
+            ctx: Conversation context (recent turns, user details and similar).
+            current_answer: The current answer.
+            current_quality: The current quality.
+
+        Returns:
+            str: The result of try fallback.
+        """
         return current_answer
 
     def _build_result(self, ctx: QueryContext, answer: str) -> QueryResult:
-        return QueryResult(
+        """Build result.
+
+        Args:
+            ctx (QueryContext): Conversation context (recent turns, user details and similar).
+            answer (str): The answer.
+
+        Returns:
+            QueryResult: The result.
+        """
+        res = QueryResult(
             question      = ctx.question,
             answer        = answer,
             sources       = ctx.sources,
@@ -300,7 +430,21 @@ class QueryService:
             total_sources = len(ctx.sources),
             metrics       = ctx.metrics.to_dict() if ctx.include_metrics else None,
         )
+        g = getattr(ctx, "grounded", None)
+        if g is not None:
+            res.citations = [dict(n=p.n, file_name=p.file_name, file_path=p.file_path, pages=p.pages) for p in g.packed]
+            res.verification = g.stats
+        return res
 
     # backward compat
     def execute_query(self, *args, **kwargs) -> QueryResult:
+        """Execute query.
+
+        Args:
+            *args: Extra positional arguments, passed through.
+            **kwargs: Extra keyword arguments, passed through.
+
+        Returns:
+            QueryResult: The result of execute query.
+        """
         return self.execute(*args, **kwargs)

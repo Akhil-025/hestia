@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type_name": "expense.logged",
+  "owner": "pluto",
+  "topic": "pluto.expense_logged",
+  "schema_version": 1,
+  "sensitivity": "secret",
+  "description": "An expense was recorded.",
+  "payload": {
+    "type": "object",
+    "required": [
+      "amount"
+    ],
+    "properties": {
+      "amount": {
+        "type": "number"
+      },
+      "category": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      }
+    }
+  }
+}

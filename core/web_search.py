@@ -1,5 +1,5 @@
 """
-core/web_search.py - "find everything related to X" (backlog #184).
+core/web_search.py - "find everything related to X".
 
 One query is sent to Mnemosyne (facts, notes, past conversations, summaries),
 Athena (document passages) and Iris (photos and videos) at the same time. Each
@@ -23,7 +23,16 @@ DEFAULT_TIMEOUT = 25.0
 
 
 def snippet(text: Any, query: str, width: int = 180) -> str:
-    """A short excerpt of *text* around the first occurrence of the query."""
+    """A short excerpt of *text* around the first occurrence of the query.
+
+    Args:
+        text (Any): A short excerpt of *text* around the first occurrence of the query.
+        query (str): The user's query.
+        width (int): Width in pixels. Defaults to ``180``.
+
+    Returns:
+        str: The snippet.
+    """
     text = re.sub(r"\s+", " ", str(text or "")).strip()
     if len(text) <= width:
         return text
@@ -36,11 +45,29 @@ def snippet(text: Any, query: str, width: int = 180) -> str:
 
 
 def _memory_hits(ui, q: str, limit: int) -> list[dict]:
+    """Return the memory hits.
+
+    Args:
+        ui: The ui.
+        q (str): The search query.
+        limit (int): Maximum number of items to return.
+
+    Returns:
+        list[dict]: The memory hits.
+    """
     mem = ui.memory
     hits: list[dict] = []
     seen: set[tuple] = set()
 
     def add(kind: str, title: str, text: Any, meta: dict) -> None:
+        """Add.
+
+        Args:
+            kind (str): Kind of item.
+            title (str): Title text.
+            text (Any): The text to work on.
+            meta (dict): The meta.
+        """
         key = (kind, title, str(text)[:80])
         if key in seen:
             return
@@ -75,6 +102,16 @@ def _memory_hits(ui, q: str, limit: int) -> list[dict]:
 
 
 def _athena_hits(ui, q: str, limit: int) -> list[dict]:
+    """Return the athena hits.
+
+    Args:
+        ui: The ui.
+        q (str): The search query.
+        limit (int): Maximum number of items to return.
+
+    Returns:
+        list[dict]: The athena hits.
+    """
     return [{
         "source": "athena", "kind": "document",
         "title": d.get("file_name") or "Document",
@@ -85,6 +122,16 @@ def _athena_hits(ui, q: str, limit: int) -> list[dict]:
 
 
 def _iris_hits(ui, q: str, limit: int) -> list[dict]:
+    """Return the iris hits.
+
+    Args:
+        ui: The ui.
+        q (str): The search query.
+        limit (int): Maximum number of items to return.
+
+    Returns:
+        list[dict]: The iris hits.
+    """
     out = []
     for r in ui.iris.search_records(q, limit):
         tags = r.get("tags")
@@ -99,7 +146,17 @@ def _iris_hits(ui, q: str, limit: int) -> list[dict]:
 
 
 def search_all(ui, query: str, limit: int = 8, timeout: float = DEFAULT_TIMEOUT) -> dict:
-    """Run the three searches in parallel; always returns a complete payload."""
+    """Run the three searches in parallel; always returns a complete payload.
+
+    Args:
+        ui: The ui.
+        query (str): The user's query.
+        limit (int): Maximum number of items to return. Defaults to ``8``.
+        timeout (float): Timeout in seconds. Defaults to ``DEFAULT_TIMEOUT``.
+
+    Returns:
+        dict: The all.
+    """
     q = (query or "").strip()[:MAX_QUERY_LENGTH]
     limit = max(1, min(int(limit), 25))
     sources: list[tuple[str, Callable[[], list[dict]]]] = []

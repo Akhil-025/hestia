@@ -9,7 +9,7 @@ The JSON must contain:
 - response (string)
 - confidence (float between 0 and 1)
 
-Multi-language input (backlog #27): the user may write in English, Hindi
+Multi-language input: the user may write in English, Hindi
 (Devanagari script), or Hinglish (Romanized Hindi-English code-switching,
 e.g. "mera sleep log karo", "kal 6 baje reminder lagao"). Regardless of
 the input language or script:
@@ -63,11 +63,11 @@ ares_premortem_analysis, ares_competitive_analysis, ares_contingency_plan, ares_
 ares_career_ranking, ares_schedule_review, ares_record_outcome, ares_outcome_stats,
 ares_simulate_outcomes, ares_save_playbook, ares_list_playbooks, ares_run_playbook, ares_delete_playbook,
 apollo_log_workout, apollo_track_sleep, apollo_log_mood, apollo_log_health, apollo_get_health_summary,
-apollo_log_weight, apollo_log_water, apollo_set_health_goal, apollo_get_goal_progress,
+apollo_log_weight, apollo_log_water, apollo_set_health_target, apollo_get_target_progress,
 apollo_set_units, apollo_get_sleep_quality, apollo_get_correlations, apollo_log_meal,
 apollo_get_meal_summary, apollo_hydration_status, apollo_get_workout_streaks, apollo_log_pain,
-apollo_get_pain_trend, apollo_get_weekly_summary, apollo_import_steps, apollo_get_goal_pace,
-apollo_habit_mood_correlation, apollo_burnout_check,
+apollo_get_pain_trend, apollo_get_weekly_summary, apollo_import_steps, apollo_get_target_pace,
+oracle_habit_mood_correlation, apollo_burnout_check,
 orpheus_write_poem, orpheus_brainstorm, orpheus_creative_prompt, orpheus_generate_lyrics,
 orpheus_write_story, orpheus_continue_writing, orpheus_critique_writing, orpheus_rewrite_style,
 orpheus_generate_names, orpheus_get_creations,
@@ -90,6 +90,18 @@ pluto_set_income, pluto_financial_health, pluto_scenario_plan, pluto_export_tax,
 pluto_backtest_sweep, pluto_explain_holding, pluto_explain_quant_score,
 pluto_set_target_allocation, pluto_rebalance_portfolio, pluto_log_receipt, pluto_data_source_status,
 pluto_sync_broker, pluto_set_price_alert, pluto_set_holding_currency, pluto_net_worth,
+pluto_set_profile, pluto_emergency_fund, pluto_real_return, pluto_emi_calculator,
+pluto_compare_tax_regimes, pluto_target_plan, pluto_insurance_need, pluto_retirement_plan,
+pluto_fire_number, pluto_bucket_plan, pluto_cagr, pluto_doubling_time, pluto_step_up_sip,
+pluto_sip_vs_lumpsum, pluto_swp_plan, pluto_loan_balance, pluto_loan_prepayment, pluto_add_loan,
+pluto_list_loans, pluto_remove_loan, pluto_debt_payoff, pluto_hra_exemption, pluto_capital_gains_tax,
+pluto_tax_saving_headroom, pluto_ppf_calc, pluto_nps_calc, pluto_rent_vs_buy, pluto_property_cost,
+pluto_risk_profile, pluto_budget_rule, pluto_add_target, pluto_target_status, pluto_target_contribute,
+pluto_remove_target, pluto_valuation_ratios, pluto_financial_review, pluto_xirr, pluto_esop_tax,
+pluto_capital_gains_other, pluto_add_bill, pluto_list_bills, pluto_remove_bill, pluto_bill_paid,
+pluto_split_bill, pluto_add_iou, pluto_list_ious, pluto_settle_iou, pluto_balance_sheet,
+pluto_fi_progress, pluto_can_i_afford, pluto_credit_card_cost, pluto_fd_calc, pluto_ctc_to_inhand,
+pluto_gratuity, pluto_epf_calc, pluto_advance_tax, pluto_suggest_budgets, pluto_unusual_spending,
 hephaestus_browser_action, hephaestus_search_web, hephaestus_check_flight,
 hephaestus_scrape_page, hephaestus_open_app,
 hephaestus_watch_page, hephaestus_list_watches, hephaestus_stop_watching, hephaestus_check_watches,
@@ -99,6 +111,209 @@ email_digest, draft_email, search_email, check_schedule_gaps, find_meeting_slot,
 book_meeting_slot, todoist_list_tasks, todoist_add_task, todoist_complete_task, todoist_prioritize,
 modules_status, explain_routing, audit_routing, report_mistake, clarify_intent,
 conference, what_if, weekly_focus
+system_health,
+pluto_reinvestment_relief,
+pluto_loss_setoff,
+pluto_risk_dashboard,
+pluto_value_at_risk,
+pluto_stress_test,
+pluto_target_probability,
+pluto_correlation_check,
+pluto_concentration_check,
+pluto_risk_contribution,
+pluto_performance_attribution,
+pluto_liquidity_check,
+pluto_set_risk_limits,
+pluto_risk_limits_check,
+pluto_risk_report,
+pluto_monte_carlo,
+pluto_bond_calc,
+pluto_tbill_yield,
+pluto_add_bond,
+pluto_list_bonds,
+pluto_remove_bond,
+pluto_rate_shock,
+pluto_bond_ladder,
+pluto_credit_loss,
+pluto_compare_post_tax_yield,
+pluto_yield_curve,
+pluto_deposit_insurance_check,
+pluto_dcf_valuation,
+pluto_reverse_dcf,
+pluto_comparable_valuation,
+pluto_dupont_analysis,
+pluto_altman_z,
+pluto_piotroski_f,
+pluto_beneish_m,
+pluto_roic_wacc,
+pluto_fcf_analysis,
+pluto_earnings_quality,
+pluto_debt_sustainability,
+pluto_price_forecast,
+pluto_volatility_forecast,
+pluto_market_regime,
+pluto_cointegration_check,
+pluto_optimize_allocation,
+pluto_efficient_frontier,
+pluto_tail_risk,
+pluto_wealth_simulation,
+pluto_safe_withdrawal,
+pluto_human_capital,
+pluto_job_loss_runway,
+pluto_prepay_or_invest,
+pluto_opportunity_cost,
+pluto_inflation_drag,
+pluto_lifestyle_inflation,
+pluto_counterfactual,
+pluto_behaviour_check,
+ares_log_decision,
+ares_review_decisions,
+pluto_tax_aware_sell,
+pluto_reverse_stress_test,
+pluto_recovery_time,
+pluto_sensitivity_analysis,
+data_inventory,
+artemis_streak_break_reflection,
+attention_inbox,
+attention_inbox_clear,
+undo_last,
+undo_list,
+daily_score,
+dionysus_list_add,
+dionysus_show_list,
+dionysus_finish_item,
+orpheus_check_form,
+orpheus_log_words,
+orpheus_writing_progress,
+hephaestus_price_history,
+hermes_save_template,
+hermes_list_templates,
+hermes_follow_up,
+hermes_list_follow_ups,
+hermes_meeting_load,
+ares_decision_matrix,
+hermes_use_template,
+self_check,
+learning_report,
+forget_learned,
+hephaestus_site_check,
+hephaestus_port_check,
+hephaestus_repo_health,
+hephaestus_large_files,
+hephaestus_dev_tool,
+hephaestus_explain_error,
+hephaestus_machine_status,
+hephaestus_eng_calc,
+hephaestus_fluids_calc,
+hephaestus_mfg_calc,
+hephaestus_unit_convert,
+hephaestus_material_info,
+hephaestus_fem_solve,
+hephaestus_cad_inspect,
+hephaestus_cad_generate,
+hephaestus_mesh_part,
+hephaestus_cfd_check,
+hephaestus_print_part,
+hephaestus_gcode_check,
+hephaestus_eng_tools,
+hephaestus_ask_web,
+hephaestus_deep_research,
+hephaestus_fact_check,
+hephaestus_page_ask,
+hephaestus_browser_tabs,
+hephaestus_history_search,
+hephaestus_compare_pages,
+hephaestus_video_summary,
+hephaestus_text_tool,
+hephaestus_web_agent,
+hephaestus_agent_continue,
+hephaestus_web_tasks,
+hephaestus_task_cancel,
+hephaestus_connect_browser,
+shortcut_save,
+shortcut_list,
+shortcut_delete,
+athena_library,
+athena_summarize_document,
+athena_ask_document,
+athena_extract_values,
+athena_remove_document,
+iris_read_text,
+iris_ask_photo,
+iris_scan_text,
+iris_resolve_places,
+athena_scan_laptop,
+athena_scan_status,
+athena_find_anywhere,
+athena_add_found,
+iris_identify,
+hephaestus_analyse_object,
+mnemosyne_memory_web,
+chronos_convert_time,
+chronos_meeting_planner,
+chronos_date_math,
+chronos_timer,
+chronos_stopwatch,
+chronos_countdown,
+chronos_find_free_time,
+chronos_air_quality,
+chronos_sun_times,
+metis_technical_check,
+metis_convert_spelling,
+metis_proofread_file,
+oracle_burnout_risk,
+oracle_collisions,
+oracle_pace_forecast,
+oracle_weekly_foresight,
+oracle_calibration,
+metis_translate_text,
+metis_compose_email,
+plans_pending,
+plan_approve,
+plan_cancel,
+plan_undo,
+autonomy_status,
+autonomy_grant,
+autonomy_reset,
+rule_add,
+rule_list,
+rule_delete,
+attention_mute,
+attention_unmute,
+attention_top,
+artemis_goal_drift,
+artemis_next_actions,
+mnemosyne_fact_provenance,
+mnemosyne_contradictions,
+mnemosyne_resolve_contradiction,
+mnemosyne_person_note,
+mnemosyne_person_info,
+mnemosyne_people_list,
+mnemosyne_lifelog,
+athena_reading_update,
+athena_reading_list,
+athena_find_disagreements,
+chronos_block_time,
+chronos_plan_backward,
+chronos_block_done,
+chronos_extend_block,
+chronos_smart_snooze,
+hephaestus_design_history,
+hephaestus_design_compare,
+hephaestus_design_revert,
+apollo_baselines,
+apollo_regimen_add,
+apollo_regimen_log,
+apollo_regimen_status,
+ares_red_team,
+dionysus_what_fits,
+pluto_autopilot_review,
+metis_project_start,
+metis_project_log,
+metis_project_status,
+orpheus_bible_add,
+orpheus_bible_show,
+orpheus_continuity_check,
 
 ---
 
@@ -154,6 +369,12 @@ User: aaj Mumbai mein mausam kaisa hai
 #    (that is ares_decision_support) and not a request to actually cancel.
 #  - weekly_focus asks which few things need attention over the coming week.
 #    A plain "what's on my plate today" is get_agenda, not weekly_focus.
+
+User: are my backups working
+{"intent": "system_health", "entities": {}, "response": "Checking the system.", "confidence": 0.95}
+
+User: how healthy is the system, disk and databases
+{"intent": "system_health", "entities": {}, "response": "Checking the system.", "confidence": 0.93}
 
 User: module status
 {"intent": "modules_status", "entities": {}, "response": "Checking every module.", "confidence": 0.97}
@@ -303,6 +524,42 @@ User: search heat transfer notes
 User: find my notes on thermodynamics
 {"intent": "athena_search", "entities": {"query": "thermodynamics notes"}, "response": "Searching your documents.", "confidence": 0.95}
 
+User: what documents do I have about fuel cells
+{"intent": "athena_library", "entities": {}, "response": "Checking your library.", "confidence": 0.92}
+
+User: summarise the Nafion membrane paper
+{"intent": "athena_summarize_document", "entities": {"document": "Nafion membrane paper"}, "response": "Reading it.", "confidence": 0.92}
+
+User: in fuel_cell_review.pdf, what catalyst loading did they use?
+{"intent": "athena_ask_document", "entities": {"document": "fuel_cell_review.pdf"}, "response": "Looking in that document.", "confidence": 0.92}
+
+User: extract all power density values from my papers
+{"intent": "athena_extract_values", "entities": {}, "response": "Collecting the numbers.", "confidence": 0.92}
+
+User: remove old_notes.pdf from my library
+{"intent": "athena_remove_document", "entities": {"document": "old_notes.pdf"}, "response": "Checking.", "confidence": 0.92}
+
+User: scan my whole laptop and drives for documents
+{"intent": "athena_scan_laptop", "entities": {}, "response": "Starting the scan.", "confidence": 0.92}
+
+User: how's the laptop scan going
+{"intent": "athena_scan_status", "entities": {}, "response": "Checking.", "confidence": 0.92}
+
+User: search my whole laptop for the gearbox efficiency calculation
+{"intent": "athena_find_anywhere", "entities": {}, "response": "Searching everywhere.", "confidence": 0.92}
+
+User: add those files to my library
+{"intent": "athena_add_found", "entities": {}, "response": "Adding them.", "confidence": 0.92}
+
+User: I am on page 40 of the fuel cell review
+{"intent": "athena_reading_update", "entities": {"file_name": "fuel cell review", "page": "40"}, "response": "On it.", "confidence": 0.92}
+
+User: what am I reading right now
+{"intent": "athena_reading_list", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: do my documents disagree about membrane humidification
+{"intent": "athena_find_disagreements", "entities": {"topic": "membrane humidification"}, "response": "On it.", "confidence": 0.92}
+
 ---
 
 # ---- MNEMOSYNE (LONG-TERM FACTS ABOUT THE USER) ----
@@ -322,6 +579,9 @@ User: remember that I'm allergic to peanuts
 
 User: forget that I'm allergic to peanuts
 {"intent": "forget_fact", "entities": {"key": "allergy"}, "response": "Forgotten.", "confidence": 0.93}
+
+User: forget the shortcut for gym time
+{"intent": "forget_learned", "entities": {"phrase": "gym time"}, "response": "Forgotten.", "confidence": 0.92}
 
 # "What do you know about me" / "tell me about myself" has no specific
 # key to look up -- omit the "key" entity entirely (do NOT invent one)
@@ -512,6 +772,21 @@ User: does anything look wrong on my breadboard
 
 User: check the circuit in photo 14 for mistakes
 {"intent": "iris_check_circuit", "entities": {"file_id": 14}, "response": "Checking that circuit.", "confidence": 0.9}
+
+User: read the text in my latest photo
+{"intent": "iris_read_text", "entities": {}, "response": "Reading it.", "confidence": 0.92}
+
+User: in photo 12, how many people are there?
+{"intent": "iris_ask_photo", "entities": {}, "response": "Looking.", "confidence": 0.92}
+
+User: make the text in my photos searchable
+{"intent": "iris_scan_text", "entities": {}, "response": "Reading text in your photos.", "confidence": 0.92}
+
+User: name the places in my photos
+{"intent": "iris_resolve_places", "entities": {}, "response": "Naming places.", "confidence": 0.92}
+
+User: identify the object in my latest photo
+{"intent": "iris_identify", "entities": {}, "response": "Looking at it.", "confidence": 0.92}
 
 ---
 
@@ -748,6 +1023,9 @@ User: run my job offer playbook on the Bangalore offer
 User: delete the job offer playbook
 {"intent": "ares_delete_playbook", "entities": {"name": "job offer"}, "response": "Deleting the playbook.", "confidence": 0.9}
 
+User: salary: A 8, B 6 (weight 3); growth: A 5, B 9 (weight 2)
+{"intent": "ares_decision_matrix", "entities": {}, "response": "Scoring your options.", "confidence": 0.92}
+
 ---
 
 # ---- APOLLO (HEALTH) ----
@@ -816,22 +1094,22 @@ User: how much water have I had today
 {"intent": "apollo_log_water", "entities": {}, "response": "Checking your water log.", "confidence": 0.9}
 
 User: set a goal of 4 workouts a week
-{"intent": "apollo_set_health_goal", "entities": {"goal_type": "workout_frequency", "target": 4}, "response": "Setting your workout goal.", "confidence": 0.92}
+{"intent": "apollo_set_health_target", "entities": {"goal_type": "workout_frequency", "target": 4}, "response": "Setting your workout goal.", "confidence": 0.92}
 
 User: set a sleep goal of 8 hours
-{"intent": "apollo_set_health_goal", "entities": {"goal_type": "sleep_hours", "target": 8}, "response": "Setting your sleep goal.", "confidence": 0.92}
+{"intent": "apollo_set_health_target", "entities": {"goal_type": "sleep_hours", "target": 8}, "response": "Setting your sleep goal.", "confidence": 0.92}
 
 User: I want to reach 68 kg
-{"intent": "apollo_set_health_goal", "entities": {"goal_type": "weight_target", "target": 68}, "response": "Setting your weight goal.", "confidence": 0.88}
+{"intent": "apollo_set_health_target", "entities": {"goal_type": "weight_target", "target": 68}, "response": "Setting your weight goal.", "confidence": 0.88}
 
 User: set a daily water goal of 2000ml
-{"intent": "apollo_set_health_goal", "entities": {"goal_type": "water_ml", "target": 2000}, "response": "Setting your water goal.", "confidence": 0.92}
+{"intent": "apollo_set_health_target", "entities": {"goal_type": "water_ml", "target": 2000}, "response": "Setting your water goal.", "confidence": 0.92}
 
 User: how am I doing on my health goals
-{"intent": "apollo_get_goal_progress", "entities": {}, "response": "Checking your goal progress.", "confidence": 0.92}
+{"intent": "apollo_get_target_progress", "entities": {}, "response": "Checking your goal progress.", "confidence": 0.92}
 
 User: am I hitting my workout target
-{"intent": "apollo_get_goal_progress", "entities": {}, "response": "Checking your goal progress.", "confidence": 0.88}
+{"intent": "apollo_get_target_progress", "entities": {}, "response": "Checking your goal progress.", "confidence": 0.88}
 
 User: switch me to pounds
 {"intent": "apollo_set_units", "entities": {"weight_unit": "lb"}, "response": "Switching your weight to pounds.", "confidence": 0.9}
@@ -879,16 +1157,43 @@ User: import my steps
 {"intent": "apollo_import_steps", "entities": {}, "response": "Importing your step data.", "confidence": 0.9}
 
 User: am I on pace for my weight goal
-{"intent": "apollo_get_goal_pace", "entities": {}, "response": "Checking your goal pace.", "confidence": 0.9}
+{"intent": "apollo_get_target_pace", "entities": {}, "response": "Checking your goal pace.", "confidence": 0.9}
 
 User: set a weight goal of 68 kg by 2026-12-31
-{"intent": "apollo_set_health_goal", "entities": {"goal_type": "weight", "target": 68, "deadline": "2026-12-31"}, "response": "Setting that goal.", "confidence": 0.9}
+{"intent": "apollo_set_health_target", "entities": {"goal_type": "weight", "target": 68, "deadline": "2026-12-31"}, "response": "Setting that goal.", "confidence": 0.9}
 
 User: which habits help my mood
-{"intent": "apollo_habit_mood_correlation", "entities": {}, "response": "Comparing habits with mood.", "confidence": 0.9}
+{"intent": "oracle_habit_mood_correlation", "entities": {}, "response": "Comparing habits with mood.", "confidence": 0.9}
+
+User: am I heading for burnout across everything
+{"intent": "oracle_burnout_risk", "entities": {}, "response": "Let me look across your logs.", "confidence": 0.92}
+
+User: what is going to pile up in the next two weeks
+{"intent": "oracle_collisions", "entities": {}, "response": "Checking what lands together.", "confidence": 0.92}
+
+User: will I finish my thesis on time at this pace
+{"intent": "oracle_pace_forecast", "entities": {}, "response": "Forecasting your pace.", "confidence": 0.92}
+
+User: what should I watch out for in the next two weeks
+{"intent": "oracle_weekly_foresight", "entities": {}, "response": "Here is the two-week outlook.", "confidence": 0.92}
+
+User: how accurate have your forecasts been
+{"intent": "oracle_calibration", "entities": {}, "response": "Scoring my own forecasts.", "confidence": 0.92}
 
 User: am I burning out
 {"intent": "apollo_burnout_check", "entities": {}, "response": "Checking a few signals.", "confidence": 0.9}
+
+User: what is normal for me
+{"intent": "apollo_baselines", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: add knee stretches to my regimen every morning
+{"intent": "apollo_regimen_add", "entities": {"name": "knee stretches", "schedule": "every morning"}, "response": "On it.", "confidence": 0.92}
+
+User: did my knee stretches
+{"intent": "apollo_regimen_log", "entities": {"name": "knee stretches"}, "response": "On it.", "confidence": 0.92}
+
+User: how am I doing with my regimen
+{"intent": "apollo_regimen_status", "entities": {}, "response": "On it.", "confidence": 0.92}
 
 ---
 
@@ -958,6 +1263,24 @@ User: go back to version 1 of creation 12
 
 User: export my last poem as markdown
 {"intent": "orpheus_export_creation", "entities": {"type": "poem", "format": "md"}, "response": "Exporting it.", "confidence": 0.9}
+
+User: is this a proper haiku
+{"intent": "orpheus_check_form", "entities": {}, "response": "Checking the form.", "confidence": 0.92}
+
+User: i wrote 500 words today
+{"intent": "orpheus_log_words", "entities": {"words": "500"}, "response": "Logging your words.", "confidence": 0.92}
+
+User: how is my writing going
+{"intent": "orpheus_writing_progress", "entities": {}, "response": "Here's your writing progress.", "confidence": 0.92}
+
+User: add to the bible for Ash Kingdom: Mira is the captain and has green eyes
+{"intent": "orpheus_bible_add", "entities": {"story": "Ash Kingdom", "subject": "Mira", "fact": "Mira is the captain and has green eyes"}, "response": "On it.", "confidence": 0.92}
+
+User: show the story bible for Ash Kingdom
+{"intent": "orpheus_bible_show", "entities": {"story": "Ash Kingdom"}, "response": "On it.", "confidence": 0.92}
+
+User: check my draft for continuity against the Ash Kingdom bible
+{"intent": "orpheus_continuity_check", "entities": {"story": "Ash Kingdom"}, "response": "On it.", "confidence": 0.92}
 
 ---
 
@@ -1052,6 +1375,30 @@ User: forget my writing style
 
 User: export that writing session as a text file
 {"intent": "metis_export_session", "entities": {"format": "txt"}, "response": "Exporting the session.", "confidence": 0.9}
+
+User: check my thesis paragraph for units, acronyms and references: The PEMFC ran at 5kN
+{"intent": "metis_technical_check", "entities": {}, "response": "Checking.", "confidence": 0.92}
+
+User: convert this to British English: we analyzed the color
+{"intent": "metis_convert_spelling", "entities": {}, "response": "Converting.", "confidence": 0.92}
+
+User: proofread C:/Users/me/Documents/chapter3.docx
+{"intent": "metis_proofread_file", "entities": {}, "response": "Proofreading.", "confidence": 0.92}
+
+User: translate this into French: good morning, everyone
+{"intent": "metis_translate_text", "entities": {"text": "good morning, everyone", "target_language": "French"}, "response": "Bonjour à tous.", "confidence": 0.92}
+
+User: word an email asking Priya to move our meeting to Friday
+{"intent": "metis_compose_email", "entities": {"instruction": "ask Priya to move our meeting to Friday", "name": "Priya"}, "response": "Here's the wording.", "confidence": 0.92}
+
+User: start a writing project: thesis report, 15000 words by 1 March
+{"intent": "metis_project_start", "entities": {"name": "thesis report", "target_words": "15000", "due": "1 March"}, "response": "On it.", "confidence": 0.92}
+
+User: wrote 800 words on the thesis report
+{"intent": "metis_project_log", "entities": {"name": "thesis report", "words": "800"}, "response": "On it.", "confidence": 0.92}
+
+User: how are my writing projects going
+{"intent": "metis_project_status", "entities": {}, "response": "On it.", "confidence": 0.92}
 
 ---
 
@@ -1223,11 +1570,434 @@ User: what is my net worth
 User: my AAPL holding is in dollars
 {"intent": "pluto_set_holding_currency", "entities": {"name": "AAPL", "currency": "USD"}, "response": "Noting the currency.", "confidence": 0.92}
 
+User: my savings are 3 lakh and my EMIs are 20000 a month
+{"intent": "pluto_set_profile", "entities": {"liquid_savings": "3 lakh", "monthly_emi": "20000"}, "response": "Noting that down.", "confidence": 0.92}
+
+User: how big should my emergency fund be
+{"intent": "pluto_emergency_fund", "entities": {}, "response": "Working out your emergency fund.", "confidence": 0.92}
+
+User: is my FD beating inflation at 7 percent
+{"intent": "pluto_real_return", "entities": {"rate": "7"}, "response": "Checking the real return.", "confidence": 0.92}
+
+User: what is the EMI on a 30 lakh home loan at 8.5 percent for 20 years
+{"intent": "pluto_emi_calculator", "entities": {"amount": "30 lakh", "rate": "8.5", "years": "20"}, "response": "Calculating the EMI.", "confidence": 0.92}
+
+User: compare the old and new tax regime on 12 lakh with 1.75 lakh deductions
+{"intent": "pluto_compare_tax_regimes", "entities": {"salary": "12 lakh", "deductions": "1.75 lakh"}, "response": "Comparing the two regimes.", "confidence": 0.92}
+
+User: how much should I save a month for a 20 lakh car in 5 years
+{"intent": "pluto_target_plan", "entities": {"amount": "20 lakh", "years": "5", "goal": "car"}, "response": "Planning that goal.", "confidence": 0.92}
+
+User: how much term insurance do I need on 12 lakh a year
+{"intent": "pluto_insurance_need", "entities": {"income": "12 lakh"}, "response": "Working out your cover.", "confidence": 0.92}
+
+User: how much do I need to retire at 60, I am 30 and spend 1 lakh a month
+{"intent": "pluto_retirement_plan", "entities": {"age": "30", "retirement_age": "60", "monthly_expenses": "1 lakh"}, "response": "Planning your retirement.", "confidence": 0.92}
+
+User: what is my FIRE number
+{"intent": "pluto_fire_number", "entities": {}, "response": "Working out your FIRE number.", "confidence": 0.92}
+
+User: split a 3 crore corpus into buckets with 1 lakh monthly expenses
+{"intent": "pluto_bucket_plan", "entities": {"corpus": "3 crore", "monthly_expenses": "1 lakh"}, "response": "Splitting it into two buckets.", "confidence": 0.92}
+
+User: my 2 lakh became 5 lakh in 6 years, what is the CAGR
+{"intent": "pluto_cagr", "entities": {"start": "2 lakh", "end": "5 lakh", "years": "6"}, "response": "Working out the growth rate.", "confidence": 0.92}
+
+User: how long to double my money at 12 percent
+{"intent": "pluto_doubling_time", "entities": {"rate": "12"}, "response": "Checking the doubling time.", "confidence": 0.92}
+
+User: 5000 a month SIP for 20 years with a 10 percent yearly step up
+{"intent": "pluto_step_up_sip", "entities": {"amount": "5000", "years": "20", "step": "10"}, "response": "Working out the step-up SIP.", "confidence": 0.92}
+
+User: sip or lump sum for 6 lakh over 5 years
+{"intent": "pluto_sip_vs_lumpsum", "entities": {"amount": "6 lakh", "years": "5"}, "response": "Comparing a lump sum with a SIP.", "confidence": 0.92}
+
+User: can I withdraw 60000 a month from 1 crore for 25 years at 8 percent
+{"intent": "pluto_swp_plan", "entities": {"corpus": "1 crore", "withdrawal": "60000", "years": "25", "rate": "8"}, "response": "Checking how long that lasts.", "confidence": 0.92}
+
+User: how much do I still owe on 30 lakh at 8.5 percent for 20 years after 5 years
+{"intent": "pluto_loan_balance", "entities": {"amount": "30 lakh", "rate": "8.5", "years": "20", "after_years": "5"}, "response": "Working out the balance.", "confidence": 0.92}
+
+User: what if I pay 5000 extra a month on a 30 lakh loan at 8.5 percent for 20 years
+{"intent": "pluto_loan_prepayment", "entities": {"amount": "30 lakh", "rate": "8.5", "years": "20", "extra": "5000"}, "response": "Checking what prepaying saves.", "confidence": 0.92}
+
+User: add loan Home 25 lakh outstanding at 8.5 percent EMI 26000
+{"intent": "pluto_add_loan", "entities": {"name": "Home", "amount": "25 lakh", "rate": "8.5", "emi": "26000"}, "response": "Saving that loan.", "confidence": 0.92}
+
+User: show my loans
+{"intent": "pluto_list_loans", "entities": {}, "response": "Here are your loans.", "confidence": 0.92}
+
+User: remove the Car loan
+{"intent": "pluto_remove_loan", "entities": {"name": "Car"}, "response": "Removing that loan.", "confidence": 0.92}
+
+User: avalanche or snowball for my loans with 5000 extra
+{"intent": "pluto_debt_payoff", "entities": {"extra": "5000"}, "response": "Comparing payoff orders.", "confidence": 0.92}
+
+User: HRA exemption, basic 6 lakh, HRA 3 lakh, rent 2.4 lakh, I live in a metro
+{"intent": "pluto_hra_exemption", "entities": {"basic": "6 lakh", "hra": "3 lakh", "rent": "2.4 lakh", "metro": "true"}, "response": "Working out your HRA exemption.", "confidence": 0.92}
+
+User: tax on 80000 short term and 2 lakh long term gains
+{"intent": "pluto_capital_gains_tax", "entities": {"short_term": "80000", "long_term": "2 lakh"}, "response": "Working out the capital gains tax.", "confidence": 0.92}
+
+User: how much 80C room do I have left
+{"intent": "pluto_tax_saving_headroom", "entities": {}, "response": "Checking your 80C room.", "confidence": 0.92}
+
+User: what will 1.5 lakh a year in PPF grow to
+{"intent": "pluto_ppf_calc", "entities": {"amount": "1.5 lakh"}, "response": "Projecting your PPF.", "confidence": 0.92}
+
+User: 5000 a month in NPS for 25 years
+{"intent": "pluto_nps_calc", "entities": {"amount": "5000", "years": "25"}, "response": "Projecting your NPS.", "confidence": 0.92}
+
+User: should I rent or buy a 1 crore flat if rent is 35000
+{"intent": "pluto_rent_vs_buy", "entities": {"price": "1 crore", "rent": "35000"}, "response": "Comparing renting and buying.", "confidence": 0.92}
+
+User: total cost of an 80 lakh flat with 6 percent stamp duty and 1 percent registration
+{"intent": "pluto_property_cost", "entities": {"price": "80 lakh", "stamp": "6", "registration": "1"}, "response": "Adding up the cost.", "confidence": 0.92}
+
+User: what is my risk profile, I'm 32, need the money in 15 years, 1 dependent, salaried, and I'd hold if it fell 20 percent
+{"intent": "pluto_risk_profile", "entities": {"age": "32", "horizon": "15", "dependents": "1", "income_type": "salaried", "reaction": "hold"}, "response": "Working out your risk profile.", "confidence": 0.92}
+
+User: how did I do against 50 30 20 last month
+{"intent": "pluto_budget_rule", "entities": {}, "response": "Checking last month against 50/30/20.", "confidence": 0.92}
+
+User: add savings goal Car 10 lakh in 4 years
+{"intent": "pluto_add_target", "entities": {"name": "Car", "amount": "10 lakh", "years": "4"}, "response": "Saving that goal.", "confidence": 0.92}
+
+User: how are my savings goals doing
+{"intent": "pluto_target_status", "entities": {}, "response": "Checking your goals.", "confidence": 0.92}
+
+User: add 5000 to my Car savings goal
+{"intent": "pluto_target_contribute", "entities": {"name": "Car", "amount": "5000"}, "response": "Adding that to the goal.", "confidence": 0.92}
+
+User: delete the Car savings goal
+{"intent": "pluto_remove_target", "entities": {"name": "Car"}, "response": "Removing that goal.", "confidence": 0.92}
+
+User: share price 500, EPS 25, book value 200, is it expensive
+{"intent": "pluto_valuation_ratios", "entities": {"price": "500", "eps": "25", "book_value": "200"}, "response": "Working out the ratios.", "confidence": 0.92}
+
+User: give me a full financial checkup
+{"intent": "pluto_financial_review", "entities": {}, "response": "Reviewing your finances.", "confidence": 0.92}
+
+User: what is my XIRR, I put in -10000 on 2024-01-01 and -10000 on 2024-06-01 and it is 25000 on 2025-01-01
+{"intent": "pluto_xirr", "entities": {"flows": "-10000 on 2024-01-01, -10000 on 2024-06-01, 25000 on 2025-01-01"}, "response": "Working out your XIRR.", "confidence": 0.92}
+
+User: my portfolio is worth 5 lakh now, what is my annualised return
+{"intent": "pluto_xirr", "entities": {"value": "5 lakh"}, "response": "Working out your annualised return.", "confidence": 0.92}
+
+User: ESOP tax: 1000 shares, strike 100, FMV 500 at exercise, sold at 700 after 6 months
+{"intent": "pluto_esop_tax", "entities": {"shares": "1000", "exercise_price": "100", "fmv": "500", "sale_price": "700", "held_months": "6"}, "response": "Working out the ESOP tax.", "confidence": 0.92}
+
+User: tax on selling my flat, bought 2015 for 50 lakh, sold for 1 crore
+{"intent": "pluto_capital_gains_other", "entities": {"kind": "property", "cost": "50 lakh", "sale": "1 crore", "bought_year": "2015", "held_months": "132"}, "response": "Working out the property gains tax.", "confidence": 0.92}
+
+User: tax on 2 lakh gain from a debt fund held 3 years
+{"intent": "pluto_capital_gains_other", "entities": {"kind": "debt fund", "gain": "2 lakh", "years": "3"}, "response": "Working out the debt fund tax.", "confidence": 0.92}
+
+User: tax on gold gains of 1 lakh held 4 years
+{"intent": "pluto_capital_gains_other", "entities": {"kind": "gold", "gain": "1 lakh", "years": "4"}, "response": "Working out the gold gains tax.", "confidence": 0.92}
+
+User: add bill Rent 25000 due on the 1st
+{"intent": "pluto_add_bill", "entities": {"name": "Rent", "amount": "25000", "due_day": "1"}, "response": "Saving that bill.", "confidence": 0.92}
+
+User: what bills do I have coming up
+{"intent": "pluto_list_bills", "entities": {}, "response": "Here are your bills.", "confidence": 0.92}
+
+User: remove the Netflix bill
+{"intent": "pluto_remove_bill", "entities": {"name": "Netflix"}, "response": "Removing that bill.", "confidence": 0.92}
+
+User: paid the rent
+{"intent": "pluto_bill_paid", "entities": {"name": "Rent"}, "response": "Marking it paid.", "confidence": 0.92}
+
+User: split 3600 between 4 of us with a 10 percent tip
+{"intent": "pluto_split_bill", "entities": {"amount": "3600", "people": "4", "tip": "10"}, "response": "Splitting the bill.", "confidence": 0.92}
+
+User: split 2400 dinner with Asha and Ravi, I paid
+{"intent": "pluto_split_bill", "entities": {"amount": "2400", "people_names": "Asha, Ravi", "paid_by": "me"}, "response": "Splitting it and noting who owes you.", "confidence": 0.92}
+
+User: I lent Asha 500
+{"intent": "pluto_add_iou", "entities": {"person": "Asha", "amount": "500", "direction": "lent"}, "response": "Noting that down.", "confidence": 0.92}
+
+User: I borrowed 2000 from Ravi
+{"intent": "pluto_add_iou", "entities": {"person": "Ravi", "amount": "2000", "direction": "borrowed"}, "response": "Noting that down.", "confidence": 0.92}
+
+User: who owes me money
+{"intent": "pluto_list_ious", "entities": {}, "response": "Here is who owes what.", "confidence": 0.92}
+
+User: settled with Asha
+{"intent": "pluto_settle_iou", "entities": {"person": "Asha"}, "response": "Marking it settled.", "confidence": 0.92}
+
+User: show my balance sheet
+{"intent": "pluto_balance_sheet", "entities": {}, "response": "Adding up your assets and liabilities.", "confidence": 0.92}
+
+User: how close am I to financial independence
+{"intent": "pluto_fi_progress", "entities": {}, "response": "Checking your progress to FIRE.", "confidence": 0.92}
+
+User: can I afford a 60000 phone
+{"intent": "pluto_can_i_afford", "entities": {"price": "60000"}, "response": "Checking if you can afford it.", "confidence": 0.92}
+
+User: can I afford a 12 lakh car on a loan at 9 percent for 5 years
+{"intent": "pluto_can_i_afford", "entities": {"price": "12 lakh", "rate": "9", "years": "5"}, "response": "Checking if you can afford it.", "confidence": 0.92}
+
+User: what does paying only the minimum on my 1 lakh credit card cost
+{"intent": "pluto_credit_card_cost", "entities": {"amount": "1 lakh"}, "response": "Working out the cost of minimum payments.", "confidence": 0.92}
+
+User: FD of 5 lakh at 7 percent for 5 years after tax
+{"intent": "pluto_fd_calc", "entities": {"amount": "5 lakh", "rate": "7", "years": "5"}, "response": "Working out the FD.", "confidence": 0.92}
+
+User: RD of 5000 a month at 6.5 percent for 3 years
+{"intent": "pluto_fd_calc", "entities": {"monthly": "5000", "rate": "6.5", "years": "3", "kind": "rd"}, "response": "Working out the RD.", "confidence": 0.92}
+
+User: what is my in-hand salary on a 15 lakh CTC
+{"intent": "pluto_ctc_to_inhand", "entities": {"ctc": "15 lakh"}, "response": "Working out your take-home.", "confidence": 0.92}
+
+User: gratuity on a basic of 60000 after 12 years
+{"intent": "pluto_gratuity", "entities": {"basic": "60000", "years": "12"}, "response": "Working out your gratuity.", "confidence": 0.92}
+
+User: project my EPF, basic 50000, 25 years
+{"intent": "pluto_epf_calc", "entities": {"basic": "50000", "years": "25"}, "response": "Projecting your EPF.", "confidence": 0.92}
+
+User: when is my advance tax due, estimated tax 2 lakh
+{"intent": "pluto_advance_tax", "entities": {"tax": "2 lakh"}, "response": "Working out your advance tax.", "confidence": 0.92}
+
+User: suggest budgets from my spending
+{"intent": "pluto_suggest_budgets", "entities": {}, "response": "Suggesting budgets from your spending.", "confidence": 0.92}
+
+User: anything unusual in my spending lately
+{"intent": "pluto_unusual_spending", "entities": {}, "response": "Checking for unusual spending.", "confidence": 0.92}
+
+User: I sold a flat with a 60 lakh long-term gain, how much is exempt if I buy 54EC bonds
+{"intent": "pluto_reinvestment_relief", "entities": {"asset": "flat", "gain": "60 lakh", "bonds": "54EC"}, "response": "Working out the reinvestment relief.", "confidence": 0.92}
+
+User: set off my 42000 short term loss against 1.75 lakh short term gain and 85000 long term gain
+{"intent": "pluto_loss_setoff", "entities": {"st_loss": "42000", "st_gain": "1.75 lakh", "lt_gain": "85000"}, "response": "Setting off your losses.", "confidence": 0.92}
+
+User: 54F relief if I sold shares for 50 lakh with a 20 lakh gain and bought a 25 lakh house
+{"intent": "pluto_reinvestment_relief", "entities": {"asset": "shares", "net_sale": "50 lakh", "gain": "20 lakh", "new_house": "25 lakh"}, "response": "Working out the reinvestment relief.", "confidence": 0.92}
+
+User: I have a 96000 long term loss brought forward and 85000 long term gain this year
+{"intent": "pluto_loss_setoff", "entities": {"bf_lt_loss": "96000", "lt_gain": "85000"}, "response": "Setting off your losses.", "confidence": 0.92}
+
+User: show my portfolio risk dashboard
+{"intent": "pluto_risk_dashboard", "entities": {}, "response": "Analysing your portfolio risk.", "confidence": 0.92}
+
+User: what is the value at risk of my portfolio
+{"intent": "pluto_value_at_risk", "entities": {}, "response": "Measuring value at risk.", "confidence": 0.92}
+
+User: stress test my portfolio for a 2008 style crash
+{"intent": "pluto_stress_test", "entities": {"scenario": "2008"}, "response": "Running the stress test.", "confidence": 0.92}
+
+User: what is the chance I reach 50 lakh in 10 years with 20000 a month
+{"intent": "pluto_target_probability", "entities": {"target": "50 lakh", "years": "10", "monthly": "20000"}, "response": "Working out the odds.", "confidence": 0.92}
+
+User: which of my holdings move together
+{"intent": "pluto_correlation_check", "entities": {}, "response": "Checking correlations.", "confidence": 0.92}
+
+User: is my portfolio too concentrated
+{"intent": "pluto_concentration_check", "entities": {}, "response": "Checking concentration.", "confidence": 0.92}
+
+User: which holding adds the most risk to my portfolio
+{"intent": "pluto_risk_contribution", "entities": {}, "response": "Splitting the risk by holding.", "confidence": 0.92}
+
+User: which holdings drove my portfolio return this year
+{"intent": "pluto_performance_attribution", "entities": {}, "response": "Attributing performance.", "confidence": 0.92}
+
+User: how much cash could I raise in a week
+{"intent": "pluto_liquidity_check", "entities": {}, "response": "Checking liquidity.", "confidence": 0.92}
+
+User: set my max single holding to 20 percent and max crypto to 5 percent
+{"intent": "pluto_set_risk_limits", "entities": {"single": "20", "crypto": "5"}, "response": "Saving your risk limits.", "confidence": 0.92}
+
+User: am I within my risk limits
+{"intent": "pluto_risk_limits_check", "entities": {}, "response": "Checking your risk limits.", "confidence": 0.92}
+
+User: export a portfolio risk report
+{"intent": "pluto_risk_report", "entities": {}, "response": "Writing the risk report.", "confidence": 0.92}
+
+User: what happens to my investments if interest rates go up 2%
+{"intent": "pluto_stress_test", "entities": {"scenario": "rates up 2%"}, "response": "Running the stress test.", "confidence": 0.92}
+
+User: what if the market falls 30 percent
+{"intent": "pluto_stress_test", "entities": {"market_fall": "30"}, "response": "Running the stress test.", "confidence": 0.92}
+
+User: what are the odds my house goal gets funded if I put 25000 a month
+{"intent": "pluto_target_probability", "entities": {"goal": "house", "monthly": "25000"}, "response": "Working out the odds.", "confidence": 0.92}
+
+User: what is my expected shortfall at 99 percent
+{"intent": "pluto_value_at_risk", "entities": {}, "response": "Measuring value at risk.", "confidence": 0.92}
+
+User: run a monte carlo simulation of my portfolio for 2 years
+{"intent": "pluto_monte_carlo", "entities": {"years": "2"}, "response": "Simulating your portfolio.", "confidence": 0.92}
+
+User: what is the yield and duration of a 7.18% bond maturing in 7 years priced at 101.5
+{"intent": "pluto_bond_calc", "entities": {"coupon": "7.18", "years": "7", "price": "101.5"}, "response": "On it.", "confidence": 0.92}
+
+User: what is the yield on a 91 day t-bill at 98.6
+{"intent": "pluto_tbill_yield", "entities": {"days": "91", "price": "98.6"}, "response": "On it.", "confidence": 0.92}
+
+User: add bond GS 2033 coupon 7.18 maturing 2033-08-14 50 units at 101.5
+{"intent": "pluto_add_bond", "entities": {"name": "GS 2033", "coupon": "7.18", "maturity": "2033-08-14", "quantity": "50", "price": "101.5"}, "response": "On it.", "confidence": 0.92}
+
+User: show my bond portfolio
+{"intent": "pluto_list_bonds", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: remove bond GS 2033
+{"intent": "pluto_remove_bond", "entities": {"name": "GS 2033"}, "response": "On it.", "confidence": 0.92}
+
+User: what happens to my bonds if RBI cuts rates by 1%
+{"intent": "pluto_rate_shock", "entities": {"change": "1", "direction": "cut"}, "response": "On it.", "confidence": 0.92}
+
+User: build a bond ladder with 10 lakh over 5 years
+{"intent": "pluto_bond_ladder", "entities": {"amount": "10 lakh", "years": "5"}, "response": "On it.", "confidence": 0.92}
+
+User: expected credit loss on 5 lakh in a bond with 2% default probability for 3 years
+{"intent": "pluto_credit_loss", "entities": {"exposure": "5 lakh", "pd": "2", "years": "3"}, "response": "On it.", "confidence": 0.92}
+
+User: compare FD at 7.5% with a tax-free bond at 5.8% after tax at 30% slab
+{"intent": "pluto_compare_post_tax_yield", "entities": {"fd": "7.5", "tax_free": "5.8", "slab": "30"}, "response": "On it.", "confidence": 0.92}
+
+User: fit a yield curve 1 year 5.8% 5 years 6.4% 10 years 6.6% 30 years 7.1%
+{"intent": "pluto_yield_curve", "entities": {"points": {"1": 5.8, "5": 6.4, "10": 6.6, "30": 7.1}}, "response": "On it.", "confidence": 0.92}
+
+User: are my fixed deposits covered by deposit insurance
+{"intent": "pluto_deposit_insurance_check", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: DCF with free cash flow 500 crore growing 12% for 10 years at 11% discount rate and 100 crore shares
+{"intent": "pluto_dcf_valuation", "entities": {"fcf": "500 crore", "growth": "12", "years": "10", "discount": "11", "shares": "100 crore"}, "response": "On it.", "confidence": 0.92}
+
+User: what growth is priced in at 1500 a share with 100 crore shares and 4000 crore free cash flow at 11%
+{"intent": "pluto_reverse_dcf", "entities": {"price": "1500", "shares": "100 crore", "fcf": "4000 crore", "discount": "11"}, "response": "On it.", "confidence": 0.92}
+
+User: value a company with EPS 50 against peer PEs 22 28 31 25
+{"intent": "pluto_comparable_valuation", "entities": {"eps": "50", "peers": "22, 28, 31, 25"}, "response": "On it.", "confidence": 0.92}
+
+User: DuPont analysis with net income 120 revenue 1000 total assets 800 equity 400
+{"intent": "pluto_dupont_analysis", "entities": {"net_income": "120", "revenue": "1000", "total_assets": "800", "equity": "400"}, "response": "On it.", "confidence": 0.92}
+
+User: Altman Z score working capital 50 retained earnings 200 EBIT 80 market cap 900 sales 1100 assets 1000 liabilities 500
+{"intent": "pluto_altman_z", "entities": {"working_capital": "50", "retained_earnings": "200", "ebit": "80", "market_cap": "900", "sales": "1100", "total_assets": "1000", "total_liabilities": "500"}, "response": "On it.", "confidence": 0.92}
+
+User: Piotroski F score for this company
+{"intent": "pluto_piotroski_f", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: Beneish M score to check earnings manipulation
+{"intent": "pluto_beneish_m", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: ROIC vs WACC with EBIT 300 invested capital 1500 and WACC 11%
+{"intent": "pluto_roic_wacc", "entities": {"ebit": "300", "invested_capital": "1500", "wacc": "11"}, "response": "On it.", "confidence": 0.92}
+
+User: free cash flow analysis CFO 250 capex 90 revenue 1200 net income 140
+{"intent": "pluto_fcf_analysis", "entities": {"cfo": "250", "capex": "90", "revenue": "1200", "net_income": "140"}, "response": "On it.", "confidence": 0.92}
+
+User: earnings quality with net income 140 CFO 190 total assets 1500
+{"intent": "pluto_earnings_quality", "entities": {"net_income": "140", "cfo": "190", "total_assets": "1500"}, "response": "On it.", "confidence": 0.92}
+
+User: can it repay its debt EBIT 200 interest 40 net debt 600 EBITDA 260 equity 900
+{"intent": "pluto_debt_sustainability", "entities": {"ebit": "200", "interest": "40", "net_debt": "600", "ebitda": "260", "equity": "900"}, "response": "On it.", "confidence": 0.92}
+
+User: forecast TCS price for the next 20 days
+{"intent": "pluto_price_forecast", "entities": {"name": "TCS", "days": "20"}, "response": "On it.", "confidence": 0.92}
+
+User: forecast the volatility of my portfolio
+{"intent": "pluto_volatility_forecast", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what market regime are we in
+{"intent": "pluto_market_regime", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: are HDFCBANK and ICICIBANK cointegrated
+{"intent": "pluto_cointegration_check", "entities": {"first": "HDFCBANK", "second": "ICICIBANK"}, "response": "On it.", "confidence": 0.92}
+
+User: build a risk parity allocation of my holdings
+{"intent": "pluto_optimize_allocation", "entities": {"method": "risk parity"}, "response": "On it.", "confidence": 0.92}
+
+User: show the efficient frontier for my holdings
+{"intent": "pluto_efficient_frontier", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what is the tail risk of my portfolio
+{"intent": "pluto_tail_risk", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: simulate my financial life age 30 saving 40000 a month expenses 50000 retire at 55 target 5 crore
+{"intent": "pluto_wealth_simulation", "entities": {"age": "30", "monthly_saving": "40000", "monthly_expenses": "50000", "retirement_age": "55", "target": "5 crore"}, "response": "On it.", "confidence": 0.92}
+
+User: what is a safe withdrawal rate for 30 years on 3 crore
+{"intent": "pluto_safe_withdrawal", "entities": {"years": "30", "corpus": "3 crore"}, "response": "On it.", "confidence": 0.92}
+
+User: what is my human capital with income 18 lakh a year at age 28
+{"intent": "pluto_human_capital", "entities": {"income": "18 lakh", "age": "28"}, "response": "On it.", "confidence": 0.92}
+
+User: how long could I survive if I lost my job
+{"intent": "pluto_job_loss_runway", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: should I prepay my 8.6% home loan with 15 years left or invest
+{"intent": "pluto_prepay_or_invest", "entities": {"loan_rate": "8.6", "years": "15"}, "response": "On it.", "confidence": 0.92}
+
+User: what does a 2000 a month subscription really cost over 20 years
+{"intent": "pluto_opportunity_cost", "entities": {"amount": "2000", "monthly": "yes", "years": "20"}, "response": "On it.", "confidence": 0.92}
+
+User: how much am I losing to inflation on 8 lakh in savings at 3%
+{"intent": "pluto_inflation_drag", "entities": {"balance": "8 lakh", "interest": "3"}, "response": "On it.", "confidence": 0.92}
+
+User: is my lifestyle inflation creeping up
+{"intent": "pluto_lifestyle_inflation", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what if I had bought NIFTYBEES instead of TCS
+{"intent": "pluto_counterfactual", "entities": {"name": "TCS", "alternative": "NIFTYBEES"}, "response": "On it.", "confidence": 0.92}
+
+User: check my investing for behavioural biases
+{"intent": "pluto_behaviour_check", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: log decision bought HDFCBANK because valuation is low expect 15% review in 12 months
+{"intent": "ares_log_decision", "entities": {"decision": "bought HDFCBANK", "reason": "valuation is low", "expected": "15%", "review_months": "12"}, "response": "On it.", "confidence": 0.92}
+
+User: review my financial decisions
+{"intent": "ares_review_decisions", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: red team my plan to quit my job and freelance
+{"intent": "ares_red_team", "entities": {"topic": "quit my job and freelance"}, "response": "On it.", "confidence": 0.92}
+
+User: I need 3 lakh what should I sell with the least tax
+{"intent": "pluto_tax_aware_sell", "entities": {"amount": "3 lakh"}, "response": "On it.", "confidence": 0.92}
+
+User: what market fall would cut my portfolio by 30%
+{"intent": "pluto_reverse_stress_test", "entities": {"loss": "30"}, "response": "On it.", "confidence": 0.92}
+
+User: how long to recover from a 40% crash
+{"intent": "pluto_recovery_time", "entities": {"fall": "40"}, "response": "On it.", "confidence": 0.92}
+
+User: how sensitive is my portfolio to markets and interest rates
+{"intent": "pluto_sensitivity_analysis", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what would money autopilot do today
+{"intent": "pluto_autopilot_review", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+- pluto_optimize_allocation chooses a method (risk parity, HRP, Black-Litterman, minimum variance, max Sharpe with
+  bounds, mean-variance with trading costs); pluto_optimize_portfolio is the original max-Sharpe optimiser.
+- pluto_rate_shock is the bond book under a rate move; pluto_stress_test is the whole portfolio under a named crisis.
+- pluto_tax_aware_sell picks what to sell to raise money; pluto_capital_gains_tax works out tax on gains already made.
+- pluto_wealth_simulation simulates a whole financial life (job loss, expenses, retirement); pluto_monte_carlo simulates
+  only the current portfolio; pluto_retirement_plan is the deterministic course calculator.
+- pluto_price_forecast forecasts a holding's price; pluto_forecast_spending forecasts the user's spending.
+
+- pluto_risk_dashboard and the other risk intents look at the whole portfolio's risk; pluto_net_worth is what it is worth,
+  pluto_rebalance_portfolio moves it toward target weights, pluto_target_status is progress on saved goals (not their odds).
+- pluto_monte_carlo simulates the user's own investment portfolio; a Monte Carlo of a decision or plan's outcomes is ares_simulate_outcomes.
+
 User: Asha is free sat evening and sunday afternoon, she likes thai
 {"intent": "dionysus_set_outing_preferences", "entities": {"person": "Asha", "availability": "sat evening, sunday afternoon", "likes": "thai"}, "response": "Noting that for Asha.", "confidence": 0.92}
 
 User: when is everyone free
 {"intent": "dionysus_plan_group_outing", "entities": {}, "response": "Comparing everyone's times.", "confidence": 0.9}
+
+User: add dune to my watchlist
+{"intent": "dionysus_list_add", "entities": {"title": "Dune", "list": "watch"}, "response": "Adding it to your list.", "confidence": 0.92}
+
+User: what's on my watchlist
+{"intent": "dionysus_show_list", "entities": {"list": "watch"}, "response": "Here's your list.", "confidence": 0.92}
+
+User: i finished dune, 4 stars
+{"intent": "dionysus_finish_item", "entities": {"title": "Dune", "rating": "4"}, "response": "Marking it finished.", "confidence": 0.92}
+
+User: what can I do tonight that fits my day
+{"intent": "dionysus_what_fits", "entities": {}, "response": "On it.", "confidence": 0.92}
 
 ---
 
@@ -1324,6 +2094,123 @@ User: summarize the code in C:\projects\hestia
 
 User: review the code in C:\projects\hestia
 {"intent": "hephaestus_summarize_repo", "entities": {"path": "C:\\projects\\hestia", "review": true}, "response": "Reviewing that project.", "confidence": 0.88}
+
+User: how has the price of the headphones changed
+{"intent": "hephaestus_price_history", "entities": {"name": "headphones"}, "response": "Here's the price history.", "confidence": 0.92}
+
+User: is github.com up
+{"intent": "hephaestus_site_check", "entities": {"url": "github.com"}, "response": "Checking the site.", "confidence": 0.92}
+
+User: is port 5432 open
+{"intent": "hephaestus_port_check", "entities": {"port": "5432"}, "response": "Checking the port.", "confidence": 0.92}
+
+User: how is my repo ~/code/hestia doing
+{"intent": "hephaestus_repo_health", "entities": {"path": "~/code/hestia"}, "response": "Checking the repository.", "confidence": 0.92}
+
+User: what's using space in ~/Downloads
+{"intent": "hephaestus_large_files", "entities": {"path": "~/Downloads"}, "response": "Measuring.", "confidence": 0.92}
+
+User: base64 decode aGVsbG8=
+{"intent": "hephaestus_dev_tool", "entities": {"text": "base64 decode aGVsbG8="}, "response": "Decoding.", "confidence": 0.92}
+
+User: what does this error mean: ModuleNotFoundError: No module named 'yaml'
+{"intent": "hephaestus_explain_error", "entities": {"error": "ModuleNotFoundError: No module named 'yaml'"}, "response": "Reading the error.", "confidence": 0.92}
+
+User: how is my computer doing
+{"intent": "hephaestus_machine_status", "entities": {}, "response": "Checking the machine.", "confidence": 0.92}
+
+User: cantilever beam 2 m long with 5 kN at the tip, 50x100 mm steel
+{"intent": "hephaestus_eng_calc", "entities": {}, "response": "Working it out.", "confidence": 0.92}
+
+User: first cell height for y+ 1, air at 30 m/s over a 1 m plate
+{"intent": "hephaestus_fluids_calc", "entities": {}, "response": "Working it out.", "confidence": 0.92}
+
+User: feeds and speeds for a 10 mm carbide end mill in aluminium
+{"intent": "hephaestus_mfg_calc", "entities": {}, "response": "Working it out.", "confidence": 0.92}
+
+User: convert 50 psi to MPa
+{"intent": "hephaestus_unit_convert", "entities": {}, "response": "Converting.", "confidence": 0.92}
+
+User: properties of 6061 aluminium
+{"intent": "hephaestus_material_info", "entities": {"material": "6061 aluminium"}, "response": "Looking it up.", "confidence": 0.92}
+
+User: solve this truss: nodes A 0 0, B 4 0, C 2 3; members A-B, B-C, A-C; supports A pin, B roller; loads C 10 kN down
+{"intent": "hephaestus_fem_solve", "entities": {}, "response": "Solving the structure.", "confidence": 0.92}
+
+User: check bracket.stl for errors
+{"intent": "hephaestus_cad_inspect", "entities": {"path": "bracket.stl"}, "response": "Inspecting the model.", "confidence": 0.92}
+
+User: make a spacer OD 12, ID 6.5, 10 mm long
+{"intent": "hephaestus_cad_generate", "entities": {}, "response": "Making the part.", "confidence": 0.92}
+
+User: how many elements will bracket.stl have at 2 mm
+{"intent": "hephaestus_mesh_part", "entities": {"path": "bracket.stl"}, "response": "Sizing the mesh.", "confidence": 0.92}
+
+User: did my simulation converge, check log.simpleFoam
+{"intent": "hephaestus_cfd_check", "entities": {"path": "log.simpleFoam"}, "response": "Reading the log.", "confidence": 0.92}
+
+User: how long will bracket.stl take to print in PETG
+{"intent": "hephaestus_print_part", "entities": {"path": "bracket.stl"}, "response": "Estimating the print.", "confidence": 0.92}
+
+User: check bracket.gcode
+{"intent": "hephaestus_gcode_check", "entities": {"path": "bracket.gcode"}, "response": "Checking the G-code.", "confidence": 0.92}
+
+User: what engineering tools do you have
+{"intent": "hephaestus_eng_tools", "entities": {}, "response": "Here's the workshop.", "confidence": 0.92}
+
+User: what's the real-world range of the Tata Nexon EV, with sources
+{"intent": "hephaestus_ask_web", "entities": {}, "response": "Looking it up.", "confidence": 0.92}
+
+User: do deep research on solid-state batteries for EVs
+{"intent": "hephaestus_deep_research", "entities": {}, "response": "Starting the research.", "confidence": 0.92}
+
+User: fact check: the Great Wall of China is visible from space
+{"intent": "hephaestus_fact_check", "entities": {}, "response": "Checking.", "confidence": 0.92}
+
+User: summarise this page
+{"intent": "hephaestus_page_ask", "entities": {}, "response": "Reading the page.", "confidence": 0.92}
+
+User: close my duplicate tabs
+{"intent": "hephaestus_browser_tabs", "entities": {}, "response": "Looking at your tabs.", "confidence": 0.92}
+
+User: find that article about heat pumps I read last week
+{"intent": "hephaestus_history_search", "entities": {}, "response": "Searching your history.", "confidence": 0.92}
+
+User: compare my open tabs
+{"intent": "hephaestus_compare_pages", "entities": {}, "response": "Comparing.", "confidence": 0.92}
+
+User: summarise this video https://youtu.be/dQw4w9WgXcQ
+{"intent": "hephaestus_video_summary", "entities": {}, "response": "Watching it for you.", "confidence": 0.92}
+
+User: translate what I copied into Hindi
+{"intent": "hephaestus_text_tool", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: go online and find the cheapest flight from Delhi to Goa next Friday across a few sites
+{"intent": "hephaestus_web_agent", "entities": {}, "response": "Starting the web task.", "confidence": 0.92}
+
+User: approve task 3
+{"intent": "hephaestus_agent_continue", "entities": {}, "response": "Continuing.", "confidence": 0.92}
+
+User: how are my background tasks
+{"intent": "hephaestus_web_tasks", "entities": {}, "response": "Checking tasks.", "confidence": 0.92}
+
+User: cancel background task 4
+{"intent": "hephaestus_task_cancel", "entities": {}, "response": "Cancelling.", "confidence": 0.92}
+
+User: connect to my browser
+{"intent": "hephaestus_connect_browser", "entities": {}, "response": "Checking the browser connection.", "confidence": 0.92}
+
+User: calculate everything about it, it's 6 mm thick
+{"intent": "hephaestus_analyse_object", "entities": {}, "response": "Working it out.", "confidence": 0.92}
+
+User: show the versions of the pump mount design
+{"intent": "hephaestus_design_history", "entities": {"design": "pump mount"}, "response": "On it.", "confidence": 0.92}
+
+User: compare v1 and v2 of the pump mount
+{"intent": "hephaestus_design_compare", "entities": {"design": "pump mount", "from_version": "1", "to_version": "2"}, "response": "On it.", "confidence": 0.92}
+
+User: go back to version 1 of the pump mount
+{"intent": "hephaestus_design_revert", "entities": {"design": "pump mount", "version": "1"}, "response": "On it.", "confidence": 0.92}
 
 # ---- CORE ----
 
@@ -1547,6 +2434,21 @@ User: help me get to inbox zero
 User: archive the low priority emails in my inbox
 {"intent": "inbox_zero", "entities": {"apply": true}, "response": "Checking which emails are safe to archive.", "confidence": 0.9}
 
+User: mark everything in my hestia inbox as seen
+{"intent": "attention_inbox_clear", "entities": {}, "response": "Clearing your Hestia inbox.", "confidence": 0.92}
+
+User: what needs my attention
+{"intent": "attention_inbox", "entities": {}, "response": "Here's your inbox.", "confidence": 0.92}
+
+User: stop reading out price alerts
+{"intent": "attention_mute", "entities": {"kind": "price"}, "response": "On it.", "confidence": 0.92}
+
+User: read out price alerts again
+{"intent": "attention_unmute", "entities": {"kind": "price"}, "response": "On it.", "confidence": 0.92}
+
+User: what needs my attention most right now
+{"intent": "attention_top", "entities": {}, "response": "On it.", "confidence": 0.92}
+
 User: book the first one
 {"intent": "book_meeting_slot", "entities": {"choice": "first"}, "response": "Booking that time.", "confidence": 0.92}
 
@@ -1570,6 +2472,159 @@ User: mark call the bank as done in todoist
 
 User: what should I tackle first in todoist
 {"intent": "todoist_prioritize", "entities": {}, "response": "Ranking your Todoist tasks.", "confidence": 0.9}
+
+User: run a system health check
+{"intent": "system_health", "entities": {}, "response": "Checking the system.", "confidence": 0.92}
+
+User: what data do you store about me
+{"intent": "data_inventory", "entities": {}, "response": "Here is everything I keep, by module.", "confidence": 0.92}
+
+User: note on my reading streak: I was travelling
+{"intent": "artemis_streak_break_reflection", "entities": {"name": "reading", "note": "I was travelling"}, "response": "Noting why that streak broke.", "confidence": 0.92}
+
+User: which of my goals are off track
+{"intent": "artemis_goal_drift", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what are the next steps on my goals
+{"intent": "artemis_next_actions", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: undo that
+{"intent": "undo_last", "entities": {}, "response": "Undoing the last change.", "confidence": 0.92}
+
+User: what can i undo
+{"intent": "undo_list", "entities": {}, "response": "Here's what can be undone.", "confidence": 0.92}
+
+User: what's my score today
+{"intent": "daily_score", "entities": {}, "response": "Here's today's score.", "confidence": 0.92}
+
+User: save an email template called late: Hi {name}, I'm running {minutes} minutes late
+{"intent": "hermes_save_template", "entities": {"name": "late", "body": "Hi {name}, I am running {minutes} minutes late"}, "response": "Saving that template.", "confidence": 0.92}
+
+User: what email templates do i have
+{"intent": "hermes_list_templates", "entities": {}, "response": "Here are your templates.", "confidence": 0.92}
+
+User: remind me if priya doesn't reply about the invoice in 3 days
+{"intent": "hermes_follow_up", "entities": {"person": "priya", "about": "the invoice", "days": "3"}, "response": "I'll watch for a reply.", "confidence": 0.92}
+
+User: who am i waiting to hear back from
+{"intent": "hermes_list_follow_ups", "entities": {}, "response": "Checking your follow-ups.", "confidence": 0.92}
+
+User: how much of my week is meetings
+{"intent": "hermes_meeting_load", "entities": {"period": "this week"}, "response": "Looking at your meeting load.", "confidence": 0.92}
+
+User: use the late email template for priya, 10 minutes
+{"intent": "hermes_use_template", "entities": {"template": "late", "to": "priya", "minutes": "10"}, "response": "Filling in the template.", "confidence": 0.92}
+
+User: run a self check
+{"intent": "self_check", "entities": {}, "response": "Checking myself.", "confidence": 0.92}
+
+User: what have you learned
+{"intent": "learning_report", "entities": {}, "response": "Here's what I've learned.", "confidence": 0.92}
+
+User: save shortcut /standup: what needs my attention then what's on my calendar today
+{"intent": "shortcut_save", "entities": {}, "response": "Saving the shortcut.", "confidence": 0.92}
+
+User: show my shortcuts
+{"intent": "shortcut_list", "entities": {}, "response": "Here are your shortcuts.", "confidence": 0.92}
+
+User: delete the /standup shortcut
+{"intent": "shortcut_delete", "entities": {}, "response": "Deleting it.", "confidence": 0.92}
+
+User: show my memory web
+{"intent": "mnemosyne_memory_web", "entities": {}, "response": "Opening it.", "confidence": 0.92}
+
+User: how do you know my city
+{"intent": "mnemosyne_fact_provenance", "entities": {"key": "city"}, "response": "On it.", "confidence": 0.92}
+
+User: does anything contradict what I told you
+{"intent": "mnemosyne_contradictions", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: use the new one for contradiction 3
+{"intent": "mnemosyne_resolve_contradiction", "entities": {"id": "3", "keep": "new"}, "response": "On it.", "confidence": 0.92}
+
+User: remember Priya is my manager and likes green tea
+{"intent": "mnemosyne_person_note", "entities": {"name": "Priya", "relation": "my manager", "note": "likes green tea"}, "response": "On it.", "confidence": 0.92}
+
+User: who is Priya
+{"intent": "mnemosyne_person_info", "entities": {"name": "Priya"}, "response": "On it.", "confidence": 0.92}
+
+User: who have I told you about
+{"intent": "mnemosyne_people_list", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what did I do last week
+{"intent": "mnemosyne_lifelog", "entities": {"period": "last week"}, "response": "On it.", "confidence": 0.92}
+
+User: what's 3 pm IST in London time
+{"intent": "chronos_convert_time", "entities": {}, "response": "Converting.", "confidence": 0.92}
+
+User: best time for a call with London and New York
+{"intent": "chronos_meeting_planner", "entities": {}, "response": "Finding a time.", "confidence": 0.92}
+
+User: how many days until 15 January
+{"intent": "chronos_date_math", "entities": {}, "response": "Counting.", "confidence": 0.92}
+
+User: set a timer for 10 minutes for the pasta
+{"intent": "chronos_timer", "entities": {}, "response": "Timer set.", "confidence": 0.92}
+
+User: start a stopwatch
+{"intent": "chronos_stopwatch", "entities": {}, "response": "Started.", "confidence": 0.92}
+
+User: count down to my thesis defence on 20 January
+{"intent": "chronos_countdown", "entities": {}, "response": "Counting down.", "confidence": 0.92}
+
+User: when am I free tomorrow afternoon for 2 hours
+{"intent": "chronos_find_free_time", "entities": {}, "response": "Looking.", "confidence": 0.92}
+
+User: how's the air quality in Pune
+{"intent": "chronos_air_quality", "entities": {}, "response": "Checking the air.", "confidence": 0.92}
+
+User: when is sunset today
+{"intent": "chronos_sun_times", "entities": {}, "response": "Checking.", "confidence": 0.92}
+
+User: block 2 to 4 tomorrow for thesis writing
+{"intent": "chronos_block_time", "entities": {"title": "thesis writing"}, "response": "On it.", "confidence": 0.92}
+
+User: I need 6 hours for the report before Friday
+{"intent": "chronos_plan_backward", "entities": {"task": "the report", "hours": "6", "deadline": "Friday"}, "response": "On it.", "confidence": 0.92}
+
+User: I am done with this block
+{"intent": "chronos_block_done", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: give me 30 more minutes on this block
+{"intent": "chronos_extend_block", "entities": {"minutes": "30"}, "response": "On it.", "confidence": 0.92}
+
+User: snooze that until I am free
+{"intent": "chronos_smart_snooze", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what plans are waiting for me
+{"intent": "plans_pending", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: approve plan 3f2a
+{"intent": "plan_approve", "entities": {"plan_id": "3f2a"}, "response": "On it.", "confidence": 0.92}
+
+User: cancel plan 3f2a
+{"intent": "plan_cancel", "entities": {"plan_id": "3f2a"}, "response": "On it.", "confidence": 0.92}
+
+User: undo the plan you just ran
+{"intent": "plan_undo", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what can you do without asking me
+{"intent": "autonomy_status", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: you can log water without asking
+{"intent": "autonomy_grant", "entities": {"action": "log water"}, "response": "On it.", "confidence": 0.92}
+
+User: ask me before logging water again
+{"intent": "autonomy_reset", "entities": {"action": "log water"}, "response": "On it.", "confidence": 0.92}
+
+User: when I finish a focus session, log a glass of water
+{"intent": "rule_add", "entities": {"trigger": "I finish a focus session", "action": "log a glass of water"}, "response": "On it.", "confidence": 0.92}
+
+User: list my rules
+{"intent": "rule_list", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: delete rule 2
+{"intent": "rule_delete", "entities": {"rule_id": "2"}, "response": "On it.", "confidence": 0.92}
 
 ---
 
@@ -1628,6 +2683,106 @@ STRICT RULES:
   you to remember/learn/forget something about them -- use learn_fact /
   forget_fact instead.
 - "what do you know about me" / "tell me about myself" -> get_user_info
+- "what needs my attention" / "hestia inbox" / "anything I need to look at" -> attention_inbox (reminders due,
+  bills, streaks at risk, held alerts, across modules). EMAIL inbox questions ("check my inbox", "unread emails",
+  "how urgent is my inbox", "inbox zero", "clear my inbox" of email) stay with the Hermes email intents.
+- "undo that" / "undo the last deletion" -> undo_last; "what can I undo" -> undo_list.
+- "what's my score today" / "rate my day" -> daily_score (habits, water, spending); "how productive was I"
+  is productivity_summary.
+- Email templates (Hermes): "save an email template called X: ..." -> hermes_save_template (name, body, subject);
+  "use the X email template for Priya" -> hermes_use_template (template, to, plus any {placeholder} values such as
+  minutes or date); "my email templates" -> hermes_list_templates. Goal templates are Artemis
+  (add_goal_from_template).
+- Waiting for a reply (Hermes): "remind me if Priya doesn't reply", "I'm waiting for a reply from X" ->
+  hermes_follow_up (person, about, days); "who hasn't replied" -> hermes_list_follow_ups. A plain "remind me to call
+  Priya tomorrow" is still set_reminder.
+- "How much of my week is meetings", "meeting load next week" -> hermes_meeting_load (period). Back-to-back checks
+  for one day stay check_schedule_gaps; finding a free slot stays find_meeting_slot.
+- A decision matrix with the user's own scores ("salary: A 8, B 6 (weight 3); growth: A 5, B 9") ->
+  ares_decision_matrix (text, or options/criteria/scores). Asking Ares to judge options itself stays
+  decision_support; ranking careers by criteria stays career_ranking.
+- Your own lists (Dionysus): "add X to my watchlist / reading list / games list" -> dionysus_list_add (entities:
+  title, list); "what's on my watchlist", "pick something from my reading list", "what have I watched this year"
+  -> dionysus_show_list; "I finished X", "finished reading X, 4 stars" -> dionysus_finish_item (title, rating).
+  "I already watched X" (don't recommend it) stays dionysus_mark_seen; "recommend a movie" stays recommend_movie.
+- Writing craft (Orpheus, no AI needed): "is this a haiku", "check the rhyme scheme / syllables of this poem" ->
+  orpheus_check_form (entities: text); "I wrote 500 words" -> orpheus_log_words (words, project); "set my writing
+  goal to 500 words", "how's my writing going", "writing streak" -> orpheus_writing_progress (goal). Feedback on
+  the quality of writing stays orpheus_critique_writing.
+- "price history of X", "has the X got cheaper", "lowest price so far" for a WATCHED page ->
+  hephaestus_price_history (entities: name). A live price check of a page you don't watch stays hephaestus_scrape_page.
+- Hephaestus' workshop (no browser): "how is my computer doing", "CPU / RAM / battery", "what's eating my memory"
+  -> hephaestus_machine_status (Hestia's OWN modules is modules_status). "is github.com up", "is my site down",
+  "when does the certificate for X expire" -> hephaestus_site_check (url). "is port 5432 open", "what's using port
+  3000" -> hephaestus_port_check (port, host). "git status / health of my repo at PATH", "uncommitted changes",
+  "TODOs in my project" -> hephaestus_repo_health (path); "summarise / review the code in PATH" stays
+  hephaestus_summarize_repo. "what's taking up space in PATH", "find large files" -> hephaestus_large_files (path).
+  Small dev conversions - JSON format/validate, base64, URL encode, md5/sha256, UUID, unix timestamp, regex test,
+  cron or chmod explain, decode a JWT, CIDR range, hex/rgb colour, "what does HTTP 502 mean", "1.5 GB in MiB" ->
+  hephaestus_dev_tool (text = the whole request). A pasted traceback or error message, "what does this error mean",
+  "why does this crash" -> hephaestus_explain_error (error = the pasted text).
+- Engineering (Hephaestus, mechanical): put the WHOLE request in entities.text; numbers and units are parsed later.
+  Strength and machine design - beams, deflection, shafts/torque, column buckling, pressure vessels, von Mises,
+  fatigue, bolts/preload, press fits, thermal expansion, springs, gears, bearings L10, welds -> hephaestus_eng_calc.
+  Fluids, heat transfer and CFD set-up - Reynolds, pipe pressure drop, y+ / first cell height, inlet turbulence k/ε/ω,
+  CFL time step, drag, heat transfer coefficient, Mach -> hephaestus_fluids_calc. Manufacturing - feeds and speeds,
+  tap drills/clearance holes, ISO fits (H7/g6), tolerance stack-ups, sheet-metal bend allowance, surface roughness,
+  GD&T, injection moulding -> hephaestus_mfg_calc. "convert 50 psi to MPa" -> hephaestus_unit_convert (generic
+  currency or cooking conversions are not this). Material properties, comparisons ("6061 vs 7075") and selection
+  ("lightest metal with yield over 300 MPa") -> hephaestus_material_info. A truss/frame with nodes, members, supports,
+  loads -> hephaestus_fem_solve. An STL/OBJ/STEP file: check, volume, mass, repair -> hephaestus_cad_inspect (path);
+  "make/model/generate a gear, spacer, flange, bracket, plate" -> hephaestus_cad_generate. Element counts, meshing a
+  part, gmsh, mesh convergence/GCI -> hephaestus_mesh_part. OpenFOAM/CFD solver logs, residuals, "did it converge",
+  checkMesh -> hephaestus_cfd_check. 3D printing a file (time, filament, cost, orientation, supports, slicing) or
+  which filament to use -> hephaestus_print_part; a .gcode file -> hephaestus_gcode_check. "what engineering tools do
+  you have" -> hephaestus_eng_tools.
+- Web answers and browsing (Hephaestus navigator): put the WHOLE request in entities.text. A question that needs
+  current or outside information ("what's the best...", "how much does X cost now", "what happened with...", "explain
+  X with sources") -> hephaestus_ask_web; "search the web for X" wanting a list of links stays hephaestus_search_web.
+  "deep research / research report / in-depth" -> hephaestus_deep_research. "fact check X", "is it true that" ->
+  hephaestus_fact_check. "summarise this page", "what does this article say about", "@site", a pasted link to read ->
+  hephaestus_page_ask. Listing, finding, switching, organising or closing browser tabs -> hephaestus_browser_tabs.
+  "that page/article I read last week", browsing history -> hephaestus_history_search (get_history is the
+  conversation). "compare these products/my tabs/links" -> hephaestus_compare_pages. A YouTube link or "this video"
+  -> hephaestus_video_summary. Doing something on websites for the user (find the cheapest flight across sites, fill a
+  form, add to cart, check prices on several sites) -> hephaestus_web_agent; "approve/continue task N" ->
+  hephaestus_agent_continue; background tasks, "how's task 3", "what did the agent do" -> hephaestus_web_tasks;
+  "cancel background task N" -> hephaestus_task_cancel; "connect to my browser", "always/never let the agent use
+  site.com" -> hephaestus_connect_browser. Translating, summarising, rephrasing or defining text the user SELECTED or
+  COPIED -> hephaestus_text_tool; pasted text to summarise stays metis_summarize_text. Saving, listing or deleting
+  /shortcuts -> shortcut_save, shortcut_list, shortcut_delete.
+- Documents: "what papers do I have (about X)" -> athena_library; summarise ONE document ("summarise the Nafion
+  paper", "doc 3") -> athena_summarize_document (document); a question about ONE named document ("in review.pdf, what
+  loading") -> athena_ask_document (document); across all documents stays athena_search. "extract all efficiency
+  values from my papers" -> athena_extract_values; "remove X.pdf from my library" -> athena_remove_document.
+- Photos: "read the text in photo 12 / my last screenshot" -> iris_read_text; a question about one photo ("in my last
+  photo, how many people") -> iris_ask_photo; "make the text in my photos searchable" -> iris_scan_text; "name the
+  places in my photos" -> iris_resolve_places. Finding photos ("screenshot that says invoice", "photos from Goa")
+  stays iris_search.
+- Laptop: "scan my laptop/drives", "stop the scan" -> athena_scan_laptop; "how's the scan going" ->
+  athena_scan_status; a question about files ANYWHERE on the laptop or drives, not just the library ("search my whole
+  laptop for X", "do I have anything on my computer about X", "where's my gearbox file") -> athena_find_anywhere;
+  "add those to my library" -> athena_add_found.
+- "show/rebuild my memory web" -> mnemosyne_memory_web; "what do you associate with X", "what's connected to X" ->
+  graph_connections. "what is this object / identify this photo" -> iris_identify; "calculate everything about it",
+  corrections to that part ("it's 6 mm thick", "it's 7075", "it has 20 teeth") -> hephaestus_analyse_object.
+- Time: "what time is it in Tokyo" stays get_time; converting a given time ("3 pm IST in London", "9 am PST to IST")
+  -> chronos_convert_time; a time that suits several cities -> chronos_meeting_planner; date arithmetic ("days until
+  15 Jan", "what day is 15 Aug", "45 days from today", "how old if born...") -> chronos_date_math; timers (set/how
+  long left/cancel/add 5 min) -> chronos_timer (a reminder at a clock time stays set_reminder); stopwatch ->
+  chronos_stopwatch; "count down to X on <date>", "my countdowns" -> chronos_countdown; "when am I free" ->
+  chronos_find_free_time; AQI/pollution -> chronos_air_quality; sunrise/sunset/UV -> chronos_sun_times.
+- Writing: checking units, acronyms, figure/citation references in a passage or file, "fix the units" ->
+  metis_technical_check; British/American/Indian spelling -> metis_convert_spelling; proofreading a document file
+  (path ending .docx/.md/.txt/.tex) or its progress -> metis_proofread_file; pasted text to correct stays
+  metis_correct_text.
+- Learning from mistakes: "that was wrong, I meant X" -> report_mistake (note). "what have you learned", "show
+  learned shortcuts" -> learning_report. "forget the shortcut for X" -> forget_learned (phrase); "forget that I
+  ..." about a fact stays forget_fact. "run a self check", "diagnose yourself", "fix yourself" -> self_check.
+- "what data do you store about me" / "where is my data stored" / "how much data do you have on me" -> data_inventory
+  (what is kept on disk, by module: counts and dates, never the facts themselves; recalling facts is get_user_info)
+- "note on my <habit> streak: <reason>" / "why did I break my streaks" -> artemis_streak_break_reflection (entities: name,
+  note); without a note it lists recent broken streaks. Marking a habit done is complete_habit.
   with NO "key" entity (omit it entirely; do not invent a key)
 - "what did I say on/last <day or date>" -> recall_on_date (a calendar
   lookup), NEVER recall_episode or get_history. "how big / how many facts is
@@ -1731,3 +2886,35 @@ STRICT RULES:
 - pluto_scenario_plan is a what-if about investing over years; it is not
   pluto_forecast_spending (which predicts future spending) and not
   pluto_track_investment (which records a holding the user already bought).
+- FPWM calculators: pluto_emi_calculator is a loan EMI (amount, rate, years);
+  pluto_compare_tax_regimes is old vs new income tax on a salary;
+  pluto_emergency_fund is 6-12 months of expenses; pluto_target_plan is a one-off
+  goal (car, house, education) with a cost today and a number of years;
+  pluto_retirement_plan is a corpus and monthly investment to retire at an age;
+  pluto_fire_number is the 25x/33x/50x rule; pluto_bucket_plan splits an existing
+  corpus; pluto_insurance_need is life cover; pluto_real_return is return minus
+  inflation. pluto_set_profile only SAVES facts (savings, EMIs, age) and answers
+  nothing. They are not pluto_scenario_plan, which grows a fixed monthly amount
+  and has no goal, and not pluto_set_income (monthly income only).
+- Wealth tools: pluto_add_loan SAVES a loan the user already has (name, balance, rate, EMI) while
+  pluto_emi_calculator only computes one for a hypothetical loan; pluto_add_target SAVES a named goal
+  while pluto_target_plan is a one-off calculation; pluto_target_contribute records money put towards a
+  saved goal. pluto_step_up_sip is a SIP that rises each year and pluto_sip_vs_lumpsum compares the two
+  ways of investing one sum; neither is pluto_scenario_plan (a flat monthly amount). pluto_swp_plan
+  is withdrawing from a corpus and how long it lasts; pluto_retirement_plan is how big a corpus must be.
+  pluto_financial_review is the all-round checkup and pluto_financial_health is the numeric score.
+  pluto_budget_rule compares last month with 50/30/20 and pluto_budget_status is about limits the user set.
+  The pluto goal tools are for MONEY goals with a rupee amount (a car, a deposit, school fees); a goal about a
+  habit, project or life aim without an amount is the Artemis goal intents (add_goal, get_goals), not these.
+  pluto_capital_gains_tax is tax on gains from selling shares or funds; pluto_compare_tax_regimes is income tax.
+  pluto_capital_gains_tax is only for listed shares and equity funds; selling a debt fund, gold or property is
+  pluto_capital_gains_other. pluto_esop_tax is about employee stock options (exercise and sale). pluto_xirr is the
+  annualised return of dated investments; pluto_cagr is a single start and end value.
+  Everyday tools: pluto_add_bill SAVES a monthly bill with a due day and pluto_list_bills shows what is due;
+  pluto_recurring_expenses only finds repeating spending in the log. pluto_split_bill shares one bill between people;
+  pluto_add_iou records money lent or borrowed. pluto_balance_sheet adds assets and debts from what the user told Pluto
+  while pluto_net_worth is the live value of holdings. pluto_can_i_afford is a yes/no on one purchase and
+  pluto_safe_to_spend is the daily allowance. pluto_fi_progress is how far along financial independence is;
+  pluto_fire_number is only the target. pluto_fd_calc covers fixed and recurring deposits, pluto_ctc_to_inhand is salary
+  take-home, pluto_advance_tax is the instalment dates, and pluto_suggest_budgets proposes limits from past spending
+  while pluto_set_budget sets one the user names.

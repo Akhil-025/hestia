@@ -1,7 +1,7 @@
 """
 core/todoist_agent.py
 
-Thin Todoist client for backlog #91 (task prioritisation and sorting).
+Thin Todoist client (task prioritisation and sorting).
 
 Targets Todoist's unified **API v1** (``https://api.todoist.com/api/v1``).
 The older ``/rest/v2`` endpoints have been shut down, so nothing here uses
@@ -48,6 +48,7 @@ class TodoistError(Exception):
 
 @dataclass(frozen=True)
 class TodoistTask:
+    """Todoist task record."""
     id: str
     content: str
     priority: int = 1                 # Todoist API: 4 = urgent (shown as "p1"), 1 = normal
@@ -58,10 +59,19 @@ class TodoistTask:
 
     @property
     def ui_priority(self) -> int:
-        """The number a person sees in the Todoist app: p1 (urgent) .. p4."""
+        """The number a person sees in the Todoist app: p1 (urgent) .. p4.
+
+        Returns:
+            int: The ui priority.
+        """
         return 5 - max(1, min(4, self.priority))
 
     def to_dict(self) -> dict[str, Any]:
+        """Convert to dict.
+
+        Returns:
+            dict[str, Any]: The value as dict.
+        """
         return {
             "id": self.id,
             "content": self.content,
@@ -75,6 +85,14 @@ class TodoistTask:
 
     @classmethod
     def from_api(cls, raw: dict[str, Any]) -> "TodoistTask":
+        """Build an instance from api.
+
+        Args:
+            raw (dict[str, Any]): The raw.
+
+        Returns:
+            'TodoistTask': The from api.
+        """
         due = raw.get("due") or {}
         due_date = _parse_due_date(due.get("date")) if isinstance(due, dict) else None
         try:
@@ -93,7 +111,14 @@ class TodoistTask:
 
 
 def _parse_due_date(value: Any) -> Optional[date]:
-    """Todoist sends ``YYYY-MM-DD`` or a full ISO datetime; keep just the date."""
+    """Todoist sends ``YYYY-MM-DD`` or a full ISO datetime; keep just the date.
+
+    Args:
+        value (Any): The value to work on.
+
+    Returns:
+        Optional[date]: The parsed due date.
+    """
     if not value or not isinstance(value, str):
         return None
     try:
@@ -109,6 +134,22 @@ def _urllib_transport(
     method: str, url: str, headers: dict, params: Optional[dict],
     body: Optional[dict], timeout: float,
 ) -> tuple:
+    """Return the urllib transport.
+
+    Args:
+        method (str): The method.
+        url (str): URL to fetch or open.
+        headers (dict): The headers.
+        params (Optional[dict]): The params.
+        body (Optional[dict]): Body text.
+        timeout (float): Timeout in seconds.
+
+    Returns:
+        tuple: The urllib transport.
+
+    Raises:
+        TodoistError: When the wrapped operation fails.
+    """
     if params:
         url = f"{url}?{urllib.parse.urlencode(params)}"
     data = json.dumps(body).encode("utf-8") if body is not None else None
@@ -143,18 +184,45 @@ class TodoistAgent:
         timeout: float = _DEFAULT_TIMEOUT,
         transport: Optional[Transport] = None,
     ) -> None:
+        """Initialise the ``TodoistAgent``.
+
+        Args:
+            token (Optional[str]): The token. Optional.
+            base_url (str): The base url. Defaults to ``DEFAULT_BASE_URL``.
+            timeout (float): Timeout in seconds. Defaults to ``_DEFAULT_TIMEOUT``.
+            transport (Optional[Transport]): The transport. Optional.
+        """
         self._token = (token or os.environ.get(TOKEN_ENV_VAR) or "").strip()
         self._base = base_url.rstrip("/")
         self._timeout = float(timeout)
         self._transport: Transport = transport or _urllib_transport
 
     def is_ready(self) -> bool:
+        """Return whether ready.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return bool(self._token)
 
     def _call(
         self, method: str, path: str, *,
         params: Optional[dict] = None, body: Optional[dict] = None,
     ) -> Any:
+        """Call the ``TodoistAgent``.
+
+        Args:
+            method (str): The method.
+            path (str): Filesystem path to work on.
+            params (Optional[dict]): The params. Optional.
+            body (Optional[dict]): Body text. Optional.
+
+        Returns:
+            Any: The result of call.
+
+        Raises:
+            TodoistError: If ``not 200 <= int(status) < 300``.
+        """
         if not self._token:
             raise TodoistError("No Todoist API token is configured.")
         headers = {"Authorization": f"Bearer {self._token}", "Accept": "application/json"}
@@ -172,7 +240,17 @@ class TodoistAgent:
         return payload
 
     def list_tasks(self, project_id: Optional[str] = None) -> list[TodoistTask]:
-        """All open tasks (optionally one project), following pagination."""
+        """All open tasks (optionally one project), following pagination.
+
+        Args:
+            project_id (Optional[str]): Identifier of the project. Optional.
+
+        Returns:
+            list[TodoistTask]: The tasks.
+
+        Raises:
+            TodoistError: Unless ``isinstance(payload, list)``.
+        """
         params: dict[str, Any] = {"limit": 200}
         if project_id:
             params["project_id"] = project_id
@@ -197,7 +275,21 @@ class TodoistAgent:
         self, content: str, *, due_string: str = "", priority: Optional[int] = None,
         project_id: str = "",
     ) -> TodoistTask:
-        """Create a task. ``priority`` is the API value (4 = urgent)."""
+        """Create a task. ``priority`` is the API value (4 = urgent).
+
+        Args:
+            content (str): Content to work on.
+            due_string (str): The due string. Defaults to ``''``.
+            priority (Optional[int]): ``priority`` is the API value (4 = urgent). Optional.
+            project_id (str): Identifier of the project. Defaults to ``''``.
+
+        Returns:
+            TodoistTask: The result of add task.
+
+        Raises:
+            TodoistError: If ``not isinstance(payload, dict)``.
+            ValueError: If ``not content``.
+        """
         content = (content or "").strip()
         if not content:
             raise ValueError("content must be non-empty.")
@@ -214,7 +306,14 @@ class TodoistAgent:
         return TodoistTask.from_api(payload)
 
     def complete_task(self, task_id: str) -> None:
-        """Mark a task done (``POST /tasks/{id}/close``)."""
+        """Mark a task done (``POST /tasks/{id}/close``).
+
+        Args:
+            task_id (str): Identifier of the task.
+
+        Raises:
+            ValueError: If ``not task_id``.
+        """
         if not task_id:
             raise ValueError("task_id must be non-empty.")
         self._call("POST", f"/tasks/{urllib.parse.quote(str(task_id), safe='')}/close")
@@ -225,14 +324,28 @@ class TodoistAgent:
 # ---------------------------------------------------------------------------
 
 def rank_tasks(tasks: list[TodoistTask], today: date) -> list[TodoistTask]:
-    """
-    Most-important-first ordering.
+    """Most-important-first ordering.
 
     Overdue tasks first (oldest first), then due today, then future-dated by
     date, then undated; inside each group higher Todoist priority wins, then
     the task text for a stable order.
+
+    Args:
+        tasks (list[TodoistTask]): The tasks.
+        today (date): Today's date (injectable for tests).
+
+    Returns:
+        list[TodoistTask]: The result of rank tasks.
     """
     def key(t: TodoistTask) -> tuple:
+        """Helper used by ``rank_tasks``: key.
+
+        Args:
+            t (TodoistTask): The t.
+
+        Returns:
+            tuple: The key.
+        """
         if t.due_date is None:
             bucket, when = 3, 0
         elif t.due_date < today:
@@ -246,7 +359,16 @@ def rank_tasks(tasks: list[TodoistTask], today: date) -> list[TodoistTask]:
 
 
 def select_due(tasks: list[TodoistTask], today: date, scope: str) -> list[TodoistTask]:
-    """Filter by ``today`` (today + overdue), ``overdue``, ``week`` or ``all``."""
+    """Filter by ``today`` (today + overdue), ``overdue``, ``week`` or ``all``.
+
+    Args:
+        tasks (list[TodoistTask]): The tasks.
+        today (date): Filter by ``today`` (today + overdue), ``overdue``, ``week`` or ``all``.
+        scope (str): The scope.
+
+    Returns:
+        list[TodoistTask]: The result of select due.
+    """
     scope = (scope or "today").strip().lower()
     if scope in ("all", "everything", "open"):
         return list(tasks)
@@ -258,7 +380,15 @@ def select_due(tasks: list[TodoistTask], today: date, scope: str) -> list[Todois
 
 
 def find_matches(tasks: list[TodoistTask], query: str) -> list[TodoistTask]:
-    """Tasks whose text matches *query*: exact match wins, else every word present."""
+    """Tasks whose text matches *query*: exact match wins, else every word present.
+
+    Args:
+        tasks (list[TodoistTask]): The tasks.
+        query (str): Tasks whose text matches *query*: exact match wins, else every word present.
+
+    Returns:
+        list[TodoistTask]: The matches.
+    """
     q = (query or "").strip().lower()
     if not q:
         return []

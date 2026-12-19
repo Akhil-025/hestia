@@ -1,7 +1,7 @@
 """
 core/module_loader.py
 
-Plugin/skill auto-registration (backlog #9).
+Plugin/skill auto-registration.
 
 Why
 ---
@@ -74,8 +74,7 @@ def discover_skills(
     memory: Any = None,
     skip_names: Iterable[str] = (),
 ) -> list[BaseModule]:
-    """
-    Import every `*.py` file directly under *directory*, instantiate its
+    """Import every `*.py` file directly under *directory*, instantiate its
     `Skill` class (if any), and return the successfully constructed
     instances.
 
@@ -90,6 +89,17 @@ def discover_skills(
     modules registered directly by code, a *dropped-in file* silently
     shadowing a built-in module is a much easier mistake to make by
     accident (a copy-pasted filename) and a much worse one to debug.
+
+    Args:
+        directory (str | Path | None): Import every `*.py` file directly under *directory*, instantiate its
+            `Skill` class (if any), and return the successfully constructed instances. Defaults to
+            ``_DEFAULT_SKILLS_DIR``.
+        ollama_cfg (Optional[dict]): Ollama settings (``model``, ``host``, ``port``). Optional.
+        memory (Any): Memory engine to use. Optional.
+        skip_names (Iterable[str]): Whether to skip names. Defaults to ``()``.
+
+    Returns:
+        list[BaseModule]: The result of discover skills.
     """
     skip = set(skip_names)
     path = Path(directory) if directory is not None else None
@@ -129,7 +139,14 @@ def discover_skills(
 
 
 def _load_skill_class(file_path: Path) -> Optional[type[BaseModule]]:
-    """Import *file_path* as an isolated module and return its Skill class."""
+    """Import *file_path* as an isolated module and return its Skill class.
+
+    Args:
+        file_path (Path): Import *file_path* as an isolated module and return its Skill class.
+
+    Returns:
+        Optional[type[BaseModule]]: The skill class.
+    """
     module_name = f"hestia_skill_{file_path.stem}"
     try:
         spec = importlib.util.spec_from_file_location(module_name, file_path)
@@ -163,14 +180,23 @@ def _instantiate(
     ollama_cfg: Optional[dict],
     memory: Any,
 ) -> Optional[BaseModule]:
-    """
-    Construct *skill_cls*, passing only the kwargs its own `__init__`
+    """Construct *skill_cls*, passing only the kwargs its own `__init__`
     declares.
 
     Inspecting the signature rather than always passing both keyword
     arguments lets a skill with `def __init__(self):` work without
     raising a TypeError for an unexpected keyword — the whole point of
     keeping the skill contract smaller than a full module's.
+
+    Args:
+        skill_cls (type[BaseModule]): Construct *skill_cls*, passing only the kwargs its own `__init__`
+            declares.
+        file_path (Path): Path of the file to work on.
+        ollama_cfg (Optional[dict]): Ollama settings (``model``, ``host``, ``port``).
+        memory (Any): Memory engine to use.
+
+    Returns:
+        Optional[BaseModule]: The instantiate.
     """
     try:
         params = inspect.signature(skill_cls.__init__).parameters

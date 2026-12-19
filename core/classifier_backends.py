@@ -2,7 +2,7 @@
 core/classifier_backends.py
 
 Alternative intent classifiers behind the same interface as the TF-IDF model in
-``core/intent_classifier.py`` (backlog #25), plus the machinery to calibrate
+``core/intent_classifier.py``, plus the machinery to calibrate
 their decision thresholds without touching the held-out golden prompts.
 
 Backends (``classifier.backend`` in the config):
@@ -69,12 +69,26 @@ class SentenceTransformerEmbedder:
     Loads eagerly so a missing library fails at load time, not mid-query."""
 
     def __init__(self, model_name: str = DEFAULT_EMBEDDING_MODEL, device: str = "cpu") -> None:
+        """Initialise the ``SentenceTransformerEmbedder``.
+
+        Args:
+            model_name (str): The model name. Defaults to ``DEFAULT_EMBEDDING_MODEL``.
+            device (str): The device. Defaults to ``'cpu'``.
+        """
         from core.shared_models import get_sentence_transformer
         self.model_name = model_name
         # Shared with Mnemosyne / Athena / Pluto: one copy of MiniLM in RAM.
         self._model = get_sentence_transformer(model_name, device=device)
 
     def __call__(self, texts: Sequence[str]):
+        """Call the object.
+
+        Args:
+            texts (Sequence[str]): The texts.
+
+        Returns:
+            The result.
+        """
         return self._model.encode(list(texts), normalize_embeddings=True, batch_size=64,
                                   show_progress_bar=False, convert_to_numpy=True)
 
@@ -84,10 +98,26 @@ class SentenceTransformerEmbedder:
 # ---------------------------------------------------------------------------
 
 def _key(text: str) -> str:
+    """Return the key.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        str: The key.
+    """
     return " ".join(normalise(text).split())
 
 
 def _group(e: Example) -> str:
+    """Group.
+
+    Args:
+        e (Example): The exception that was raised.
+
+    Returns:
+        str: The result of group.
+    """
     return e.parent or _key(e.text)
 
 
@@ -105,6 +135,15 @@ def cv_predictions(
     (non-augmented) examples are scored, so a variant of a test example is never
     in its training set. Examples of an intent with no other example outside
     their fold are skipped: nothing could have predicted them.
+
+    Args:
+        examples (Sequence[Example]): The examples.
+        predict_fold (Callable[[list, list], list]): The predict fold.
+        folds (int): The folds. Defaults to ``5``.
+        seed (int): Random seed. Defaults to ``0``.
+
+    Returns:
+        list[tuple[str, list]]: The cv predictions.
     """
     keys = sorted({_group(e) for e in examples})
     folds = min(folds, len(keys) // 2)
@@ -142,7 +181,17 @@ def choose_thresholds(
     """The loosest ``(min_prob, min_margin)`` whose answers are right at least
     *target_precision* of the time, judged on cross-validated predictions. Ties
     go to the stricter pair. If nothing qualifies, the strictest pair is
-    returned and ``met_target`` is False (it will then almost never answer)."""
+    returned and ``met_target`` is False (it will then almost never answer).
+
+    Args:
+        preds (Sequence[tuple[str, list]]): The preds.
+        target_precision (float): The loosest ``(min_prob, min_margin)`` whose answers are right at least
+            *target_precision* of the time, judged on cross-validated predictions. Defaults to ``0.95``.
+        min_answered (int): Minimum answered. Defaults to ``5``.
+
+    Returns:
+        dict: The result of choose thresholds.
+    """
     n = len(preds)
     best = None
     for mp in _PROB_GRID:
@@ -169,6 +218,15 @@ def choose_thresholds(
 
 
 def _top(probs: dict, k: int) -> list[tuple[str, float]]:
+    """Return the top.
+
+    Args:
+        probs (dict): The probs.
+        k (int): How many items to return.
+
+    Returns:
+        list[tuple[str, float]]: The top.
+    """
     return sorted(probs.items(), key=lambda kv: -kv[1])[: max(1, k)]
 
 
@@ -189,6 +247,17 @@ class EmbeddingIntentClassifier:
         target_precision: float = 0.95,
         seed: int = 0,
     ) -> None:
+        """Initialise the ``EmbeddingIntentClassifier``.
+
+        Args:
+            embedder (Optional[Embedder]): The embedder. Optional.
+            model_name (str): The model name. Defaults to ``DEFAULT_EMBEDDING_MODEL``.
+            device (str): The device. Defaults to ``'cpu'``.
+            temperature (float): The temperature. Defaults to ``0.05``.
+            folds (int): The folds. Defaults to ``5``.
+            target_precision (float): The target precision. Defaults to ``0.95``.
+            seed (int): Random seed. Defaults to ``0``.
+        """
         self._embedder = embedder
         self.model_name = model_name
         self.device = device
@@ -206,23 +275,57 @@ class EmbeddingIntentClassifier:
 
     @property
     def trained(self) -> bool:
+        """The trained.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return self._X is not None and bool(self._classes)
 
     @property
     def classes(self) -> list[str]:
+        """The classes.
+
+        Returns:
+            list[str]: The classes.
+        """
         return list(self._classes)
 
     @property
     def default_thresholds(self) -> tuple[float, float]:
+        """The default thresholds.
+
+        Returns:
+            tuple[float, float]: The default thresholds.
+        """
         return self.thresholds or UNCALIBRATED_THRESHOLDS
 
     @staticmethod
     def usable(examples: Sequence[Example]) -> list[Example]:
+        """Return the usable.
+
+        Args:
+            examples (Sequence[Example]): The examples.
+
+        Returns:
+            list[Example]: The usable.
+        """
         return [e for e in examples if (e.text or "").strip() and e.intent]
 
     # -- embedding -----------------------------------------------------
 
     def _embed(self, texts: Sequence[str]):
+        """Embed the ``EmbeddingIntentClassifier``.
+
+        Args:
+            texts (Sequence[str]): The texts.
+
+        Returns:
+            The result of embed.
+
+        Raises:
+            ValueError: If ``arr.ndim != 2 or arr.shape[0] != len(texts)``.
+        """
         np = _np()
         if self._embedder is None:
             self._embedder = SentenceTransformerEmbedder(self.model_name, self.device)
@@ -233,6 +336,14 @@ class EmbeddingIntentClassifier:
         return arr / np.maximum(norms, 1e-9)
 
     def _embed_query(self, text: str):
+        """Embed query.
+
+        Args:
+            text (str): The text to work on.
+
+        Returns:
+            The result of embed query.
+        """
         hit = self._cache.get(text)
         if hit is not None:
             self._cache.move_to_end(text)
@@ -246,7 +357,18 @@ class EmbeddingIntentClassifier:
     # -- scoring -------------------------------------------------------
 
     def _probs(self, Q, X, y, w, n_classes: int):
-        """(len(Q), n_classes) probabilities from query rows Q against stored rows X."""
+        """(len(Q), n_classes) probabilities from query rows Q against stored rows X.
+
+        Args:
+            Q: The q.
+            X: The x.
+            y: The y.
+            w: The w.
+            n_classes (int): Number of classes.
+
+        Returns:
+            The probs.
+        """
         np = _np()
         S = (Q @ X.T) / self.temperature
         S = S - S.max(axis=1, keepdims=True)
@@ -257,7 +379,14 @@ class EmbeddingIntentClassifier:
         return P / np.maximum(P.sum(axis=1, keepdims=True), 1e-12)
 
     def class_probabilities(self, text: str) -> dict[str, float]:
-        """Probability for EVERY class (what the ensemble averages)."""
+        """Probability for EVERY class (what the ensemble averages).
+
+        Args:
+            text (str): The text to work on.
+
+        Returns:
+            dict[str, float]: The class probabilities.
+        """
         if not self.trained or not (text or "").strip():
             return {}
         q = self._embed_query(text)[None, :]
@@ -265,10 +394,29 @@ class EmbeddingIntentClassifier:
         return {c: float(p[i]) for i, c in enumerate(self._classes)}
 
     def predict(self, text: str, k: int = 3) -> list[tuple[str, float]]:
+        """Predict the ``EmbeddingIntentClassifier``.
+
+        Args:
+            text (str): The text to work on.
+            k (int): How many items to return. Defaults to ``3``.
+
+        Returns:
+            list[tuple[str, float]]: The result of predict.
+        """
         return _top(self.class_probabilities(text), k)
 
     def classify(self, text: str, min_prob: Optional[float] = None,
                  min_margin: Optional[float] = None) -> Optional[Prediction]:
+        """Classify the ``EmbeddingIntentClassifier``.
+
+        Args:
+            text (str): The text to work on.
+            min_prob (Optional[float]): Minimum prob. Optional.
+            min_margin (Optional[float]): Minimum margin. Optional.
+
+        Returns:
+            Optional[Prediction]: The result of classify.
+        """
         d_prob, d_margin = self.default_thresholds
         return decide(self.predict(text, k=3),
                       d_prob if min_prob is None else min_prob,
@@ -277,6 +425,12 @@ class EmbeddingIntentClassifier:
     # -- training ------------------------------------------------------
 
     def _set(self, usable: Sequence[Example], X) -> None:
+        """Set the ``EmbeddingIntentClassifier``.
+
+        Args:
+            usable (Sequence[Example]): The usable.
+            X: The x.
+        """
         np = _np()
         classes = sorted({e.intent for e in usable})
         index = {c: i for i, c in enumerate(classes)}
@@ -287,6 +441,19 @@ class EmbeddingIntentClassifier:
         self._cache.clear()
 
     def fit(self, examples: Sequence[Example], calibrate: bool = True) -> TrainStats:
+        """Fit the ``EmbeddingIntentClassifier``.
+
+        Args:
+            examples (Sequence[Example]): The examples.
+            calibrate (bool): If True, calibrate. Defaults to ``True``.
+
+        Returns:
+            TrainStats: The result of fit.
+
+        Raises:
+            ValueError: If ``len({e.intent for e in usable}) < 2``.
+            RuntimeError: If ``np is None``.
+        """
         np = _np()
         if np is None:
             raise RuntimeError("numpy is required to train the embedding classifier")
@@ -303,6 +470,15 @@ class EmbeddingIntentClassifier:
             C = len(self._classes)
 
             def predict_fold(train, test):
+                """Predict fold.
+
+                Args:
+                    train: The train.
+                    test: The test.
+
+                Returns:
+                    The result of predict fold.
+                """
                 P = self._probs(X[test], X[train], self._y[train], self._w[train], C)
                 return [_top({self._classes[j]: float(P[r, j]) for j in range(C)}, 3)
                         for r in range(len(test))]
@@ -330,6 +506,14 @@ class EmbeddingIntentClassifier:
     # -- persistence ---------------------------------------------------
 
     def save(self, path: "str | Path") -> None:
+        """Save the ``EmbeddingIntentClassifier``.
+
+        Args:
+            path ('str | Path'): Filesystem path to work on.
+
+        Raises:
+            RuntimeError: If ``not self.trained``.
+        """
         if not self.trained:
             raise RuntimeError("nothing to save: the classifier is not trained")
         np = _np()
@@ -351,7 +535,20 @@ class EmbeddingIntentClassifier:
              device: str = "cpu", **_ignored) -> "EmbeddingIntentClassifier":
         """The model name is taken from the file: queries must be embedded by the
         same model the stored vectors came from. Raises on a bad file or when
-        the embedding library is missing (the service catches)."""
+        the embedding library is missing (the service catches).
+
+        Args:
+            path ('str | Path'): Filesystem path to work on.
+            embedder (Optional[Embedder]): The embedder. Optional.
+            device (str): The device. Defaults to ``'cpu'``.
+            **_ignored: Extra keyword arguments, passed through.
+
+        Returns:
+            'EmbeddingIntentClassifier': The requested value.
+
+        Raises:
+            ValueError: If ``X.shape[0] != y.shape[0] or X.shape[0] != w.shape[0]``.
+        """
         np = _np()
         with np.load(str(path), allow_pickle=False) as z:
             meta = json.loads(str(z["meta"]))
@@ -378,6 +575,14 @@ class EmbeddingIntentClassifier:
 # ---------------------------------------------------------------------------
 
 def _siblings(path: Path) -> tuple[Path, Path]:
+    """Return the siblings.
+
+    Args:
+        path (Path): Filesystem path to work on.
+
+    Returns:
+        tuple[Path, Path]: The siblings.
+    """
     base = path.with_suffix("")
     return Path(f"{base}.emb.npz"), Path(f"{base}.ensemble.json")
 
@@ -396,6 +601,17 @@ class EnsembleClassifier:
         tfidf_kwargs: Optional[dict] = None,
         seed: int = 0,
     ) -> None:
+        """Initialise the ``EnsembleClassifier``.
+
+        Args:
+            embedding (Optional[EmbeddingIntentClassifier]): Embedding vector. Optional.
+            tfidf (Optional[IntentClassifier]): The tfidf. Optional.
+            weights (tuple[float, float]): The weights. Defaults to ``(0.5, 0.5)``.
+            folds (int): The folds. Defaults to ``5``.
+            target_precision (float): The target precision. Defaults to ``0.95``.
+            tfidf_kwargs (Optional[dict]): The tfidf kwargs. Optional.
+            seed (int): Random seed. Defaults to ``0``.
+        """
         self.embedding = embedding or EmbeddingIntentClassifier()
         self.tfidf = tfidf or IntentClassifier(**(tfidf_kwargs or {}))
         self.weights = weights
@@ -408,21 +624,54 @@ class EnsembleClassifier:
 
     @property
     def trained(self) -> bool:
+        """The trained.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return self.tfidf.trained and self.embedding.trained
 
     @property
     def classes(self) -> list[str]:
+        """The classes.
+
+        Returns:
+            list[str]: The classes.
+        """
         return self.embedding.classes
 
     @property
     def default_thresholds(self) -> tuple[float, float]:
+        """The default thresholds.
+
+        Returns:
+            tuple[float, float]: The default thresholds.
+        """
         return self.thresholds or UNCALIBRATED_THRESHOLDS
 
     def _combine(self, emb: dict, tf: dict) -> dict:
+        """Combine the ``EnsembleClassifier``.
+
+        Args:
+            emb (dict): The emb.
+            tf (dict): The tf.
+
+        Returns:
+            dict: The result of combine.
+        """
         we, wt = self.weights
         return {c: we * emb.get(c, 0.0) + wt * tf.get(c, 0.0) for c in set(emb) | set(tf)}
 
     def predict(self, text: str, k: int = 3) -> list[tuple[str, float]]:
+        """Predict the ``EnsembleClassifier``.
+
+        Args:
+            text (str): The text to work on.
+            k (int): How many items to return. Defaults to ``3``.
+
+        Returns:
+            list[tuple[str, float]]: The result of predict.
+        """
         if not self.trained or not (text or "").strip():
             return []
         emb = self.embedding.class_probabilities(text)
@@ -431,12 +680,31 @@ class EnsembleClassifier:
 
     def classify(self, text: str, min_prob: Optional[float] = None,
                  min_margin: Optional[float] = None) -> Optional[Prediction]:
+        """Classify the ``EnsembleClassifier``.
+
+        Args:
+            text (str): The text to work on.
+            min_prob (Optional[float]): Minimum prob. Optional.
+            min_margin (Optional[float]): Minimum margin. Optional.
+
+        Returns:
+            Optional[Prediction]: The result of classify.
+        """
         d_prob, d_margin = self.default_thresholds
         return decide(self.predict(text, k=3),
                       d_prob if min_prob is None else min_prob,
                       d_margin if min_margin is None else min_margin)
 
     def fit(self, examples: Sequence[Example], calibrate: bool = True) -> TrainStats:
+        """Fit the ``EnsembleClassifier``.
+
+        Args:
+            examples (Sequence[Example]): The examples.
+            calibrate (bool): If True, calibrate. Defaults to ``True``.
+
+        Returns:
+            TrainStats: The result of fit.
+        """
         t0 = time.perf_counter()
         usable = EmbeddingIntentClassifier.usable(examples)
         tf_stats = self.tfidf.fit(usable)
@@ -448,6 +716,15 @@ class EnsembleClassifier:
         self.thresholds = None
         if calibrate:
             def predict_fold(train, test):
+                """Predict fold.
+
+                Args:
+                    train: The train.
+                    test: The test.
+
+                Returns:
+                    The result of predict fold.
+                """
                 tf = IntentClassifier(**self._tfidf_kwargs)
                 tf.fit([usable[i] for i in train])
                 P = self.embedding._probs(X[test], X[train], self.embedding._y[train],
@@ -471,6 +748,14 @@ class EnsembleClassifier:
         return self.stats
 
     def save(self, path: "str | Path") -> None:
+        """Save the ``EnsembleClassifier``.
+
+        Args:
+            path ('str | Path'): Filesystem path to work on.
+
+        Raises:
+            RuntimeError: If ``not self.trained``.
+        """
         if not self.trained:
             raise RuntimeError("nothing to save: the classifier is not trained")
         path = Path(path)
@@ -488,6 +773,20 @@ class EnsembleClassifier:
     @classmethod
     def load(cls, path: "str | Path", embedder: Optional[Embedder] = None,
              device: str = "cpu", **_ignored) -> "EnsembleClassifier":
+        """Load the ``EnsembleClassifier``.
+
+        Args:
+            path ('str | Path'): Filesystem path to work on.
+            embedder (Optional[Embedder]): The embedder. Optional.
+            device (str): The device. Defaults to ``'cpu'``.
+            **_ignored: Extra keyword arguments, passed through.
+
+        Returns:
+            'EnsembleClassifier': The requested value.
+
+        Raises:
+            ValueError: If ``meta.get('version') != ENSEMBLE_VERSION``.
+        """
         path = Path(path)
         emb_path, meta_path = _siblings(path)
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
@@ -509,7 +808,22 @@ class EnsembleClassifier:
 def make_classifier(backend: str, embedding_model: Optional[str] = None, device: str = "cpu",
                     embedder: Optional[Embedder] = None, **_ignored):
     """An untrained classifier for *backend* (never the transformer: that one is
-    produced by its own script)."""
+    produced by its own script).
+
+    Args:
+        backend (str): An untrained classifier for *backend* (never the transformer: that one is produced by
+            its own script).
+        embedding_model (Optional[str]): The embedding model. Optional.
+        device (str): The device. Defaults to ``'cpu'``.
+        embedder (Optional[Embedder]): The embedder. Optional.
+        **_ignored: Extra keyword arguments, passed through.
+
+    Returns:
+        The classifier.
+
+    Raises:
+        ValueError: When this point is reached.
+    """
     name = embedding_model or DEFAULT_EMBEDDING_MODEL
     if backend == "tfidf":
         return IntentClassifier()
@@ -524,7 +838,22 @@ def make_classifier(backend: str, embedding_model: Optional[str] = None, device:
 def load_classifier(backend: str, path: "str | Path", embedding_model: Optional[str] = None,
                     device: str = "cpu", embedder: Optional[Embedder] = None, **_ignored):
     """Load a saved model for *backend*. Raises if the file is bad or a needed
-    library is missing; ``ClassifierService.load`` catches and reports."""
+    library is missing; ``ClassifierService.load`` catches and reports.
+
+    Args:
+        backend (str): Load a saved model for *backend*.
+        path ('str | Path'): Filesystem path to work on.
+        embedding_model (Optional[str]): The embedding model. Optional.
+        device (str): The device. Defaults to ``'cpu'``.
+        embedder (Optional[Embedder]): The embedder. Optional.
+        **_ignored: Extra keyword arguments, passed through.
+
+    Returns:
+        The classifier.
+
+    Raises:
+        ValueError: When this point is reached.
+    """
     if backend == "tfidf":
         return IntentClassifier.load(path)
     if backend == "embedding":

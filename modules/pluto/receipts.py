@@ -1,7 +1,7 @@
 """
 modules/pluto/receipts.py
 
-Log an expense from a photo of a receipt (backlog #141).
+Log an expense from a photo of a receipt.
 
 Pipeline: image file -> OCR text -> pick out merchant, total and date ->
 save through the same ``expenses`` table ``log_expense`` writes to.
@@ -74,6 +74,7 @@ class ReceiptError(Exception):
 
 @dataclass
 class ParsedReceipt:
+    """Parsed receipt record."""
     merchant: Optional[str] = None
     total: Optional[float] = None
     receipt_date: Optional[date] = None
@@ -82,10 +83,23 @@ class ParsedReceipt:
 
     @property
     def confident(self) -> bool:
+        """The confident.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return self.total is not None and self.total_labelled
 
 
 def _to_amount(text: str) -> Optional[float]:
+    """Convert to amount.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        Optional[float]: The value as amount.
+    """
     try:
         value = float(text.replace(",", ""))
     except ValueError:
@@ -94,6 +108,14 @@ def _to_amount(text: str) -> Optional[float]:
 
 
 def _amounts_in(line: str) -> list[float]:
+    """Return the amounts in.
+
+    Args:
+        line (str): One line of text.
+
+    Returns:
+        list[float]: The amounts in.
+    """
     out = []
     for m in _AMOUNT.finditer(line):
         v = _to_amount(m.group(1))
@@ -103,7 +125,14 @@ def _amounts_in(line: str) -> list[float]:
 
 
 def find_total(lines: list[str]) -> tuple[Optional[float], bool]:
-    """(amount, came_from_a_total_line). Falls back to the largest amount, unlabelled."""
+    """(amount, came_from_a_total_line). Falls back to the largest amount, unlabelled.
+
+    Args:
+        lines (list[str]): Lines of text.
+
+    Returns:
+        tuple[Optional[float], bool]: The total.
+    """
     for label in _TOTAL_LABELS:
         pattern = re.compile(label, re.I)
         found: Optional[float] = None
@@ -126,10 +155,27 @@ def find_date(text: str, today: Optional[date] = None) -> Optional[date]:
     """First plausible date: day-first numeric (Indian receipts), ISO, or '12 Mar 2026'.
 
     Dates in the future, or more than two years back, are ignored as OCR noise.
+
+    Args:
+        text (str): The text to work on.
+        today (Optional[date]): Today's date (injectable for tests). Optional.
+
+    Returns:
+        Optional[date]: The date.
     """
     today = today or date.today()
 
     def ok(y: int, m: int, d: int) -> Optional[date]:
+        """Helper used by ``find_date``: ok.
+
+        Args:
+            y (int): The y.
+            m (int): The m.
+            d (int): The d.
+
+        Returns:
+            Optional[date]: The ok.
+        """
         if y < 100:
             y += 2000
         try:
@@ -156,7 +202,14 @@ def find_date(text: str, today: Optional[date] = None) -> Optional[date]:
 
 
 def find_merchant(lines: list[str]) -> Optional[str]:
-    """First of the top few lines that looks like a shop name."""
+    """First of the top few lines that looks like a shop name.
+
+    Args:
+        lines (list[str]): Lines of text.
+
+    Returns:
+        Optional[str]: The merchant.
+    """
     for line in lines[:6]:
         clean = re.sub(r"[^\w&'.\- ]", " ", line).strip()
         clean = re.sub(r"\s+", " ", clean)
@@ -166,6 +219,15 @@ def find_merchant(lines: list[str]) -> Optional[str]:
 
 
 def parse_receipt_text(text: str, today: Optional[date] = None) -> ParsedReceipt:
+    """Parse receipt text.
+
+    Args:
+        text (str): The text to work on.
+        today (Optional[date]): Today's date (injectable for tests). Optional.
+
+    Returns:
+        ParsedReceipt: The parsed receipt text.
+    """
     text = (text or "")[:MAX_OCR_CHARS]
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
     parsed = ParsedReceipt()
@@ -183,7 +245,17 @@ def parse_receipt_text(text: str, today: Optional[date] = None) -> ParsedReceipt
 
 
 def tesseract_ocr(path: Path) -> str:
-    """Default OCR: Pillow + pytesseract. Raises ReceiptError with an install hint if absent."""
+    """Default OCR: Pillow + pytesseract. Raises ReceiptError with an install hint if absent.
+
+    Args:
+        path (Path): Filesystem path to work on.
+
+    Returns:
+        str: The tesseract ocr.
+
+    Raises:
+        ReceiptError: When the wrapped operation fails.
+    """
     try:
         import pytesseract
         from PIL import Image
@@ -201,10 +273,20 @@ def tesseract_ocr(path: Path) -> str:
 
 
 class ReceiptIngestor:
+    """Receipt ingestor."""
     def __init__(self, db: Any = None, currency: str = "\u20b9",
                  ocr_fn: Optional[Callable[[Path], str]] = None,
                  category_fn: Optional[Callable[[str, float], str]] = None,
                  sanitize_fn: Optional[Callable[[str], str]] = None):
+        """Initialise the ``ReceiptIngestor``.
+
+        Args:
+            db (Any): Database handle. Optional.
+            currency (str): Currency code. Defaults to ``'₹'``.
+            ocr_fn (Optional[Callable[[Path], str]]): Callback for ocr. Optional.
+            category_fn (Optional[Callable[[str, float], str]]): Callback for category. Optional.
+            sanitize_fn (Optional[Callable[[str], str]]): Callback for sanitize. Optional.
+        """
         self.db = db
         self.currency = currency
         self.ocr_fn = ocr_fn or tesseract_ocr
@@ -213,7 +295,17 @@ class ReceiptIngestor:
 
     @staticmethod
     def check_image(path_text: str) -> Path:
-        """Validate a user-supplied path. Raises ReceiptError."""
+        """Validate a user-supplied path. Raises ReceiptError.
+
+        Args:
+            path_text (str): The path text.
+
+        Returns:
+            Path: The result of check image.
+
+        Raises:
+            ReceiptError: If ``size == 0 or size > MAX_IMAGE_BYTES``.
+        """
         if not path_text or not str(path_text).strip():
             raise ReceiptError("Which receipt photo? Give me the file path, or upload it in the web UI.")
         path = Path(str(path_text).strip().strip("\"'")).expanduser()
@@ -230,6 +322,15 @@ class ReceiptIngestor:
         return path
 
     def ingest(self, entities: dict, today: Optional[date] = None) -> dict:
+        """Ingest the ``ReceiptIngestor``.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            today (Optional[date]): Today's date (injectable for tests). Optional.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if self.db is None:
             return _err("I can't reach the finance database right now.")
         try:
@@ -243,7 +344,16 @@ class ReceiptIngestor:
         return self.ingest_text(text, entities, today)
 
     def ingest_text(self, text: str, entities: dict, today: Optional[date] = None) -> dict:
-        """The part after OCR, separate so it can be tested without an image."""
+        """The part after OCR, separate so it can be tested without an image.
+
+        Args:
+            text (str): The text to work on.
+            entities (dict): Entities the NLU extracted for this request.
+            today (Optional[date]): Today's date (injectable for tests). Optional.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         from .planning import parse_amount
 
         parsed = parse_receipt_text(text, today)
@@ -306,6 +416,15 @@ class ReceiptIngestor:
     # ---- helpers --------------------------------------------------------
 
     def _read_back(self, p: ParsedReceipt, merchant: str) -> str:
+        """Read back.
+
+        Args:
+            p (ParsedReceipt): The p.
+            merchant (str): The merchant.
+
+        Returns:
+            str: The back.
+        """
         bits = [f"shop: {merchant}"]
         if p.total is not None:
             bits.append(f"amount: {self._fmt(p.total)}")
@@ -314,6 +433,17 @@ class ReceiptIngestor:
         return "I read " + ", ".join(bits) + ". "
 
     def _duplicate(self, amount: float, description: str, when: Optional[date], today: Optional[date]) -> bool:
+        """Return the duplicate.
+
+        Args:
+            amount (float): Amount of money.
+            description (str): The description.
+            when (Optional[date]): When it should happen.
+            today (Optional[date]): Today's date (injectable for tests).
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         day = when or today or date.today()
         try:
             # end is exclusive in PlutoDB.get_expenses_between
@@ -324,8 +454,24 @@ class ReceiptIngestor:
                    and str(r.get("description", "")).lower() == description.lower() for r in rows)
 
     def _fmt(self, amount: float) -> str:
+        """Format the value as text.
+
+        Args:
+            amount (float): Amount of money.
+
+        Returns:
+            str: The formatted text.
+        """
         return f"{self.currency}{amount:,.2f}"
 
 
 def _err(response: str) -> dict:
+    """Return the err.
+
+    Args:
+        response (str): Response to inspect.
+
+    Returns:
+        dict: Response dict with the reply text under ``response``.
+    """
     return {"response": response, "data": {}, "confidence": 0.0}

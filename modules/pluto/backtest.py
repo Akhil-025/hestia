@@ -11,7 +11,7 @@ assistant, so "backtest this arbitrary strategy" isn't a safe or
 sane feature to expose; a fixed, parameterised strategy with two
 window-length inputs is.
 
-Parameter sweeps and equity curves (backlog #143)
+Parameter sweeps and equity curves
 -------------------------------------------------
 ``sweep_sma_crossover`` runs a grid of (fast, slow) windows over one price
 download and returns every combination's stats plus equity curves for the web
@@ -59,10 +59,28 @@ CURVE_POINTS = 250          # equity curves are thinned to about this many point
 
 
 def _ok(response: str, data: Optional[dict] = None, confidence: float = 0.9) -> dict:
+    """Return the ok.
+
+    Args:
+        response (str): Response to inspect.
+        data (Optional[dict]): Input data. Optional.
+        confidence (float): The confidence. Defaults to ``0.9``.
+
+    Returns:
+        dict: Response dict with the reply text under ``response``.
+    """
     return {"response": response, "data": data or {}, "confidence": confidence}
 
 
 def _err(response: str) -> dict:
+    """Return the err.
+
+    Args:
+        response (str): Response to inspect.
+
+    Returns:
+        dict: Response dict with the reply text under ``response``.
+    """
     return {"response": response, "data": {}, "confidence": 0.0}
 
 
@@ -77,6 +95,18 @@ class StrategyBacktester:
         initial_cash: float = 100_000.0,
         range_: str = "1y",
     ) -> dict:
+        """Backtest sma crossover.
+
+        Args:
+            ticker (str): Ticker symbol.
+            fast_window (int): The fast window. Defaults to ``10``.
+            slow_window (int): The slow window. Defaults to ``50``.
+            initial_cash (float): The initial cash. Defaults to ``100000.0``.
+            range_ (str): The range. Defaults to ``'1y'``.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if fast_window <= 0 or slow_window <= 0:
             return _err("Window lengths must be positive numbers of trading days.")
         if fast_window >= slow_window:
@@ -130,7 +160,18 @@ class StrategyBacktester:
     def sweep_sma_crossover(self, ticker: str, fast_windows, slow_windows,
                             initial_cash: float = 100_000.0, range_: str = "1y") -> dict:
         """Grid of (fast, slow) SMA windows over one download, with equity curves.
-        See the module docstring and ``_sweep_sma_crossover``. Never raises."""
+        See the module docstring and ``_sweep_sma_crossover``. Never raises.
+
+        Args:
+            ticker (str): Ticker symbol.
+            fast_windows: The fast windows.
+            slow_windows: The slow windows.
+            initial_cash (float): The initial cash. Defaults to ``100000.0``.
+            range_ (str): The range. Defaults to ``'1y'``.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         try:
             return _sweep_sma_crossover(ticker, fast_windows, slow_windows, initial_cash, range_)
         except Exception:
@@ -139,6 +180,17 @@ class StrategyBacktester:
 
     @staticmethod
     def _run_vectorbt(series, fast_window: int, slow_window: int, initial_cash: float) -> dict:
+        """Run vectorbt.
+
+        Args:
+            series: The series.
+            fast_window (int): The fast window.
+            slow_window (int): The slow window.
+            initial_cash (float): The initial cash.
+
+        Returns:
+            dict: The result of run vectorbt.
+        """
         import numpy as np
         import pandas as pd
         import vectorbt as vbt
@@ -186,11 +238,19 @@ class StrategyBacktester:
 
 
 # ---------------------------------------------------------------------------
-# Simulator and parameter sweep (#143)
+# Simulator and parameter sweep
 # ---------------------------------------------------------------------------
 
 def _sma(closes: Sequence[float], window: int) -> list[Optional[float]]:
-    """Simple moving average; None until ``window`` closes exist."""
+    """Simple moving average; None until ``window`` closes exist.
+
+    Args:
+        closes (Sequence[float]): The closes.
+        window (int): Simple moving average; None until ``window`` closes exist.
+
+    Returns:
+        list[Optional[float]]: The sma.
+    """
     out: list[Optional[float]] = [None] * len(closes)
     running = 0.0
     for i, c in enumerate(closes):
@@ -211,6 +271,16 @@ def simulate_sma_crossover(closes: Sequence[float], fast: int, slow: int,
     both at that bar's close, paying ``fee`` per side. ``equity[i]`` is cash
     plus holdings marked at ``closes[i]``; before both averages exist it is
     just the starting cash.
+
+    Args:
+        closes (Sequence[float]): Long-only SMA crossover over ``closes``.
+        fast (int): The fast.
+        slow (int): The slow.
+        initial_cash (float): The initial cash. Defaults to ``100000.0``.
+        fee (float): The fee. Defaults to ``FEE_RATE``.
+
+    Returns:
+        dict: The result of simulate sma crossover.
     """
     n = len(closes)
     fast_ma, slow_ma = _sma(closes, fast), _sma(closes, slow)
@@ -255,7 +325,15 @@ def simulate_sma_crossover(closes: Sequence[float], fast: int, slow: int,
 
 
 def _thin(values: Sequence, max_points: int = CURVE_POINTS) -> list:
-    """Evenly thinned copy, always keeping the first and last element."""
+    """Evenly thinned copy, always keeping the first and last element.
+
+    Args:
+        values (Sequence): The values.
+        max_points (int): Maximum points. Defaults to ``CURVE_POINTS``.
+
+    Returns:
+        list: The thin.
+    """
     n = len(values)
     if n <= max_points:
         return list(values)
@@ -265,6 +343,15 @@ def _thin(values: Sequence, max_points: int = CURVE_POINTS) -> list:
 
 
 def _thin_index(n: int, max_points: int = CURVE_POINTS) -> list[int]:
+    """Return the thin index.
+
+    Args:
+        n (int): How many items to return.
+        max_points (int): Maximum points. Defaults to ``CURVE_POINTS``.
+
+    Returns:
+        list[int]: The thin index.
+    """
     if n <= max_points:
         return list(range(n))
     step = (n - 1) / (max_points - 1)
@@ -272,7 +359,18 @@ def _thin_index(n: int, max_points: int = CURVE_POINTS) -> list[int]:
 
 
 def parse_window_list(raw, name: str) -> list[int]:
-    """'5, 10 20' / [5, 10] -> [5, 10, 20]; raises ValueError with a plain message."""
+    """'5, 10 20' / [5, 10] -> [5, 10, 20]; raises ValueError with a plain message.
+
+    Args:
+        raw: The raw.
+        name (str): Name to use.
+
+    Returns:
+        list[int]: The parsed window list.
+
+    Raises:
+        ValueError: If ``len(out) > MAX_SWEEP_VALUES``.
+    """
     if isinstance(raw, str):
         parts = [p for p in raw.replace(",", " ").split() if p]
     else:
@@ -302,6 +400,16 @@ def _sweep_sma_crossover(ticker: str, fast_windows, slow_windows,
     and ``best_by_sharpe`` (the cell dicts), ``curves`` (dates, buy-and-hold, and
     the equity curve of the best-by-return and best-by-Sharpe cells) and summary
     counts. Never raises.
+
+    Args:
+        ticker (str): Ticker symbol.
+        fast_windows: The fast windows.
+        slow_windows: The slow windows.
+        initial_cash (float): The initial cash. Defaults to ``100000.0``.
+        range_ (str): The range. Defaults to ``'1y'``.
+
+    Returns:
+        dict: Response dict with the reply text under ``response``.
     """
     try:
         fasts = parse_window_list(fast_windows, "fast")
@@ -335,6 +443,14 @@ def _sweep_sma_crossover(ticker: str, fast_windows, slow_windows,
     buy_hold_curve = [initial_cash * c / closes[0] for c in closes]
 
     def cell(run: dict) -> dict:
+        """Helper used by ``_sweep_sma_crossover``: cell.
+
+        Args:
+            run (dict): The run.
+
+        Returns:
+            dict: The cell.
+        """
         return {k: v for k, v in run.items() if k != "equity"}
 
     grid = [cell(runs[p]) for p in usable]

@@ -31,7 +31,7 @@ from .throttle import MONITOR
 
 logger = get_logger(__name__)
 
-# Name this fetcher reports under in the throttle monitor (backlog #144).
+# Name this fetcher reports under in the throttle monitor.
 SOURCE = "yahoo_chart"
 
 # Retry tuning, visible and changeable in one place. Read at call time, so
@@ -41,7 +41,11 @@ RETRY_SETTINGS: dict = {"max_retries": 2, "delay": 0.5, "backoff": 2.0, "jitter"
 
 
 def retry_settings() -> dict:
-    """A copy of the retry tuning currently in force."""
+    """A copy of the retry tuning currently in force.
+
+    Returns:
+        dict: The result of retry settings.
+    """
     return dict(RETRY_SETTINGS)
 
 
@@ -50,6 +54,15 @@ def configure_retry(**changes) -> dict:
 
     Unknown names and out-of-range values raise ValueError instead of being
     ignored, so a typo can't leave the old setting in place unnoticed.
+
+    Args:
+        **changes: Extra keyword arguments, passed through.
+
+    Returns:
+        dict: The configure retry.
+
+    Raises:
+        ValueError: If ``key == 'max_retries' and (int(value) != value or value < 1)``.
     """
     for key, value in changes.items():
         if key not in RETRY_SETTINGS:
@@ -84,12 +97,25 @@ class MarketDataThrottled(MarketDataError):
     """
 
     def __init__(self, message: str, retry_after: Optional[float] = None):
+        """Initialise the ``MarketDataThrottled``.
+
+        Args:
+            message (str): Message text.
+            retry_after (Optional[float]): ``retry_after`` is in seconds. Optional.
+        """
         super().__init__(message)
         self.retry_after = retry_after
 
 
 def throttle_hint(exc: Exception) -> str:
-    """A short ' (rate-limited, try again in about Ns)' suffix, or '' for other errors."""
+    """A short ' (rate-limited, try again in about Ns)' suffix, or '' for other errors.
+
+    Args:
+        exc (Exception): The exception that was raised.
+
+    Returns:
+        str: The result of throttle hint.
+    """
     if isinstance(exc, MarketDataThrottled):
         if exc.retry_after:
             return f" (Yahoo Finance is rate-limiting requests; try again in about {math.ceil(exc.retry_after)}s)"
@@ -99,16 +125,26 @@ def throttle_hint(exc: Exception) -> str:
 
 @dataclass(frozen=True)
 class PriceSeries:
+    """Price series record."""
     ticker: str
     dates: list[str]     # ISO date strings, ascending
     closes: list[float]  # aligned 1:1 with `dates`
 
     @property
     def available(self) -> bool:
+        """The available.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return len(self.closes) >= 2
 
     def daily_returns(self) -> list[float]:
-        """Simple day-over-day percentage returns, one shorter than closes."""
+        """Simple day-over-day percentage returns, one shorter than closes.
+
+        Returns:
+            list[float]: The daily returns.
+        """
         return [
             (self.closes[i] / self.closes[i - 1]) - 1.0
             for i in range(1, len(self.closes))
@@ -117,10 +153,15 @@ class PriceSeries:
 
 
 def normalise_ticker(name: str) -> str:
-    """
-    Mirror PersonalFinanceManager._fetch_yahoo_price's ticker normalisation
+    """Mirror PersonalFinanceManager._fetch_yahoo_price's ticker normalisation
     so a name typed the same way ("HDFC Bank") resolves to the same symbol
     across log_expense-style tracking and the new quant features.
+
+    Args:
+        name (str): Name to use.
+
+    Returns:
+        str: The cleaned ticker.
     """
     ticker = name.upper()
     ticker = re.sub(r"\b(INDUSTRIES|LIMITED|LTD|INC|CORP)\b", "", ticker, flags=re.I)
@@ -132,14 +173,24 @@ def normalise_ticker(name: str) -> str:
 
 
 def fetch_price_history(ticker: str, range_: str = "1y", interval: str = "1d") -> PriceSeries:
-    """
-    Fetch a daily close-price history for `ticker` from Yahoo Finance.
+    """Fetch a daily close-price history for `ticker` from Yahoo Finance.
     Raises MarketDataError (never a bare requests exception) on any failure
     so callers can catch a single, documented exception type. A 429 raises
     its subclass MarketDataThrottled, is not retried, and starts a cooldown
     (the server's Retry-After, else a default) during which further calls
     fail fast instead of hitting the API again. Every outcome is recorded in
-    modules/pluto/throttle.py's MONITOR (backlog #144).
+    modules/pluto/throttle.py's MONITOR.
+
+    Args:
+        ticker (str): Ticker symbol.
+        range_ (str): The range. Defaults to ``'1y'``.
+        interval (str): The interval. Defaults to ``'1d'``.
+
+    Returns:
+        PriceSeries: The price history.
+
+    Raises:
+        MarketDataThrottled: If ``remaining > 0``.
     """
     remaining = MONITOR.cooldown_remaining(SOURCE)
     if remaining > 0:
@@ -157,6 +208,20 @@ def fetch_price_history(ticker: str, range_: str = "1y", interval: str = "1d") -
 
 
 def _fetch_price_history_once(ticker: str, range_: str, interval: str) -> PriceSeries:
+    """Fetch price history once.
+
+    Args:
+        ticker (str): Ticker symbol.
+        range_ (str): The range.
+        interval (str): The interval.
+
+    Returns:
+        PriceSeries: The price history once.
+
+    Raises:
+        MarketDataError: If ``len(closes) < 2``.
+        MarketDataThrottled: If ``MONITOR.note_http(SOURCE, getattr(err_resp, 'status_code', None), g...``.
+    """
     yahoo_range = _RANGE_TO_YAHOO.get(range_, "1y")
     symbol = normalise_ticker(ticker)
     url = (

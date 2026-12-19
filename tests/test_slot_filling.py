@@ -1,6 +1,6 @@
 # tests/test_slot_filling.py
 """
-Tests for conversational slot-filling (backlog #29):
+Tests for conversational slot-filling:
 modules/hermes/engine.py's extended _clarify(slot=, entities=) plus
 HestiaOrchestrator's PendingSlotFill / _resolve_pending_slot.
 
@@ -26,9 +26,27 @@ class _SlotModule(BaseModule):
     name = "core"
 
     def can_handle(self, intent):
+        """Return whether this module handles *intent*.
+
+        Args:
+            intent: Intent name.
+
+        Returns:
+            True if so, otherwise False.
+        """
         return intent == "chat"
 
     def handle(self, intent, entities, context):
+        """Handle the ``_SlotModule``.
+
+        Args:
+            intent: Intent name.
+            entities: Entities the NLU extracted for this request.
+            context: Conversation context (recent turns, user details and similar).
+
+        Returns:
+            Response dict with the reply text under ``response``.
+        """
         to = (entities.get("to") or "").strip()
         if not to:
             return _clarify("Who should this go to?", slot="to", entities=entities)
@@ -36,6 +54,11 @@ class _SlotModule(BaseModule):
 
 
 def make_orchestrator():
+    """Build a orchestrator.
+
+    Returns:
+        The orchestrator.
+    """
     orch = HestiaOrchestrator()
     orch.register_hecate(HecateEngine())
     orch.register(_SlotModule())
@@ -43,6 +66,16 @@ def make_orchestrator():
 
 
 def send_chat(orch, text, entities=None):
+    """Send chat.
+
+    Args:
+        orch: The Hestia orchestrator.
+        text: The text to work on.
+        entities: Entities the NLU extracted for this request. Optional.
+
+    Returns:
+        The result of send chat.
+    """
     return orch.dispatch(
         text, {"intent": "chat", "entities": entities or {}, "confidence": 0.9}
     )
@@ -53,17 +86,20 @@ def send_chat(orch, text, entities=None):
 # ---------------------------------------------------------------------------
 
 def test_clarify_without_slot_carries_no_slot_data():
+    """Check that clarify without slot carries no slot data."""
     result = _clarify("What date?")
     assert result["data"] == {"needs_clarification": True}
 
 
 def test_clarify_with_slot_carries_slot_and_entities():
+    """Check that clarify with slot carries slot and entities."""
     result = _clarify("Who?", slot="to", entities={"subject": "hi"})
     assert result["data"]["missing_slot"] == "to"
     assert result["data"]["slot_entities"] == {"subject": "hi"}
 
 
 def test_clarify_with_slot_but_no_entities_defaults_to_empty_dict():
+    """Check that clarify with slot but no entities defaults to empty dict."""
     result = _clarify("Who?", slot="to")
     assert result["data"]["slot_entities"] == {}
 
@@ -73,6 +109,7 @@ def test_clarify_with_slot_but_no_entities_defaults_to_empty_dict():
 # ---------------------------------------------------------------------------
 
 def test_missing_slot_asks_and_next_reply_completes_it():
+    """Check behaviour with missing slot asks and next reply completes it."""
     orch = make_orchestrator()
     first = send_chat(orch, "send a message")
     assert "who" in first.lower()
@@ -82,9 +119,9 @@ def test_missing_slot_asks_and_next_reply_completes_it():
 
 
 def test_the_answer_is_taken_verbatim_not_reclassified():
-    # "log my workout" would normally route to a completely different
-    # module/intent — but as a slot-fill answer it must be swallowed as
-    # the literal value, never sent through NLU/Hecate again.
+    """"log my workout" would normally route to a completely different module/intent — but as a
+    slot-fill answer it must be swallowed as the literal value, never sent through NLU/Hecate again.
+    """
     orch = make_orchestrator()
     send_chat(orch, "send a message")
     result = send_chat(orch, "log my workout")
@@ -92,13 +129,33 @@ def test_the_answer_is_taken_verbatim_not_reclassified():
 
 
 def test_entities_already_known_before_the_missing_one_are_preserved():
+    """Check that entities already known before the missing one are preserved."""
     class _TwoSlotModule(BaseModule):
+        """Two slot module."""
         name = "core"
 
         def can_handle(self, intent):
+            """Stand-in for ``can_handle`` used by this test.
+
+            Args:
+                intent: Intent name.
+
+            Returns:
+                True if so, otherwise False.
+            """
             return True
 
         def handle(self, intent, entities, context):
+            """Stand-in for ``handle`` used by this test.
+
+            Args:
+                intent: Intent name.
+                entities: Entities the NLU extracted for this request.
+                context: Conversation context (recent turns, user details and similar).
+
+            Returns:
+                Response dict with the reply text under ``response``.
+            """
             to = (entities.get("to") or "").strip()
             subject = (entities.get("subject") or "").strip()
             if not to:
@@ -121,6 +178,7 @@ def test_entities_already_known_before_the_missing_one_are_preserved():
 # ---------------------------------------------------------------------------
 
 def test_never_mind_cancels_instead_of_being_taken_as_the_value():
+    """Check behaviour with never mind cancels instead of being taken as the value."""
     orch = make_orchestrator()
     send_chat(orch, "send a message")
     result = send_chat(orch, "never mind")
@@ -129,6 +187,7 @@ def test_never_mind_cancels_instead_of_being_taken_as_the_value():
 
 
 def test_empty_reply_reprompts_without_consuming_the_pending_state_incorrectly():
+    """Check behaviour with empty reply reprompts without consuming the pending state incorrectly."""
     orch = make_orchestrator()
     send_chat(orch, "send a message")
     result = send_chat(orch, "   ")
@@ -136,6 +195,11 @@ def test_empty_reply_reprompts_without_consuming_the_pending_state_incorrectly()
 
 
 def test_expired_pending_slot_falls_through_to_normal_routing(monkeypatch):
+    """Check that expired pending slot falls through to normal routing.
+
+    Args:
+        monkeypatch: Pytest fixture for patching attributes and environment variables.
+    """
     import modules.hestia.orchestrator as orch_module
 
     orch = make_orchestrator()
@@ -161,13 +225,33 @@ def test_expired_pending_slot_falls_through_to_normal_routing(monkeypatch):
 # ---------------------------------------------------------------------------
 
 def test_filling_one_slot_can_lead_straight_into_a_confirmation_gate():
+    """Check that filling one slot can lead straight into a confirmation gate."""
     class _ConfirmAfterFillModule(BaseModule):
+        """Confirm after fill module."""
         name = "core"
 
         def can_handle(self, intent):
+            """Stand-in for ``can_handle`` used by this test.
+
+            Args:
+                intent: Intent name.
+
+            Returns:
+                True if so, otherwise False.
+            """
             return True
 
         def handle(self, intent, entities, context):
+            """Stand-in for ``handle`` used by this test.
+
+            Args:
+                intent: Intent name.
+                entities: Entities the NLU extracted for this request.
+                context: Conversation context (recent turns, user details and similar).
+
+            Returns:
+                Response dict with the reply text under ``response``.
+            """
             to = (entities.get("to") or "").strip()
             if not to:
                 return _clarify("Who?", slot="to", entities=entities)
@@ -197,13 +281,33 @@ def test_filling_one_slot_can_lead_straight_into_a_confirmation_gate():
 
 
 def test_filling_one_slot_can_lead_straight_into_another_missing_slot():
+    """Check that filling one slot can lead straight into another missing slot."""
     class _TwoMissingModule(BaseModule):
+        """Two missing module."""
         name = "core"
 
         def can_handle(self, intent):
+            """Stand-in for ``can_handle`` used by this test.
+
+            Args:
+                intent: Intent name.
+
+            Returns:
+                True if so, otherwise False.
+            """
             return True
 
         def handle(self, intent, entities, context):
+            """Stand-in for ``handle`` used by this test.
+
+            Args:
+                intent: Intent name.
+                entities: Entities the NLU extracted for this request.
+                context: Conversation context (recent turns, user details and similar).
+
+            Returns:
+                Response dict with the reply text under ``response``.
+            """
             to = (entities.get("to") or "").strip()
             body = (entities.get("body") or "").strip()
             if not to:
@@ -227,6 +331,7 @@ def test_filling_one_slot_can_lead_straight_into_another_missing_slot():
 
 
 def test_pending_slot_and_pending_confirmation_never_coexist():
+    """Check that pending slot and pending confirmation never coexist."""
     orch = make_orchestrator()
     send_chat(orch, "send a message")
     assert orch._pending_slot is not None
@@ -238,6 +343,7 @@ def test_pending_slot_and_pending_confirmation_never_coexist():
 # ---------------------------------------------------------------------------
 
 def test_module_unregistered_between_ask_and_answer_falls_through_safely():
+    """Check that module unregistered between ask and answer falls through safely."""
     orch = make_orchestrator()
     send_chat(orch, "send a message")
     orch.unregister("core")
@@ -247,13 +353,36 @@ def test_module_unregistered_between_ask_and_answer_falls_through_safely():
 
 
 def test_handler_exception_during_slot_fill_is_caught():
+    """Check that handler exception during slot fill is caught."""
     class _ExplodesOnFill(BaseModule):
+        """Explodes on fill."""
         name = "core"
 
         def can_handle(self, intent):
+            """Stand-in for ``can_handle`` used by this test.
+
+            Args:
+                intent: Intent name.
+
+            Returns:
+                True if so, otherwise False.
+            """
             return True
 
         def handle(self, intent, entities, context):
+            """Stand-in for ``handle`` used by this test.
+
+            Args:
+                intent: Intent name.
+                entities: Entities the NLU extracted for this request.
+                context: Conversation context (recent turns, user details and similar).
+
+            Returns:
+                Response dict with the reply text under ``response``.
+
+            Raises:
+                RuntimeError: When this point is reached.
+            """
             if not entities.get("to"):
                 return _clarify("Who?", slot="to", entities=entities)
             raise RuntimeError("boom")
@@ -271,6 +400,7 @@ def test_handler_exception_during_slot_fill_is_caught():
 # ---------------------------------------------------------------------------
 
 def test_hermes_send_email_missing_recipient_carries_slot_and_body():
+    """Check that hermes send email missing recipient carries slot and body."""
     from modules.hermes.engine import HermesEngine
 
     hermes = HermesEngine.__new__(HermesEngine)  # skip __init__ (needs Google creds)
@@ -281,6 +411,7 @@ def test_hermes_send_email_missing_recipient_carries_slot_and_body():
 
 
 def test_hermes_send_email_missing_body_carries_slot():
+    """Check that hermes send email missing body carries slot."""
     from modules.hermes.engine import HermesEngine
 
     hermes = HermesEngine.__new__(HermesEngine)
@@ -290,6 +421,7 @@ def test_hermes_send_email_missing_body_carries_slot():
 
 
 def test_hermes_create_event_missing_title_carries_slot():
+    """Check that hermes create event missing title carries slot."""
     from modules.hermes.engine import HermesEngine
 
     hermes = HermesEngine.__new__(HermesEngine)

@@ -162,6 +162,14 @@ examples:
   entities:
     location: Mumbai
   section: MULTI-LANGUAGE (HINDI/HINGLISH) EXAMPLES
+- utterance: are my backups working
+  intent: system_health
+  entities: {}
+  section: DIAGNOSTICS (ABOUT HESTIA HERSELF)
+- utterance: how healthy is the system, disk and databases
+  intent: system_health
+  entities: {}
+  section: DIAGNOSTICS (ABOUT HESTIA HERSELF)
 - utterance: module status
   intent: modules_status
   entities: {}
@@ -396,6 +404,60 @@ examples:
   entities:
     query: thermodynamics notes
   section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: what documents do I have about fuel cells
+  intent: athena_library
+  entities: {}
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: summarise the Nafion membrane paper
+  intent: athena_summarize_document
+  entities:
+    document: Nafion membrane paper
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: in fuel_cell_review.pdf, what catalyst loading did they use?
+  intent: athena_ask_document
+  entities:
+    document: fuel_cell_review.pdf
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: extract all power density values from my papers
+  intent: athena_extract_values
+  entities: {}
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: remove old_notes.pdf from my library
+  intent: athena_remove_document
+  entities:
+    document: old_notes.pdf
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: scan my whole laptop and drives for documents
+  intent: athena_scan_laptop
+  entities: {}
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: how's the laptop scan going
+  intent: athena_scan_status
+  entities: {}
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: search my whole laptop for the gearbox efficiency calculation
+  intent: athena_find_anywhere
+  entities: {}
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: add those files to my library
+  intent: athena_add_found
+  entities: {}
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: I am on page 40 of the fuel cell review
+  intent: athena_reading_update
+  entities:
+    file_name: fuel cell review
+    page: '40'
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: what am I reading right now
+  intent: athena_reading_list
+  entities: {}
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: do my documents disagree about membrane humidification
+  intent: athena_find_disagreements
+  entities:
+    topic: membrane humidification
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
 - utterance: 'learn this fact: my sister''s name is Priya'
   intent: learn_fact
   entities:
@@ -412,6 +474,11 @@ examples:
   intent: forget_fact
   entities:
     key: allergy
+  section: MNEMOSYNE (LONG-TERM FACTS ABOUT THE USER)
+- utterance: forget the shortcut for gym time
+  intent: forget_learned
+  entities:
+    phrase: gym time
   section: MNEMOSYNE (LONG-TERM FACTS ABOUT THE USER)
 - utterance: what do you know about me
   intent: get_user_info
@@ -630,6 +697,26 @@ examples:
   intent: iris_check_circuit
   entities:
     file_id: 14
+  section: IRIS (MEDIA / FILES)
+- utterance: read the text in my latest photo
+  intent: iris_read_text
+  entities: {}
+  section: IRIS (MEDIA / FILES)
+- utterance: in photo 12, how many people are there?
+  intent: iris_ask_photo
+  entities: {}
+  section: IRIS (MEDIA / FILES)
+- utterance: make the text in my photos searchable
+  intent: iris_scan_text
+  entities: {}
+  section: IRIS (MEDIA / FILES)
+- utterance: name the places in my photos
+  intent: iris_resolve_places
+  entities: {}
+  section: IRIS (MEDIA / FILES)
+- utterance: identify the object in my latest photo
+  intent: iris_identify
+  entities: {}
   section: IRIS (MEDIA / FILES)
 - utterance: add goal publish research paper
   intent: add_goal
@@ -923,6 +1010,10 @@ examples:
   entities:
     name: job offer
   section: ARES (STRATEGY / RISK)
+- utterance: 'salary: A 8, B 6 (weight 3); growth: A 5, B 9 (weight 2)'
+  intent: ares_decision_matrix
+  entities: {}
+  section: ARES (STRATEGY / RISK)
 - utterance: log my workout today
   intent: apollo_log_workout
   entities: {}
@@ -1002,35 +1093,35 @@ examples:
   entities: {}
   section: APOLLO (HEALTH)
 - utterance: set a goal of 4 workouts a week
-  intent: apollo_set_health_goal
+  intent: apollo_set_health_target
   entities:
     goal_type: workout_frequency
     target: 4
   section: APOLLO (HEALTH)
 - utterance: set a sleep goal of 8 hours
-  intent: apollo_set_health_goal
+  intent: apollo_set_health_target
   entities:
     goal_type: sleep_hours
     target: 8
   section: APOLLO (HEALTH)
 - utterance: I want to reach 68 kg
-  intent: apollo_set_health_goal
+  intent: apollo_set_health_target
   entities:
     goal_type: weight_target
     target: 68
   section: APOLLO (HEALTH)
 - utterance: set a daily water goal of 2000ml
-  intent: apollo_set_health_goal
+  intent: apollo_set_health_target
   entities:
     goal_type: water_ml
     target: 2000
   section: APOLLO (HEALTH)
 - utterance: how am I doing on my health goals
-  intent: apollo_get_goal_progress
+  intent: apollo_get_target_progress
   entities: {}
   section: APOLLO (HEALTH)
 - utterance: am I hitting my workout target
-  intent: apollo_get_goal_progress
+  intent: apollo_get_target_progress
   entities: {}
   section: APOLLO (HEALTH)
 - utterance: switch me to pounds
@@ -1105,22 +1196,61 @@ examples:
   entities: {}
   section: APOLLO (HEALTH)
 - utterance: am I on pace for my weight goal
-  intent: apollo_get_goal_pace
+  intent: apollo_get_target_pace
   entities: {}
   section: APOLLO (HEALTH)
 - utterance: set a weight goal of 68 kg by 2026-12-31
-  intent: apollo_set_health_goal
+  intent: apollo_set_health_target
   entities:
     goal_type: weight
     target: 68
     deadline: '2026-12-31'
   section: APOLLO (HEALTH)
 - utterance: which habits help my mood
-  intent: apollo_habit_mood_correlation
+  intent: oracle_habit_mood_correlation
+  entities: {}
+  section: APOLLO (HEALTH)
+- utterance: am I heading for burnout across everything
+  intent: oracle_burnout_risk
+  entities: {}
+  section: APOLLO (HEALTH)
+- utterance: what is going to pile up in the next two weeks
+  intent: oracle_collisions
+  entities: {}
+  section: APOLLO (HEALTH)
+- utterance: will I finish my thesis on time at this pace
+  intent: oracle_pace_forecast
+  entities: {}
+  section: APOLLO (HEALTH)
+- utterance: what should I watch out for in the next two weeks
+  intent: oracle_weekly_foresight
+  entities: {}
+  section: APOLLO (HEALTH)
+- utterance: how accurate have your forecasts been
+  intent: oracle_calibration
   entities: {}
   section: APOLLO (HEALTH)
 - utterance: am I burning out
   intent: apollo_burnout_check
+  entities: {}
+  section: APOLLO (HEALTH)
+- utterance: what is normal for me
+  intent: apollo_baselines
+  entities: {}
+  section: APOLLO (HEALTH)
+- utterance: add knee stretches to my regimen every morning
+  intent: apollo_regimen_add
+  entities:
+    name: knee stretches
+    schedule: every morning
+  section: APOLLO (HEALTH)
+- utterance: did my knee stretches
+  intent: apollo_regimen_log
+  entities:
+    name: knee stretches
+  section: APOLLO (HEALTH)
+- utterance: how am I doing with my regimen
+  intent: apollo_regimen_status
   entities: {}
   section: APOLLO (HEALTH)
 - utterance: write me a poem about the ocean
@@ -1209,6 +1339,36 @@ examples:
   entities:
     type: poem
     format: md
+  section: ORPHEUS (CREATIVE)
+- utterance: is this a proper haiku
+  intent: orpheus_check_form
+  entities: {}
+  section: ORPHEUS (CREATIVE)
+- utterance: i wrote 500 words today
+  intent: orpheus_log_words
+  entities:
+    words: '500'
+  section: ORPHEUS (CREATIVE)
+- utterance: how is my writing going
+  intent: orpheus_writing_progress
+  entities: {}
+  section: ORPHEUS (CREATIVE)
+- utterance: 'add to the bible for Ash Kingdom: Mira is the captain and has green eyes'
+  intent: orpheus_bible_add
+  entities:
+    story: Ash Kingdom
+    subject: Mira
+    fact: Mira is the captain and has green eyes
+  section: ORPHEUS (CREATIVE)
+- utterance: show the story bible for Ash Kingdom
+  intent: orpheus_bible_show
+  entities:
+    story: Ash Kingdom
+  section: ORPHEUS (CREATIVE)
+- utterance: check my draft for continuity against the Ash Kingdom bible
+  intent: orpheus_continuity_check
+  entities:
+    story: Ash Kingdom
   section: ORPHEUS (CREATIVE)
 - utterance: 'fix the grammar in this: "he dont know nothing about it"'
   intent: metis_correct_text
@@ -1334,6 +1494,47 @@ examples:
   intent: metis_export_session
   entities:
     format: txt
+  section: METIS (WRITING ASSISTANCE / EDITING)
+- utterance: 'check my thesis paragraph for units, acronyms and references: The PEMFC ran at 5kN'
+  intent: metis_technical_check
+  entities: {}
+  section: METIS (WRITING ASSISTANCE / EDITING)
+- utterance: 'convert this to British English: we analyzed the color'
+  intent: metis_convert_spelling
+  entities: {}
+  section: METIS (WRITING ASSISTANCE / EDITING)
+- utterance: proofread C:/Users/me/Documents/chapter3.docx
+  intent: metis_proofread_file
+  entities: {}
+  section: METIS (WRITING ASSISTANCE / EDITING)
+- utterance: 'translate this into French: good morning, everyone'
+  intent: metis_translate_text
+  entities:
+    text: good morning, everyone
+    target_language: French
+  section: METIS (WRITING ASSISTANCE / EDITING)
+- utterance: word an email asking Priya to move our meeting to Friday
+  intent: metis_compose_email
+  entities:
+    instruction: ask Priya to move our meeting to Friday
+    name: Priya
+  section: METIS (WRITING ASSISTANCE / EDITING)
+- utterance: 'start a writing project: thesis report, 15000 words by 1 March'
+  intent: metis_project_start
+  entities:
+    name: thesis report
+    target_words: '15000'
+    due: 1 March
+  section: METIS (WRITING ASSISTANCE / EDITING)
+- utterance: wrote 800 words on the thesis report
+  intent: metis_project_log
+  entities:
+    name: thesis report
+    words: '800'
+  section: METIS (WRITING ASSISTANCE / EDITING)
+- utterance: how are my writing projects going
+  intent: metis_project_status
+  entities: {}
   section: METIS (WRITING ASSISTANCE / EDITING)
 - utterance: recommend a movie for tonight
   intent: dionysus_recommend_movie
@@ -1608,6 +1809,787 @@ examples:
     name: AAPL
     currency: USD
   section: PLUTO (FINANCE)
+- utterance: my savings are 3 lakh and my EMIs are 20000 a month
+  intent: pluto_set_profile
+  entities:
+    liquid_savings: 3 lakh
+    monthly_emi: '20000'
+  section: PLUTO (FINANCE)
+- utterance: how big should my emergency fund be
+  intent: pluto_emergency_fund
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: is my FD beating inflation at 7 percent
+  intent: pluto_real_return
+  entities:
+    rate: '7'
+  section: PLUTO (FINANCE)
+- utterance: what is the EMI on a 30 lakh home loan at 8.5 percent for 20 years
+  intent: pluto_emi_calculator
+  entities:
+    amount: 30 lakh
+    rate: '8.5'
+    years: '20'
+  section: PLUTO (FINANCE)
+- utterance: compare the old and new tax regime on 12 lakh with 1.75 lakh deductions
+  intent: pluto_compare_tax_regimes
+  entities:
+    salary: 12 lakh
+    deductions: 1.75 lakh
+  section: PLUTO (FINANCE)
+- utterance: how much should I save a month for a 20 lakh car in 5 years
+  intent: pluto_target_plan
+  entities:
+    amount: 20 lakh
+    years: '5'
+    goal: car
+  section: PLUTO (FINANCE)
+- utterance: how much term insurance do I need on 12 lakh a year
+  intent: pluto_insurance_need
+  entities:
+    income: 12 lakh
+  section: PLUTO (FINANCE)
+- utterance: how much do I need to retire at 60, I am 30 and spend 1 lakh a month
+  intent: pluto_retirement_plan
+  entities:
+    age: '30'
+    retirement_age: '60'
+    monthly_expenses: 1 lakh
+  section: PLUTO (FINANCE)
+- utterance: what is my FIRE number
+  intent: pluto_fire_number
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: split a 3 crore corpus into buckets with 1 lakh monthly expenses
+  intent: pluto_bucket_plan
+  entities:
+    corpus: 3 crore
+    monthly_expenses: 1 lakh
+  section: PLUTO (FINANCE)
+- utterance: my 2 lakh became 5 lakh in 6 years, what is the CAGR
+  intent: pluto_cagr
+  entities:
+    start: 2 lakh
+    end: 5 lakh
+    years: '6'
+  section: PLUTO (FINANCE)
+- utterance: how long to double my money at 12 percent
+  intent: pluto_doubling_time
+  entities:
+    rate: '12'
+  section: PLUTO (FINANCE)
+- utterance: 5000 a month SIP for 20 years with a 10 percent yearly step up
+  intent: pluto_step_up_sip
+  entities:
+    amount: '5000'
+    years: '20'
+    step: '10'
+  section: PLUTO (FINANCE)
+- utterance: sip or lump sum for 6 lakh over 5 years
+  intent: pluto_sip_vs_lumpsum
+  entities:
+    amount: 6 lakh
+    years: '5'
+  section: PLUTO (FINANCE)
+- utterance: can I withdraw 60000 a month from 1 crore for 25 years at 8 percent
+  intent: pluto_swp_plan
+  entities:
+    corpus: 1 crore
+    withdrawal: '60000'
+    years: '25'
+    rate: '8'
+  section: PLUTO (FINANCE)
+- utterance: how much do I still owe on 30 lakh at 8.5 percent for 20 years after 5 years
+  intent: pluto_loan_balance
+  entities:
+    amount: 30 lakh
+    rate: '8.5'
+    years: '20'
+    after_years: '5'
+  section: PLUTO (FINANCE)
+- utterance: what if I pay 5000 extra a month on a 30 lakh loan at 8.5 percent for 20 years
+  intent: pluto_loan_prepayment
+  entities:
+    amount: 30 lakh
+    rate: '8.5'
+    years: '20'
+    extra: '5000'
+  section: PLUTO (FINANCE)
+- utterance: add loan Home 25 lakh outstanding at 8.5 percent EMI 26000
+  intent: pluto_add_loan
+  entities:
+    name: Home
+    amount: 25 lakh
+    rate: '8.5'
+    emi: '26000'
+  section: PLUTO (FINANCE)
+- utterance: show my loans
+  intent: pluto_list_loans
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: remove the Car loan
+  intent: pluto_remove_loan
+  entities:
+    name: Car
+  section: PLUTO (FINANCE)
+- utterance: avalanche or snowball for my loans with 5000 extra
+  intent: pluto_debt_payoff
+  entities:
+    extra: '5000'
+  section: PLUTO (FINANCE)
+- utterance: HRA exemption, basic 6 lakh, HRA 3 lakh, rent 2.4 lakh, I live in a metro
+  intent: pluto_hra_exemption
+  entities:
+    basic: 6 lakh
+    hra: 3 lakh
+    rent: 2.4 lakh
+    metro: 'true'
+  section: PLUTO (FINANCE)
+- utterance: tax on 80000 short term and 2 lakh long term gains
+  intent: pluto_capital_gains_tax
+  entities:
+    short_term: '80000'
+    long_term: 2 lakh
+  section: PLUTO (FINANCE)
+- utterance: how much 80C room do I have left
+  intent: pluto_tax_saving_headroom
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: what will 1.5 lakh a year in PPF grow to
+  intent: pluto_ppf_calc
+  entities:
+    amount: 1.5 lakh
+  section: PLUTO (FINANCE)
+- utterance: 5000 a month in NPS for 25 years
+  intent: pluto_nps_calc
+  entities:
+    amount: '5000'
+    years: '25'
+  section: PLUTO (FINANCE)
+- utterance: should I rent or buy a 1 crore flat if rent is 35000
+  intent: pluto_rent_vs_buy
+  entities:
+    price: 1 crore
+    rent: '35000'
+  section: PLUTO (FINANCE)
+- utterance: total cost of an 80 lakh flat with 6 percent stamp duty and 1 percent registration
+  intent: pluto_property_cost
+  entities:
+    price: 80 lakh
+    stamp: '6'
+    registration: '1'
+  section: PLUTO (FINANCE)
+- utterance: what is my risk profile, I'm 32, need the money in 15 years, 1 dependent, salaried, and I'd
+    hold if it fell 20 percent
+  intent: pluto_risk_profile
+  entities:
+    age: '32'
+    horizon: '15'
+    dependents: '1'
+    income_type: salaried
+    reaction: hold
+  section: PLUTO (FINANCE)
+- utterance: how did I do against 50 30 20 last month
+  intent: pluto_budget_rule
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: add savings goal Car 10 lakh in 4 years
+  intent: pluto_add_target
+  entities:
+    name: Car
+    amount: 10 lakh
+    years: '4'
+  section: PLUTO (FINANCE)
+- utterance: how are my savings goals doing
+  intent: pluto_target_status
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: add 5000 to my Car savings goal
+  intent: pluto_target_contribute
+  entities:
+    name: Car
+    amount: '5000'
+  section: PLUTO (FINANCE)
+- utterance: delete the Car savings goal
+  intent: pluto_remove_target
+  entities:
+    name: Car
+  section: PLUTO (FINANCE)
+- utterance: share price 500, EPS 25, book value 200, is it expensive
+  intent: pluto_valuation_ratios
+  entities:
+    price: '500'
+    eps: '25'
+    book_value: '200'
+  section: PLUTO (FINANCE)
+- utterance: give me a full financial checkup
+  intent: pluto_financial_review
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: what is my XIRR, I put in -10000 on 2024-01-01 and -10000 on 2024-06-01 and it is 25000 on
+    2025-01-01
+  intent: pluto_xirr
+  entities:
+    flows: -10000 on 2024-01-01, -10000 on 2024-06-01, 25000 on 2025-01-01
+  section: PLUTO (FINANCE)
+- utterance: my portfolio is worth 5 lakh now, what is my annualised return
+  intent: pluto_xirr
+  entities:
+    value: 5 lakh
+  section: PLUTO (FINANCE)
+- utterance: 'ESOP tax: 1000 shares, strike 100, FMV 500 at exercise, sold at 700 after 6 months'
+  intent: pluto_esop_tax
+  entities:
+    shares: '1000'
+    exercise_price: '100'
+    fmv: '500'
+    sale_price: '700'
+    held_months: '6'
+  section: PLUTO (FINANCE)
+- utterance: tax on selling my flat, bought 2015 for 50 lakh, sold for 1 crore
+  intent: pluto_capital_gains_other
+  entities:
+    kind: property
+    cost: 50 lakh
+    sale: 1 crore
+    bought_year: '2015'
+    held_months: '132'
+  section: PLUTO (FINANCE)
+- utterance: tax on 2 lakh gain from a debt fund held 3 years
+  intent: pluto_capital_gains_other
+  entities:
+    kind: debt fund
+    gain: 2 lakh
+    years: '3'
+  section: PLUTO (FINANCE)
+- utterance: tax on gold gains of 1 lakh held 4 years
+  intent: pluto_capital_gains_other
+  entities:
+    kind: gold
+    gain: 1 lakh
+    years: '4'
+  section: PLUTO (FINANCE)
+- utterance: add bill Rent 25000 due on the 1st
+  intent: pluto_add_bill
+  entities:
+    name: Rent
+    amount: '25000'
+    due_day: '1'
+  section: PLUTO (FINANCE)
+- utterance: what bills do I have coming up
+  intent: pluto_list_bills
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: remove the Netflix bill
+  intent: pluto_remove_bill
+  entities:
+    name: Netflix
+  section: PLUTO (FINANCE)
+- utterance: paid the rent
+  intent: pluto_bill_paid
+  entities:
+    name: Rent
+  section: PLUTO (FINANCE)
+- utterance: split 3600 between 4 of us with a 10 percent tip
+  intent: pluto_split_bill
+  entities:
+    amount: '3600'
+    people: '4'
+    tip: '10'
+  section: PLUTO (FINANCE)
+- utterance: split 2400 dinner with Asha and Ravi, I paid
+  intent: pluto_split_bill
+  entities:
+    amount: '2400'
+    people_names: Asha, Ravi
+    paid_by: me
+  section: PLUTO (FINANCE)
+- utterance: I lent Asha 500
+  intent: pluto_add_iou
+  entities:
+    person: Asha
+    amount: '500'
+    direction: lent
+  section: PLUTO (FINANCE)
+- utterance: I borrowed 2000 from Ravi
+  intent: pluto_add_iou
+  entities:
+    person: Ravi
+    amount: '2000'
+    direction: borrowed
+  section: PLUTO (FINANCE)
+- utterance: who owes me money
+  intent: pluto_list_ious
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: settled with Asha
+  intent: pluto_settle_iou
+  entities:
+    person: Asha
+  section: PLUTO (FINANCE)
+- utterance: show my balance sheet
+  intent: pluto_balance_sheet
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: how close am I to financial independence
+  intent: pluto_fi_progress
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: can I afford a 60000 phone
+  intent: pluto_can_i_afford
+  entities:
+    price: '60000'
+  section: PLUTO (FINANCE)
+- utterance: can I afford a 12 lakh car on a loan at 9 percent for 5 years
+  intent: pluto_can_i_afford
+  entities:
+    price: 12 lakh
+    rate: '9'
+    years: '5'
+  section: PLUTO (FINANCE)
+- utterance: what does paying only the minimum on my 1 lakh credit card cost
+  intent: pluto_credit_card_cost
+  entities:
+    amount: 1 lakh
+  section: PLUTO (FINANCE)
+- utterance: FD of 5 lakh at 7 percent for 5 years after tax
+  intent: pluto_fd_calc
+  entities:
+    amount: 5 lakh
+    rate: '7'
+    years: '5'
+  section: PLUTO (FINANCE)
+- utterance: RD of 5000 a month at 6.5 percent for 3 years
+  intent: pluto_fd_calc
+  entities:
+    monthly: '5000'
+    rate: '6.5'
+    years: '3'
+    kind: rd
+  section: PLUTO (FINANCE)
+- utterance: what is my in-hand salary on a 15 lakh CTC
+  intent: pluto_ctc_to_inhand
+  entities:
+    ctc: 15 lakh
+  section: PLUTO (FINANCE)
+- utterance: gratuity on a basic of 60000 after 12 years
+  intent: pluto_gratuity
+  entities:
+    basic: '60000'
+    years: '12'
+  section: PLUTO (FINANCE)
+- utterance: project my EPF, basic 50000, 25 years
+  intent: pluto_epf_calc
+  entities:
+    basic: '50000'
+    years: '25'
+  section: PLUTO (FINANCE)
+- utterance: when is my advance tax due, estimated tax 2 lakh
+  intent: pluto_advance_tax
+  entities:
+    tax: 2 lakh
+  section: PLUTO (FINANCE)
+- utterance: suggest budgets from my spending
+  intent: pluto_suggest_budgets
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: anything unusual in my spending lately
+  intent: pluto_unusual_spending
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: I sold a flat with a 60 lakh long-term gain, how much is exempt if I buy 54EC bonds
+  intent: pluto_reinvestment_relief
+  entities:
+    asset: flat
+    gain: 60 lakh
+    bonds: 54EC
+  section: PLUTO (FINANCE)
+- utterance: set off my 42000 short term loss against 1.75 lakh short term gain and 85000 long term gain
+  intent: pluto_loss_setoff
+  entities:
+    st_loss: '42000'
+    st_gain: 1.75 lakh
+    lt_gain: '85000'
+  section: PLUTO (FINANCE)
+- utterance: 54F relief if I sold shares for 50 lakh with a 20 lakh gain and bought a 25 lakh house
+  intent: pluto_reinvestment_relief
+  entities:
+    asset: shares
+    net_sale: 50 lakh
+    gain: 20 lakh
+    new_house: 25 lakh
+  section: PLUTO (FINANCE)
+- utterance: I have a 96000 long term loss brought forward and 85000 long term gain this year
+  intent: pluto_loss_setoff
+  entities:
+    bf_lt_loss: '96000'
+    lt_gain: '85000'
+  section: PLUTO (FINANCE)
+- utterance: show my portfolio risk dashboard
+  intent: pluto_risk_dashboard
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: what is the value at risk of my portfolio
+  intent: pluto_value_at_risk
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: stress test my portfolio for a 2008 style crash
+  intent: pluto_stress_test
+  entities:
+    scenario: '2008'
+  section: PLUTO (FINANCE)
+- utterance: what is the chance I reach 50 lakh in 10 years with 20000 a month
+  intent: pluto_target_probability
+  entities:
+    target: 50 lakh
+    years: '10'
+    monthly: '20000'
+  section: PLUTO (FINANCE)
+- utterance: which of my holdings move together
+  intent: pluto_correlation_check
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: is my portfolio too concentrated
+  intent: pluto_concentration_check
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: which holding adds the most risk to my portfolio
+  intent: pluto_risk_contribution
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: which holdings drove my portfolio return this year
+  intent: pluto_performance_attribution
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: how much cash could I raise in a week
+  intent: pluto_liquidity_check
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: set my max single holding to 20 percent and max crypto to 5 percent
+  intent: pluto_set_risk_limits
+  entities:
+    single: '20'
+    crypto: '5'
+  section: PLUTO (FINANCE)
+- utterance: am I within my risk limits
+  intent: pluto_risk_limits_check
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: export a portfolio risk report
+  intent: pluto_risk_report
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: what happens to my investments if interest rates go up 2%
+  intent: pluto_stress_test
+  entities:
+    scenario: rates up 2%
+  section: PLUTO (FINANCE)
+- utterance: what if the market falls 30 percent
+  intent: pluto_stress_test
+  entities:
+    market_fall: '30'
+  section: PLUTO (FINANCE)
+- utterance: what are the odds my house goal gets funded if I put 25000 a month
+  intent: pluto_target_probability
+  entities:
+    goal: house
+    monthly: '25000'
+  section: PLUTO (FINANCE)
+- utterance: what is my expected shortfall at 99 percent
+  intent: pluto_value_at_risk
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: run a monte carlo simulation of my portfolio for 2 years
+  intent: pluto_monte_carlo
+  entities:
+    years: '2'
+  section: PLUTO (FINANCE)
+- utterance: what is the yield and duration of a 7.18% bond maturing in 7 years priced at 101.5
+  intent: pluto_bond_calc
+  entities:
+    coupon: '7.18'
+    years: '7'
+    price: '101.5'
+  section: PLUTO (FINANCE)
+- utterance: what is the yield on a 91 day t-bill at 98.6
+  intent: pluto_tbill_yield
+  entities:
+    days: '91'
+    price: '98.6'
+  section: PLUTO (FINANCE)
+- utterance: add bond GS 2033 coupon 7.18 maturing 2033-08-14 50 units at 101.5
+  intent: pluto_add_bond
+  entities:
+    name: GS 2033
+    coupon: '7.18'
+    maturity: '2033-08-14'
+    quantity: '50'
+    price: '101.5'
+  section: PLUTO (FINANCE)
+- utterance: show my bond portfolio
+  intent: pluto_list_bonds
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: remove bond GS 2033
+  intent: pluto_remove_bond
+  entities:
+    name: GS 2033
+  section: PLUTO (FINANCE)
+- utterance: what happens to my bonds if RBI cuts rates by 1%
+  intent: pluto_rate_shock
+  entities:
+    change: '1'
+    direction: cut
+  section: PLUTO (FINANCE)
+- utterance: build a bond ladder with 10 lakh over 5 years
+  intent: pluto_bond_ladder
+  entities:
+    amount: 10 lakh
+    years: '5'
+  section: PLUTO (FINANCE)
+- utterance: expected credit loss on 5 lakh in a bond with 2% default probability for 3 years
+  intent: pluto_credit_loss
+  entities:
+    exposure: 5 lakh
+    pd: '2'
+    years: '3'
+  section: PLUTO (FINANCE)
+- utterance: compare FD at 7.5% with a tax-free bond at 5.8% after tax at 30% slab
+  intent: pluto_compare_post_tax_yield
+  entities:
+    fd: '7.5'
+    tax_free: '5.8'
+    slab: '30'
+  section: PLUTO (FINANCE)
+- utterance: fit a yield curve 1 year 5.8% 5 years 6.4% 10 years 6.6% 30 years 7.1%
+  intent: pluto_yield_curve
+  entities:
+    points:
+      '1': 5.8
+      '5': 6.4
+      '10': 6.6
+      '30': 7.1
+  section: PLUTO (FINANCE)
+- utterance: are my fixed deposits covered by deposit insurance
+  intent: pluto_deposit_insurance_check
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: DCF with free cash flow 500 crore growing 12% for 10 years at 11% discount rate and 100 crore
+    shares
+  intent: pluto_dcf_valuation
+  entities:
+    fcf: 500 crore
+    growth: '12'
+    years: '10'
+    discount: '11'
+    shares: 100 crore
+  section: PLUTO (FINANCE)
+- utterance: what growth is priced in at 1500 a share with 100 crore shares and 4000 crore free cash flow
+    at 11%
+  intent: pluto_reverse_dcf
+  entities:
+    price: '1500'
+    shares: 100 crore
+    fcf: 4000 crore
+    discount: '11'
+  section: PLUTO (FINANCE)
+- utterance: value a company with EPS 50 against peer PEs 22 28 31 25
+  intent: pluto_comparable_valuation
+  entities:
+    eps: '50'
+    peers: 22, 28, 31, 25
+  section: PLUTO (FINANCE)
+- utterance: DuPont analysis with net income 120 revenue 1000 total assets 800 equity 400
+  intent: pluto_dupont_analysis
+  entities:
+    net_income: '120'
+    revenue: '1000'
+    total_assets: '800'
+    equity: '400'
+  section: PLUTO (FINANCE)
+- utterance: Altman Z score working capital 50 retained earnings 200 EBIT 80 market cap 900 sales 1100
+    assets 1000 liabilities 500
+  intent: pluto_altman_z
+  entities:
+    working_capital: '50'
+    retained_earnings: '200'
+    ebit: '80'
+    market_cap: '900'
+    sales: '1100'
+    total_assets: '1000'
+    total_liabilities: '500'
+  section: PLUTO (FINANCE)
+- utterance: Piotroski F score for this company
+  intent: pluto_piotroski_f
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: Beneish M score to check earnings manipulation
+  intent: pluto_beneish_m
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: ROIC vs WACC with EBIT 300 invested capital 1500 and WACC 11%
+  intent: pluto_roic_wacc
+  entities:
+    ebit: '300'
+    invested_capital: '1500'
+    wacc: '11'
+  section: PLUTO (FINANCE)
+- utterance: free cash flow analysis CFO 250 capex 90 revenue 1200 net income 140
+  intent: pluto_fcf_analysis
+  entities:
+    cfo: '250'
+    capex: '90'
+    revenue: '1200'
+    net_income: '140'
+  section: PLUTO (FINANCE)
+- utterance: earnings quality with net income 140 CFO 190 total assets 1500
+  intent: pluto_earnings_quality
+  entities:
+    net_income: '140'
+    cfo: '190'
+    total_assets: '1500'
+  section: PLUTO (FINANCE)
+- utterance: can it repay its debt EBIT 200 interest 40 net debt 600 EBITDA 260 equity 900
+  intent: pluto_debt_sustainability
+  entities:
+    ebit: '200'
+    interest: '40'
+    net_debt: '600'
+    ebitda: '260'
+    equity: '900'
+  section: PLUTO (FINANCE)
+- utterance: forecast TCS price for the next 20 days
+  intent: pluto_price_forecast
+  entities:
+    name: TCS
+    days: '20'
+  section: PLUTO (FINANCE)
+- utterance: forecast the volatility of my portfolio
+  intent: pluto_volatility_forecast
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: what market regime are we in
+  intent: pluto_market_regime
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: are HDFCBANK and ICICIBANK cointegrated
+  intent: pluto_cointegration_check
+  entities:
+    first: HDFCBANK
+    second: ICICIBANK
+  section: PLUTO (FINANCE)
+- utterance: build a risk parity allocation of my holdings
+  intent: pluto_optimize_allocation
+  entities:
+    method: risk parity
+  section: PLUTO (FINANCE)
+- utterance: show the efficient frontier for my holdings
+  intent: pluto_efficient_frontier
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: what is the tail risk of my portfolio
+  intent: pluto_tail_risk
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: simulate my financial life age 30 saving 40000 a month expenses 50000 retire at 55 target
+    5 crore
+  intent: pluto_wealth_simulation
+  entities:
+    age: '30'
+    monthly_saving: '40000'
+    monthly_expenses: '50000'
+    retirement_age: '55'
+    target: 5 crore
+  section: PLUTO (FINANCE)
+- utterance: what is a safe withdrawal rate for 30 years on 3 crore
+  intent: pluto_safe_withdrawal
+  entities:
+    years: '30'
+    corpus: 3 crore
+  section: PLUTO (FINANCE)
+- utterance: what is my human capital with income 18 lakh a year at age 28
+  intent: pluto_human_capital
+  entities:
+    income: 18 lakh
+    age: '28'
+  section: PLUTO (FINANCE)
+- utterance: how long could I survive if I lost my job
+  intent: pluto_job_loss_runway
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: should I prepay my 8.6% home loan with 15 years left or invest
+  intent: pluto_prepay_or_invest
+  entities:
+    loan_rate: '8.6'
+    years: '15'
+  section: PLUTO (FINANCE)
+- utterance: what does a 2000 a month subscription really cost over 20 years
+  intent: pluto_opportunity_cost
+  entities:
+    amount: '2000'
+    monthly: 'yes'
+    years: '20'
+  section: PLUTO (FINANCE)
+- utterance: how much am I losing to inflation on 8 lakh in savings at 3%
+  intent: pluto_inflation_drag
+  entities:
+    balance: 8 lakh
+    interest: '3'
+  section: PLUTO (FINANCE)
+- utterance: is my lifestyle inflation creeping up
+  intent: pluto_lifestyle_inflation
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: what if I had bought NIFTYBEES instead of TCS
+  intent: pluto_counterfactual
+  entities:
+    name: TCS
+    alternative: NIFTYBEES
+  section: PLUTO (FINANCE)
+- utterance: check my investing for behavioural biases
+  intent: pluto_behaviour_check
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: log decision bought HDFCBANK because valuation is low expect 15% review in 12 months
+  intent: ares_log_decision
+  entities:
+    decision: bought HDFCBANK
+    reason: valuation is low
+    expected: 15%
+    review_months: '12'
+  section: PLUTO (FINANCE)
+- utterance: review my financial decisions
+  intent: ares_review_decisions
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: red team my plan to quit my job and freelance
+  intent: ares_red_team
+  entities:
+    topic: quit my job and freelance
+  section: PLUTO (FINANCE)
+- utterance: I need 3 lakh what should I sell with the least tax
+  intent: pluto_tax_aware_sell
+  entities:
+    amount: 3 lakh
+  section: PLUTO (FINANCE)
+- utterance: what market fall would cut my portfolio by 30%
+  intent: pluto_reverse_stress_test
+  entities:
+    loss: '30'
+  section: PLUTO (FINANCE)
+- utterance: how long to recover from a 40% crash
+  intent: pluto_recovery_time
+  entities:
+    fall: '40'
+  section: PLUTO (FINANCE)
+- utterance: how sensitive is my portfolio to markets and interest rates
+  intent: pluto_sensitivity_analysis
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: what would money autopilot do today
+  intent: pluto_autopilot_review
+  entities: {}
+  section: PLUTO (FINANCE)
 - utterance: Asha is free sat evening and sunday afternoon, she likes thai
   intent: dionysus_set_outing_preferences
   entities:
@@ -1617,6 +2599,27 @@ examples:
   section: PLUTO (FINANCE)
 - utterance: when is everyone free
   intent: dionysus_plan_group_outing
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: add dune to my watchlist
+  intent: dionysus_list_add
+  entities:
+    title: Dune
+    list: watch
+  section: PLUTO (FINANCE)
+- utterance: what's on my watchlist
+  intent: dionysus_show_list
+  entities:
+    list: watch
+  section: PLUTO (FINANCE)
+- utterance: i finished dune, 4 stars
+  intent: dionysus_finish_item
+  entities:
+    title: Dune
+    rating: '4'
+  section: PLUTO (FINANCE)
+- utterance: what can I do tonight that fits my day
+  intent: dionysus_what_fits
   entities: {}
   section: PLUTO (FINANCE)
 - utterance: go to youtube.com
@@ -1728,6 +2731,182 @@ examples:
   entities:
     path: C:\projects\hestia
     review: true
+  section: HEPHAESTUS (BROWSER)
+- utterance: how has the price of the headphones changed
+  intent: hephaestus_price_history
+  entities:
+    name: headphones
+  section: HEPHAESTUS (BROWSER)
+- utterance: is github.com up
+  intent: hephaestus_site_check
+  entities:
+    url: github.com
+  section: HEPHAESTUS (BROWSER)
+- utterance: is port 5432 open
+  intent: hephaestus_port_check
+  entities:
+    port: '5432'
+  section: HEPHAESTUS (BROWSER)
+- utterance: how is my repo ~/code/hestia doing
+  intent: hephaestus_repo_health
+  entities:
+    path: ~/code/hestia
+  section: HEPHAESTUS (BROWSER)
+- utterance: what's using space in ~/Downloads
+  intent: hephaestus_large_files
+  entities:
+    path: ~/Downloads
+  section: HEPHAESTUS (BROWSER)
+- utterance: base64 decode aGVsbG8=
+  intent: hephaestus_dev_tool
+  entities:
+    text: base64 decode aGVsbG8=
+  section: HEPHAESTUS (BROWSER)
+- utterance: 'what does this error mean: ModuleNotFoundError: No module named ''yaml'''
+  intent: hephaestus_explain_error
+  entities:
+    error: 'ModuleNotFoundError: No module named ''yaml'''
+  section: HEPHAESTUS (BROWSER)
+- utterance: how is my computer doing
+  intent: hephaestus_machine_status
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: cantilever beam 2 m long with 5 kN at the tip, 50x100 mm steel
+  intent: hephaestus_eng_calc
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: first cell height for y+ 1, air at 30 m/s over a 1 m plate
+  intent: hephaestus_fluids_calc
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: feeds and speeds for a 10 mm carbide end mill in aluminium
+  intent: hephaestus_mfg_calc
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: convert 50 psi to MPa
+  intent: hephaestus_unit_convert
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: properties of 6061 aluminium
+  intent: hephaestus_material_info
+  entities:
+    material: 6061 aluminium
+  section: HEPHAESTUS (BROWSER)
+- utterance: 'solve this truss: nodes A 0 0, B 4 0, C 2 3; members A-B, B-C, A-C; supports A pin, B roller;
+    loads C 10 kN down'
+  intent: hephaestus_fem_solve
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: check bracket.stl for errors
+  intent: hephaestus_cad_inspect
+  entities:
+    path: bracket.stl
+  section: HEPHAESTUS (BROWSER)
+- utterance: make a spacer OD 12, ID 6.5, 10 mm long
+  intent: hephaestus_cad_generate
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: how many elements will bracket.stl have at 2 mm
+  intent: hephaestus_mesh_part
+  entities:
+    path: bracket.stl
+  section: HEPHAESTUS (BROWSER)
+- utterance: did my simulation converge, check log.simpleFoam
+  intent: hephaestus_cfd_check
+  entities:
+    path: log.simpleFoam
+  section: HEPHAESTUS (BROWSER)
+- utterance: how long will bracket.stl take to print in PETG
+  intent: hephaestus_print_part
+  entities:
+    path: bracket.stl
+  section: HEPHAESTUS (BROWSER)
+- utterance: check bracket.gcode
+  intent: hephaestus_gcode_check
+  entities:
+    path: bracket.gcode
+  section: HEPHAESTUS (BROWSER)
+- utterance: what engineering tools do you have
+  intent: hephaestus_eng_tools
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: what's the real-world range of the Tata Nexon EV, with sources
+  intent: hephaestus_ask_web
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: do deep research on solid-state batteries for EVs
+  intent: hephaestus_deep_research
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: 'fact check: the Great Wall of China is visible from space'
+  intent: hephaestus_fact_check
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: summarise this page
+  intent: hephaestus_page_ask
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: close my duplicate tabs
+  intent: hephaestus_browser_tabs
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: find that article about heat pumps I read last week
+  intent: hephaestus_history_search
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: compare my open tabs
+  intent: hephaestus_compare_pages
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: summarise this video https://youtu.be/dQw4w9WgXcQ
+  intent: hephaestus_video_summary
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: translate what I copied into Hindi
+  intent: hephaestus_text_tool
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: go online and find the cheapest flight from Delhi to Goa next Friday across a few sites
+  intent: hephaestus_web_agent
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: approve task 3
+  intent: hephaestus_agent_continue
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: how are my background tasks
+  intent: hephaestus_web_tasks
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: cancel background task 4
+  intent: hephaestus_task_cancel
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: connect to my browser
+  intent: hephaestus_connect_browser
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: calculate everything about it, it's 6 mm thick
+  intent: hephaestus_analyse_object
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: show the versions of the pump mount design
+  intent: hephaestus_design_history
+  entities:
+    design: pump mount
+  section: HEPHAESTUS (BROWSER)
+- utterance: compare v1 and v2 of the pump mount
+  intent: hephaestus_design_compare
+  entities:
+    design: pump mount
+    from_version: '1'
+    to_version: '2'
+  section: HEPHAESTUS (BROWSER)
+- utterance: go back to version 1 of the pump mount
+  intent: hephaestus_design_revert
+  entities:
+    design: pump mount
+    version: '1'
   section: HEPHAESTUS (BROWSER)
 - utterance: what time is it
   intent: get_time
@@ -2064,6 +3243,28 @@ examples:
   entities:
     apply: true
   section: HERMES (GMAIL / CALENDAR)
+- utterance: mark everything in my hestia inbox as seen
+  intent: attention_inbox_clear
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what needs my attention
+  intent: attention_inbox
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: stop reading out price alerts
+  intent: attention_mute
+  entities:
+    kind: price
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: read out price alerts again
+  intent: attention_unmute
+  entities:
+    kind: price
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what needs my attention most right now
+  intent: attention_top
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
 - utterance: book the first one
   intent: book_meeting_slot
   entities:
@@ -2105,4 +3306,239 @@ examples:
 - utterance: what should I tackle first in todoist
   intent: todoist_prioritize
   entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: run a system health check
+  intent: system_health
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what data do you store about me
+  intent: data_inventory
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: 'note on my reading streak: I was travelling'
+  intent: artemis_streak_break_reflection
+  entities:
+    name: reading
+    note: I was travelling
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: which of my goals are off track
+  intent: artemis_goal_drift
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what are the next steps on my goals
+  intent: artemis_next_actions
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: undo that
+  intent: undo_last
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what can i undo
+  intent: undo_list
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what's my score today
+  intent: daily_score
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: 'save an email template called late: Hi {name}, I''m running {minutes} minutes late'
+  intent: hermes_save_template
+  entities:
+    name: late
+    body: Hi {name}, I am running {minutes} minutes late
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what email templates do i have
+  intent: hermes_list_templates
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: remind me if priya doesn't reply about the invoice in 3 days
+  intent: hermes_follow_up
+  entities:
+    person: priya
+    about: the invoice
+    days: '3'
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: who am i waiting to hear back from
+  intent: hermes_list_follow_ups
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: how much of my week is meetings
+  intent: hermes_meeting_load
+  entities:
+    period: this week
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: use the late email template for priya, 10 minutes
+  intent: hermes_use_template
+  entities:
+    template: late
+    to: priya
+    minutes: '10'
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: run a self check
+  intent: self_check
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what have you learned
+  intent: learning_report
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: 'save shortcut /standup: what needs my attention then what''s on my calendar today'
+  intent: shortcut_save
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: show my shortcuts
+  intent: shortcut_list
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: delete the /standup shortcut
+  intent: shortcut_delete
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: show my memory web
+  intent: mnemosyne_memory_web
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: how do you know my city
+  intent: mnemosyne_fact_provenance
+  entities:
+    key: city
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: does anything contradict what I told you
+  intent: mnemosyne_contradictions
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: use the new one for contradiction 3
+  intent: mnemosyne_resolve_contradiction
+  entities:
+    id: '3'
+    keep: new
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: remember Priya is my manager and likes green tea
+  intent: mnemosyne_person_note
+  entities:
+    name: Priya
+    relation: my manager
+    note: likes green tea
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: who is Priya
+  intent: mnemosyne_person_info
+  entities:
+    name: Priya
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: who have I told you about
+  intent: mnemosyne_people_list
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what did I do last week
+  intent: mnemosyne_lifelog
+  entities:
+    period: last week
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what's 3 pm IST in London time
+  intent: chronos_convert_time
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: best time for a call with London and New York
+  intent: chronos_meeting_planner
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: how many days until 15 January
+  intent: chronos_date_math
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: set a timer for 10 minutes for the pasta
+  intent: chronos_timer
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: start a stopwatch
+  intent: chronos_stopwatch
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: count down to my thesis defence on 20 January
+  intent: chronos_countdown
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: when am I free tomorrow afternoon for 2 hours
+  intent: chronos_find_free_time
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: how's the air quality in Pune
+  intent: chronos_air_quality
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: when is sunset today
+  intent: chronos_sun_times
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: block 2 to 4 tomorrow for thesis writing
+  intent: chronos_block_time
+  entities:
+    title: thesis writing
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: I need 6 hours for the report before Friday
+  intent: chronos_plan_backward
+  entities:
+    task: the report
+    hours: '6'
+    deadline: Friday
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: I am done with this block
+  intent: chronos_block_done
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: give me 30 more minutes on this block
+  intent: chronos_extend_block
+  entities:
+    minutes: '30'
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: snooze that until I am free
+  intent: chronos_smart_snooze
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what plans are waiting for me
+  intent: plans_pending
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: approve plan 3f2a
+  intent: plan_approve
+  entities:
+    plan_id: 3f2a
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: cancel plan 3f2a
+  intent: plan_cancel
+  entities:
+    plan_id: 3f2a
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: undo the plan you just ran
+  intent: plan_undo
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what can you do without asking me
+  intent: autonomy_status
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: you can log water without asking
+  intent: autonomy_grant
+  entities:
+    action: log water
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: ask me before logging water again
+  intent: autonomy_reset
+  entities:
+    action: log water
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: when I finish a focus session, log a glass of water
+  intent: rule_add
+  entities:
+    trigger: I finish a focus session
+    action: log a glass of water
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: list my rules
+  intent: rule_list
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: delete rule 2
+  intent: rule_delete
+  entities:
+    rule_id: '2'
   section: HERMES (GMAIL / CALENDAR)

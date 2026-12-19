@@ -1,6 +1,6 @@
 # modules/hephaestus/monitor.py
 """
-Page monitors for Hephaestus (backlog #101 scheduled checks, #109 change
+Page monitors for Hephaestus (scheduled checks, change
 detection).
 
 Three small, separately testable pieces:
@@ -71,6 +71,12 @@ def validate_monitor_url(url: str) -> tuple[Optional[str], Optional[str]]:
     a local service, or a link carrying credentials. This checks the address
     as written; it does not resolve DNS, so a public name that points at a
     private address is not caught.
+
+    Args:
+        url (str): URL to fetch or open.
+
+    Returns:
+        tuple[Optional[str], Optional[str]]: The result of validate monitor url.
     """
     raw = (url or "").strip()
     if not raw:
@@ -103,6 +109,14 @@ def validate_monitor_url(url: str) -> tuple[Optional[str], Optional[str]]:
 
 
 def host_of(url: str) -> str:
+    """Return the host of.
+
+    Args:
+        url (str): URL to fetch or open.
+
+    Returns:
+        str: The host of.
+    """
     try:
         return (urlparse(url if "://" in url else "https://" + url).hostname or "").lower()
     except ValueError:
@@ -114,12 +128,26 @@ def host_of(url: str) -> str:
 # ---------------------------------------------------------------------------
 
 def normalize(text: str) -> str:
-    """Collapse all whitespace; the only normalisation snapshots get."""
+    """Collapse all whitespace; the only normalisation snapshots get.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        str: The cleaned value.
+    """
     return " ".join((text or "").split())[:MAX_SNAPSHOT_CHARS]
 
 
 def extract_price(text: str) -> tuple[Optional[float], str]:
-    """First currency amount in *text* as ``(value, symbol)``, else ``(None, "")``."""
+    """First currency amount in *text* as ``(value, symbol)``, else ``(None, "")``.
+
+    Args:
+        text (str): First currency amount in *text* as ``(value, symbol)``, else ``(None, "")``.
+
+    Returns:
+        tuple[Optional[float], str]: The parsed price.
+    """
     m = _PRICE_RE.search(text or "")
     if not m:
         return None, ""
@@ -130,23 +158,57 @@ def extract_price(text: str) -> tuple[Optional[float], str]:
 
 
 def format_price(value: float, symbol: str = "") -> str:
+    """Format price as text.
+
+    Args:
+        value (float): The value to work on.
+        symbol (str): Ticker symbol. Defaults to ``''``.
+
+    Returns:
+        str: The formatted price.
+    """
     body = f"{value:,.2f}".rstrip("0").rstrip(".")
     return f"{symbol}{body}" if symbol else body
 
 
 def _alpha_counter(text: str) -> Counter:
+    """Return the alpha counter.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        Counter: The alpha counter.
+    """
     return Counter(w.lower() for w in _ALPHA_WORD.findall(text or ""))
 
 
 def word_changes(old: str, new: str) -> tuple[int, int]:
-    """``(added, removed)`` counts of alphabetic words, ignoring order."""
+    """``(added, removed)`` counts of alphabetic words, ignoring order.
+
+    Args:
+        old (str): The old.
+        new (str): The new.
+
+    Returns:
+        tuple[int, int]: The word changes.
+    """
     a, b = _alpha_counter(old), _alpha_counter(new)
     return sum((b - a).values()), sum((a - b).values())
 
 
 def change_excerpt(old: str, new: str, limit: int = 90) -> str:
     """A short 'what's new' phrase for the alert, or ``""`` when the pages
-    are too large to diff cheaply."""
+    are too large to diff cheaply.
+
+    Args:
+        old (str): The old.
+        new (str): The new.
+        limit (int): Maximum number of items to return. Defaults to ``90``.
+
+    Returns:
+        str: The result of change excerpt.
+    """
     a, b = old.split(), new.split()
     if len(a) > _EXCERPT_TOKEN_CAP or len(b) > _EXCERPT_TOKEN_CAP:
         return ""
@@ -174,6 +236,18 @@ def analyse_change(
 
     Returns ``{"alerts": [str, ...], "price": float|None, "symbol": str,
     "baseline": bool}``. ``old_text is None`` means this is the first check.
+
+    Args:
+        old_text (Optional[str]): The old text.
+        new_text (str): The new text.
+        keywords (tuple[str, ...] | list[str]): The keywords. Defaults to ``()``.
+        track_price (bool): If True, track price. Defaults to ``False``.
+        old_price (Optional[float]): The old price. Optional.
+        target_price (Optional[float]): The target price. Optional.
+        min_changed_words (int): Minimum changed words. Defaults to ``DEFAULT_MIN_CHANGED_WORDS``.
+
+    Returns:
+        dict[str, Any]: The result of analyse change.
     """
     alerts: list[str] = []
     baseline = old_text is None
@@ -214,10 +288,26 @@ def analyse_change(
 # ---------------------------------------------------------------------------
 
 def _iso(dt: datetime) -> str:
+    """Return the iso.
+
+    Args:
+        dt (datetime): The dt.
+
+    Returns:
+        str: The iso.
+    """
     return dt.astimezone(timezone.utc).isoformat()
 
 
 def _parse(ts: Optional[str]) -> Optional[datetime]:
+    """Parse.
+
+    Args:
+        ts (Optional[str]): The ts.
+
+    Returns:
+        Optional[datetime]: The parsed value.
+    """
     if not ts:
         return None
     try:
@@ -234,6 +324,12 @@ class MonitorStore:
     """
 
     def __init__(self, db_path: str = ":memory:", max_monitors: int = 20) -> None:
+        """Initialise the ``MonitorStore``.
+
+        Args:
+            db_path (str): Path of the SQLite database file. Defaults to ``':memory:'``.
+            max_monitors (int): Maximum monitors. Defaults to ``20``.
+        """
         self.max_monitors = max_monitors
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(db_path, check_same_thread=False)
@@ -262,6 +358,13 @@ CREATE TABLE IF NOT EXISTS monitors (
     failures         INTEGER NOT NULL DEFAULT 0,
     failure_alerted  INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS monitor_prices (
+    monitor_id  INTEGER NOT NULL,
+    checked_at  TEXT NOT NULL,
+    price       REAL NOT NULL,
+    currency    TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS monitor_prices_by_monitor ON monitor_prices (monitor_id, checked_at);
 CREATE TABLE IF NOT EXISTS monitor_alerts (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     monitor_id  INTEGER,
@@ -278,6 +381,25 @@ CREATE TABLE IF NOT EXISTS monitor_alerts (
         target_price: Optional[float] = None, selector: Optional[str] = None,
         scraper: Optional[str] = None, interval_minutes: int = DEFAULT_INTERVAL_MINUTES,
     ) -> int:
+        """Add the ``MonitorStore``.
+
+        Args:
+            name (str): Name to use.
+            url (str): URL to fetch or open.
+            now (datetime): Current time (injectable for tests).
+            keywords: The keywords. Defaults to ``()``.
+            track_price (bool): If True, track price. Defaults to ``False``.
+            target_price (Optional[float]): The target price. Optional.
+            selector (Optional[str]): The selector. Optional.
+            scraper (Optional[str]): The scraper. Optional.
+            interval_minutes (int): The interval minutes. Defaults to ``DEFAULT_INTERVAL_MINUTES``.
+
+        Returns:
+            int: The result of add.
+
+        Raises:
+            ValueError: If ``self._conn.execute('SELECT COUNT(*) FROM monitors').fetchone()[0] >...``.
+        """
         interval = max(MIN_INTERVAL_MINUTES, min(int(interval_minutes), MAX_INTERVAL_MINUTES))
         with self._lock, self._conn:
             if self._conn.execute(
@@ -295,12 +417,24 @@ CREATE TABLE IF NOT EXISTS monitor_alerts (
             return int(cur.lastrowid)
 
     def list(self) -> list[dict]:
+        """List the ``MonitorStore``.
+
+        Returns:
+            list[dict]: The requested value.
+        """
         with self._lock:
             rows = self._conn.execute("SELECT * FROM monitors ORDER BY id").fetchall()
         return [self._row(r) for r in rows]
 
     def find(self, text: str) -> list[dict]:
-        """Monitors whose name or URL matches *text* (exact first, else substring)."""
+        """Monitors whose name or URL matches *text* (exact first, else substring).
+
+        Args:
+            text (str): Monitors whose name or URL matches *text* (exact first, else substring).
+
+        Returns:
+            list[dict]: The requested value.
+        """
         t = (text or "").strip().lower()
         if not t:
             return []
@@ -310,16 +444,50 @@ CREATE TABLE IF NOT EXISTS monitor_alerts (
             return exact
         return [m for m in monitors if t in m["name"].lower() or t in m["url"].lower()]
 
+    def price_history(self, monitor_id: int, limit: int = 500) -> list[dict]:
+        """Prices seen for *monitor_id*, oldest first: [{"checked_at", "price", "currency"}].
+
+        Args:
+            monitor_id (int): Prices seen for *monitor_id*, oldest first: [{"checked_at", "price",
+                "currency"}].
+            limit (int): Maximum number of items to return. Defaults to ``500``.
+
+        Returns:
+            list[dict]: The price history.
+        """
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT checked_at, price, currency FROM monitor_prices WHERE monitor_id=? "
+                "ORDER BY checked_at DESC LIMIT ?", (monitor_id, limit)).fetchall()
+        return [dict(r) for r in reversed(rows)]
+
     def remove(self, monitor_id: int) -> bool:
+        """Remove the ``MonitorStore``.
+
+        Args:
+            monitor_id (int): Identifier of the monitor.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         with self._lock, self._conn:
             cur = self._conn.execute("DELETE FROM monitors WHERE id=?", (monitor_id,))
+            self._conn.execute("DELETE FROM monitor_prices WHERE monitor_id=?", (monitor_id,))
             self._conn.execute("DELETE FROM monitor_alerts WHERE monitor_id=?", (monitor_id,))
             return cur.rowcount > 0
 
     def due(self, now: datetime, slack_minutes: int = 5) -> list[dict]:
         """Monitors never checked, or whose interval (less *slack*) has elapsed.
         The slack stops a 30-minute heartbeat from skipping a 30-minute monitor
-        because the tick landed a few seconds early."""
+        because the tick landed a few seconds early.
+
+        Args:
+            now (datetime): Current time (injectable for tests).
+            slack_minutes (int): The slack minutes. Defaults to ``5``.
+
+        Returns:
+            list[dict]: The due.
+        """
         out = []
         for m in self.list():
             last = _parse(m["last_checked"])
@@ -331,6 +499,16 @@ CREATE TABLE IF NOT EXISTS monitor_alerts (
         self, monitor_id: int, *, snapshot: str, now: datetime, changed: bool,
         price: Optional[float], currency: str,
     ) -> None:
+        """Record success.
+
+        Args:
+            monitor_id (int): Identifier of the monitor.
+            snapshot (str): The snapshot.
+            now (datetime): Current time (injectable for tests).
+            changed (bool): If True, changed.
+            price (Optional[float]): Price.
+            currency (str): Currency code.
+        """
         with self._lock, self._conn:
             self._conn.execute(
                 "UPDATE monitors SET snapshot=?, last_checked=?, failures=0, failure_alerted=0, "
@@ -339,10 +517,22 @@ CREATE TABLE IF NOT EXISTS monitor_alerts (
                 "currency=CASE WHEN ? IS NOT NULL THEN ? ELSE currency END WHERE id=?",
                 (snapshot, _iso(now), int(changed), _iso(now), price, price, currency, monitor_id),
             )
+            if price is not None:
+                # Price history: one row per check that found a price, so "has it got cheaper?" has an answer.
+                self._conn.execute("INSERT INTO monitor_prices (monitor_id, checked_at, price, currency) "
+                                   "VALUES (?, ?, ?, ?)", (monitor_id, _iso(now), float(price), currency or ""))
 
     def record_failure(self, monitor_id: int, now: datetime) -> tuple[int, bool]:
         """Count a failed check. Returns ``(consecutive_failures, should_alert)``;
-        the alert fires once per failure streak, not on every retry."""
+        the alert fires once per failure streak, not on every retry.
+
+        Args:
+            monitor_id (int): Identifier of the monitor.
+            now (datetime): Current time (injectable for tests).
+
+        Returns:
+            tuple[int, bool]: The result of record failure.
+        """
         with self._lock, self._conn:
             self._conn.execute(
                 "UPDATE monitors SET failures=failures+1, last_checked=? WHERE id=?",
@@ -361,6 +551,13 @@ CREATE TABLE IF NOT EXISTS monitor_alerts (
     # -- alerts ---------------------------------------------------------
 
     def add_alert(self, monitor_id: Optional[int], text: str, now: datetime) -> None:
+        """Add alert.
+
+        Args:
+            monitor_id (Optional[int]): Identifier of the monitor.
+            text (str): The text to work on.
+            now (datetime): Current time (injectable for tests).
+        """
         with self._lock, self._conn:
             self._conn.execute(
                 "INSERT INTO monitor_alerts (monitor_id,text,created_at) VALUES (?,?,?)",
@@ -368,6 +565,11 @@ CREATE TABLE IF NOT EXISTS monitor_alerts (
             )
 
     def pending_alerts(self) -> list[dict]:
+        """Return the pending alerts.
+
+        Returns:
+            list[dict]: The pending alerts.
+        """
         with self._lock:
             rows = self._conn.execute(
                 "SELECT id, monitor_id, text, created_at FROM monitor_alerts "
@@ -376,6 +578,11 @@ CREATE TABLE IF NOT EXISTS monitor_alerts (
         return [dict(r) for r in rows]
 
     def mark_delivered(self, alert_ids: list[int]) -> None:
+        """Mark delivered.
+
+        Args:
+            alert_ids (list[int]): The alert ids.
+        """
         if not alert_ids:
             return
         with self._lock, self._conn:
@@ -385,6 +592,14 @@ CREATE TABLE IF NOT EXISTS monitor_alerts (
 
     @staticmethod
     def _row(r: sqlite3.Row) -> dict:
+        """Return the row.
+
+        Args:
+            r (sqlite3.Row): The r.
+
+        Returns:
+            dict: The row.
+        """
         d = dict(r)
         try:
             d["keywords"] = json.loads(d.get("keywords") or "[]")

@@ -1,7 +1,7 @@
 """
 core/query_splitter.py
 
-Compound-query splitting (backlog #13): "log my workout and tell me the
+Compound-query splitting: "log my workout and tell me the
 weather" is two requests, not one, and used to be handled entirely by
 whichever single intent the NLU happened to pick for the whole sentence
 — usually whichever half came first, with the second half silently
@@ -67,11 +67,16 @@ _VERBY_STARTS = re.compile(
 
 
 def candidate_segments(text: str) -> list[str]:
-    """
-    Return plausible split points for *text*, longest/most-explicit
+    """Return plausible split points for *text*, longest/most-explicit
     connector first. An empty or single-element result means "don't
     split" — the caller should fall through to normal single-query
     handling.
+
+    Args:
+        text (str): Return plausible split points for *text*, longest/most-explicit connector first.
+
+    Returns:
+        list[str]: The candidate segments.
     """
     stripped = (text or "").strip()
     if not stripped:
@@ -103,5 +108,12 @@ def candidate_segments(text: str) -> list[str]:
 
 
 def looks_compound(text: str) -> bool:
-    """Cheap pre-check: is it even worth running candidate_segments()?"""
+    """Cheap pre-check: is it even worth running candidate_segments()?
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
     return bool(candidate_segments(text))

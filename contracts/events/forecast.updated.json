@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type_name": "forecast.updated",
+  "owner": "oracle",
+  "topic": "oracle.forecast_updated",
+  "schema_version": 1,
+  "sensitivity": "normal",
+  "description": "The Oracle refreshed its forecasts.",
+  "payload": {
+    "type": "object",
+    "required": [
+      "kind",
+      "count"
+    ],
+    "properties": {
+      "kind": {
+        "type": "string"
+      },
+      "count": {
+        "type": "integer"
+      }
+    }
+  }
+}

@@ -1,8 +1,8 @@
 """
 core/slot_extract.py
 
-Deterministic regex slot extraction for entity-bearing commands
-(Hardening Plan, Phase 2.2). Runs before the LLM, like the existing
+Deterministic regex slot extraction for entity-bearing commands.
+Runs before the LLM, like the existing
 ``save_name`` fast path. Aliases only set the *intent*; these patterns also
 fill the entities the module needs, which is why "Log an expense: Rs500 for
 groceries" used to re-ask for the amount.
@@ -24,6 +24,14 @@ _INTERROGATIVE_RE = re.compile(
 
 
 def is_question(text: str) -> bool:
+    """Return whether question.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
     t = (text or "").strip()
     return t.endswith("?") or bool(_INTERROGATIVE_RE.match(t))
 
@@ -71,10 +79,18 @@ _WHEN_RE = re.compile(
 
 
 def extract_slots(text: str) -> Optional[dict]:
+    """Extract slots.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        Optional[dict]: The parsed slots.
+    """
     if not text or is_question(text):
         return None
 
-    # "make it 6 instead" -> change the event just created (Phase 5.2). Needs
+    # "make it 6 instead" -> change the event just created. Needs
     # a time/date-looking tail so "make it shorter" is NOT captured.
     m = _UPDATE_RE.match(text)
     if m and _WHEN_RE.search(m.group("t")):
@@ -117,7 +133,7 @@ def extract_slots(text: str) -> Optional[dict]:
 
 
 # ---------------------------------------------------------------------------
-# Question-form guard (Hardening Plan, Phase 2.4)
+# Question-form guard
 # ---------------------------------------------------------------------------
 # A write intent (take_note, learn_fact, ...) must never fire for a question
 # such as "What notes do I have?" — that is a read. Remap to the read twin.
@@ -138,7 +154,16 @@ WRITE_TO_READ = {
 
 def guard_write_intent(intent: str, text: str) -> str:
     """Return the intent to use: the read twin if a write intent was chosen
-    for a question-form utterance, else *intent* unchanged."""
+    for a question-form utterance, else *intent* unchanged.
+
+    Args:
+        intent (str): Return the intent to use: the read twin if a write intent was chosen for a question-form
+            utterance, else *intent* unchanged.
+        text (str): The text to work on.
+
+    Returns:
+        str: The result of guard write intent.
+    """
     target = WRITE_TO_READ.get(intent)
     if target and _READ_QUESTION_RE.match(text or ""):
         return target

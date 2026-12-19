@@ -10,6 +10,7 @@ import json
 import re
 from .config import get_config, IrisConfig
 from pathlib import Path
+from typing import Any, Optional
 from .db import IrisDB
 from .ingestion import FileIngestor
 from .embeddings import ClipEmbedder, ImageVectorIndex, filter_hits
@@ -25,7 +26,7 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
-# Breadboard photo check (backlog #104). Deliberately small: one vision-model
+# Breadboard photo check. Deliberately small: one vision-model
 # call on one photo, looking only for faults that can be SEEN. It is not PCB
 # fault classification and it cannot measure anything, so the reply format
 # forces a verdict the engine can hold the model to, and the spoken answer
@@ -63,7 +64,14 @@ def parse_circuit_reply(reply: str) -> dict:
     Returns ``{"verdict": one of _CIRCUIT_VERDICTS or "UNREADABLE", "findings": [...]}``.
     A reply with no recognisable verdict is UNREADABLE rather than guessed at.
     A LOOKS_OK verdict that still lists problems is downgraded to
-    POSSIBLE_PROBLEMS: when the model contradicts itself, the cautious reading wins."""
+    POSSIBLE_PROBLEMS: when the model contradicts itself, the cautious reading wins.
+
+    Args:
+        reply (str): Reply text.
+
+    Returns:
+        dict: The parsed circuit reply.
+    """
     text = str(reply or "")
     m = re.search(r"VERDICT\s*:\s*([A-Za-z_ ]+)", text)
     verdict = re.sub(r"[ ]+", "_", m.group(1).strip().upper()) if m else ""
@@ -86,10 +94,22 @@ def parse_circuit_reply(reply: str) -> dict:
 
 
 class IrisEngine(BaseModule):               
+    """Iris engine."""
     name = "iris"
+    QUERIES = {"media_index": "query_media_index", "image_text": "query_image_text"}
 
     def __init__(self, hestia_llm=None, embedder=None, vector_index=None,
                  face_service=None, detector=None, camera_factory=None):
+        """Initialise the ``IrisEngine``.
+
+        Args:
+            hestia_llm: The hestia llm. Optional.
+            embedder: The embedder. Optional.
+            vector_index: The vector index. Optional.
+            face_service: The face service. Optional.
+            detector: The detector. Optional.
+            camera_factory: The camera factory. Optional.
+        """
         try:
             self.config: IrisConfig = get_config()
             self.db = IrisDB(self.config.db_path)
@@ -119,7 +139,7 @@ class IrisEngine(BaseModule):
                 if IrisAnalyser else None
             )
 
-            # Face grouping (#72) and camera object detection (#77). Both are
+            # Face grouping and camera object detection. Both are
             # off by default (biometric data / opens the webcam), both load
             # their models lazily, and both are injectable for tests, so
             # neither can stop Iris constructing.
@@ -141,6 +161,9 @@ class IrisEngine(BaseModule):
             self._camera_factory = camera_factory if camera_factory is not None else (
                 lambda: detection_mod.Camera(getattr(self.config, "camera_index", 0))
             )
+            if self.analyser is not None:
+                self.analyser.ocr_on_analyse = bool(getattr(self.config, "ocr_on_analyse", True))
+                self.analyser.ocr_lang = str(getattr(self.config, "ocr_lang", "eng"))
             logger.info("[Iris] Engine ready")
         except Exception as e:
             logger.error(f"[Iris] Engine init failed: {e}")
@@ -148,21 +171,27 @@ class IrisEngine(BaseModule):
 
 
     def can_handle(self, intent: str) -> bool:   
-        # Accepts both the full prefixed intent name (as emitted by the NLU
-        # / used by Hecate's Tier-1.5 direct routing) and the stripped form
-        # produced by HestiaOrchestrator._strip_module_prefix() before
-        # dispatch — without this, "iris_search" gets stripped to "search"
-        # and can_handle() would reject it, silently falling back to chat.
+        """Accepts both the full prefixed intent name (as emitted by the NLU / used by Hecate's Tier-1.5
+        direct routing) and the stripped form produced by HestiaOrchestrator._strip_module_prefix()
+        before dispatch — without this, "iris_search" gets stripped to "search" and can_handle() would
+        reject it, silently falling back to chat.
+
+        Args:
+            intent (str): Intent name.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return intent in {
             "iris_search", "iris_ingest", "iris_analyse", "iris_status", "iris_query",
             "search", "ingest", "analyse", "status", "query",
-            # backlog #73, #78, #79, #76 — cleanup/organisation/comparison
+            # cleanup/organisation/comparison
             # tools beyond plain ingest/search.
             "iris_find_duplicates", "find_duplicates",
             "iris_correct_caption", "correct_caption",
             "iris_organize_albums", "organize_albums",
             "iris_compare_photos", "compare_photos",
-            # backlog #71 (re-index, find-similar), #72 (faces), #77 (objects)
+            # (re-index, find-similar), faces, objects
             "iris_reindex", "reindex",
             "iris_find_similar", "find_similar",
             "iris_scan_faces", "scan_faces",
@@ -171,11 +200,28 @@ class IrisEngine(BaseModule):
             "iris_find_person", "find_person",
             "iris_forget_faces", "forget_faces",
             "iris_detect_objects", "detect_objects",
-            # backlog #104 — "does anything look wrong on this breadboard"
+            # "does anything look wrong on this breadboard"
             "iris_check_circuit", "check_circuit",
+            # Text in photos, questions about a photo, place names
+            "iris_read_text", "read_text",
+            "iris_ask_photo", "ask_photo",
+            "iris_scan_text", "scan_text",
+            "iris_resolve_places", "resolve_places",
+            # What is this (and, for parts, everything Hephaestus can calculate about it)
+            "iris_identify", "identify",
         }
 
     def handle(self, intent: str, entities: dict, context: dict) -> dict:
+        """Handle the ``IrisEngine``.
+
+        Args:
+            intent (str): Intent name.
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         raw = entities.get("raw_query", context.get("raw_query", "")).lower()
 
         # Normalise: accept both the "iris_"-prefixed intent (as emitted by
@@ -189,6 +235,11 @@ class IrisEngine(BaseModule):
         # 0.0-confidence response below, even though can_handle() had
         # already reported True for that exact intent.
         canonical = intent[len("iris_"):] if intent.startswith("iris_") else intent
+
+        if canonical in ("read_text", "ask_photo", "scan_text", "resolve_places"):
+            return self._handle_text_and_places(canonical, entities, context)
+        if canonical == "identify":
+            return self._identify(entities, context)
 
         if canonical == "ingest":
             stats = self.ingest(force=bool(entities.get("force")))
@@ -226,13 +277,13 @@ class IrisEngine(BaseModule):
 
         elif canonical in {"search", "query"}:
             # "photos of Mom" — if the query names someone Iris has been told
-            # about (#72), answer from the face groups instead.
+            # about, answer from the face groups instead.
             person_reply = self._person_search(raw or entities.get("query", ""))
             if person_reply is not None:
                 return person_reply
             result = self.search(raw or entities.get("query", ""))
             return {
-                "response": result or "No matching media found.",
+                "response": result or self._no_match_message(),
                 "data": {},
                 "confidence": 0.85 if result else 0.3,
             }
@@ -382,7 +433,51 @@ class IrisEngine(BaseModule):
 
         return {"response": "I'm not sure how to handle that media request.", "data": {}, "confidence": 0.0}
 
+    def query_image_text(self, params: dict) -> Optional[dict]:
+        """The text in an image, for other modules through the Query Port (Pluto reading a receipt).
+
+        Args:
+            params (dict): ``path`` of the image.
+
+        Returns:
+            Optional[dict]: ``text`` and ``engine`` (``""`` when nothing could read it), or None when the file
+                isn't there.
+        """
+        from modules.iris import ocr as ocr_mod
+        path = str(params.get("path") or "")
+        if not path or not Path(path).is_file():
+            return None
+        vision = getattr(self.analyser, "vision_prompt", None) if self.analyser else None
+        text, engine = ocr_mod.read_text(path, vision, getattr(self.config, "ocr_lang", "eng"))
+        return {"text": text or "", "engine": engine or ""}
+
+    def query_media_index(self, params: dict) -> list[dict]:
+        """Captioned photos, for other modules through the Query Port (the memory web).
+
+        Args:
+            params (dict): Optional ``limit`` (default 3000).
+
+        Returns:
+            list[dict]: ``id``, ``file_path``, ``caption``, ``tags``, ``location_name``, ``ocr_text`` (first 300
+                characters) and ``date_taken`` of each captioned photo, newest first.
+        """
+        limit = max(1, min(int(params.get("limit") or 3000), 10000))
+        rows = self.db._conn.execute(
+            "SELECT id, file_path, caption, tags, location_name, ocr_text, date_taken FROM files "
+            "WHERE caption IS NOT NULL AND caption<>'' ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["ocr_text"] = (d.get("ocr_text") or "")[:300]
+            out.append(d)
+        return out
+
     def get_context(self) -> dict:
+        """Return the context.
+
+        Returns:
+            dict: The context.
+        """
         try:
             s = self.stats()
             recent = self.db.get_all_files(limit=3)
@@ -399,8 +494,7 @@ class IrisEngine(BaseModule):
             return {}
 
     def check_storage_quota(self, source_dir: str = None) -> "dict | None":
-        """
-        backlog #80. Returns None if no quota is configured, or if
+        """Returns None if no quota is configured, or if
         ingesting *source_dir* wouldn't push total ingested media past it.
         Otherwise returns a warning dict describing by how much.
 
@@ -410,6 +504,13 @@ class IrisEngine(BaseModule):
         toward warning a LITTLE early rather than under-estimating and
         letting a quota get blown past silently, which is the one failure
         mode a "guard" must never have.
+
+        Args:
+            source_dir (str): Returns None if no quota is configured, or if ingesting *source_dir* wouldn't
+                push total ingested media past it.
+
+        Returns:
+            'dict | None': The result of check storage quota.
         """
         quota = getattr(self.config, "storage_quota_bytes", None)
         if not quota:
@@ -440,6 +541,15 @@ class IrisEngine(BaseModule):
         }
 
     def ingest(self, source_dir: str = None, force: bool = False) -> dict:
+        """Ingest the ``IrisEngine``.
+
+        Args:
+            source_dir (str): Path of the source folder. Optional.
+            force (bool): Do it even when it would normally be skipped. Defaults to ``False``.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         try:
             dir_to_use = source_dir or self.config.source_dir
 
@@ -479,18 +589,24 @@ class IrisEngine(BaseModule):
             }
 
     def _semantic_matches(self, query: str, limit: int) -> list[dict]:
-        """
-        CLIP-embedding-based matches, ranked nearest-first. Returns [] (not
+        """CLIP-embedding-based matches, ranked nearest-first. Returns [] (not
         an error) whenever the embedder/vector_index aren't available or the
         query can't be embedded — this is a ranking *enhancement* over
         caption/tag search, never a hard dependency for search() to work.
+
+        Args:
+            query (str): The user's query.
+            limit (int): Maximum number of items to return.
+
+        Returns:
+            list[dict]: The semantic matches.
         """
         try:
             query_vector = self.embedder.embed_text(query)
             if query_vector is None:
                 return []
             hits = self.vector_index.query(query_vector, top_k=limit)
-            # #71: optional relevance cut-offs (off unless configured)
+            # Optional relevance cut-offs (off unless configured)
             hits = filter_hits(
                 hits,
                 _as_float(getattr(self.config, "semantic_max_distance", None), None),
@@ -508,12 +624,19 @@ class IrisEngine(BaseModule):
 
     def search_records(self, query: str, limit: int = 10) -> list[dict]:
         """Photo/video matches as records (not a spoken sentence) - used by the
-        web UI's cross-module search (#184).
+        web UI's cross-module search.
 
         Same sources as ``search`` (semantic, caption, tags, detected objects),
         semantic hits first, de-duplicated by path. Date/camera filter words
         are not parsed here: this is "find everything related to X", and the
         voice/Telegram search remains the way to filter by date.
+
+        Args:
+            query (str): The user's query.
+            limit (int): Maximum number of items to return. Defaults to ``10``.
+
+        Returns:
+            list[dict]: The records.
         """
         if not query or not query.strip():
             return []
@@ -530,9 +653,35 @@ class IrisEngine(BaseModule):
                 merged.setdefault(path, rec)
         return list(merged.values())[:limit]
 
-    def search(self, query: str, limit: int = 10) -> "str | None":
+    def _no_match_message(self) -> str:
+        """Say why nothing came back when the CLIP model could not be loaded.
+
+        Returns:
+            str: The no match message.
+        """
         try:
-            # #74: date taken / camera / "with location" filters, alongside the
+            emb = getattr(self, "embedder", None) or getattr(self, "_embedder", None)
+            if emb is not None and not emb.available and not getattr(emb, "_load_failed", False):
+                import psutil
+                free = psutil.virtual_memory().available / 1024 ** 3
+                return (f"No matching media found. Photo similarity search is paused because only "
+                        f"{free:.1f} GB of RAM is free; close some apps and try again.")
+        except Exception:
+            logging.getLogger(__name__).debug("ignored error in _no_match_message", exc_info=True)
+        return "No matching media found."
+
+    def search(self, query: str, limit: int = 10) -> "str | None":
+        """Search the ``IrisEngine``.
+
+        Args:
+            query (str): The user's query.
+            limit (int): Maximum number of items to return. Defaults to ``10``.
+
+        Returns:
+            'str | None': The requested value.
+        """
+        try:
+            # Date taken / camera / "with location" filters, alongside the
             # caption, tag and semantic search. With no such words in the query
             # this is a no-op and behaves exactly as before.
             from modules.iris.query_filters import parse_photo_query
@@ -554,7 +703,11 @@ class IrisEngine(BaseModule):
                 results_semantic = self._semantic_matches(query, limit)
                 results_caption = self.db.search_files_by_caption(query, limit)
                 results_tags = self.db.search_files_by_tags(query, limit)
-            # #77: photos whose detected objects include the query ("laptop").
+            # Photos whose text (OCR) contains the words, and photos taken at a named place.
+            text_rows = self._text_matches(query, limit)
+            place_rows = self._place_matches(query, limit * 5)
+            results_caption = list(text_rows) + list(results_caption)
+            # Photos whose detected objects include the query ("laptop").
             # Not for a pure date/camera query, where the words are filters.
             if not (pq.active and not pq.text):
                 results_tags = list(results_tags) + self._object_matches(query, limit)
@@ -577,6 +730,9 @@ class IrisEngine(BaseModule):
                         unique_map[fp] = r
 
             combined = list(unique_map.values())
+            if place_rows:
+                allowed_place = {r.get("file_path") for r in place_rows}
+                combined = [r for r in combined if r.get("file_path") in allowed_place] or list(place_rows)[:limit]
             if pq.active and pq.text:
                 allowed = {r.get("file_path") for r in exif_rows}
                 combined = [r for r in combined if r.get("file_path") in allowed][:limit]
@@ -616,18 +772,287 @@ class IrisEngine(BaseModule):
             return None
 
     # ------------------------------------------------------------------
-    # Helpers for #71 / #72 / #75 / #77
+    # Text in photos, questions about a photo, places
+    # ------------------------------------------------------------------
+
+    _NOT_CONTENT = {"photo", "photos", "picture", "pictures", "pic", "pics", "image", "images", "screenshot", "screenshots",
+                    "find", "show", "me", "my", "with", "that", "says", "say", "said", "saying", "written", "word", "words",
+                    "text", "the", "a", "an", "of", "where", "which", "containing", "contains", "on", "in", "from", "at"}
+
+    def _text_matches(self, query: str, limit: int) -> list:
+        """Return the text matches.
+
+        Args:
+            query (str): The user's query.
+            limit (int): Maximum number of items to return.
+
+        Returns:
+            list: The text matches.
+        """
+        fn = getattr(self.db, "search_files_by_text", None)
+        if fn is None:
+            return []
+        quoted = re.findall(r"[\"“']([^\"”']{2,60})[\"”']", query or "")
+        words = quoted or [w for w in re.findall(r"[\w'-]{2,}", (query or "").lower()) if w not in self._NOT_CONTENT]
+        if not words:
+            return []
+        try:
+            return fn(" ".join(words), limit)
+        except Exception:
+            logger.debug("text search failed", exc_info=True)
+            return []
+
+    def _place_matches(self, query: str, limit: int) -> list:
+        """Place matches.
+
+        Args:
+            query (str): The user's query.
+            limit (int): Maximum number of items to return.
+
+        Returns:
+            list: The result of place matches.
+        """
+        fn = getattr(self.db, "distinct_places", None)
+        if fn is None:
+            return []
+        try:
+            places = fn()
+        except Exception:
+            return []
+        q = (query or "").lower()
+        for name in places:
+            for part in [p.strip() for p in name.split(",")[:2] if len(p.strip()) > 2]:
+                if re.search(r"\b" + re.escape(part.lower()) + r"\b", q):
+                    return self.db.search_files_by_place(part, limit)
+        return []
+
+    def _target_photo(self, entities: dict, raw: str) -> "dict | None":
+        """Return the target photo.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            raw (str): The raw.
+
+        Returns:
+            'dict | None': The target photo.
+        """
+        fid = entities.get("file_id")
+        if fid is not None:
+            return self.db.get_file(int(fid))
+        m = re.search(r"\b(?:photo|picture|image|pic|file|screenshot|video)\s*#?\s*(\d+)\b", raw, re.I)
+        if m:
+            return self.db.get_file(int(m.group(1)))
+        m = re.search(r"([~\w:/\\.\- ()]*?[\w-]+\.(?:jpe?g|png|heic|webp|bmp|tiff?|gif))\b", raw, re.I)
+        if m:
+            path = Path(m.group(1).strip()).expanduser()
+            if path.is_file():
+                rec = None
+                try:
+                    rec = next((r for r in self.db.get_all_files(5000) if Path(r.get("file_path", "")).resolve() == path.resolve()), None)
+                except Exception:
+                    rec = None
+                return rec or {"id": None, "file_path": str(path)}
+            try:
+                return next((r for r in self.db.get_all_files(5000) if Path(r.get("file_path", "")).name.lower() == path.name.lower()), None)
+            except Exception:
+                return None
+        if re.search(r"\b(?:this|that|the same)\s+(?:photo|picture|image|pic|screenshot)\b", raw, re.I) and getattr(self, "_last_photo", None):
+            return self._last_photo
+        if re.search(r"\b(?:last|latest|newest|most recent|recent)\b", raw, re.I):
+            return self.db.latest_file()
+        return None
+
+    def _publish_detections(self, ident: Any, path: str) -> list[str]:
+        """Publish one typed event per kind of thing seen in a photo (receipt, food); parts are handled below.
+
+        Args:
+            ident (Any): The Identification.
+            path (str): The photo.
+
+        Returns:
+            list[str]: The detection types (``receipt``, ``food``, ``part``).
+        """
+        from modules.iris import ocr as ocr_mod
+        kinds = []
+        if ident.text and ocr_mod.looks_like_receipt(ident.text):
+            self.events.publish("receipt_detected", {"path": path, "text": ident.text[:4000]})
+            kinds.append("receipt")
+        if ident.category == "food":
+            self.events.publish("food_detected", {"path": path, "food": ident.object[:120],
+                                                  "description": ident.description[:300],
+                                                  "confidence": float(ident.confidence or 0)})
+            kinds.append("food")
+        if ident.engineering:
+            kinds.append("part")
+        return kinds
+
+    def _identify(self, entities: dict, context: dict) -> dict:
+        """Identify the object in a photo (an upload, a path, "photo 12", "my latest photo"); when it's a part or
+        other made object, Hephaestus works out everything about it.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        from modules.iris import identify as idf
+        raw = str(entities.get("raw_query") or context.get("raw_query") or entities.get("note") or "")
+        path = entities.get("image_path")
+        target = {"id": None, "file_path": str(path)} if path else self._target_photo(entities, raw)
+        if target is None and getattr(self, "_last_photo", None):
+            target = self._last_photo
+        if target is None:
+            return {"response": "Which photo? Attach one with the 📎 button in chat, give its path, or say \"my latest photo\".",
+                    "data": {"needs_clarification": True}, "confidence": 0.5}
+        path = target.get("file_path", "")
+        if not Path(path).is_file():
+            return {"response": f"I can't open {path} - it may have moved.", "data": {}, "confidence": 0.4}
+        self._last_photo = target
+        vision = getattr(self.analyser, "vision_prompt", None) if self.analyser else None
+        ident = idf.identify(path, vision, note=raw, lang=getattr(self.config, "ocr_lang", "eng"))
+        text = idf.describe(ident)
+        data = {"identification": ident.to_dict()}
+        # Typed detections: Iris says what kind of thing it saw; the module that owns that kind decides
+        # what to offer (Pluto logs receipts, Apollo logs meals, Hephaestus analyses parts).
+        data["detections"] = self._publish_detections(ident, path)
+        if ident.engineering:
+            # Iris reports what it sees as a typed PartObservation; Hephaestus (asked through a Hecate
+            # plan step, never imported) works out what it can do.
+            from core.part_observation import PartObservation
+            obs = PartObservation.from_identification(ident.to_dict())
+            data["part_observation"] = obs.to_dict()
+            self.events.publish("part_detected", obs.summary())
+            res = self.actions.request("hephaestus_analyse_object",
+                                       {"part_observation": obs.to_dict(), "raw_query": raw},
+                                       label="work out everything about the part in the photo")
+            if res and res.get("response") and not res.get("proposed"):
+                text += "\n\nHephaestus worked out:\n" + res["response"]
+                data["analysis"] = res.get("data") or {}
+            elif res and res.get("proposed"):
+                text += "\n\n" + res["response"]
+            else:
+                text += "\n\n(Hephaestus couldn't analyse it this time.)"
+        elif ident.measurement.ok and ident.measurement.mm_per_px:
+            m = ident.measurement
+            text += f" It measures about {m.length_mm:g} × {m.width_mm:g} mm."
+        return {"response": text, "data": data, "confidence": 0.85 if ident.model_used else 0.5}
+
+    def _handle_text_and_places(self, op: str, entities: dict, context: dict) -> dict:
+        """Handle text in photos, questions about a photo, OCR scans and place names.
+
+        Args:
+            op (str): Which operation: ``read_text``, ``ask_photo``, ``scan_text`` or ``resolve_places``.
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        from modules.iris import ocr as ocr_mod
+        raw = str(entities.get("raw_query") or context.get("raw_query") or "")
+        vision = getattr(self.analyser, "vision_prompt", None) if self.analyser else None
+        if op == "scan_text":
+            everything = bool(re.search(r"\ball\b|\bevery\b", raw, re.I))
+            todo = [r for r in self.db.files_needing_ocr(100, not everything)
+                    if everything or ocr_mod.looks_textual(r.get("caption") or "", r.get("tags") or "", r.get("file_path") or "")][:100]
+            if not todo:
+                return {"response": "Every photo that looks like it has text has already been read.", "data": {"read": 0}, "confidence": 0.9}
+            found = 0
+            for r in todo:
+                text, engine = ocr_mod.read_text(r["file_path"], vision, getattr(self.config, "ocr_lang", "eng"))
+                self.db.set_ocr_text(r["id"], text, engine or "none")
+                found += bool(text)
+            engine_note = "Tesseract" if ocr_mod.tesseract_available() else ("the vision model" if vision else "nothing - install Tesseract or start the vision model")
+            return {"response": f"Read {len(todo)} photo(s) with {engine_note}: {found} had text, now searchable "
+                                "(\"find the screenshot that says ...\").", "data": {"read": len(todo), "with_text": found}, "confidence": 0.9}
+        if op == "resolve_places":
+            from modules.iris.places import Places
+            places = Places(self.db, online=bool(getattr(self.config, "places_online", False)))
+            if not places.available:
+                return {"response": "To name places I need either `pip install reverse_geocoder` (offline, private) or "
+                                    "iris.places.online: true in your config (asks OpenStreetMap, one request a second).",
+                        "data": {"available": False}, "confidence": 0.8}
+            rows = self.db.files_needing_place(500)
+            named = 0
+            for r in rows:
+                name = places.name(float(r["gps_lat"]), float(r["gps_lon"]))
+                if name:
+                    self.db.set_location_name(r["id"], name)
+                    named += 1
+            top = self.db.distinct_places()[:8]
+            return {"response": (f"Named the place for {named} of {len(rows)} photo(s) with GPS." if rows else "Every photo with GPS already has a place name.")
+                    + (f" Places: {'; '.join(top)}. Try \"photos from {top[0].split(',')[0]}\"." if top else ""),
+                    "data": {"named": named, "places": top}, "confidence": 0.9}
+        target = self._target_photo(entities, raw)
+        if target is None:
+            return {"response": "Which photo? Give its path, its number (\"photo 12\"), or say \"my latest photo\".",
+                    "data": {"needs_clarification": True}, "confidence": 0.5}
+        self._last_photo = target
+        path = target.get("file_path", "")
+        if not Path(path).is_file():
+            return {"response": f"I can't open {path} - it may have moved.", "data": {}, "confidence": 0.4}
+        if op == "read_text":
+            text, engine = ocr_mod.read_text(path, vision, getattr(self.config, "ocr_lang", "eng"))
+            if target.get("id"):
+                self.db.set_ocr_text(target["id"], text, engine or "none")
+            if text and ocr_mod.looks_like_receipt(text):
+                # Reading money is Pluto's: Iris only says it saw a receipt, and Pluto offers to log it.
+                self.events.publish("receipt_detected", {"path": path, "text": text[:4000]})
+            if not text:
+                why = "" if engine else (" (no OCR available: install Tesseract, or start the vision model)" if not vision and not ocr_mod.tesseract_available() else "")
+                return {"response": f"I couldn't find readable text in {Path(path).name}{why}.", "data": {"file": path}, "confidence": 0.6}
+            shown = text if len(text) <= 1500 else text[:1500] + "…"
+            return {"response": f"Text in {Path(path).name} (read with {engine}):\n{shown}",
+                    "data": {"file": path, "text": text, "engine": engine}, "confidence": 0.9}
+        question = re.sub(r"\b(?:in|on|about|from)?\s*(?:the|my|this|that)?\s*(?:last|latest|newest|most recent)?\s*"
+                          r"(?:photo|picture|image|pic|screenshot)\s*#?\s*\d*\b|[~\w:/\\.\- ()]*\.(?:jpe?g|png|heic|webp|bmp|tiff?|gif)\b",
+                          " ", raw, flags=re.I).strip(" ,?:") or "Describe this image."
+        if vision is None:
+            return {"response": "Answering questions about a photo needs the vision model (llava) running in Ollama.",
+                    "data": {}, "confidence": 0.5}
+        known = target.get("ocr_text") or ""
+        prompt = ("Answer the question about this image precisely and briefly. If you can't tell from the image, say so."
+                  + (f"\nText already read from the image (may help):\n{known[:1500]}" if known else "")
+                  + f"\nQuestion: {question}")
+        try:
+            ans = (vision(path, prompt) or "").strip()
+        except Exception:
+            logger.info("photo question failed", exc_info=True)
+            ans = ""
+        if not ans:
+            return {"response": "The vision model didn't answer; is it running?", "data": {}, "confidence": 0.4}
+        return {"response": f"{Path(path).name}: {ans}", "data": {"file": path, "question": question}, "confidence": 0.85}
+
+    # ------------------------------------------------------------------
+    # Helpers
     # ------------------------------------------------------------------
 
     @staticmethod
     def _kind_suffix(record: dict) -> str:
-        """' (video, 0:42)' for videos; empty for everything else."""
+        """' (video, 0:42)' for videos; empty for everything else.
+
+        Args:
+            record (dict): The record to work on.
+
+        Returns:
+            str: The kind suffix.
+        """
         if record.get("file_type") != "video":
             return ""
         length = video_mod.format_duration(record.get("duration_seconds"))
         return f" (video, {length})" if length else " (video)"
 
     def _describe(self, record: dict) -> str:
+        """Describe the ``IrisEngine``.
+
+        Args:
+            record (dict): The record to work on.
+
+        Returns:
+            str: The text.
+        """
         caption = record.get("caption") or "(no caption)"
         line = f"{record.get('file_path', '?')} — {caption}"
         if "distance" in record:
@@ -635,6 +1060,15 @@ class IrisEngine(BaseModule):
         return line + self._kind_suffix(record)
 
     def _object_matches(self, query: str, limit: int) -> list:
+        """Return the object matches.
+
+        Args:
+            query (str): The user's query.
+            limit (int): Maximum number of items to return.
+
+        Returns:
+            list: The object matches.
+        """
         try:
             return self.db.search_files_by_objects(query, limit)
         except Exception as e:
@@ -643,7 +1077,14 @@ class IrisEngine(BaseModule):
 
     def _person_search(self, query: str):
         """A reply for 'photos of <known person>', or None if the query doesn't
-        name anyone Iris knows (so ordinary search carries on)."""
+        name anyone Iris knows (so ordinary search carries on).
+
+        Args:
+            query (str): The user's query.
+
+        Returns:
+            The person search.
+        """
         try:
             hit = self.faces.person_in_query(query)
         except Exception as e:
@@ -658,7 +1099,16 @@ class IrisEngine(BaseModule):
         """Photos containing a person, optionally narrowed to those whose
         caption/tags/objects mention a word from *rest* ("beach"). If nothing
         matches the extra words, all of the person's photos are shown, and
-        the reply says so rather than quietly ignoring the words."""
+        the reply says so rather than quietly ignoring the words.
+
+        Args:
+            ref: The ref.
+            rest (str): Photos containing a person, optionally narrowed to those whose caption/tags/objects
+                mention a word from *rest* ("beach").
+
+        Returns:
+            Response dict with the reply text under ``response``.
+        """
         found = self.faces.find_person_files(ref)
         if found is None:
             return None
@@ -671,6 +1121,14 @@ class IrisEngine(BaseModule):
         words = [w for w in (rest or "").split() if len(w) >= 3]
         if words:
             def hay(f):
+                """Helper used by ``_person_files_reply``: hay.
+
+                Args:
+                    f: Open file handle.
+
+                Returns:
+                    The hay.
+                """
                 return " ".join(str(f.get(k) or "") for k in ("caption", "tags", "objects")).lower()
             narrowed = [f for f in files if any(w in hay(f) for w in words)]
             if narrowed:
@@ -686,8 +1144,16 @@ class IrisEngine(BaseModule):
                 "data": {"person": person, "files": [f["id"] for f in files]}, "confidence": 0.9}
 
     def find_similar(self, file_id: int, limit: int = 10) -> dict:
-        """Photos that look like an existing one (#71), by comparing its CLIP
-        embedding with the rest, nearest first. Never raises."""
+        """Photos that look like an existing one, by comparing its CLIP
+        embedding with the rest, nearest first. Never raises.
+
+        Args:
+            file_id (int): Identifier of the file.
+            limit (int): Maximum number of items to return. Defaults to ``10``.
+
+        Returns:
+            dict: The similar.
+        """
         try:
             record = self.db.get_file(file_id)
             if not record:
@@ -716,7 +1182,7 @@ class IrisEngine(BaseModule):
             return {"matches": [], "error": "Something went wrong looking for similar photos."}
 
     def reindex_embeddings(self, limit: int = 200) -> dict:
-        """Give every photo and video that has no semantic-search embedding one (#71).
+        """Give every photo and video that has no semantic-search embedding one.
 
         Embeddings are normally made when a file is analysed, so anything
         analysed while CLIP wasn't installed or the model couldn't load (or
@@ -724,6 +1190,12 @@ class IrisEngine(BaseModule):
         Works in batches of *limit*; run again for more. Files that can't be
         read (HEIC, unsupported codecs) are counted as failed and retried
         next time. Never raises.
+
+        Args:
+            limit (int): Works in batches of *limit*; run again for more. Defaults to ``200``.
+
+        Returns:
+            dict: The result of reindex embeddings.
         """
         stats = {"indexed": 0, "failed": 0, "remaining": 0, "unavailable": False}
         try:
@@ -761,9 +1233,19 @@ class IrisEngine(BaseModule):
 
     def detect_objects(self, file_id=None, seconds=None) -> dict:
         """What common objects are in a saved photo (``file_id``), or in view of
-        the camera now (one frame) or over ``seconds`` seconds (#77). A photo's
+        the camera now (one frame) or over ``seconds`` seconds. A photo's
         result is saved to its ``objects`` field so it becomes searchable; camera
-        frames are never saved. Never raises."""
+        frames are never saved. Never raises.
+
+        Args:
+            file_id: What common objects are in a saved photo (``file_id``), or in view of the camera now (one
+                frame) or over ``seconds`` seconds. Optional.
+            seconds: What common objects are in a saved photo (``file_id``), or in view of the camera now (one
+                frame) or over ``seconds`` seconds. Optional.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         try:
             reason = self.detector.unavailable_reason
             if reason:
@@ -806,6 +1288,14 @@ class IrisEngine(BaseModule):
             return {"response": "Something went wrong running object detection.", "confidence": 0.2}
 
     def analyse(self, limit: int = 10) -> str:
+        """Analyse the ``IrisEngine``.
+
+        Args:
+            limit (int): Maximum number of items to return. Defaults to ``10``.
+
+        Returns:
+            str: The result of analyse.
+        """
         if not self.analyser:
             return "IrisAnalyser is not available."
         result = self.analyser.run_batch(limit)
@@ -814,14 +1304,18 @@ class IrisEngine(BaseModule):
         return f"Analysed {analysed} photos. {errors} errors."
 
     def find_duplicates(self) -> list:
-        """backlog #73 — a whole-library cleanup scan, not the at-ingest check."""
+        """— a whole-library cleanup scan, not the at-ingest check.
+
+        Returns:
+            list: The duplicates.
+        """
         try:
             return self.ingestor.duplicate_detector.find_all_duplicate_groups()
         except Exception as e:
             logger.error(f"[Iris] find_duplicates error: {e}")
             return []
 
-    # backlog #79. Tunable distance threshold for the greedy clustering
+    # Tunable distance threshold for the greedy clustering
     # below — cosine distance on CLIP embeddings; lower = tighter/more
     # albums, higher = looser/fewer albums. Chosen conservatively (tight)
     # since an over-eager cluster mixing unrelated photos is a worse
@@ -830,9 +1324,8 @@ class IrisEngine(BaseModule):
     _ALBUM_MIN_SIZE = 3
 
     def organize_into_albums(self) -> list:
-        """
-        Cluster every embedded photo into albums by visual similarity
-        (backlog #79), replacing any previous auto-generated albums —
+        """Cluster every embedded photo into albums by visual similarity,
+        replacing any previous auto-generated albums —
         this re-clusters from scratch each call rather than incrementally
         updating, since adding one new photo can legitimately change
         which cluster several existing photos best belong to.
@@ -840,6 +1333,9 @@ class IrisEngine(BaseModule):
         Uses the SAME events/event_files tables Athena's... no, Iris's
         own schema already had (unused until now) rather than inventing
         a parallel "albums" concept.
+
+        Returns:
+            list: The result of organize into albums.
         """
         try:
             embeddings = self.vector_index.get_all_embeddings()
@@ -874,17 +1370,32 @@ class IrisEngine(BaseModule):
     def _cluster_by_distance(
         embeddings: list, threshold: float
     ) -> list:
-        """
-        Greedy single-linkage-style clustering: for each not-yet-assigned
+        """Greedy single-linkage-style clustering: for each not-yet-assigned
         embedding, gather every other not-yet-assigned embedding within
         `threshold` cosine distance. O(n^2) — fine for a personal photo
         library, the same trade-off DuplicateDetector's full-library scan
         makes. A dedicated clustering library (scikit-learn) was
         deliberately not added as a new dependency for this.
+
+        Args:
+            embeddings (list): Embedding vectors.
+            threshold (float): Threshold to compare against.
+
+        Returns:
+            list: The result of cluster by distance.
         """
         import math
 
         def cosine_distance(a, b):
+            """Helper used by ``_cluster_by_distance``: cosine distance.
+
+            Args:
+                a: The a.
+                b: The b.
+
+            Returns:
+                The cosine distance.
+            """
             dot = sum(x * y for x, y in zip(a, b))
             norm_a = math.sqrt(sum(x * x for x in a))
             norm_b = math.sqrt(sum(y * y for y in b))
@@ -909,11 +1420,17 @@ class IrisEngine(BaseModule):
         return clusters
 
     def describe_change(self, file_id_a: int, file_id_b: int) -> dict:
-        """
-        "What changed between these two photos" (backlog #76) — one
+        """"What changed between these two photos" — one
         vision-LLM call given BOTH images together, not two independent
         single-photo captions diffed after the fact (which would lose any
         direct before/after comparison the model itself could make).
+
+        Args:
+            file_id_a (int): The file id a.
+            file_id_b (int): The file id b.
+
+        Returns:
+            dict: The text.
         """
         if self.analyser is None:
             return {"description": "", "error": "vision analysis is not configured"}
@@ -947,13 +1464,20 @@ class IrisEngine(BaseModule):
         }
 
     def check_circuit(self, file_id=None) -> dict:
-        """\"Does anything look wrong on this breadboard\" (backlog #104): one
+        """"Does anything look wrong on this breadboard": one
         vision-model call on one indexed photo (the one given, else the most
         recently ingested image) with ``_CIRCUIT_PROMPT``.
 
         Only photos Iris has indexed can be checked, so a spoken request can't
         point the model at an arbitrary file. Returns ``{"verdict", "findings",
-        "file_id"}`` or ``{"error": ...}``."""
+        "file_id"}`` or ``{"error": ...}``.
+
+        Args:
+            file_id: Identifier of the file. Optional.
+
+        Returns:
+            dict: The result of check circuit.
+        """
         if self.analyser is None:
             return {"error": "vision analysis is not configured"}
         try:
@@ -986,7 +1510,14 @@ class IrisEngine(BaseModule):
 
     @staticmethod
     def _circuit_reply(result: dict) -> dict:
-        """Turn a ``check_circuit`` result into the spoken reply."""
+        """Turn a ``check_circuit`` result into the spoken reply.
+
+        Args:
+            result (dict): Result to inspect.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if result.get("error"):
             return {"response": result["error"] + ".", "data": result, "confidence": 0.2}
         verdict, findings, fid = result["verdict"], result["findings"], result["file_id"]
@@ -1010,6 +1541,11 @@ class IrisEngine(BaseModule):
         return {"response": text, "data": result, "confidence": confidence}
 
     def stats(self) -> dict:
+        """Return the stats.
+
+        Returns:
+            dict: The stats.
+        """
         try:
             return {
                 "total_files": self.db.file_count(),
@@ -1021,6 +1557,11 @@ class IrisEngine(BaseModule):
             return {"total_files": 0, "processed": 0, "pending": 0}
 
     def status(self) -> str:
+        """Return the status.
+
+        Returns:
+            str: The status.
+        """
         try:
             s = self.stats()
             return f"Iris has {s['total_files']} photos indexed, {s['processed']} analysed, {s['pending']} pending."
@@ -1034,13 +1575,35 @@ class _Fixed:
     through the same summary code as a camera stream."""
 
     def __init__(self, detections):
+        """Initialise the ``_Fixed``.
+
+        Args:
+            detections: The detections.
+        """
         self._d = detections
 
     def detect(self, _frame):
+        """Detect the ``_Fixed``.
+
+        Args:
+            _frame: The frame.
+
+        Returns:
+            The result of detect.
+        """
         return self._d
 
 
 def _as_int(value, default):
+    """Return the as int.
+
+    Args:
+        value: The value to work on.
+        default: Value to fall back to.
+
+    Returns:
+        The as int.
+    """
     try:
         return int(value)
     except (TypeError, ValueError):
@@ -1048,6 +1611,15 @@ def _as_int(value, default):
 
 
 def _as_float(value, default):
+    """Return the as float.
+
+    Args:
+        value: The value to work on.
+        default: Value to fall back to.
+
+    Returns:
+        The as float.
+    """
     try:
         return float(value)
     except (TypeError, ValueError):

@@ -9,16 +9,38 @@ logger = logging.getLogger(__name__)
 
 
 class VisionModel:
+    """Vision model."""
     def __init__(self, model="llava"):
+        """Initialise the ``VisionModel``.
+
+        Args:
+            model (str): Name of the model to use. Defaults to ``'llava'``.
+        """
         self.model = model
         self.url = "http://127.0.0.1:11434/api/generate"
 
     def _encode_image(self, image):
+        """Encode image.
+
+        Args:
+            image: The image to work on.
+
+        Returns:
+            The result of encode image.
+        """
         buffer = BytesIO()
         image.save(buffer, format="PNG")
         return base64.b64encode(buffer.getvalue()).decode()
 
     def describe(self, image) -> str:
+        """Describe the ``VisionModel``.
+
+        Args:
+            image: The image to work on.
+
+        Returns:
+            str: The text.
+        """
         try:
             img_b64 = self._encode_image(image)
 

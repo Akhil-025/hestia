@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type_name": "focus.started",
+  "owner": "artemis",
+  "topic": "artemis.focus_started",
+  "schema_version": 1,
+  "sensitivity": "normal",
+  "description": "A focus session began; Hestia holds notifications until it ends.",
+  "payload": {
+    "type": "object",
+    "required": [
+      "minutes"
+    ],
+    "properties": {
+      "minutes": {
+        "type": "number"
+      },
+      "task": {
+        "type": "string"
+      },
+      "ends_at": {
+        "type": "string"
+      }
+    }
+  }
+}

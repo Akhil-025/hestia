@@ -1,5 +1,5 @@
 """
-core/web_settings.py - edit config toggles from the web UI (backlog #188).
+core/web_settings.py - edit config toggles from the web UI.
 
 Two design constraints drive this file:
 
@@ -31,6 +31,7 @@ from typing import Any, Optional
 
 @dataclass(frozen=True)
 class Setting:
+    """Setting record."""
     key: str                      # dotted path in the YAML
     label: str
     group: str
@@ -99,6 +100,15 @@ class SettingsError(ValueError):
 # --------------------------------------------------------------------------
 
 def _lookup(cfg: Any, dotted: str) -> tuple[bool, Any]:
+    """Lookup.
+
+    Args:
+        cfg (Any): Configuration mapping.
+        dotted (str): The dotted.
+
+    Returns:
+        tuple[bool, Any]: The requested value.
+    """
     cur = cfg
     for part in dotted.split("."):
         if not isinstance(cur, dict) or part not in cur:
@@ -108,7 +118,14 @@ def _lookup(cfg: Any, dotted: str) -> tuple[bool, Any]:
 
 
 def read_settings(config_path: str | os.PathLike) -> list[dict]:
-    """Every whitelisted setting with its current value, ready for the UI."""
+    """Every whitelisted setting with its current value, ready for the UI.
+
+    Args:
+        config_path (str | os.PathLike): Path of the config.
+
+    Returns:
+        list[dict]: The settings.
+    """
     import yaml
     text = Path(config_path).read_text(encoding="utf-8")
     cfg = yaml.safe_load(text) or {}
@@ -130,7 +147,18 @@ def read_settings(config_path: str | os.PathLike) -> list[dict]:
 # --------------------------------------------------------------------------
 
 def coerce(setting: Setting, value: Any) -> Any:
-    """Return *value* if it is acceptable for *setting*; else SettingsError."""
+    """Return *value* if it is acceptable for *setting*; else SettingsError.
+
+    Args:
+        setting (Setting): Return *value* if it is acceptable for *setting*; else SettingsError.
+        value (Any): Return *value* if it is acceptable for *setting*; else SettingsError.
+
+    Returns:
+        Any: The cleaned value.
+
+    Raises:
+        SettingsError: When this point is reached.
+    """
     if setting.kind == "bool":
         if isinstance(value, bool):
             return value
@@ -159,6 +187,15 @@ def coerce(setting: Setting, value: Any) -> Any:
 
 
 def _render(setting: Setting, value: Any) -> str:
+    """Render.
+
+    Args:
+        setting (Setting): The setting.
+        value (Any): The value to work on.
+
+    Returns:
+        str: The result.
+    """
     if setting.kind == "bool":
         return "true" if value else "false"
     if setting.kind == "int":
@@ -177,7 +214,14 @@ _KEY_LINE = re.compile(r"^(?P<indent> *)(?P<key>[A-Za-z0-9_]+):(?P<gap> *)(?P<re
 
 
 def _scalar_span(rest: str) -> tuple[int, int]:
-    """(start, end) of the value in *rest*, excluding any trailing comment."""
+    """(start, end) of the value in *rest*, excluding any trailing comment.
+
+    Args:
+        rest (str): (start, end) of the value in *rest*, excluding any trailing comment.
+
+    Returns:
+        tuple[int, int]: The scalar span.
+    """
     if not rest or rest.startswith("#"):
         return 0, 0
     if rest[0] in "\"'":
@@ -199,7 +243,14 @@ def _scalar_span(rest: str) -> tuple[int, int]:
 
 
 def _index_lines(lines: list[str]) -> list[tuple[int, tuple[str, ...], re.Match, bool]]:
-    """(line number, key path, match, is_section_header) for every key line."""
+    """(line number, key path, match, is_section_header) for every key line.
+
+    Args:
+        lines (list[str]): Lines of text.
+
+    Returns:
+        list[tuple[int, tuple[str, ...], re.Match, bool]]: The result of index lines.
+    """
     stack: list[tuple[int, str]] = []
     out = []
     for n, line in enumerate(lines):
@@ -226,6 +277,17 @@ def set_value_text(text: str, dotted: str, rendered: str) -> str:
 
     If the key is missing it is added under its parent section (the parent is
     created at the end of the file if need be).
+
+    Args:
+        text (str): Return *text* with the value at *dotted* replaced by *rendered*.
+        dotted (str): Return *text* with the value at *dotted* replaced by *rendered*.
+        rendered (str): Return *text* with the value at *dotted* replaced by *rendered*.
+
+    Returns:
+        str: The result of set value text.
+
+    Raises:
+        SettingsError: If ``any((p[:len(target)] == target and len(p) > len(target) for _, p, _...``.
     """
     nl = "\r\n" if "\r\n" in text else "\n"
     lines = text.splitlines(keepends=True)
@@ -286,7 +348,15 @@ def _without(cfg: Any, dotted: str) -> Any:
     """*cfg* minus the key at *dotted*; sections left empty by that are dropped
     too, so "section did not exist" and "section exists but is now empty"
     compare equal (adding the first key of a new section must not look like a
-    change to something else)."""
+    change to something else).
+
+    Args:
+        cfg (Any): Configuration mapping.
+        dotted (str): The dotted.
+
+    Returns:
+        Any: The without.
+    """
     out = copy.deepcopy(cfg) if isinstance(cfg, dict) else {}
     chain = [out]
     parts = dotted.split(".")
@@ -307,6 +377,16 @@ def apply_changes(text: str, changes: dict[str, Any]) -> tuple[str, list[dict]]:
 
     Raises SettingsError if a key is not allowed, a value is invalid, or the
     edit would alter anything but the requested keys.
+
+    Args:
+        text (str): Apply validated *changes* to YAML *text*; returns (new_text, summary).
+        changes (dict[str, Any]): Apply validated *changes* to YAML *text*; returns (new_text, summary).
+
+    Returns:
+        tuple[str, list[dict]]: The result of apply changes.
+
+    Raises:
+        SettingsError: If ``set(validate_config(after).errors) - set(validate_config(before).er...``.
     """
     import yaml
 
@@ -350,7 +430,15 @@ def apply_changes(text: str, changes: dict[str, Any]) -> tuple[str, list[dict]]:
 
 
 def save_settings(config_path: str | os.PathLike, changes: dict[str, Any]) -> list[dict]:
-    """Validate, edit, back up and atomically replace the config file."""
+    """Validate, edit, back up and atomically replace the config file.
+
+    Args:
+        config_path (str | os.PathLike): Path of the config.
+        changes (dict[str, Any]): The changes.
+
+    Returns:
+        list[dict]: The result of save settings.
+    """
     path = Path(config_path)
     with open(path, "r", encoding="utf-8", newline="") as fh:   # keep CRLF as-is
         text = fh.read()

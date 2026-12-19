@@ -1,6 +1,6 @@
 # tests/test_nlu_cache.py
 """
-Tests for core/nlu_cache.py (backlog #28).
+Tests for core/nlu_cache.py.
 
 The risky part of caching classification isn't the cache mechanics, it's
 the correctness conditions:
@@ -24,6 +24,15 @@ from core.nlu_cache import NLUCache
 
 
 def good_result(intent="apollo_track_sleep", confidence=0.93):
+    """Return the good result.
+
+    Args:
+        intent (str): Intent name. Defaults to ``'apollo_track_sleep'``.
+        confidence (float): The confidence. Defaults to ``0.93``.
+
+    Returns:
+        Response dict with the reply text under ``response``.
+    """
     return {
         "intent": intent,
         "entities": {"hours": 7},
@@ -37,22 +46,26 @@ def good_result(intent="apollo_track_sleep", confidence=0.93):
 # ---------------------------------------------------------------------------
 
 def test_miss_on_an_empty_cache():
+    """Check that it miss on an empty cache."""
     assert NLUCache().get("log my sleep") is None
 
 
 def test_hit_after_put():
+    """Check that hit after put."""
     cache = NLUCache()
     cache.put("log my sleep", good_result())
     assert cache.get("log my sleep")["intent"] == "apollo_track_sleep"
 
 
 def test_key_is_case_and_whitespace_insensitive():
+    """Check that key is case and whitespace insensitive."""
     cache = NLUCache()
     cache.put("Log  My   Sleep", good_result())
     assert cache.get("log my sleep") is not None
 
 
 def test_different_queries_do_not_collide():
+    """Check that different queries do not collide."""
     cache = NLUCache()
     cache.put("log my sleep", good_result("apollo_track_sleep"))
     cache.put("log my workout", good_result("apollo_log_workout"))
@@ -65,12 +78,14 @@ def test_different_queries_do_not_collide():
 # ---------------------------------------------------------------------------
 
 def test_same_text_with_different_context_is_a_miss():
+    """Check that same text with different context is a miss."""
     cache = NLUCache()
     cache.put("yes", good_result(), context=[{"query": "send the email?"}])
     assert cache.get("yes", context=[{"query": "delete my notes?"}]) is None
 
 
 def test_same_text_with_identical_context_is_a_hit():
+    """Check that same text with identical context is a hit."""
     cache = NLUCache()
     ctx = [{"query": "send the email?", "response": "send it?"}]
     cache.put("yes", good_result(), context=ctx)
@@ -78,22 +93,31 @@ def test_same_text_with_identical_context_is_a_hit():
 
 
 def test_context_ordering_is_significant():
+    """Check that context ordering is significant."""
     cache = NLUCache()
     cache.put("yes", good_result(), context=[{"a": 1}, {"b": 2}])
     assert cache.get("yes", context=[{"b": 2}, {"a": 1}]) is None
 
 
 def test_no_context_differs_from_some_context():
+    """Check behaviour with no context differs from some context."""
     cache = NLUCache()
     cache.put("yes", good_result())
     assert cache.get("yes", context=[{"a": 1}]) is None
 
 
 def test_unserialisable_context_still_produces_a_stable_key():
+    """Check that unserialisable context still produces a stable key."""
     cache = NLUCache()
 
     class Weird:
+        """Weird."""
         def __repr__(self):
+            """Return a developer-friendly representation.
+
+            Returns:
+                The representation.
+            """
             return "<weird>"
 
     ctx = [Weird()]
@@ -106,6 +130,7 @@ def test_unserialisable_context_still_produces_a_stable_key():
 # ---------------------------------------------------------------------------
 
 def test_entry_expires_after_the_ttl():
+    """Check that entry expires after the ttl."""
     cache = NLUCache(ttl_seconds=0.05)
     cache.put("log my sleep", good_result())
     time.sleep(0.08)
@@ -113,20 +138,21 @@ def test_entry_expires_after_the_ttl():
 
 
 def test_entry_survives_within_the_ttl():
+    """Check that entry survives within the ttl."""
     cache = NLUCache(ttl_seconds=5)
     cache.put("log my sleep", good_result())
     assert cache.get("log my sleep") is not None
 
 
 def test_zero_ttl_disables_the_cache_entirely():
-    # This is what the eval script uses so cached hits can't inflate
-    # measured accuracy.
+    """This is what the eval script uses so cached hits can't inflate measured accuracy."""
     cache = NLUCache(ttl_seconds=0)
     assert cache.put("log my sleep", good_result()) is False
     assert cache.get("log my sleep") is None
 
 
 def test_expired_entry_is_evicted_not_just_ignored():
+    """Check that expired entry is evicted not just ignored."""
     cache = NLUCache(ttl_seconds=0.05)
     cache.put("q", good_result())
     time.sleep(0.08)
@@ -139,6 +165,7 @@ def test_expired_entry_is_evicted_not_just_ignored():
 # ---------------------------------------------------------------------------
 
 def test_the_parse_failure_fallback_is_not_cached():
+    """Check that the parse failure fallback is not cached."""
     cache = NLUCache()
     result = {
         "intent": "chat",
@@ -151,6 +178,7 @@ def test_the_parse_failure_fallback_is_not_cached():
 
 
 def test_the_backend_unreachable_shape_is_not_cached():
+    """Check that the backend unreachable shape is not cached."""
     cache = NLUCache()
     result = {
         "intent": "chat",
@@ -162,24 +190,29 @@ def test_the_backend_unreachable_shape_is_not_cached():
 
 
 def test_zero_confidence_is_not_cached():
+    """Check that zero confidence is not cached."""
     assert NLUCache().put("hello", good_result(confidence=0.0)) is False
 
 
 def test_missing_or_empty_intent_is_not_cached():
+    """Check behaviour with missing or empty intent is not cached."""
     cache = NLUCache()
     assert cache.put("hello", {"entities": {}, "confidence": 0.9}) is False
     assert cache.put("hello", {"intent": "", "confidence": 0.9}) is False
 
 
 def test_non_dict_result_is_not_cached():
+    """Check that non dict result is not cached."""
     assert NLUCache().put("hello", "not a dict") is False
 
 
 def test_non_numeric_confidence_is_not_cached():
+    """Check that non numeric confidence is not cached."""
     assert NLUCache().put("hello", {"intent": "chat", "confidence": "high"}) is False
 
 
 def test_is_cacheable_accepts_a_normal_classification():
+    """Check that it is cacheable accepts a normal classification."""
     assert NLUCache.is_cacheable(good_result()) is True
 
 
@@ -188,6 +221,7 @@ def test_is_cacheable_accepts_a_normal_classification():
 # ---------------------------------------------------------------------------
 
 def test_mutating_a_returned_result_does_not_corrupt_the_cache():
+    """Check that mutating a returned result does not corrupt the cache."""
     cache = NLUCache()
     cache.put("log my sleep", good_result())
     first = cache.get("log my sleep")
@@ -197,6 +231,7 @@ def test_mutating_a_returned_result_does_not_corrupt_the_cache():
 
 
 def test_mutating_the_stored_source_dict_does_not_change_the_cache():
+    """Check that mutating the stored source dict does not change the cache."""
     cache = NLUCache()
     source = good_result()
     cache.put("log my sleep", source)
@@ -209,6 +244,7 @@ def test_mutating_the_stored_source_dict_does_not_change_the_cache():
 # ---------------------------------------------------------------------------
 
 def test_cache_is_bounded_by_max_entries():
+    """Check that cache is bounded by max entries."""
     cache = NLUCache(max_entries=5)
     for i in range(20):
         cache.put(f"query {i}", good_result())
@@ -216,6 +252,7 @@ def test_cache_is_bounded_by_max_entries():
 
 
 def test_eviction_is_least_recently_used():
+    """Check that eviction is least recently used."""
     cache = NLUCache(max_entries=2)
     cache.put("a", good_result())
     cache.put("b", good_result())
@@ -226,6 +263,7 @@ def test_eviction_is_least_recently_used():
 
 
 def test_re_putting_an_existing_key_does_not_grow_the_cache():
+    """Check that re putting an existing key does not grow the cache."""
     cache = NLUCache()
     for _ in range(5):
         cache.put("same query", good_result())
@@ -237,6 +275,7 @@ def test_re_putting_an_existing_key_does_not_grow_the_cache():
 # ---------------------------------------------------------------------------
 
 def test_stats_track_hits_misses_and_hit_rate():
+    """Check that stats track hits misses and hit rate."""
     cache = NLUCache()
     cache.put("q", good_result())
     cache.get("q")
@@ -249,10 +288,12 @@ def test_stats_track_hits_misses_and_hit_rate():
 
 
 def test_hit_rate_is_zero_with_no_lookups():
+    """Check that hit rate is zero with no lookups."""
     assert NLUCache().stats()["hit_rate"] == 0.0
 
 
 def test_invalidate_clears_everything():
+    """Check that invalidate clears everything."""
     cache = NLUCache()
     cache.put("q", good_result())
     cache.invalidate()
@@ -261,4 +302,5 @@ def test_invalidate_clears_everything():
 
 
 def test_make_key_is_deterministic():
+    """Check that it make key is deterministic."""
     assert NLUCache.make_key("Log My Sleep") == NLUCache.make_key("log  my sleep")

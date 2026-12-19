@@ -1,7 +1,7 @@
 """
 modules/pluto/rebalance.py
 
-Rebalancing suggestions from drift against a target allocation (backlog #142).
+Rebalancing suggestions from drift against a target allocation.
 
 Two ideas that sound alike and are not:
 
@@ -20,7 +20,7 @@ no target is an error, not silently treated as "sell it all".
 Valuation: live price x quantity where a live price can be fetched, otherwise
 cost (quantity x buy price), and the reply says how many holdings were valued
 at cost. All prices are assumed to be in one currency (Pluto's), as in the
-rest of the module; mixed-currency portfolios are not handled (#136).
+rest of the module; mixed-currency portfolios are not handled.
 
 Two ways to get back to target:
 
@@ -75,6 +75,14 @@ class RebalanceError(ValueError):
 
 
 def _label(text: str) -> str:
+    """Label.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        str: The result of label.
+    """
     words = [w for w in re.split(r"[\s:=,;]+", text.strip()) if w and w.lower().strip("%") not in _FILLER]
     return " ".join(words).strip(" -_.")
 
@@ -84,6 +92,15 @@ def parse_targets(raw: Any) -> dict[str, float]:
 
     Labels that name an asset class are normalised to ``stock`` / ``mutual_fund``
     / ``crypto``; anything else is kept as a holding name. Raises RebalanceError.
+
+    Args:
+        raw (Any): The raw.
+
+    Returns:
+        dict[str, float]: The parsed targets.
+
+    Raises:
+        RebalanceError: If ``abs(total - 100.0) > SUM_TOLERANCE``.
     """
     pairs: list[tuple[str, float]] = []
     if isinstance(raw, dict):
@@ -141,7 +158,17 @@ def parse_targets(raw: Any) -> dict[str, float]:
 
 
 def target_mode(targets: dict[str, float]) -> str:
-    """'type' when every label is an asset class, 'holding' when none is."""
+    """'type' when every label is an asset class, 'holding' when none is.
+
+    Args:
+        targets (dict[str, float]): The targets.
+
+    Returns:
+        str: The target mode.
+
+    Raises:
+        RebalanceError: When this point is reached.
+    """
     classes = {k for k in targets if k in ("stock", "mutual_fund", "crypto")}
     if len(classes) == len(targets):
         return "type"
@@ -154,8 +181,16 @@ def target_mode(targets: dict[str, float]) -> str:
 
 
 class RebalanceAdvisor:
+    """Rebalance advisor."""
     def __init__(self, db: Any = None, currency: str = "\u20b9",
                  price_fn: Optional[Callable[[str, str], Optional[float]]] = None):
+        """Initialise the ``RebalanceAdvisor``.
+
+        Args:
+            db (Any): Database handle. Optional.
+            currency (str): Currency code. Defaults to ``'₹'``.
+            price_fn (Optional[Callable[[str, str], Optional[float]]]): Callback for price. Optional.
+        """
         self.db = db
         self.currency = currency
         self.price_fn = price_fn
@@ -163,6 +198,11 @@ class RebalanceAdvisor:
     # ---- targets --------------------------------------------------------
 
     def get_targets(self) -> Optional[dict]:
+        """Return the targets.
+
+        Returns:
+            Optional[dict]: The targets.
+        """
         if self.db is None:
             return None
         raw = self.db.get_setting(SETTING_KEY)
@@ -176,6 +216,14 @@ class RebalanceAdvisor:
             return None
 
     def set_targets(self, entities: dict) -> dict:
+        """Set targets.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if self.db is None:
             return _err("I can't reach the finance database right now.")
         raw = entities.get("targets") or entities.get("allocation") or entities.get("raw_query") or ""
@@ -205,7 +253,11 @@ class RebalanceAdvisor:
     # ---- holdings -------------------------------------------------------
 
     def _holdings(self) -> tuple[list[dict], list[str]]:
-        """Aggregate rows by name -> ([{name,type,qty,cost,price,value,at_cost}], names without a quantity)."""
+        """Aggregate rows by name -> ([{name,type,qty,cost,price,value,at_cost}], names without a quantity).
+
+        Returns:
+            tuple[list[dict], list[str]]: The holdings.
+        """
         agg: dict[str, dict] = {}
         for inv in self.db.get_investments():
             name = (inv.get("name") or "").strip()
@@ -238,6 +290,14 @@ class RebalanceAdvisor:
     # ---- the check ------------------------------------------------------
 
     def suggest(self, entities: dict) -> dict:
+        """Suggest the ``RebalanceAdvisor``.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if self.db is None:
             return _err("I can't reach the finance database right now.")
         stored = self.get_targets()
@@ -328,7 +388,17 @@ class RebalanceAdvisor:
 
     @staticmethod
     def _new_money_moves(rows: list[dict], total: float, contribution: float) -> list[dict]:
-        """Spread ``contribution`` over under-weight buckets in proportion to their shortfall."""
+        """Spread ``contribution`` over under-weight buckets in proportion to their shortfall.
+
+        Args:
+            rows (list[dict]): Database rows.
+            total (float): The total.
+            contribution (float): Spread ``contribution`` over under-weight buckets in proportion to their
+                shortfall.
+
+        Returns:
+            list[dict]: The money moves.
+        """
         new_total = total + contribution
         short = {r["bucket"]: max(0.0, r["target_pct"] / 100 * new_total - r["value"]) for r in rows}
         s = sum(short.values())
@@ -337,6 +407,22 @@ class RebalanceAdvisor:
         return [{"bucket": b, "amount": contribution * v / s} for b, v in short.items() if v > 0]
 
     def _render(self, rows, total, threshold, breached, moves, contribution, at_cost, no_qty, mode) -> str:
+        """Render the ``RebalanceAdvisor``.
+
+        Args:
+            rows: Database rows.
+            total: The total.
+            threshold: Threshold to compare against.
+            breached: The breached.
+            moves: The moves.
+            contribution: The contribution.
+            at_cost: The at cost.
+            no_qty: The no qty.
+            mode: Mode to run in.
+
+        Returns:
+            str: The result.
+        """
         cur = self.currency
         head = "Rebalance check" + (f" with {cur}{contribution:,.0f} of new money" if contribution else "")
         lines = [f"{head} (portfolio {cur}{total:,.0f}, drift threshold {threshold:g} points):"]
@@ -379,6 +465,15 @@ class RebalanceAdvisor:
         return "\n".join(lines)
 
     def _move_text(self, m: dict, buy: bool) -> str:
+        """Move text.
+
+        Args:
+            m (dict): The m.
+            buy (bool): If True, buy.
+
+        Returns:
+            str: The result of move text.
+        """
         verb = "Buy" if buy else "Sell"
         text = f"{verb} about {self.currency}{abs(m['amount']):,.0f} of {m['bucket']}"
         if m.get("shares"):
@@ -387,12 +482,38 @@ class RebalanceAdvisor:
 
 
 def _targets_text(targets: dict[str, float]) -> str:
+    """Return the targets text.
+
+    Args:
+        targets (dict[str, float]): The targets.
+
+    Returns:
+        str: The targets text.
+    """
     return "\n".join(f"  {k}: {v:g}%" for k, v in sorted(targets.items(), key=lambda kv: -kv[1]))
 
 
 def _ok(response: str, data: Optional[dict] = None, confidence: float = 0.9) -> dict:
+    """Return the ok.
+
+    Args:
+        response (str): Response to inspect.
+        data (Optional[dict]): Input data. Optional.
+        confidence (float): The confidence. Defaults to ``0.9``.
+
+    Returns:
+        dict: Response dict with the reply text under ``response``.
+    """
     return {"response": response, "data": data or {}, "confidence": confidence}
 
 
 def _err(response: str) -> dict:
+    """Return the err.
+
+    Args:
+        response (str): Response to inspect.
+
+    Returns:
+        dict: Response dict with the reply text under ``response``.
+    """
     return {"response": response, "data": {}, "confidence": 0.0}

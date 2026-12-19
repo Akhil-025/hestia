@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 
 @dataclass
 class SourceDocument:
+    """Source document record."""
     text: str
     file_name: str
     file_path: str
@@ -22,7 +23,7 @@ class SourceDocument:
     module: Optional[str] = None
     chunk_number: Optional[int] = None
     score: Optional[float] = None
-    # backlog #64: the merged `score` above is what search/ranking
+    # The merged `score` above is what search/ranking
     # actually uses; these two are the breakdown BEHIND it, populated
     # only when the search that produced this document computed both
     # (hybrid search always does — see MergedLocalRAG's docstring).
@@ -32,6 +33,14 @@ class SourceDocument:
     bm25_score: Optional[float] = None
 
     def to_dict(self, include_score_breakdown: bool = False) -> Dict[str, Any]:
+        """Convert to dict.
+
+        Args:
+            include_score_breakdown (bool): If True, include score breakdown. Defaults to ``False``.
+
+        Returns:
+            Dict[str, Any]: The value as dict.
+        """
         d = {
             "text":         self.text,
             "file_name":    self.file_name,
@@ -42,7 +51,7 @@ class SourceDocument:
             "chunk_number": self.chunk_number,
             "score":        self.score,
         }
-        # Opt-in (backlog #64's "in debug mode") rather than always-on:
+        # Opt-in (the "in debug mode") rather than always-on:
         # the breakdown is genuinely useful for tuning retrieval but is
         # noise in every normal search response, and doubles the field
         # count of what's usually a list of several sources.
@@ -56,6 +65,7 @@ class SourceDocument:
 
 @dataclass
 class SearchResults:
+    """Search results record."""
     documents:       List[str]             = field(default_factory=list)
     metadatas:       List[Dict[str, Any]]  = field(default_factory=list)
     scores:          List[float]           = field(default_factory=list)
@@ -66,13 +76,27 @@ class SearchResults:
 
     @classmethod
     def from_rag_response(cls, response: Any) -> "SearchResults":
-        """
-        Build SearchResults from either:
+        """Build SearchResults from either:
         - old dict-based RAG responses
         - new SearchResponse objects
+
+        Args:
+            response (Any): Response to inspect.
+
+        Returns:
+            'SearchResults': The from rag response.
         """
 
         def read(name: str, default):
+            """Read.
+
+            Args:
+                name (str): Name to use.
+                default: Value to fall back to.
+
+            Returns:
+                The requested value.
+            """
             if isinstance(response, dict):
                 return response.get(name, default)
             return getattr(response, name, default)
@@ -88,7 +112,11 @@ class SearchResults:
         )
 
     def to_source_documents(self) -> List[SourceDocument]:
-        """Convert to a flat list of SourceDocument objects."""
+        """Convert to a flat list of SourceDocument objects.
+
+        Returns:
+            List[SourceDocument]: The value as source documents.
+        """
         sources: List[SourceDocument] = []
         scores = self.scores or [0.0] * len(self.documents)
         # These two are shorter than `documents` whenever the search that
@@ -121,6 +149,7 @@ class SearchResults:
 
 @dataclass
 class QueryResult:
+    """Query result record."""
     question:      str
     answer:        str
     sources:       List[SourceDocument]    = field(default_factory=list)
@@ -130,6 +159,11 @@ class QueryResult:
     metrics:       Optional[Dict[str, Any]] = None
 
     def to_dict(self) -> Dict[str, Any]:
+        """Convert to dict.
+
+        Returns:
+            Dict[str, Any]: The value as dict.
+        """
         return {
             "question":      self.question,
             "answer":        self.answer,

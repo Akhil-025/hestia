@@ -36,6 +36,14 @@ _lock = threading.Lock()
 
 
 def _resolve_device(device: Optional[str]) -> str:
+    """Resolve device.
+
+    Args:
+        device (Optional[str]): The device.
+
+    Returns:
+        str: The result of resolve device.
+    """
     if device:
         return device
     try:
@@ -46,7 +54,16 @@ def _resolve_device(device: Optional[str]) -> str:
 
 
 def get_sentence_transformer(model_name: str, device: Optional[str] = None) -> Any:
-    """Return the shared ``SentenceTransformer`` for *model_name* / *device*."""
+    """Return the shared ``SentenceTransformer`` for *model_name* / *device*.
+
+    Args:
+        model_name (str): Return the shared ``SentenceTransformer`` for *model_name* / *device*.
+        device (Optional[str]): Return the shared ``SentenceTransformer`` for *model_name* / *device*.
+            Optional.
+
+    Returns:
+        Any: The sentence transformer.
+    """
     # Import first, outside the cache lookup: if the library is missing (or a
     # test has blocked it) this raises ImportError just like a direct import.
     from sentence_transformers import SentenceTransformer
@@ -68,7 +85,11 @@ def get_sentence_transformer(model_name: str, device: Optional[str] = None) -> A
 
 
 def loaded_models() -> list[Tuple[str, str]]:
-    """``[(model_name, device), ...]`` currently held in the cache."""
+    """``[(model_name, device), ...]`` currently held in the cache.
+
+    Returns:
+        list[Tuple[str, str]]: The loaded models.
+    """
     with _lock:
         return list(_cache.keys())
 

@@ -1,7 +1,7 @@
 """
 scripts/mutation_check.py
 
-A small mutation tester for Hestia's critical logic (backlog #214).
+A small mutation tester for Hestia's critical logic.
 
 A test that passes proves little if it would *still* pass after the code it
 covers was broken. This script breaks the code on purpose, one change at a
@@ -65,6 +65,7 @@ _LOG_NAMES = frozenset({"logger", "log", "logging", "print"})
 
 @dataclass(frozen=True)
 class Mutant:
+    """Mutant record."""
     index: int
     lineno: int
     description: str
@@ -75,7 +76,15 @@ class Mutant:
 # ---------------------------------------------------------------------------
 
 def _skipped_lines(tree: ast.AST, source: str) -> set[int]:
-    """Lines never mutated: docstrings, logging/print calls, __repr__, pragmas."""
+    """Lines never mutated: docstrings, logging/print calls, __repr__, pragmas.
+
+    Args:
+        tree (ast.AST): The tree.
+        source (str): Where the data came from.
+
+    Returns:
+        set[int]: The skipped lines.
+    """
     skip: set[int] = set()
     for i, line in enumerate(source.splitlines(), 1):
         if "pragma: no mutate" in line:
@@ -101,12 +110,27 @@ class _Mutator(ast.NodeTransformer):
     candidates; with a target index it applies exactly that one change."""
 
     def __init__(self, skip: set[int], target: Optional[int] = None) -> None:
+        """Initialise the ``_Mutator``.
+
+        Args:
+            skip (set[int]): Whether to skip.
+            target (Optional[int]): The target to act on. Optional.
+        """
         self.skip = skip
         self.target = target
         self.count = 0
         self.found: list[Mutant] = []
 
     def _hit(self, node: ast.AST, description: str) -> bool:
+        """Return the hit.
+
+        Args:
+            node (ast.AST): Graph or syntax-tree node.
+            description (str): The description.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         if getattr(node, "lineno", 0) in self.skip:
             return False
         idx = self.count
@@ -115,6 +139,14 @@ class _Mutator(ast.NodeTransformer):
         return idx == self.target
 
     def visit_Compare(self, node: ast.Compare):
+        """Visit compare.
+
+        Args:
+            node (ast.Compare): Graph or syntax-tree node.
+
+        Returns:
+            The result of visit compare.
+        """
         self.generic_visit(node)
         for i, op in enumerate(node.ops):
             swap = _COMPARE_SWAP.get(type(op))
@@ -123,6 +155,14 @@ class _Mutator(ast.NodeTransformer):
         return node
 
     def visit_BoolOp(self, node: ast.BoolOp):
+        """Visit bool op.
+
+        Args:
+            node (ast.BoolOp): Graph or syntax-tree node.
+
+        Returns:
+            The result of visit bool op.
+        """
         self.generic_visit(node)
         new = ast.Or if isinstance(node.op, ast.And) else ast.And
         if self._hit(node, f"{type(node.op).__name__} -> {new.__name__}"):
@@ -130,12 +170,28 @@ class _Mutator(ast.NodeTransformer):
         return node
 
     def visit_UnaryOp(self, node: ast.UnaryOp):
+        """Visit unary op.
+
+        Args:
+            node (ast.UnaryOp): Graph or syntax-tree node.
+
+        Returns:
+            The result of visit unary op.
+        """
         self.generic_visit(node)
         if isinstance(node.op, ast.Not) and self._hit(node, "removed `not`"):
             return node.operand
         return node
 
     def visit_BinOp(self, node: ast.BinOp):
+        """Visit bin op.
+
+        Args:
+            node (ast.BinOp): Graph or syntax-tree node.
+
+        Returns:
+            The result of visit bin op.
+        """
         self.generic_visit(node)
         swap = _BINOP_SWAP.get(type(node.op))
         if swap and self._hit(node, f"{type(node.op).__name__} -> {swap.__name__}"):
@@ -143,6 +199,14 @@ class _Mutator(ast.NodeTransformer):
         return node
 
     def visit_Constant(self, node: ast.Constant):
+        """Visit constant.
+
+        Args:
+            node (ast.Constant): Graph or syntax-tree node.
+
+        Returns:
+            The result of visit constant.
+        """
         v = node.value
         if isinstance(v, bool):
             if self._hit(node, f"{v} -> {not v}"):
@@ -153,12 +217,28 @@ class _Mutator(ast.NodeTransformer):
         return node
 
     def visit_If(self, node: ast.If):
+        """Visit if.
+
+        Args:
+            node (ast.If): Graph or syntax-tree node.
+
+        Returns:
+            The result of visit if.
+        """
         self.generic_visit(node)
         if self._hit(node, "negated `if` condition"):
             node.test = ast.copy_location(ast.UnaryOp(op=ast.Not(), operand=node.test), node.test)
         return node
 
     def visit_Return(self, node: ast.Return):
+        """Visit return.
+
+        Args:
+            node (ast.Return): Graph or syntax-tree node.
+
+        Returns:
+            The result of visit return.
+        """
         self.generic_visit(node)
         v = node.value
         if v is not None and not (isinstance(v, ast.Constant) and v.value is None):
@@ -168,6 +248,14 @@ class _Mutator(ast.NodeTransformer):
 
 
 def list_mutants(source: str) -> list[Mutant]:
+    """List mutants.
+
+    Args:
+        source (str): Where the data came from.
+
+    Returns:
+        list[Mutant]: The mutants.
+    """
     tree = ast.parse(source)
     m = _Mutator(_skipped_lines(tree, source))
     m.visit(tree)
@@ -176,7 +264,18 @@ def list_mutants(source: str) -> list[Mutant]:
 
 def apply_mutant(source: str, index: int) -> str:
     """Source with exactly mutant *index* applied. Raises ``IndexError`` if
-    there is no such mutant, ``SyntaxError`` if the result doesn't parse."""
+    there is no such mutant, ``SyntaxError`` if the result doesn't parse.
+
+    Args:
+        source (str): Where the data came from.
+        index (int): Source with exactly mutant *index* applied.
+
+    Returns:
+        str: The result of apply mutant.
+
+    Raises:
+        IndexError: If ``index >= m.count``.
+    """
     tree = ast.parse(source)
     m = _Mutator(_skipped_lines(tree, source), target=index)
     tree = m.visit(tree)
@@ -193,7 +292,14 @@ def apply_mutant(source: str, index: int) -> str:
 # ---------------------------------------------------------------------------
 
 def recover_backup(path: str) -> bool:
-    """Restore *path* from a leftover backup (a previous run was killed)."""
+    """Restore *path* from a leftover backup (a previous run was killed).
+
+    Args:
+        path (str): Restore *path* from a leftover backup (a previous run was killed).
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
     bak = path + BACKUP_SUFFIX
     if os.path.exists(bak):
         shutil.copyfile(bak, path)
@@ -210,6 +316,9 @@ def drop_bytecode(path: str) -> None:
     same size as the file they replace (``1.0`` -> ``2.0``), so without this a
     run can silently execute the *previous* mutant or the original: false kills
     and false survivors alike.
+
+    Args:
+        path (str): Delete *path*'s cached bytecode.
     """
     try:
         os.remove(importlib.util.cache_from_source(path))
@@ -218,10 +327,24 @@ def drop_bytecode(path: str) -> None:
 
 
 def subprocess_runner(command: list[str], tests: list[str], timeout: float) -> Callable[[], bool]:
-    """A callable returning True when the tests PASS (the mutant survived)."""
+    """A callable returning True when the tests PASS (the mutant survived).
+
+    Args:
+        command (list[str]): The command.
+        tests (list[str]): The tests.
+        timeout (float): Timeout in seconds.
+
+    Returns:
+        Callable[[], bool]: The subprocess runner.
+    """
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
 
     def run() -> bool:
+        """Run.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         try:
             proc = subprocess.run(command + tests, capture_output=True, timeout=timeout, env=env)
         except subprocess.TimeoutExpired:
@@ -232,6 +355,7 @@ def subprocess_runner(command: list[str], tests: list[str], timeout: float) -> C
 
 @dataclass
 class Result:
+    """Result record."""
     total: int
     tested: int
     killed: int
@@ -240,6 +364,11 @@ class Result:
 
     @property
     def score(self) -> float:
+        """The score.
+
+        Returns:
+            float: The score.
+        """
         return self.killed / self.tested if self.tested else 1.0
 
 
@@ -256,6 +385,16 @@ def run_mutants(
     ``runner()`` must return True when the test suite passes. The unmutated
     file is checked first: if its tests already fail there is nothing to
     measure and ``baseline_ok`` is False. The file is always restored.
+
+    Args:
+        path (str): Mutate *path* one change at a time, calling ``runner()`` after each.
+        runner (Callable[[], bool]): The runner.
+        max_mutants (Optional[int]): Maximum mutants. Optional.
+        seed (int): Random seed. Defaults to ``0``.
+        progress (Callable[[str], None]): The progress. Defaults to ``lambda s: None``.
+
+    Returns:
+        Result: The result of run mutants.
     """
     recover_backup(path)
     with open(path, encoding="utf-8", newline="") as fh:
@@ -300,6 +439,15 @@ def run_mutants(
 
 
 def format_result(path: str, r: Result) -> str:
+    """Format result as text.
+
+    Args:
+        path (str): Filesystem path to work on.
+        r (Result): The r.
+
+    Returns:
+        str: The formatted result.
+    """
     if not r.baseline_ok:
         return (f"{path}: the tests already fail on the unmodified file, so there is "
                 "nothing to measure. Fix them first.")
@@ -313,6 +461,14 @@ def format_result(path: str, r: Result) -> str:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
+    """Return the main.
+
+    Args:
+        argv (Optional[list[str]]): Command-line arguments (defaults to ``sys.argv``).
+
+    Returns:
+        int: The main.
+    """
     ap = argparse.ArgumentParser(description="Mutation-test one source file.")
     ap.add_argument("file")
     ap.add_argument("--tests", nargs="+", default=["tests"], help="test files/dirs to run")

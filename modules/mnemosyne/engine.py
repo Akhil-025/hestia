@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
@@ -15,8 +16,13 @@ from modules.base import BaseModule
 from .config import get_config
 from .db import MnemosyneDB
 from .extensions import EXTENSION_INTENTS, MnemosyneExtensionsMixin
+from .notes import NOTE_INTENTS, NotesMixin
+from .knowledge import KNOWLEDGE_INTENTS, LIFELOG_EVENTS, KnowledgeMixin, KnowledgeStore
 
 logger = logging.getLogger(__name__)
+
+# A saved note's reply starts like this; what follows is the note itself.
+_NOTE_PREFIX_RE = re.compile(r'^Note saved:\s*', re.IGNORECASE)
 
 # ---------------------------------------------------------------------------
 # Optional dependencies
@@ -44,27 +50,52 @@ except ImportError:
 # ---------------------------------------------------------------------------
 
 def _utc_now() -> str:
-    """Return the current UTC time as an ISO-8601 string."""
+    """Return the current UTC time as an ISO-8601 string.
+
+    Returns:
+        str: The utc now.
+    """
     return datetime.now(timezone.utc).isoformat()
 
 
 def _readable(key: str) -> str:
-    """Convert a snake_case key to a human-readable label."""
+    """Convert a snake_case key to a human-readable label.
+
+    Args:
+        key (str): Lookup key.
+
+    Returns:
+        str: The readable.
+    """
     return key.replace("_", " ")
 
 
 def _months_delta(months: float):
-    """A timedelta approximating *months* calendar months (30.44 days/month average)."""
+    """A timedelta approximating *months* calendar months (30.44 days/month average).
+
+    Args:
+        months (float): A timedelta approximating *months* calendar months (30.44 days/month average).
+
+    Returns:
+        The months delta.
+    """
     from datetime import timedelta
     return timedelta(days=months * 30.44)
 
 
 def _normalise_key(key: str) -> str:
-    """Lowercase, underscore-stripped form of a fact key, for fuzzy-matching similar keys."""
+    """Lowercase, underscore-stripped form of a fact key, for fuzzy-matching similar keys.
+
+    Args:
+        key (str): Lookup key.
+
+    Returns:
+        str: The cleaned key.
+    """
     return (key or "").lower().replace("_", " ").strip()
 
 
-# Backlog #38. How sure Hestia is of a fact depends on where it came from; a
+# How sure Hestia is of a fact depends on where it came from; a
 # user's own hedge ("I think my locker is 42") also lowers it. Recall words
 # anything below _LOW_CONFIDENCE as uncertain.
 _SOURCE_CONFIDENCE: dict[str, float] = {
@@ -82,7 +113,14 @@ _HEDGE_RE = re.compile(
 
 
 def _relative_day(ts: datetime) -> str:
-    """'today' / 'yesterday' / 'on Tuesday' / 'on 2026-01-15' relative to now, for provenance phrasing."""
+    """'today' / 'yesterday' / 'on Tuesday' / 'on 2026-01-15' relative to now, for provenance phrasing.
+
+    Args:
+        ts (datetime): The ts.
+
+    Returns:
+        str: The relative day.
+    """
     now = datetime.now(timezone.utc)
     if ts.tzinfo is None:
         ts = ts.replace(tzinfo=timezone.utc)
@@ -101,10 +139,28 @@ def _relative_day(ts: datetime) -> str:
 # ---------------------------------------------------------------------------
 
 def _ok(response: str, data: Optional[dict] = None, confidence: float = 0.9) -> dict:
+    """Return the ok.
+
+    Args:
+        response (str): Response to inspect.
+        data (Optional[dict]): Input data. Optional.
+        confidence (float): The confidence. Defaults to ``0.9``.
+
+    Returns:
+        dict: Response dict with the reply text under ``response``.
+    """
     return {"response": response, "data": data or {}, "confidence": confidence}
 
 
 def _miss(response: str = "I don't have anything on that.") -> dict:
+    """Return the miss.
+
+    Args:
+        response (str): Response to inspect. Defaults to ``"I don't have anything on that."``.
+
+    Returns:
+        dict: Response dict with the reply text under ``response``.
+    """
     return {"response": response, "data": {}, "confidence": 0.0}
 
 
@@ -112,7 +168,7 @@ def _miss(response: str = "I don't have anything on that.") -> dict:
 # Engine
 # ---------------------------------------------------------------------------
 
-class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
+class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, BaseModule):
     """
     Unified entry point for memory, goals, and summarisation.
 
@@ -125,6 +181,14 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
     """
 
     name = "mnemosyne"
+    # Athena announces new papers and followed topics; Mnemosyne keeps the digest note and the interest.
+    QUERIES = {"preference": "query_preference", "device_location": "query_device_location",
+               "location_label": "query_location_label", "context_facts": "query_context_facts",
+               "recall": "query_recall", "recent_notes": "query_recent_notes"}
+    EVENT_SUBSCRIPTIONS = {"paper.discovered": "on_papers_discovered", "topic.followed": "on_topic_followed",
+                           "topic.unfollowed": "on_topic_unfollowed", "fact.observed": "on_fact_observed",
+                           # The lifelog: what you did, as other modules report it (modules/mnemosyne/knowledge.py).
+                           **{t: "on_life_event" for t in LIFELOG_EVENTS}}
 
     _INTENTS: frozenset[str] = frozenset(
         {
@@ -135,21 +199,34 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
             "forget_fact",
             "get_user_info",
         }
-    ) | EXTENSION_INTENTS
+    ) | EXTENSION_INTENTS | NOTE_INTENTS | KNOWLEDGE_INTENTS
 
     # ------------------------------------------------------------------
     # Construction
     # ------------------------------------------------------------------
 
     def __init__(self, hestia_llm: Any) -> None:
+        """Initialise the ``MnemosyneEngine``.
+
+        Args:
+            hestia_llm (Any): The hestia llm.
+        """
         self.config = get_config()
         self.db = MnemosyneDB(self.config.db_path)
         self.hestia_llm = hestia_llm
         self.vector_store: Optional[MnemosyneVectorStore] = None
         self.summariser: Optional[Summariser] = None
         # Callbacks told about every precise device-location update
-        # (Chronos uses this for "remind me when I get home", backlog #82).
+        # (Chronos uses this for "remind me when I get home").
         self._location_listeners: list[Any] = []
+        # Fact history, contradictions, people and the lifelog, next to the main database.
+        try:
+            kpath = ":memory:" if str(self.config.db_path) == ":memory:" else \
+                str(Path(self.config.db_path).with_name("knowledge.db"))
+            self.knowledge: Optional[KnowledgeStore] = KnowledgeStore(kpath)
+        except Exception:
+            logger.warning("Mnemosyne's knowledge store couldn't be opened.", exc_info=True)
+            self.knowledge = None
 
         if _CHROMA_AVAILABLE:
             self.vector_store = MnemosyneVectorStore(
@@ -161,7 +238,7 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
             self.summariser = Summariser(self, hestia_llm)
 
         # Knowledge graph, study cards, episodes, quizzes, and the opt-in
-        # Obsidian / paper-monitor features (backlog #31-#47). See
+        # Obsidian / paper-monitor features. See
         # extensions.py; each component degrades independently.
         self._init_extensions()
 
@@ -176,14 +253,29 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
     # ------------------------------------------------------------------
 
     def can_handle(self, intent: str) -> bool:
+        """Return whether this module handles *intent*.
+
+        Args:
+            intent (str): Intent name.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return intent in self._INTENTS
 
     def handle(self, intent: str, entities: dict, context: dict) -> dict:
-        """
-        Route an intent to the appropriate handler.
+        """Route an intent to the appropriate handler.
 
         Returns a response dict with keys: response, data, confidence.
         Never raises; errors are caught and returned as low-confidence misses.
+
+        Args:
+            intent (str): Intent name.
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         try:
             return self._dispatch(intent, entities, context)
@@ -196,6 +288,16 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
     # ------------------------------------------------------------------
 
     def _dispatch(self, intent: str, entities: dict, context: dict) -> dict:
+        """Route *intent* to the handler that answers it.
+
+        Args:
+            intent (str): Intent name.
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         query: str = (
             entities.get("query")
             or entities.get("raw_query")
@@ -214,6 +316,12 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
         if intent == "forget_fact":
             return self._handle_forget_fact(entities)
 
+        if intent in KNOWLEDGE_INTENTS:
+            return self._dispatch_knowledge(intent, entities, entities.get("raw_query") or context.get("raw_query", ""))
+
+        if intent in NOTE_INTENTS:
+            return self._dispatch_notes(intent, entities, entities.get("raw_query") or context.get("raw_query", ""))
+
         if intent in EXTENSION_INTENTS:
             result = self._dispatch_extension(intent, entities, context)
             if result is not None:
@@ -226,17 +334,32 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
     # ------------------------------------------------------------------
 
     def _handle_recall(self, query: str) -> dict:
+        """Handle recall.
+
+        Args:
+            query (str): The user's query.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         response = self.remember(query)
         if not response:
             response = "I don't have any memories about that yet."
         return _ok(response, confidence=0.85)
 
     def _handle_get_user_info(self, entities: dict, query: str) -> dict:
-        # `or ""` (not just a `.get(..., "")` default) because the NLU can
-        # emit the key explicitly as None (present but empty) rather than
-        # omitting it — a plain default only covers the missing-key case
-        # and `.strip()` on None would raise, turning this into a generic
-        # "something went wrong" instead of falling through to recall.
+        """`or ""` (not just a `.get(..., "")` default) because the NLU can emit the key explicitly as None
+        (present but empty) rather than omitting it — a plain default only covers the missing-key case
+        and `.strip()` on None would raise, turning this into a generic "something went wrong" instead
+        of falling through to recall.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            query (str): The user's query.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         key: str = (entities.get("key") or "").strip()
 
         if key:
@@ -262,6 +385,14 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
         return _ok(response or "I don't have anything on that.", confidence=0.85)
 
     def _handle_learn_fact(self, entities: dict) -> dict:
+        """Handle learn fact.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         key: str = str(entities.get("key") or "").strip()
         value: str = str(entities.get("value") or "").strip()
 
@@ -282,13 +413,13 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
                        "rephrase it, e.g. \"my sister's name is Priya\"?",
                        confidence=0.3)
 
-        # Contradiction check (backlog #37) runs BEFORE writing, against
+        # Contradiction check runs BEFORE writing, against
         # the fact table as it stood before this call — checking after
         # the write risks the new row itself (if its key happens to fuzzy-
         # match something) being compared against, which is meaningless.
         conflict = self.check_for_contradiction(key, value)
 
-        # (#38) "I think my locker is 42" is stored as a fact the user was
+        # "I think my locker is 42" is stored as a fact the user was
         # unsure of; an explicit numeric `confidence` entity beats the hedge.
         raw = str(entities.get("raw_query") or "")
         confidence: Optional[float] = None
@@ -312,6 +443,9 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
 
         if key.startswith("user_is_"):
             response = f"Got it — I'll remember that you're {_readable(key[8:])}."
+        elif key.startswith(("user_likes_", "user_dislikes_")):
+            verb = "like" if key.startswith("user_likes_") else "dislike"
+            response = f"Got it — I'll remember that you {verb} {_readable(key.split('_', 2)[2])}."
         else:
             response = f"Got it — I'll remember your {_readable(key)}."
         if hedged or (confidence is not None and confidence < _LOW_CONFIDENCE):
@@ -325,20 +459,36 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
         return _ok(response, confidence=0.95, data={"conflict": conflict} if conflict else {})
 
     def _handle_forget_fact(self, entities: dict) -> dict:
-        """
-        Forget a remembered fact — a single one by exact key, or every
-        fact matching a pattern (backlog #41, "forget everything about
+        """Forget a remembered fact — a single one by exact key, or every
+        fact matching a pattern ("forget everything about
         X"). Both paths are gated by the orchestrator's confirmation
         mechanism (see HestiaOrchestrator._resolve_pending): the first
         call shows what's about to be forgotten and asks for confirmation
         instead of deleting immediately — forgetting is not undoable, and
         doubly so for a bulk delete.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         pattern: str = (entities.get("pattern") or entities.get("topic") or "").strip()
         if pattern:
             return self._handle_forget_matching(entities, pattern)
 
         key: str = (entities.get("key") or "").strip()
+        if not key:
+            # Alias hits arrive with no entities: derive the key from the raw
+            # text ("forget that I work as an engineer" -> job).
+            from modules.mnemosyne.keys import salvage_fact, canonical_key
+            salvaged = salvage_fact(str(entities.get("raw_query") or ""))
+            if salvaged:
+                cand = canonical_key(salvaged[0])
+                if self.db.get_fact(cand) is not None:
+                    key = cand
+                else:
+                    return _ok(f"I don't have anything remembered for {_readable(cand)}.", confidence=0.5)
         if not key:
             return _ok("Which fact should I forget?", confidence=0.0)
 
@@ -348,8 +498,9 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
                 return _ok(f"I don't have anything remembered for {_readable(key)}.", confidence=0.5)
             return {
                 "response": (
-                    f"Forget that your {_readable(key)} is \"{current}\"? "
-                    "Say yes to confirm."
+                    (f"Forget that you're {_readable(key[8:])}? " if key.startswith("user_is_")
+                       else f"Forget your {_readable(key)} (\"{current}\")? ")
+                    + "Say yes to confirm."
                 ),
                 "data": {"key": key, "value": current},
                 "confidence": 0.9,
@@ -364,6 +515,15 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
         return _ok(f"Forgotten: {_readable(key)}.", confidence=0.9)
 
     def _handle_forget_matching(self, entities: dict, pattern: str) -> dict:
+        """Handle forget matching.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            pattern (str): Pattern to match.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         matches = self.find_matching_facts(pattern)
         if not matches:
             return _ok(f"I don't have anything remembered about {pattern}.", confidence=0.5)
@@ -399,7 +559,14 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
         intent: str,
         source_device: str = "hestia",
     ) -> None:
-        """Persist an interaction and trigger summarisation if due."""
+        """Persist an interaction and trigger summarisation if due.
+
+        Args:
+            user_text (str): The user text.
+            hestia_response (str): The hestia response.
+            intent (str): Intent name.
+            source_device (str): The source device. Defaults to ``'hestia'``.
+        """
         if not user_text or not hestia_response:
             logger.warning("push() called with empty user_text or hestia_response; skipping.")
             return
@@ -413,39 +580,51 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
                 logger.exception("Summarisation failed; continuing without it.")
 
     def remember(self, query: str, n: int = 5) -> str:
-        """
-        Semantic recall over summaries and facts.
+        """Semantic recall over summaries and facts.
 
         Returns a natural-language string or an empty string when nothing
         is found (callers decide how to phrase the fallback).
-        """
-        if not self.vector_store:
-            return ""
 
+        Args:
+            query (str): The user's query.
+            n (int): How many items to return. Defaults to ``5``.
+
+        Returns:
+            str: The result of remember.
+        """
         if not query or not query.strip():
             return ""
 
-        try:
-            summaries = self.vector_store.search(
-                query,
-                n_results=n,
-                where={"type": {"$eq": "summary"}},
-            )
-            facts = self.vector_store.search(
-                query,
-                n_results=n,
-                where={"type": {"$eq": "fact"}},
-            )
-        except Exception:
-            logger.exception("Vector search failed for query=%r", query)
-            return ""
+        # Keyword recall works with no embedding model at all, and catches exact names and numbers that an
+        # embedding blurs; vector results, when there are any, come first.
+        keyword = self._keyword_recall(query, n)
+        summaries, facts = [], []
+        if self.vector_store:
+            try:
+                summaries = self.vector_store.search(
+                    query,
+                    n_results=n,
+                    where={"type": {"$eq": "summary"}},
+                )
+                facts = self.vector_store.search(
+                    query,
+                    n_results=n,
+                    where={"type": {"$eq": "fact"}},
+                )
+            except Exception:
+                logger.exception("Vector search failed for query=%r; using keyword recall", query)
+                summaries, facts = [], []
 
-        results = summaries + facts + self._recall_notes(query, n)
+        try:
+            notes = self._recall_notes(query, n)
+        except Exception:
+            logger.debug("note recall failed", exc_info=True)
+            notes = []
+        results = summaries + facts + notes + keyword + self._web_results(query, n)
         if not results:
             return ""
 
         # Deduplicate by id, sorted by relevance score descending.
-        #
         # `r["id"]` is the vector store's doc_id: for facts this is the fact
         # `key` (see `learn()` above), and for summaries it's the summary's
         # own row id (see `mnemosyne/summariser.py`). Both are non-empty
@@ -468,7 +647,6 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
         # SWOT analyses), and without a floor all of it gets concatenated
         # into one answer, which reads as a hallucinated mashup even though
         # every individual line is real.
-        #
         # `score` is now 1/(1 + L2_distance) (see
         # vector_store.py::_distances_to_scores) — an absolute,
         # batch-independent similarity, not a per-query min-max rescale.
@@ -486,7 +664,7 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
             if line:
                 lines.append(line)
             # Being recalled is direct evidence a fact is still relevant
-            # (backlog #45's frequency signal, and #36's decay job reads
+            # (the frequency signal, and the decay job reads
             # this same access_count/last_accessed pair to know what NOT
             # to flag as stale).
             meta = r.get("metadata") or {}
@@ -498,25 +676,196 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
 
         return " ".join(lines)
 
+    def _web_results(self, query: str, n: int = 5) -> list[dict]:
+        """Memories reached through the memory web, shaped like the other recall results. Facts it reaches are
+        reported under their own key so they dedupe with keyword and vector hits.
+
+        Args:
+            query (str): The user's query.
+            n (int): How many items to return. Defaults to ``5``.
+
+        Returns:
+            list[dict]: The web results.
+        """
+        web_recall = getattr(self, "web_recall", None)
+        if not callable(web_recall):
+            return []
+        found = web_recall(query, n=n)
+        if not found:
+            return []
+        top = found[0].score or 1.0
+        best_assoc = max((r.score for r in found if r.via), default=0.0) or 1.0
+        out = []
+        for r in found:
+            if r.score < 0.25 * top and not r.via:
+                continue
+            kind, _, ident = r.ref.partition(":")
+            meta = {"type": kind, "created_at": r.created, "via": r.why()}
+            text = r.text
+            if kind == "fact":
+                meta["key"] = ident
+                text = r.label.split(":", 1)[-1].strip()
+            elif kind == "summary":
+                ident = str(ident)
+            # direct hits score like other recall (0.55-0.95); memories reached through links sit just above the
+            # relevance floor, ordered among themselves, so they follow the direct answers
+            score = 0.55 + 0.4 * r.score / top if r.score >= 0.25 * top else 0.52 + 0.1 * r.score / best_assoc
+            out.append({"id": ident if kind in ("fact", "summary") else r.ref, "text": text, "metadata": meta,
+                        "score": round(score, 3)})
+        return out
+
+    def _keyword_recall(self, query: str, n: int = 5) -> list[dict]:
+        """BM25 over facts and summaries in SQLite, shaped like vector-store results (score 0.5-1.0).
+
+        Args:
+            query (str): The user's query.
+            n (int): How many items to return. Defaults to ``5``.
+
+        Returns:
+            list[dict]: The keyword recall.
+        """
+        try:
+            from core.text_rank import BM25, terms
+        except Exception:
+            return []
+        try:
+            facts = self.db.get_all_facts(1000)
+            sums = self.db.get_recent_summaries(200)
+        except Exception:
+            logger.debug("keyword recall: db read failed", exc_info=True)
+            return []
+        docs = []
+        for f in facts:
+            docs.append((f"{_readable(f['key'])} {f['key']} {f['value']}",
+                         dict(id=f["key"], text=str(f["value"]), metadata=dict(
+                             type="fact", key=f["key"], created_at=f.get("created_at"), source=f.get("source"),
+                             confidence=f.get("confidence")))))
+        for sm in sums:
+            docs.append((f"{sm.get('topic') or ''} {sm.get('content') or ''}",
+                         dict(id=str(sm.get("id")), text=str(sm.get("content") or ""), metadata=dict(
+                             type="summary", topic=sm.get("topic"), created_at=sm.get("created_at")))))
+        if not docs or not terms(query):
+            return []
+        scores = BM25([d[0] for d in docs]).score(query)
+        top = max(scores) if scores else 0
+        if top <= 0:
+            return []
+        out = []
+        for (body, rec), sc in sorted(zip(docs, scores), key=lambda x: -x[1])[: n * 2]:
+            if sc < 0.35 * top:
+                break
+            out.append({**rec, "score": 0.5 + 0.5 * sc / top})
+        return out[:n]
+
+    def personal_context(self, query: str = "", recent: int = 3, k: int = 5) -> str:
+        """Compact context for a chat reply: the user's name, what's relevant to *query*, facts marked important, and
+        the last few exchanges. Empty when memory holds nothing useful. Read-only (recall does not bump counts).
+
+        Args:
+            query (str): Compact context for a chat reply: the user's name, what's relevant to *query*, facts
+                marked important, and the last few exchanges. Defaults to ``''``.
+            recent (int): The recent. Defaults to ``3``.
+            k (int): How many items to return. Defaults to ``5``.
+
+        Returns:
+            str: The personal context.
+        """
+        lines: list[str] = []
+        try:
+            name = self.db.get_fact("user_name")
+            name = (name or {}).get("value") if isinstance(name, dict) else name
+        except Exception:
+            name = None
+        if name:
+            lines.append(f"The user's name is {name}.")
+        relevant: list[str] = []
+        if query and query.strip():
+            hits = self._keyword_recall(query, k)
+            if self.vector_store:
+                try:
+                    for r in self.vector_store.search(query, n_results=k, where={"type": {"$eq": "fact"}}):
+                        if r.get("score", 0) >= 0.55:
+                            hits.append(r)
+                except Exception:
+                    logger.debug("personal_context vector search failed", exc_info=True)
+            seen = set()
+            for r in sorted(hits, key=lambda x: -x.get("score", 0)):
+                meta = r.get("metadata") or {}
+                key = meta.get("key") or r.get("id")
+                if key in seen or key == "user_name":
+                    continue
+                seen.add(key)
+                if meta.get("type") == "fact":
+                    relevant.append(f"- {_readable(meta.get('key', ''))}: {r.get('text', '')}")
+                elif r.get("text"):
+                    relevant.append(f"- earlier: {str(r['text'])[:220]}")
+                if len(relevant) >= k:
+                    break
+        try:
+            important = [f for f in self.get_top_facts_scored(12) if float(f.get("importance") or 0.5) >= 0.8
+                         and f.get("key") != "user_name"]
+        except Exception:
+            important = []
+        for f in important[:3]:
+            line = f"- {_readable(f['key'])}: {f['value']}"
+            if line not in relevant:
+                relevant.append(line)
+        if relevant:
+            lines.append("Things the user has told you that may matter here:\n" + "\n".join(relevant))
+        linked = []
+        web_recall = getattr(self, "web_recall", None)
+        if callable(web_recall):
+            shown = "\n".join(relevant)
+            for r in web_recall(query, n=4):
+                if r.kind == "fact" and r.label.split(":")[-1].strip() in shown:
+                    continue
+                body = r.label if r.kind == "fact" else (r.text or r.label).replace("\n", " ")[:220]
+                linked.append(f"- {body}" + (f" (linked through {r.why()})" if r.why() else ""))
+        if linked:
+            lines.append("Related memories (use only if they help):\n" + "\n".join(linked[:3]))
+        try:
+            turns = [t for t in self.db.get_recent_interactions(recent + 2) if t.get("query")][:recent]
+        except Exception:
+            turns = []
+        if turns:
+            conv = []
+            for t in reversed(turns):
+                conv.append(f"User: {str(t.get('query'))[:200]}")
+                if t.get("response"):
+                    conv.append(f"Hestia: {str(t.get('response'))[:240]}")
+            lines.append("Recent conversation:\n" + "\n".join(conv))
+        return "\n".join(lines)
+
     def learn(
         self, key: str, value: str, source: str = "user",
         confidence: Optional[float] = None,
     ) -> dict:
-        """
-        Persist a key/value fact to SQLite and the vector store.
+        """Persist a key/value fact to SQLite and the vector store.
 
         Returns {"deduplicated": bool, "matched_key": Optional[str]} —
         every existing caller (several modules call this as a fire-and-
         forget statement and never inspected the old None return) is
-        unaffected by this becoming a dict instead of None (backlog #42).
+        unaffected by this becoming a dict instead of None.
 
-        Deduplication (#42) only applies when *key* doesn't already exist:
+        Deduplication only applies when *key* doesn't already exist:
         an update to an existing key is deliberate (the caller already
         knows the key) and goes through the normal upsert untouched. Only
         for a genuinely NEW key is the value checked against existing
         facts' values — if it closely matches one under a DIFFERENT key,
         that existing fact's reference count is bumped instead of writing
         a near-duplicate second copy.
+
+        Args:
+            key (str): Lookup key.
+            value (str): The value to work on.
+            source (str): Where the data came from. Defaults to ``'user'``.
+            confidence (Optional[float]): The confidence. Optional.
+
+        Returns:
+            dict: The result of learn.
+
+        Raises:
+            ValueError: If ``not key or not value``.
         """
         if not key or not value:
             raise ValueError(f"learn() requires non-empty key and value; got key={key!r} value={value!r}")
@@ -533,7 +882,14 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
                 )
                 return {"deduplicated": True, "matched_key": matched_key}
 
-        # (#38) explicit *confidence* wins; else it follows from the source.
+        # Something you said yourself is never overwritten by what a module inferred; the
+        # disagreement is kept for you to settle ("show contradictions").
+        change = self.check_fact_change(key, value, source)
+        if change == "conflict":
+            logger.info("learn(): %s from %s contradicts what you said; kept yours.", key, source)
+            return {"deduplicated": False, "matched_key": None, "conflict": True}
+
+        # Explicit *confidence* wins; else it follows from the source.
         if confidence is None:
             confidence = _SOURCE_CONFIDENCE.get(source, 1.0)
         confidence = max(0.0, min(1.0, float(confidence)))
@@ -549,15 +905,25 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
             }
             try:
                 self._add_fact_vector(key, value, metadata)
+            except ImportError:
+                # Embeddings are optional: the fact is saved, just not searchable by meaning.
+                logger.info("Embeddings aren't installed; %s saved without a vector.", key)
             except Exception:
                 logger.exception("Vector store add failed for key=%s", key)
 
-        self._graph_learn_fact(key, value)      # backlog #31: keep the graph current
+        self._graph_learn_fact(key, value)      # Keep the graph current
 
         return {"deduplicated": False, "matched_key": None}
 
     def forget(self, key: str) -> None:
-        """Remove a fact from SQLite and the vector store."""
+        """Remove a fact from SQLite and the vector store.
+
+        Args:
+            key (str): Lookup key.
+
+        Raises:
+            ValueError: If ``not key``.
+        """
         if not key:
             raise ValueError("forget() requires a non-empty key.")
 
@@ -592,7 +958,21 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
         topic: str,
         interaction_count: int,
     ) -> int:
-        """Write a summary to SQLite and embed it in the vector store."""
+        """Write a summary to SQLite and embed it in the vector store.
+
+        Args:
+            period_start (str): The period start.
+            period_end (str): The period end.
+            content (str): Content to work on.
+            topic (str): The topic.
+            interaction_count (int): The interaction count.
+
+        Returns:
+            int: The result of add summary.
+
+        Raises:
+            ValueError: If ``not content or not content.strip()``.
+        """
         if not content or not content.strip():
             raise ValueError("add_summary() requires non-empty content.")
 
@@ -614,9 +994,22 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
         return summary_id
 
     def get_unsummarised(self, limit: int = 50) -> list[dict]:
+        """Return the unsummarised.
+
+        Args:
+            limit (int): Maximum number of items to return. Defaults to ``50``.
+
+        Returns:
+            list[dict]: The unsummarised.
+        """
         return self.db.get_unsummarised(limit)
 
     def mark_summarised(self, ids: list[int]) -> None:
+        """Mark summarised.
+
+        Args:
+            ids (list[int]): The ids.
+        """
         if ids:
             self.db.mark_summarised(ids)
 
@@ -625,24 +1018,216 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
     # ------------------------------------------------------------------
 
     def add_reminder(self, text: str, due_time: str) -> None:
+        """Ask Chronos, which owns reminders, to set one.
+
+        Kept for older callers. The reminder is set through a plan step, so it
+        lands in Chronos's store, not in Mnemosyne's.
+
+        Args:
+            text (str): What to be reminded of.
+            due_time (str): When, as an ISO date and time.
+
+        Raises:
+            ValueError: If ``not text or not due_time``.
+        """
         if not text or not due_time:
             raise ValueError("add_reminder() requires non-empty text and due_time.")
-        self.db.add_reminder(text, due_time)
+        if self.actions.request("set_reminder", {"task": text, "due": due_time},
+                                label=f"remind: {text[:40]}") is None:
+            logger.warning("add_reminder: Chronos isn't available; the reminder was not set.")
 
     def get_due_reminders(self) -> list[dict]:
-        return self.db.get_due_reminders(_utc_now())
+        """Return the reminders that are due now, from Chronos.
+
+        Returns:
+            list[dict]: The due reminders (empty when Chronos isn't available).
+        """
+        return self.queries.ask("chronos", "due_reminders", {}, default=[]) or []
 
     def mark_reminder_done(self, rid: int) -> None:
-        self.db.mark_reminder_done(rid)
+        """Kept for older callers; it does nothing.
+
+        Chronos marks its own reminders done when they fire, so Mnemosyne no
+        longer changes reminder state.
+
+        Args:
+            rid (int): Ignored.
+        """
+        logger.debug("mark_reminder_done(%s) ignored: Chronos owns reminder state.", rid)
 
     # ------------------------------------------------------------------
     # Context and stats (public)
     # ------------------------------------------------------------------
 
-    def get_context(self) -> dict:
+    def inbox_items(self) -> list[dict]:
+        """Facts due for spaced-repetition review today. Read-only.
+
+        Returns:
+            list[dict]: The inbox items.
         """
-        Return a lightweight context snapshot for NLU enrichment.
+        store = getattr(self, "study_store", None)
+        if store is None:
+            return []
+        due = store.due_cards(limit=200)
+        if not due:
+            return []
+        n = len(due)
+        return [{"key": f"study:{datetime.now().date().isoformat()}", "kind": "study",
+                 "title": f"{n} fact{'s' if n != 1 else ''} due for review", "detail": "say \"start review\"",
+                 "priority": 0}]
+
+    def after_undo(self, restored: dict) -> None:
+        """core/undo.py put rows back into SQLite; put restored facts back into the vector store too, so semantic
+        recall finds them again.
+
+        Args:
+            restored (dict): The restored.
+        """
+        if not self.vector_store:
+            return
+        for row in restored.get("facts", []):
+            key, value = row.get("key"), row.get("value")
+            if not key or not value:
+                continue
+            meta = {"type": "fact", "created_at": _utc_now(), "key": key,
+                    "source": row.get("source") or "user", "confidence": row.get("confidence") or 1.0}
+            try:
+                self._add_fact_vector(key, value, meta)
+            except Exception:
+                logger.warning("after_undo: could not re-index fact %r", key, exc_info=True)
+
+    # -- Query Port (read-only answers for other modules) ------------------
+    def query_preference(self, params: dict) -> Any:
+        """One stored preference, such as ``location``.
+
+        Args:
+            params (dict): ``key``, the preference name.
+
+        Returns:
+            Any: The preference value, or None.
+        """
+        return self.get_preference(str(params.get("key") or ""))
+
+    def query_device_location(self, params: dict) -> Optional[dict]:
+        """Where the device was last reported to be.
+
+        Args:
+            params (dict): Unused.
+
+        Returns:
+            Optional[dict]: ``lat``, ``lon``, ``source``, ``label`` and ``updated_at``, or None.
+        """
+        return self.get_device_location()
+
+    def query_location_label(self, params: dict) -> Optional[str]:
+        """A readable name for the device's current position.
+
+        Args:
+            params (dict): Unused.
+
+        Returns:
+            Optional[str]: Such as ``"Andheri, Mumbai"``, or None.
+        """
+        return self.get_location_label()
+
+    def query_context_facts(self, params: dict) -> str:
+        """The most useful facts about the user, as text for a prompt.
+
+        Args:
+            params (dict): Optional ``limit`` (default 8).
+
+        Returns:
+            str: One fact per line.
+        """
+        return self.get_top_facts_for_context(limit=int(params.get("limit") or 8)) or ""
+
+    def query_recall(self, params: dict) -> str:
+        """What Hestia remembers about a topic.
+
+        Args:
+            params (dict): ``query`` and optional ``n`` (default 5).
+
+        Returns:
+            str: The recalled memories as text.
+        """
+        return self.remember(str(params.get("query") or ""), n=int(params.get("n") or 5)) or ""
+
+    def query_recent_notes(self, params: dict) -> list[str]:
+        """The latest notes the user took.
+
+        Args:
+            params (dict): Optional ``limit`` (default 8).
+
+        Returns:
+            list[str]: Note texts, newest first.
+        """
+        out = []
+        for row in self.db.get_by_intent("take_note", int(params.get("limit") or 8)) or []:
+            if not isinstance(row, dict):
+                continue
+            resp = (row.get("response") or "").strip()
+            text = _NOTE_PREFIX_RE.sub("", resp).strip() if _NOTE_PREFIX_RE.match(resp) else (row.get("query") or "").strip()
+            if text:
+                out.append(text)
+        return out
+
+    def on_papers_discovered(self, envelope: dict) -> None:
+        """Write the new-papers digest to your notes vault.
+
+        Args:
+            envelope (dict): The ``paper.discovered`` event.
+        """
+        p = envelope.get("payload") or {}
+        if not p.get("digest"):
+            return
+        from datetime import datetime as _dt
+        try:
+            self.write_obsidian_note(f"New papers {_dt.now():%Y-%m-%d}", p["digest"],
+                                     tags=["papers"] + list(p.get("sources") or []))
+        except Exception:
+            logger.exception("Paper digest write-back failed; continuing.")
+
+    def on_fact_observed(self, envelope: dict) -> None:
+        """Store a fact another module observed, tagged with that module as its source.
+
+        Args:
+            envelope (dict): The ``fact.observed`` event.
+        """
+        p = envelope.get("payload") or {}
+        key, value = str(p.get("key") or "").strip(), str(p.get("value") or "")
+        if key and value:
+            try:
+                self.learn(key, value, source=str(envelope.get("source") or "module"))
+            except Exception:
+                logger.exception("Could not store observed fact %r.", key)
+
+    def on_topic_followed(self, envelope: dict) -> None:
+        """Remember that you follow a research topic.
+
+        Args:
+            envelope (dict): The ``topic.followed`` event.
+        """
+        topic = str((envelope.get("payload") or {}).get("topic") or "").strip()
+        if topic:
+            self.learn(f"follows_research_topic_{re.sub(r'[^a-z0-9]+', '_', topic.lower()).strip('_')[:60]}",
+                       topic, source="athena")
+
+    def on_topic_unfollowed(self, envelope: dict) -> None:
+        """Forget that you follow a research topic.
+
+        Args:
+            envelope (dict): The ``topic.unfollowed`` event.
+        """
+        topic = str((envelope.get("payload") or {}).get("topic") or "").strip()
+        if topic:
+            self.forget(f"follows_research_topic_{re.sub(r'[^a-z0-9]+', '_', topic.lower()).strip('_')[:60]}")
+
+    def get_context(self) -> dict:
+        """Return a lightweight context snapshot for NLU enrichment.
         Never raises; returns an empty dict on failure.
+
+        Returns:
+            dict: The context.
         """
         try:
             s = self.status()
@@ -674,7 +1259,6 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
     # ------------------------------------------------------------------
     # Device location (public)
     # ------------------------------------------------------------------
-    #
     # Stored as a fact under a fixed key so it reuses existing
     # set_fact/get_fact plumbing rather than needing a new table. Priority
     # for *source* of the value (browser GPS > Telegram location > IP
@@ -687,7 +1271,14 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
     def set_device_location(
         self, lat: float, lon: float, source: str = "unknown", label: Optional[str] = None
     ) -> None:
-        """Persist the device's current coordinates."""
+        """Persist the device's current coordinates.
+
+        Args:
+            lat (float): Latitude in degrees.
+            lon (float): Longitude in degrees.
+            source (str): Where the data came from. Defaults to ``'unknown'``.
+            label (Optional[str]): Label text. Optional.
+        """
         payload = {
             "lat": lat,
             "lon": lon,
@@ -700,6 +1291,8 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
         # location reminder fire (or arm) spuriously - so only GPS-grade
         # sources are passed on.
         if source != "ip_geolocation":
+            self.events.publish("location_changed", {"lat": float(lat), "lon": float(lon), "source": str(source),
+                                                     "label": label or ""})
             for listener in list(self._location_listeners):
                 try:
                     listener(lat, lon, source)
@@ -707,7 +1300,11 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
                     logger.exception("Location listener failed; continuing.")
 
     def add_location_listener(self, callback: Any) -> None:
-        """Register ``callback(lat, lon, source)`` to run on each location update."""
+        """Register ``callback(lat, lon, source)`` to run on each location update.
+
+        Args:
+            callback (Any): Function to call.
+        """
         if callable(callback) and callback not in self._location_listeners:
             self._location_listeners.append(callback)
 
@@ -715,7 +1312,11 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
         """Return the last known {"lat", "lon", "source", "label", "updated_at"}
         dict, or None if no location has ever been recorded. Never raises —
         a malformed stored value is treated as "no location" rather than
-        breaking every caller of get_context()."""
+        breaking every caller of get_context().
+
+        Returns:
+            Optional[dict]: The device location.
+        """
         raw = self.db.get_fact(self._DEVICE_LOCATION_KEY)
         if not raw:
             return None
@@ -726,8 +1327,7 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
             return None
 
     def ensure_device_location_via_ip(self, timeout: float = 3.0) -> Optional[dict]:
-        """
-        Lowest-priority location source: IP-based geolocation, used only
+        """Lowest-priority location source: IP-based geolocation, used only
         when nothing more precise has been recorded yet.
 
         Priority, per the device-location design, is:
@@ -740,9 +1340,27 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
         coarser IP-based one). Best-effort: network failures are logged and
         swallowed rather than raised, since this is a convenience fallback,
         not a required startup step.
+
+        Args:
+            timeout (float): Timeout in seconds. Defaults to ``3.0``.
+
+        Returns:
+            Optional[dict]: The result of ensure device location via ip.
         """
-        if self.get_device_location() is not None:
-            return None
+        existing = self.get_device_location()
+        if existing is not None:
+            # Keep any GPS/Telegram fix. An IP fix is only coarse, so renew it
+            # once it is more than 6 hours old (laptop moved networks).
+            if existing.get("source") != "ip_geolocation":
+                return None
+            try:
+                from datetime import datetime, timezone
+                age = (datetime.now(timezone.utc)
+                       - datetime.fromisoformat(str(existing.get("updated_at")))).total_seconds()
+                if age < 6 * 3600:
+                    return None
+            except Exception:
+                logging.getLogger(__name__).debug("ignored error in ensure_device_location_via_ip", exc_info=True)
 
         try:
             import requests
@@ -763,8 +1381,49 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
             logger.info("ensure_device_location_via_ip: lookup failed; continuing without a location.", exc_info=True)
             return None
 
+    def get_location_label(self, timeout: float = 4.0) -> Optional[str]:
+        """Short place name for the live device location (e.g. "Powai, Mumbai").
+
+        Uses the stored label if it has one. GPS and Telegram fixes carry none,
+        so it is looked up once from OpenStreetMap Nominatim (no key) and saved
+        back so later calls cost nothing. Returns None if there is no location.
+
+        Args:
+            timeout (float): Timeout in seconds. Defaults to ``4.0``.
+
+        Returns:
+            Optional[str]: The location label.
+        """
+        loc = self.get_device_location()
+        if not loc:
+            return None
+        if loc.get("label"):
+            return str(loc["label"])
+        try:
+            import requests
+            r = requests.get(
+                "https://nominatim.openstreetmap.org/reverse",
+                params={"lat": loc["lat"], "lon": loc["lon"], "format": "jsonv2", "zoom": 14},
+                headers={"User-Agent": "Hestia-personal-assistant/1.0"}, timeout=timeout)
+            r.raise_for_status()
+            a = r.json().get("address", {}) or {}
+            local = a.get("suburb") or a.get("neighbourhood") or a.get("village") or a.get("town")
+            city = a.get("city") or a.get("county") or a.get("state_district") or a.get("state")
+            label = ", ".join(dict.fromkeys(p for p in (local, city) if p)) or None
+        except Exception:
+            logger.info("get_location_label: reverse geocode failed.", exc_info=True)
+            return None
+        if label:
+            loc["label"] = label
+            self.db.set_fact(self._DEVICE_LOCATION_KEY, json.dumps(loc), source=loc.get("source", "unknown"))
+        return label
+
     def get_stats(self) -> dict:
-        """Return aggregate statistics using SQL COUNT queries."""
+        """Return aggregate statistics using SQL COUNT queries.
+
+        Returns:
+            dict: The stats.
+        """
         try:
             s = self.status()
             stats = self.db.get_interaction_stats()
@@ -779,7 +1438,14 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
             return {}
 
     def get_recent(self, limit: int = 5) -> list[dict]:
-        """Return the most recent interactions (matches legacy HestiaMemory API)."""
+        """Return the most recent interactions (matches legacy HestiaMemory API).
+
+        Args:
+            limit (int): Maximum number of items to return. Defaults to ``5``.
+
+        Returns:
+            list[dict]: The recent.
+        """
         try:
             return self.db.get_recent_interactions(limit)
         except Exception:
@@ -787,7 +1453,15 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
             return []
 
     def get_preference(self, key: str, default: Any = None) -> Any:
-        """Shim for modules that expect a preference lookup."""
+        """Shim for modules that expect a preference lookup.
+
+        Args:
+            key (str): Lookup key.
+            default (Any): Value to fall back to. Optional.
+
+        Returns:
+            Any: The preference.
+        """
         try:
             value = self.db.get_fact(key)
             return value if value is not None else default
@@ -796,7 +1470,11 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
             return default
 
     def status(self) -> dict:
-        """Return live counts for facts, active goals, and summaries."""
+        """Return live counts for facts, active goals, and summaries.
+
+        Returns:
+            dict: The status.
+        """
         try:
             stats = self.db.get_memory_stats()
             return {
@@ -809,6 +1487,14 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
             return {"facts": 0, "active_goals": 0, "summaries": 0}
         
     def get_top_facts_for_context(self, limit: int = 5) -> str:
+        """Return the top facts for context.
+
+        Args:
+            limit (int): Maximum number of items to return. Defaults to ``5``.
+
+        Returns:
+            str: The top facts for context.
+        """
         try:
             facts = self.get_top_facts_scored(limit)
         except Exception:
@@ -821,9 +1507,8 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
         return "\n".join(f"- {f['key']}: {f['value']}" for f in facts)
 
     # ------------------------------------------------------------------
-    # Importance-weighted fact ranking (backlog #45)
+    # Importance-weighted fact ranking
     # ------------------------------------------------------------------
-    #
     # Recency alone (the old ORDER BY updated_at DESC) means a fact
     # mentioned once, six months ago, that happens to have been the last
     # one touched, outranks a fact referenced constantly. Scoring blends
@@ -842,12 +1527,18 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
 
     @classmethod
     def _score_fact(cls, fact: dict, now: Optional[datetime] = None) -> float:
-        """
-        Blend recency, access frequency, explicit importance, and
+        """Blend recency, access frequency, explicit importance, and
         confidence into one ranking score. Every component is normalised
         to roughly [0, 1] before weighting, so the weights above are
         directly comparable to each other rather than needing to also
         absorb unit conversions.
+
+        Args:
+            fact (dict): The fact.
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            float: The computed fact.
         """
         import math
 
@@ -883,20 +1574,34 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
         )
 
     def get_top_facts_scored(self, limit: int = 5) -> list[dict]:
-        """Facts ranked by _score_fact, highest first — the #45 replacement for pure recency."""
+        """Facts ranked by _score_fact, highest first — the replacement for pure recency.
+
+        Args:
+            limit (int): Maximum number of items to return. Defaults to ``5``.
+
+        Returns:
+            list[dict]: The top facts scored.
+        """
         candidates = self.db.get_facts_for_scoring(limit=max(limit * 10, 50))
         now = datetime.now(timezone.utc)
         scored = sorted(candidates, key=lambda f: self._score_fact(f, now), reverse=True)
         return [{"key": f["key"], "value": f["value"]} for f in scored[:limit]]
 
     def set_fact_importance(self, key: str, importance: float) -> bool:
-        """Explicitly weight a fact's ranking (backlog #45). Returns False if the key doesn't exist."""
+        """Explicitly weight a fact's ranking. Returns False if the key doesn't exist.
+
+        Args:
+            key (str): Lookup key.
+            importance (float): The importance.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return self.db.set_fact_importance(key, importance)
 
     # ------------------------------------------------------------------
-    # Fact expiry / decay (backlog #36)
+    # Fact expiry / decay
     # ------------------------------------------------------------------
-    #
     # Decay FLAGS a fact for review; it never deletes one automatically —
     # "not referenced in months" is a reasonable prompt to double-check a
     # fact, not proof it's wrong or unwanted. Deletion stays an explicit
@@ -905,10 +1610,15 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
     _DEFAULT_STALE_MONTHS = 6
 
     def run_decay_check(self, months: float = _DEFAULT_STALE_MONTHS) -> list[dict]:
-        """
-        Flag facts not accessed in *months* months. Returns the newly-
+        """Flag facts not accessed in *months* months. Returns the newly-
         flagged facts (empty if nothing qualified or everything
         qualifying was already flagged from a previous run).
+
+        Args:
+            months (float): Flag facts not accessed in *months* months. Defaults to ``_DEFAULT_STALE_MONTHS``.
+
+        Returns:
+            list[dict]: The result of run decay check.
         """
         cutoff = (datetime.now(timezone.utc) - _months_delta(months)).isoformat()
         try:
@@ -924,7 +1634,14 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
         return candidates
 
     def get_stale_facts_for_review(self, limit: int = 50) -> list[dict]:
-        """Previously-flagged stale facts, for a review UI or digest."""
+        """Previously-flagged stale facts, for a review UI or digest.
+
+        Args:
+            limit (int): Maximum number of items to return. Defaults to ``50``.
+
+        Returns:
+            list[dict]: The stale facts for review.
+        """
         try:
             return self.db.get_flagged_stale_facts(limit)
         except Exception:
@@ -932,9 +1649,8 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
             return []
 
     # ------------------------------------------------------------------
-    # Contradiction detection (backlog #37)
+    # Contradiction detection
     # ------------------------------------------------------------------
-    #
     # Deliberately keyed off KEY similarity, not value-embedding
     # similarity: two facts about genuinely different, unrelated topics
     # can have similar embeddings just for being ordinary English
@@ -948,11 +1664,17 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
     _CONTRADICTION_KEY_SIMILARITY = 0.8
 
     def check_for_contradiction(self, key: str, value: str) -> Optional[dict]:
-        """
-        If an EXISTING fact has a similarly-named key but a different
+        """If an EXISTING fact has a similarly-named key but a different
         value, return {"key": ..., "value": ...} for it — a candidate
         contradiction to surface to the user, never to block on. None if
         nothing looks like a conflict.
+
+        Args:
+            key (str): Lookup key.
+            value (str): The value to work on.
+
+        Returns:
+            Optional[dict]: The result of check for contradiction.
         """
         import difflib
 
@@ -984,9 +1706,8 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
         return {"key": best["key"], "value": best["value"]} if best else None
 
     # ------------------------------------------------------------------
-    # Semantic deduplication on ingest (backlog #42)
+    # Semantic deduplication on ingest
     # ------------------------------------------------------------------
-    #
     # Mirror case of contradiction detection above: same VALUE (high
     # embedding similarity), different key — the user restating a fact
     # they already told Hestia, under a new label. Rather than storing a
@@ -996,11 +1717,15 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
     _DEDUP_VALUE_SIMILARITY = 0.92
 
     def _add_fact_vector(self, key: str, value: str, metadata: dict) -> None:
-        """
-        Write a fact to the vector store. The embedded text is "<key>: <value>"
+        """Write a fact to the vector store. The embedded text is "<key>: <value>"
         so recall by KEY works ("what is my favourite color" -> favourite_color
         = teal); the stored document stays the bare value. Stores whose add()
         has no `embed_text` parameter (older/fake stores) get the value only.
+
+        Args:
+            key (str): Lookup key.
+            value (str): The value to work on.
+            metadata (dict): The metadata.
         """
         import inspect
         add = self.vector_store.add
@@ -1014,10 +1739,12 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
             add(value, metadata, doc_id=key)
 
     def reindex_facts(self) -> int:
-        """
-        One-shot upgrade: re-embed existing facts with their key so recall by
+        """One-shot upgrade: re-embed existing facts with their key so recall by
         key works for facts learned before that change. Returns the number
         re-embedded (0 when the store doesn't support it).
+
+        Returns:
+            int: The result of reindex facts.
         """
         fn = getattr(self.vector_store, "reembed_facts", None)
         if not callable(fn):
@@ -1028,17 +1755,34 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
             logger.exception("reindex_facts failed.")
             return 0
 
-    # How many nearest facts to re-score value-vs-value in the #42 check.
+    # How many nearest facts to re-score value-vs-value in the check.
     _DEDUP_CANDIDATES = 10
+    _GENERIC_VALUES = frozenset({"yes", "no", "true", "false", "y", "n", "on", "off", "none"})
 
     def _find_duplicate_value(self, key: str, value: str) -> Optional[str]:
-        """Return an existing DIFFERENT key whose stored value closely matches *value*, or None."""
+        """Return an existing DIFFERENT key whose stored value closely matches *value*, or None.
+
+        Args:
+            key (str): Lookup key.
+            value (str): Return an existing DIFFERENT key whose stored value closely matches *value*, or None.
+
+        Returns:
+            Optional[str]: The duplicate value.
+        """
         if not self.vector_store:
+            return None
+        # Generic/boolean values ("yes", "no", ...) say nothing about identity:
+        # "vegetarian: yes" and "allergic to peanuts: yes" are NOT duplicates.
+        if str(value).strip().lower() in self._GENERIC_VALUES or len(str(value).strip()) <= 3:
             return None
         try:
             results = self.vector_store.search(
                 value, n_results=self._DEDUP_CANDIDATES, where={"type": {"$eq": "fact"}},
             )
+        except ImportError:
+            # Embeddings are optional (sentence-transformers not installed): no near-duplicate check.
+            logger.info("_find_duplicate_value: embeddings aren't installed; skipping the duplicate check.")
+            return None
         except Exception:
             logger.exception("_find_duplicate_value: vector search failed.")
             return None
@@ -1061,7 +1805,7 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
         return None
 
     # ------------------------------------------------------------------
-    # Memory provenance (backlog #50)
+    # Memory provenance
     # ------------------------------------------------------------------
 
     @staticmethod
@@ -1069,8 +1813,7 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
         created_at: Optional[str], source: Optional[str],
         confidence: Optional[float] = None, stale: bool = False,
     ) -> str:
-        """
-        (#38) *confidence* below _LOW_CONFIDENCE and a *stale* flag (#36) are
+        """*confidence* below _LOW_CONFIDENCE and a *stale* flag are
         voiced too, so recall can say it is unsure. Both default to "say
         nothing", so older two-argument callers are unchanged.
 
@@ -1078,6 +1821,17 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
         A short "(you told me this on Tuesday)" / "(inferred)" clause,
         or "" when there's nothing useful to say (no timestamp, or a
         malformed one — never raises trying to build this).
+
+        Args:
+            created_at (Optional[str]): The created at.
+            source (Optional[str]): Where the data came from.
+            confidence (Optional[float]): *confidence* below _LOW_CONFIDENCE and a *stale* flag are voiced
+                too, so recall can say it is unsure. Optional.
+            stale (bool): *confidence* below _LOW_CONFIDENCE and a *stale* flag are voiced too, so recall can
+                say it is unsure. Defaults to ``False``.
+
+        Returns:
+            str: The provenance phrase.
         """
         parts = []
         if created_at:
@@ -1101,17 +1855,22 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
         return f" ({', '.join(parts)})" if parts else ""
 
     # ------------------------------------------------------------------
-    # Dated recall (backlog #48)
+    # Dated recall
     # ------------------------------------------------------------------
 
     def recall_on_date(self, date_str: str) -> str:
-        """
-        A first-class dated query — "what did I say on Tuesday" —
+        """A first-class dated query — "what did I say on Tuesday" —
         distinct from semantic search (remember()), which has no notion
         of "on this specific day" at all. *date_str* must already be
         normalised to YYYY-MM-DD (callers resolve free text like
         "last Tuesday" via dateparser before calling this — see
         CoreModule/MnemosyneEngine's intent handler).
+
+        Args:
+            date_str (str): The date str.
+
+        Returns:
+            str: The result of recall on date.
         """
         try:
             interactions = self.db.get_interactions_on_date(date_str)
@@ -1129,6 +1888,15 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
     })
 
     def _format_dated_recall(self, interactions: list[dict], facts: list[dict]) -> str:
+        """Format dated recall as text.
+
+        Args:
+            interactions (list[dict]): The interactions.
+            facts (list[dict]): The facts.
+
+        Returns:
+            str: The formatted dated recall.
+        """
         interactions = [i for i in interactions if i.get("intent") not in self._META_RECALL_INTENTS]
         if not interactions and not facts:
             return ""
@@ -1142,7 +1910,15 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
         return " ".join(lines)
 
     def recall_between(self, start, end) -> str:
-        """Dated recall over an inclusive LOCAL date range; "" when nothing was recorded."""
+        """Dated recall over an inclusive LOCAL date range; "" when nothing was recorded.
+
+        Args:
+            start: Start of the range.
+            end: End of the range.
+
+        Returns:
+            str: The result of recall between.
+        """
         from .dates import local_day_bounds_utc
 
         lo, hi = local_day_bounds_utc(start, end)
@@ -1155,11 +1931,18 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
         return self._format_dated_recall(interactions, facts)
 
     # ------------------------------------------------------------------
-    # Bulk forget (backlog #41)
+    # Bulk forget
     # ------------------------------------------------------------------
 
     def find_matching_facts(self, pattern: str) -> list[str]:
-        """Fact keys containing *pattern* as a substring — candidates for bulk forget."""
+        """Fact keys containing *pattern* as a substring — candidates for bulk forget.
+
+        Args:
+            pattern (str): Fact keys containing *pattern* as a substring — candidates for bulk forget.
+
+        Returns:
+            list[str]: The matching facts.
+        """
         try:
             return self.db.search_fact_keys(pattern)
         except Exception:
@@ -1167,12 +1950,17 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
             return []
 
     def forget_matching(self, keys: list[str]) -> list[str]:
-        """
-        Forget every fact in *keys* (SQL row + vector store entry each).
+        """Forget every fact in *keys* (SQL row + vector store entry each).
         Returns the keys actually removed. Reuses forget() per-key rather
         than a bulk SQL statement so each deletion gets the same vector-
         store cleanup and error isolation forget() already has — one bad
         vector-store delete must not abort the rest of the batch.
+
+        Args:
+            keys (list[str]): Forget every fact in *keys* (SQL row + vector store entry each).
+
+        Returns:
+            list[str]: The result of forget matching.
         """
         removed = []
         for key in keys:
@@ -1184,30 +1972,47 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
         return removed
 
     # ------------------------------------------------------------------
-    # Memory export (backlog #44)
+    # Memory export
     # ------------------------------------------------------------------
 
     def export_memory(self, fmt: str = "json") -> str:
-        """Full facts/goals/summaries dump (no row cap). Reachable via the export_memory intent, /api/mnemosyne/export and scripts/export_memory.py."""
+        """Full facts/goals/summaries dump (no row cap). Reachable via the export_memory intent, /api/mnemosyne/export and scripts/export_memory.py.
+
+        Args:
+            fmt (str): The fmt. Defaults to ``'json'``.
+
+        Returns:
+            str: The result of export memory.
+        """
         from .export import build_export
         return build_export(self.db, fmt)
 
     def export_memory_to_file(self, fmt: str = "json", directory: Optional[str] = None) -> dict:
-        """Write a timestamped export; returns {path, format, facts, summaries, goals}."""
+        """Write a timestamped export; returns {path, format, facts, summaries, goals}.
+
+        Args:
+            fmt (str): The fmt. Defaults to ``'json'``.
+            directory (Optional[str]): Directory to work in. Optional.
+
+        Returns:
+            dict: The result of export memory to file.
+        """
         from pathlib import Path
         from .export import write_export
         target = directory or str(Path(self.config.db_path).parent / "exports")
         return write_export(self.db, target, fmt)
 
     # ------------------------------------------------------------------
-    # Memory dashboard (backlog #49)
+    # Memory dashboard
     # ------------------------------------------------------------------
 
     def get_memory_dashboard(self) -> dict:
-        """
-        Facts/goals/summaries/interaction counts, stale-fact count, DB
+        """Facts/goals/summaries/interaction counts, stale-fact count, DB
         size on disk, and embedding count — everything `get_memory_stats`
         already had, plus the size/cost signals that method didn't cover.
+
+        Returns:
+            dict: The memory dashboard.
         """
         try:
             stats = self.db.get_memory_stats()
@@ -1230,9 +2035,8 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
         return {**stats, "db_size_bytes": db_size, "embedding_count": embedding_count}
 
     # ------------------------------------------------------------------
-    # Weekly/monthly digest (backlog #40)
+    # Weekly/monthly digest
     # ------------------------------------------------------------------
-    #
     # Distinct from Summariser (count-based: every N raw interactions):
     # this is a TIME-based rollup over already-generated summaries — the
     # "what happened this week" digest, not "summarise these 20 messages".
@@ -1243,15 +2047,29 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
     _DIGEST_GAP_DAYS = {"weekly": 7, "monthly": 30}
 
     def digest_due(self, period: str, now: Optional[datetime] = None) -> bool:
-        """
-        Is a *period* digest owed? Persisted (newest ``<period>_digest`` row) so
+        """Is a *period* digest owed? Persisted (newest ``<period>_digest`` row) so
         the cadence survives restarts. With no digest yet, one is owed once the
         oldest summary is a full period old.
+
+        Args:
+            period (str): Is a *period* digest owed?
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            bool: True if so, otherwise False.
         """
         gap = timedelta(days=self._DIGEST_GAP_DAYS[period])
         now = now or datetime.now(timezone.utc)
 
         def parse(ts: Optional[str]) -> Optional[datetime]:
+            """Parse.
+
+            Args:
+                ts (Optional[str]): The ts.
+
+            Returns:
+                Optional[datetime]: The parsed value.
+            """
             if not ts:
                 return None
             try:
@@ -1271,12 +2089,17 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
         return oldest is not None and now - oldest >= gap
 
     def generate_periodic_digest(self, period: str = "weekly") -> Optional[str]:
-        """
-        Roll up recent summaries into one higher-level digest via the LLM
+        """Roll up recent summaries into one higher-level digest via the LLM
         and store it (topic="weekly_digest"/"monthly_digest") so it shows
         up in recall/remember() like any other summary. Returns the
         digest text, or None if there was nothing to summarise or
         generation failed — logged either way, never raised.
+
+        Args:
+            period (str): The period. Defaults to ``'weekly'``.
+
+        Returns:
+            Optional[str]: The generated periodic digest.
         """
         days = 7 if period == "weekly" else 30
         # Time-based: summaries from the last *days* days, never earlier digests.
@@ -1312,7 +2135,7 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
             period_start=now, period_end=now, content=digest,
             topic=f"{period}_digest", interaction_count=len(recent),
         )
-        # Opt-in write-back (backlog #39): a new note in the vault's Hestia folder.
+        # Opt-in write-back: a new note in the vault's Hestia folder.
         self.write_obsidian_note(
             f"{period.title()} digest {datetime.now():%Y-%m-%d}", digest,
             tags=[f"{period}-digest"],
@@ -1325,7 +2148,14 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
 
     @staticmethod
     def _format_result(result: dict) -> str:
-        """Convert a vector-store search result into a readable sentence."""
+        """Convert a vector-store search result into a readable sentence.
+
+        Args:
+            result (dict): Result to inspect.
+
+        Returns:
+            str: The formatted result.
+        """
         meta: dict = result.get("metadata", {})
         text: str = result.get("text", "").strip()
 
@@ -1354,5 +2184,15 @@ class MnemosyneEngine(MnemosyneExtensionsMixin, BaseModule):
                 else ""
             )
             return f"{prefix}{text}{provenance}"
+
+        via = meta.get("via")
+        why = f" (this came up through {via})" if via else ""
+        if kind == "talk":
+            first = text.split("\n", 1)[0].removeprefix("You: ").strip()
+            return f"You once asked: \"{first[:160]}\"{why}."
+        if kind == "doc":
+            return f"Your library has {text.split(': ', 1)[-1][:120]}{why}."
+        if kind == "photo":
+            return f"A photo shows {text[:160]}{why}."
 
         return text

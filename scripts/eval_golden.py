@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-scripts/eval_golden.py  (Hardening Plan, Phase 6.3-6.4)
+scripts/eval_golden.py
 
 Evaluate tests/golden/eval_set.yaml and report:
   * overall + per-category + per-intent accuracy
@@ -35,11 +35,28 @@ DETERMINISTIC_SOURCES = {"alias", "slots", "fast", "cache", "classifier_stage1"}
 
 
 def _pct(vals, p):
+    """Return the pct.
+
+    Args:
+        vals: The vals.
+        p: The p.
+
+    Returns:
+        The pct.
+    """
     vals = sorted(vals)
     return vals[min(len(vals) - 1, int(round(p * (len(vals) - 1))))] if vals else 0.0
 
 
 def build_nlu(live: bool):
+    """Build nlu.
+
+    Args:
+        live (bool): If True, live.
+
+    Returns:
+        The nlu.
+    """
     from core.nlu import HestiaNLU
     nlu = HestiaNLU(cache_ttl_seconds=0)
     if not live:
@@ -48,6 +65,16 @@ def build_nlu(live: bool):
 
 
 def run(cases, nlu, live: bool):
+    """Run.
+
+    Args:
+        cases: The cases.
+        nlu: The nlu.
+        live (bool): If True, live.
+
+    Returns:
+        The result of run.
+    """
     rows = []
     for c in cases:
         t0 = time.perf_counter()
@@ -75,6 +102,14 @@ def run(cases, nlu, live: bool):
 
 
 def summarise(rows):
+    """Summarise.
+
+    Args:
+        rows: Database rows.
+
+    Returns:
+        The text.
+    """
     n = len(rows) or 1
     scored = [r for r in rows if not r["unresolved"] or r["category"] == "adversarial"]
     cat = defaultdict(lambda: [0, 0])
@@ -105,6 +140,14 @@ def summarise(rows):
 
 
 def main(argv=None) -> int:
+    """Return the main.
+
+    Args:
+        argv: Command-line arguments (defaults to ``sys.argv``).
+
+    Returns:
+        int: The main.
+    """
     import yaml
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--set", default=str(ROOT / "tests" / "golden" / "eval_set.yaml"))

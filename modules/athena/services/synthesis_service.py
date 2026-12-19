@@ -1,8 +1,7 @@
 """
 modules/athena/services/synthesis_service.py
 
-Multi-document synthesis over already-ingested content (backlog #54, #56,
-#65): literature review generation, research-gap detection, and
+Multi-document synthesis over already-ingested content: literature review generation, research-gap detection, and
 comparative queries across documents.
 
 All three share the same shape — gather representative content from one
@@ -33,10 +32,14 @@ _CHUNKS_PER_DOCUMENT = 15
 
 
 class SynthesisService:
+    """Synthesis service."""
     def __init__(self, rag, ai) -> None:
-        """
-        *rag*: a MergedLocalRAG (or anything with list_files/get_chunks_for_file/search).
+        """*rag*: a MergedLocalRAG (or anything with list_files/get_chunks_for_file/search).
         *ai*: a HestiaLLMAdapter (or anything with .generate(prompt) -> {"text", "error"}).
+
+        Args:
+            rag: A MergedLocalRAG (or anything with list_files/get_chunks_for_file/search).
+            ai: A HestiaLLMAdapter (or anything with .generate(prompt) -> {"text", "error"}).
         """
         self.rag = rag
         self.ai = ai
@@ -46,7 +49,14 @@ class SynthesisService:
     # ------------------------------------------------------------------
 
     def _gather_subject_material(self, subject: str) -> list[tuple[str, str]]:
-        """[(file_name, joined_text)] for every file ingested under *subject*."""
+        """[(file_name, joined_text)] for every file ingested under *subject*.
+
+        Args:
+            subject (str): [(file_name, joined_text)] for every file ingested under *subject*.
+
+        Returns:
+            list[tuple[str, str]]: The gather subject material.
+        """
         files = self.rag.list_files(subject=subject)
         material: list[tuple[str, str]] = []
         for f in files:
@@ -59,7 +69,15 @@ class SynthesisService:
         return material
 
     def _call_llm(self, prompt: str, empty_message: str) -> str:
-        """Shared error handling for every synthesis call in this service."""
+        """Shared error handling for every synthesis call in this service.
+
+        Args:
+            prompt (str): Prompt sent to the language model.
+            empty_message (str): The empty message.
+
+        Returns:
+            str: The result of call llm.
+        """
         try:
             result = self.ai.generate(prompt)
         except Exception:
@@ -74,17 +92,22 @@ class SynthesisService:
         return text or ""
 
     # ------------------------------------------------------------------
-    # #54 — literature review generator
+    # Literature review generator
     # ------------------------------------------------------------------
 
     def generate_literature_review(self, subject: str) -> dict[str, Any]:
-        """
-        Synthesize a literature-review-style overview across every
+        """Synthesize a literature-review-style overview across every
         document ingested under *subject* — recurring themes, points of
         agreement/disagreement between sources, and an overall summary.
         Returns {"review": str, "sources": [file_name, ...]} — empty
         review with an explanatory message if there's nothing ingested
         for the subject, never raises.
+
+        Args:
+            subject (str): Subject line.
+
+        Returns:
+            dict[str, Any]: The generated literature review.
         """
         material = self._gather_subject_material(subject)
         if not material:
@@ -112,16 +135,21 @@ class SynthesisService:
         return {"review": review, "sources": [name for name, _ in material]}
 
     # ------------------------------------------------------------------
-    # #56 — research-gap detection
+    # research-gap detection
     # ------------------------------------------------------------------
 
     def detect_research_gaps(self, subject: str) -> dict[str, Any]:
-        """
-        Look for recurring "limitations", "future work", or open-question
+        """Look for recurring "limitations", "future work", or open-question
         language across a subject's ingested documents and synthesize
         what gaps the sources themselves point to. This is explicitly
         about what the SOURCES SAY is unresolved, not an independent
         judgement Hestia forms about the field.
+
+        Args:
+            subject (str): Subject line.
+
+        Returns:
+            dict[str, Any]: The result of detect research gaps.
         """
         material = self._gather_subject_material(subject)
         if not material:
@@ -150,19 +178,26 @@ class SynthesisService:
         return {"gaps": gaps, "sources": [name for name, _ in material]}
 
     # ------------------------------------------------------------------
-    # #65 — multi-document comparative queries
+    # multi-document comparative queries
     # ------------------------------------------------------------------
 
     def compare_documents(
         self, question: str, file_names: list[str], subject: Optional[str] = None,
     ) -> dict[str, Any]:
-        """
-        Answer *question* by comparing content ACROSS the named files
+        """Answer *question* by comparing content ACROSS the named files
         specifically — not a general subject-wide synthesis, a targeted
         comparison of exactly the documents named. Returns which of the
         requested files actually had content to compare, since a name
         that doesn't match anything ingested is a likely typo worth
         surfacing rather than silently ignoring.
+
+        Args:
+            question (str): The user's question.
+            file_names (list[str]): The file names.
+            subject (Optional[str]): Subject line. Optional.
+
+        Returns:
+            dict[str, Any]: The result of compare documents.
         """
         material: list[tuple[str, str]] = []
         missing: list[str] = []
@@ -206,14 +241,13 @@ class SynthesisService:
         }
 
     # ------------------------------------------------------------------
-    # #69 — "translate this document" pipeline
+    # "translate this document" pipeline
     # ------------------------------------------------------------------
 
     def translate_document(
         self, file_name: str, target_language: str, subject: Optional[str] = None,
     ) -> dict[str, Any]:
-        """
-        Translate an already-ingested document's content into
+        """Translate an already-ingested document's content into
         *target_language* via the same local LLM used for everything
         else in this service — no separate translation API/library, since
         the model itself handles this reasonably for common languages.
@@ -222,6 +256,14 @@ class SynthesisService:
         pieces and translated piece by piece, then rejoined — a document
         long enough to need chunking for ingestion is long enough to need
         it here too, for the same context-window reasons.
+
+        Args:
+            file_name (str): The file name.
+            target_language (str): The target language.
+            subject (Optional[str]): Subject line. Optional.
+
+        Returns:
+            dict[str, Any]: The result of translate document.
         """
         chunks = self.rag.get_chunks_for_file(
             file_name, subject=subject, limit=_CHUNKS_PER_DOCUMENT * 3

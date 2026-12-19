@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type_name": "insight.created",
+  "owner": "oracle",
+  "topic": "oracle.insight_created",
+  "schema_version": 1,
+  "sensitivity": "normal",
+  "description": "The Oracle produced an insight with evidence and a suggested next step.",
+  "payload": {
+    "type": "object",
+    "required": [
+      "kind",
+      "text"
+    ],
+    "properties": {
+      "kind": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      },
+      "next_step": {
+        "type": "string"
+      }
+    }
+  }
+}

@@ -83,13 +83,29 @@ class _PlutoOllamaLLM(LLM):
     llm_client: Any
 
     class Config:
+        """Config."""
         arbitrary_types_allowed = True
 
     @property
     def _llm_type(self) -> str:
+        """The llm type.
+
+        Returns:
+            str: The llm type.
+        """
         return "pluto_ollama"
 
     def _call(self, prompt: str, stop: Optional[List[str]] = None, **kwargs: Any) -> str:
+        """Call the ``_PlutoOllamaLLM``.
+
+        Args:
+            prompt (str): Prompt sent to the language model.
+            stop (Optional[List[str]]): The stop. Optional.
+            **kwargs (Any): Extra keyword arguments, passed through.
+
+        Returns:
+            str: The result of call.
+        """
         text = self.llm_client.generate(prompt, output_format=OutputFormat.TEXT)
         if stop:
             for token in stop:
@@ -111,6 +127,12 @@ class FinancialAdvisorAgent:
     """
 
     def __init__(self, pf_manager, llm_client: Optional[LLMClient] = None):
+        """Initialise the ``FinancialAdvisorAgent``.
+
+        Args:
+            pf_manager: The pf manager.
+            llm_client (Optional[LLMClient]): The llm client. Optional.
+        """
         self.pf_manager = pf_manager
         self._llm_client = llm_client or pf_manager.llm_client
         self._llm = _PlutoOllamaLLM(llm_client=self._llm_client)
@@ -121,6 +143,11 @@ class FinancialAdvisorAgent:
     # ------------------------------------------------------------------
 
     def _build_tools(self) -> List[Tool]:
+        """Build tools.
+
+        Returns:
+            List[Tool]: The tools.
+        """
         return [
             Tool(
                 name="get_budget_summary",
@@ -157,6 +184,14 @@ class FinancialAdvisorAgent:
         ]
 
     def _safe(self, fn) -> str:
+        """Return the safe.
+
+        Args:
+            fn: Function to call.
+
+        Returns:
+            str: The safe.
+        """
         try:
             result = fn()
             return result.get("response", "") or "No data available."
@@ -165,6 +200,14 @@ class FinancialAdvisorAgent:
             return f"Tool call failed: {e}"
 
     def _tool_convert_currency(self, raw_input: str) -> str:
+        """Return the tool convert currency.
+
+        Args:
+            raw_input (str): The raw input.
+
+        Returns:
+            str: The tool convert currency.
+        """
         parts = raw_input.replace(",", " ").split()
         if len(parts) < 3:
             return "Invalid input — expected 'AMOUNT FROM_CCY TO_CCY', e.g. '100 USD INR'."
@@ -176,6 +219,14 @@ class FinancialAdvisorAgent:
         return self._safe(lambda: self.pf_manager.convert_currency(entities))
 
     def _tool_company_lookup(self, raw_input: str) -> str:
+        """Return the tool company lookup.
+
+        Args:
+            raw_input (str): The raw input.
+
+        Returns:
+            str: The tool company lookup.
+        """
         entities = {"company": raw_input.strip()}
         return self._safe(lambda: self.pf_manager.company_lookup(entities))
 
@@ -184,6 +235,14 @@ class FinancialAdvisorAgent:
     # ------------------------------------------------------------------
 
     def _tool_by_name(self, name: str) -> Optional[Tool]:
+        """Return the tool by name.
+
+        Args:
+            name (str): Name to use.
+
+        Returns:
+            Optional[Tool]: The tool by name.
+        """
         name = name.strip().lower()
         for tool in self.tools:
             if tool.name.lower() == name:
@@ -191,6 +250,14 @@ class FinancialAdvisorAgent:
         return None
 
     def ask(self, question: str) -> dict:
+        """Ask the ``FinancialAdvisorAgent``.
+
+        Args:
+            question (str): The user's question.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if not question or not question.strip():
             return {
                 "response": "What would you like financial advice about?",

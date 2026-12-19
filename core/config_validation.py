@@ -1,7 +1,7 @@
 """
 core/config_validation.py
 
-Fail-fast validation for ``config/laptop_config.yaml`` (backlog #14).
+Fail-fast validation for ``config/laptop_config.yaml``.
 
 Why this exists
 ---------------
@@ -41,7 +41,6 @@ from typing import Any, Iterable
 # Schema
 # ---------------------------------------------------------------------------
 # (dotted key path, expected python type(s), required?)
-#
 # "Required" means Hestia cannot start coherently without it. Everything
 # else is type-checked only when present, so an existing working config
 # never becomes invalid by virtue of this file being added.
@@ -67,7 +66,7 @@ _SCHEMA: tuple[tuple[str, tuple[type, ...], bool], ...] = (
     # here offsets every reminder and calendar event.
     ("chronos", (dict,), False),
     ("chronos.timezone", (str,), False),
-    # Reminder features (backlog #81-#90); all optional.
+    # Reminder features; all optional.
     ("chronos.skip_public_holidays", (bool,), False),
     ("chronos.holiday_country", (str,), False),
     ("chronos.exports_dir", (str,), False),
@@ -81,7 +80,7 @@ _SCHEMA: tuple[tuple[str, tuple[type, ...], bool], ...] = (
     ("webui.enabled", (bool,), False),
     ("webui.host", (str,), False),
     ("webui.port", (int,), False),
-    # Backlog #186: login for the web UI. Prefer the HESTIA_WEB_PASSWORD /
+    # Login for the web UI. Prefer the HESTIA_WEB_PASSWORD /
     # HESTIA_WEB_SECRET environment variables over putting secrets here.
     ("webui.password_hash", (str,), False),
     ("webui.password", (str,), False),
@@ -117,7 +116,7 @@ _SCHEMA: tuple[tuple[str, tuple[type, ...], bool], ...] = (
     ("google.enabled", (bool,), False),
     ("telegram", (dict,), False),
     ("telegram.enabled", (bool,), False),
-    # Telegram front-end (backlog #191-#196); all optional.
+    # Telegram front-end; all optional.
     ("telegram.allowed_chat_ids", (list,), False),
     ("telegram.roles", (dict,), False),
     ("telegram.role_policies", (dict,), False),
@@ -131,7 +130,7 @@ _SCHEMA: tuple[tuple[str, tuple[type, ...], bool], ...] = (
     ("hecate", (dict,), False),
     ("hecate.session_ttl_seconds", (int, float), False),
 
-    # Voice pipeline (backlog #170-#179). All optional.
+    # Voice pipeline. All optional.
     ("stt", (dict,), False),
     ("stt.vad_aggressiveness", (int,), False),
     ("tts", (dict,), False),
@@ -149,13 +148,13 @@ _SCHEMA: tuple[tuple[str, tuple[type, ...], bool], ...] = (
     ("barge_in.echo_cancel.mu", (int, float), False),
     ("barge_in.echo_cancel.delay_ms", (int, float), False),
 
-    # Writing modules (Metis + Orpheus): backlog #168, #270. All optional.
+    # Writing modules (Metis + Orpheus). All optional.
     ("writing", (dict,), False),
     ("writing.polish_pass", (bool,), False),
     ("writing.export_dir", (str,), False),
     ("writing.plagiarism_web_check", (bool,), False),
 
-    # Artemis (backlog #123). Optional.
+    # Artemis. Optional.
     ("artemis", (dict,), False),
     ("artemis.habit_grace_days", (int, float), False),
     ("artemis.timezone", (str,), False),
@@ -163,12 +162,12 @@ _SCHEMA: tuple[tuple[str, tuple[type, ...], bool], ...] = (
     ("artemis.nudges.enabled", (bool,), False),
     ("artemis.nudges.lateness_minutes", (int, float), False),
 
-    # Ares (backlog #154). Optional.
+    # Ares. Optional.
     ("ares", (dict,), False),
     ("ares.auto_review_days", (int, float), False),
     ("ares.db_path", (str,), False),
 
-    # Apollo / Dionysus / consensus / maintenance (backlog #111-#120, #149, #159, #233). All optional.
+    # Apollo / Dionysus / consensus / maintenance. All optional.
     ("apollo", (dict,), False),
     ("apollo.timezone", (str,), False),
     ("apollo.import_dir", (str,), False),
@@ -199,19 +198,19 @@ _SCHEMA: tuple[tuple[str, tuple[type, ...], bool], ...] = (
     ("consensus", (dict,), False),
     ("consensus.enabled", (bool,), False),
     ("consensus.intents", (list,), False),
-    # Backlog #158 / #160: the multi-module conference and the what-if simulator.
+    # The multi-module conference and the what-if simulator.
     ("conference", (dict,), False),
     ("conference.enabled", (bool,), False),
     ("conference.llm_summary", (bool,), False),
     ("whatif", (dict,), False),
     ("whatif.enabled", (bool,), False),
-    # Backlog #4 / #16 / #20: trained classifier, shadow mode, process split.
+    # Trained classifier, shadow mode, process split.
     ("classifier", (dict,), False),
     ("classifier.mode", (str,), False),
     ("classifier.model_path", (str,), False),
     ("classifier.min_probability", (int, float), False),
     ("classifier.min_margin", (int, float), False),
-    # Backlog #25: backend choice, augmentation, embedding model, device.
+    # Backend choice, augmentation, embedding model, device.
     ("classifier.backend", (str,), False),
     ("classifier.augment", (bool,), False),
     ("classifier.augment_target", (int,), False),
@@ -228,11 +227,11 @@ _SCHEMA: tuple[tuple[str, tuple[type, ...], bool], ...] = (
     ("maintenance.free_ratio_threshold", (int, float), False),
     ("maintenance.min_interval_days", (int, float), False),
     ("maintenance.extra_paths", (list,), False),
-    # Encryption at rest (backlog #198).
+    # Encryption at rest.
     ("security", (dict,), False),
     ("security.encrypt_at_rest", (bool,), False),
     ("security.key_file", (str,), False),
-    # Speaker identification (backlog #177).
+    # Speaker identification.
     ("speaker_id", (dict,), False),
     ("speaker_id.enabled", (bool,), False),
     ("speaker_id.profiles_path", (str,), False),
@@ -254,6 +253,7 @@ _KNOWN_TOP_LEVEL: frozenset[str] = frozenset({
     "hephaestus", "pluto", "dionysus", "apollo", "artemis", "logging",
     "observability", "writing", "consensus", "conference", "whatif", "maintenance",
     "classifier", "shadow", "processes", "security", "speaker_id",
+    "conversation",
 })
 
 
@@ -266,10 +266,19 @@ class ValidationReport:
 
     @property
     def ok(self) -> bool:
+        """The ok.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return not self.errors
 
     def format(self) -> str:
-        """Multi-line, human-readable summary suitable for a log or stderr."""
+        """Multi-line, human-readable summary suitable for a log or stderr.
+
+        Returns:
+            str: The formatted text.
+        """
         lines: list[str] = []
         if self.errors:
             lines.append(f"{len(self.errors)} configuration error(s):")
@@ -287,12 +296,18 @@ class ConfigError(ValueError):
 
 
 def _lookup(cfg: dict[str, Any], dotted: str) -> tuple[bool, Any]:
-    """
-    Resolve a dotted key path.
+    """Resolve a dotted key path.
 
     Returns ``(found, value)``. ``found`` is False if any segment is
     missing, which is how "required key absent" is distinguished from
     "key present but set to null".
+
+    Args:
+        cfg (dict[str, Any]): Configuration mapping.
+        dotted (str): The dotted.
+
+    Returns:
+        tuple[bool, Any]: The requested value.
     """
     node: Any = cfg
     for part in dotted.split("."):
@@ -303,14 +318,27 @@ def _lookup(cfg: dict[str, Any], dotted: str) -> tuple[bool, Any]:
 
 
 def _type_name(types: Iterable[type]) -> str:
+    """Type name.
+
+    Args:
+        types (Iterable[type]): The types.
+
+    Returns:
+        str: The result of type name.
+    """
     return " or ".join(t.__name__ for t in types)
 
 
 def validate_config(cfg: Any) -> ValidationReport:
-    """
-    Validate a loaded config mapping and return a :class:`ValidationReport`.
+    """Validate a loaded config mapping and return a :class:`ValidationReport`.
 
     Never raises — callers decide whether a given error is fatal.
+
+    Args:
+        cfg (Any): Configuration mapping.
+
+    Returns:
+        ValidationReport: The result of validate config.
     """
     report = ValidationReport()
 
@@ -422,12 +450,21 @@ def validate_config(cfg: Any) -> ValidationReport:
 
 
 def validate_or_raise(cfg: Any, source: str = "config") -> ValidationReport:
-    """
-    Validate *cfg*, raising :class:`ConfigError` on any error.
+    """Validate *cfg*, raising :class:`ConfigError` on any error.
 
     This is what ``main._load_config`` calls, so a bad config fails at
     startup with every problem listed at once, rather than one-at-a-time
     over successive restarts.
+
+    Args:
+        cfg (Any): Validate *cfg*, raising :class:`ConfigError` on any error.
+        source (str): Where the data came from. Defaults to ``'config'``.
+
+    Returns:
+        ValidationReport: The result of validate or raise.
+
+    Raises:
+        ConfigError: If ``not report.ok``.
     """
     report = validate_config(cfg)
     if not report.ok:

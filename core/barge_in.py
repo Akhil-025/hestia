@@ -1,13 +1,41 @@
 # core/barge_in.py
 
+import logging
 import threading
 import time
 from collections import deque
 from typing import Callable, Optional
 
 import numpy as np
-import sounddevice as sd
-import webrtcvad
+# Voice libraries are optional (text mode works without them): import them if they are there, and say clearly
+# what is missing only when this voice component is actually built. sounddevice raises OSError, not
+# ImportError, when the PortAudio library itself is missing.
+_VOICE_IMPORT_ERRORS: list[str] = []
+try:
+    import sounddevice as sd
+except (ImportError, OSError) as _exc:  # noqa: BLE001
+    sd = None  # type: ignore[assignment]
+    _VOICE_IMPORT_ERRORS.append(f"sounddevice: {_exc}")
+try:
+    import webrtcvad
+except (ImportError, OSError) as _exc:  # noqa: BLE001
+    webrtcvad = None  # type: ignore[assignment]
+    _VOICE_IMPORT_ERRORS.append(f"webrtcvad: {_exc}")
+
+
+def _require_voice_libraries(component: str) -> None:
+    """Require voice libraries.
+
+    Args:
+        component (str): The component.
+
+    Raises:
+        RuntimeError: If ``_VOICE_IMPORT_ERRORS``.
+    """
+    if _VOICE_IMPORT_ERRORS:
+        raise RuntimeError(f"{component} needs the optional voice libraries; missing: "
+                           + "; ".join(_VOICE_IMPORT_ERRORS) + " (pip install -r requirements.txt)")
+
 
 
 class BargeInListener:
@@ -61,7 +89,7 @@ class BargeInListener:
     WebRTC's or Speex's echo canceller) if/when that's wired in. See
     config/laptop_config.yaml's `barge_in` section for tuning guidance.
 
-    Optional echo cancellation (backlog #175)
+    Optional echo cancellation
     ------------------------------------------
     Pass ``echo_canceller`` (a core.echo_cancel.NLMSEchoCanceller) and every
     mic frame is run through it *before* the VAD / RMS checks, so Hestia's own
@@ -84,8 +112,7 @@ class BargeInListener:
         max_capture_seconds: float = 12.0,
         echo_canceller=None,
     ):
-        """
-        vad_aggressiveness: webrtcvad's 0-3 scale (higher = stricter,
+        """vad_aggressiveness: webrtcvad's 0-3 scale (higher = stricter,
         fewer false positives from background noise, but slower to
         notice quiet speech). 2 matches core/stt.py's own VAD setting.
 
@@ -119,7 +146,18 @@ class BargeInListener:
         echo_canceller: optional object with ``process(frame) -> frame`` that
         removes Hestia's own playback from each mic frame before detection
         (see the class docstring). None = no echo cancellation.
+
+        Args:
+            samplerate (int): The samplerate. Defaults to ``16000``.
+            vad_aggressiveness (int): Webrtcvad's 0-3 scale (higher = stricter,. Defaults to ``2``.
+            speech_frames_to_trigger (int): Consecutive 30ms VAD-positive frames. Defaults to ``3``.
+            min_rms (float): An int16 RMS amplitude floor (0-32768 scale) a frame. Defaults to ``300.0``.
+            pre_roll_frames (int): How many 30ms frames of audio to always keep. Defaults to ``10``.
+            post_trigger_silence_frames (int): Like HestiaSTT's own. Defaults to ``25``.
+            max_capture_seconds (float): Hard cap on how long phase 2 will keep. Defaults to ``12.0``.
+            echo_canceller: Optional object with ``process(frame) -> frame`` that.
         """
+        _require_voice_libraries("BargeInListener")
         self._vad = webrtcvad.Vad(vad_aggressiveness)
         self.samplerate = samplerate
         self._speech_frames_to_trigger = speech_frames_to_trigger
@@ -148,13 +186,22 @@ class BargeInListener:
     def consume_triggered(self) -> bool:
         """Return whether barge-in fired since the last reset(), clearing
         the flag as a side effect (test-and-clear), so callers can ask
-        "did the user interrupt me?" exactly once per turn."""
+        "did the user interrupt me?" exactly once per turn.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         fired = self._triggered.is_set()
         self._triggered.clear()
         return fired
 
     @property
     def triggered(self) -> bool:
+        """The triggered.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return self._triggered.is_set()
 
     @property
@@ -163,24 +210,34 @@ class BargeInListener:
         most recent trigger, as a float32 array normalized to [-1, 1] —
         or None if there was no trigger, or phase 2 hasn't finished /
         captured anything yet. Left in place until reset()/
-        consume_captured_audio() clears it."""
+        consume_captured_audio() clears it.
+
+        Returns:
+            Optional[np.ndarray]: The captured audio.
+        """
         return self._captured_audio
 
     def consume_captured_audio(self) -> Optional[np.ndarray]:
         """Return and clear the captured audio (test-and-clear, same
-        pattern as consume_triggered())."""
+        pattern as consume_triggered()).
+
+        Returns:
+            Optional[np.ndarray]: The result of consume captured audio.
+        """
         audio = self._captured_audio
         self._captured_audio = None
         return audio
 
     def start(self, on_barge_in: Callable[[], None]) -> None:
-        """
-        Begin listening in the background. Call stop() once the TTS turn
+        """Begin listening in the background. Call stop() once the TTS turn
         this is guarding has finished (whether it finished normally or was
         itself the thing that got interrupted).
 
         No-op if already running — callers don't need to guard against
         calling start() twice.
+
+        Args:
+            on_barge_in (Callable[[], None]): The on barge in.
         """
         if self._thread is not None and self._thread.is_alive():
             return
@@ -192,8 +249,7 @@ class BargeInListener:
         self._thread.start()
 
     def stop(self, force: bool = False) -> None:
-        """
-        Stop listening. Safe to call even if start() was never called, or
+        """Stop listening. Safe to call even if start() was never called, or
         was already stopped.
 
         If this turn was never interrupted (not triggered), tears down
@@ -204,6 +260,9 @@ class BargeInListener:
         exactly the audio this class exists to capture. Pass force=True
         (e.g. from application shutdown) to tear down immediately
         regardless of phase.
+
+        Args:
+            force (bool): Do it even when it would normally be skipped. Defaults to ``False``.
         """
         if force or not self._triggered.is_set():
             self._stop_event.set()
@@ -217,12 +276,27 @@ class BargeInListener:
 
     @staticmethod
     def _frame_rms(data: np.ndarray) -> float:
+        """Return the frame rms.
+
+        Args:
+            data (np.ndarray): Input data.
+
+        Returns:
+            float: The frame rms.
+        """
         if data.size == 0:
             return 0.0
         return float(np.sqrt(np.mean(data.astype(np.float64) ** 2)))
 
     def _clean(self, data: np.ndarray) -> np.ndarray:
-        """Run *data* through the echo canceller if there is one."""
+        """Run *data* through the echo canceller if there is one.
+
+        Args:
+            data (np.ndarray): Run *data* through the echo canceller if there is one.
+
+        Returns:
+            np.ndarray: The cleaned value.
+        """
         if self._echo_canceller is None:
             return data
         try:
@@ -233,8 +307,9 @@ class BargeInListener:
             return data
 
     def _run(self) -> None:
-        # 30ms frames at 16kHz = 480 samples (webrtcvad requires 10/20/30ms
-        # frames) — same framing core/stt.py's VAD uses.
+        """30ms frames at 16kHz = 480 samples (webrtcvad requires 10/20/30ms frames) — same framing
+        core/stt.py's VAD uses.
+        """
         chunk_size = 480
 
         try:
@@ -253,11 +328,19 @@ class BargeInListener:
             # wake-word turn-taking flow — a failure here must never take
             # down the voice loop, it just means this turn can't be
             # interrupted early.
-            pass
+            logging.getLogger(__name__).debug("ignored error in _run", exc_info=True)
 
     def _detect(self, stream, chunk_size: int) -> bool:
         """Phase 1: watch for sustained, loud-enough speech. Returns True
-        (and fires the callback) the moment it triggers."""
+        (and fires the callback) the moment it triggers.
+
+        Args:
+            stream: Stream to read from or write to.
+            chunk_size (int): The chunk size.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         pre_roll: deque = deque(maxlen=self._pre_roll_frames)
         consecutive_speech = 0
 
@@ -287,14 +370,19 @@ class BargeInListener:
                     try:
                         self._callback()
                     except Exception:
-                        pass
+                        logging.getLogger(__name__).debug("ignored error in _detect", exc_info=True)
                 return True
 
         return False
 
     def _capture_followup(self, stream, chunk_size: int) -> None:
         """Phase 2: keep recording — starting from the pre-roll captured
-        during phase 1 — until trailing silence or the hard cap."""
+        during phase 1 — until trailing silence or the hard cap.
+
+        Args:
+            stream: Stream to read from or write to.
+            chunk_size (int): The chunk size.
+        """
         frames = list(getattr(self, "_pre_roll_snapshot", []))
         silence_counter = 0
         # Phase 1's trigger already established the user is mid-speech —

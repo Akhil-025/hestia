@@ -14,7 +14,16 @@ correlation_id_var: ContextVar[str] = ContextVar("correlation_id", default="")
 
 
 class StructuredJsonFormatter(logging.Formatter):
+    """Structured json formatter."""
     def format(self, record: logging.LogRecord) -> str:
+        """Format the value as text.
+
+        Args:
+            record (logging.LogRecord): The record to work on.
+
+        Returns:
+            str: The formatted text.
+        """
         log_data: Dict[str, Any] = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "level": record.levelname,
@@ -25,11 +34,9 @@ class StructuredJsonFormatter(logging.Formatter):
             "function": record.funcName,
             "line": record.lineno,
         }
-        # logger.exception()/exc_info=True attach a traceback to the record;
-        # the previous version silently dropped it since nothing here ever
-        # called self.formatException(), making every logged exception
-        # (e.g. PlutoEngine.handle()'s catch-all) impossible to debug from
-        # the logs alone.
+        # logger.exception()/exc_info=True attach a traceback to the record.
+        # Format it here, or every logged exception (e.g. PlutoEngine.handle()'s
+        # catch-all) would be impossible to debug from the logs alone.
         if record.exc_info:
             log_data["exception"] = self.formatException(record.exc_info)
         if hasattr(record, "extra"):
@@ -38,7 +45,11 @@ class StructuredJsonFormatter(logging.Formatter):
 
 
 def configure_logging(level: str = "INFO") -> None:
-    """Configure root logger with structured JSON output."""
+    """Configure root logger with structured JSON output.
+
+    Args:
+        level (str): Level to use. Defaults to ``'INFO'``.
+    """
     root = logging.getLogger()
     root.setLevel(level)
     handler = logging.StreamHandler()
@@ -47,7 +58,14 @@ def configure_logging(level: str = "INFO") -> None:
 
 
 def get_logger(name: str) -> logging.Logger:
-    """Get a logger with the given name."""
+    """Get a logger with the given name.
+
+    Args:
+        name (str): Name to use.
+
+    Returns:
+        logging.Logger: The logger.
+    """
     logger = logging.getLogger(name)
     # Ensure at least one handler (if configure_logging not called)
     if not logger.handlers:

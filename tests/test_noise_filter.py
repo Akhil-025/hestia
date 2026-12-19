@@ -22,11 +22,21 @@ from core.noise_filter import NoiseFilter
 
 
 def _white_noise(seconds: float = 0.1, sr: int = 16000) -> np.ndarray:
+    """Return the white noise.
+
+    Args:
+        seconds (float): Duration in seconds. Defaults to ``0.1``.
+        sr (int): Sample rate in Hz. Defaults to ``16000``.
+
+    Returns:
+        np.ndarray: The white noise.
+    """
     rng = np.random.default_rng(seed=0)
     return rng.standard_normal(int(sr * seconds)).astype(np.float32)
 
 
 def test_disabled_filter_is_a_passthrough():
+    """Check that disabled filter is a passthrough."""
     nf = NoiseFilter(enabled=False)
     audio = _white_noise()
 
@@ -36,6 +46,7 @@ def test_disabled_filter_is_a_passthrough():
 
 
 def test_disabled_filter_never_calls_reduce_noise():
+    """Check that disabled filter never calls reduce noise."""
     nf = NoiseFilter(enabled=False)
     with patch("core.noise_filter.nr.reduce_noise") as mock_reduce:
         nf.filter(_white_noise())
@@ -43,6 +54,7 @@ def test_disabled_filter_never_calls_reduce_noise():
 
 
 def test_enabled_filter_calls_reduce_noise_and_casts_to_float32():
+    """Check that enabled filter calls reduce noise and casts to float32."""
     nf = NoiseFilter(enabled=True)
     audio = _white_noise()
 
@@ -59,6 +71,7 @@ def test_enabled_filter_calls_reduce_noise_and_casts_to_float32():
 
 
 def test_filter_returns_original_audio_on_internal_error():
+    """Check that filter returns original audio on internal error."""
     nf = NoiseFilter(enabled=True)
     audio = _white_noise()
 
@@ -70,6 +83,7 @@ def test_filter_returns_original_audio_on_internal_error():
 
 
 def test_enable_and_disable_toggle_is_enabled_property():
+    """Check that enable and disable toggle is enabled property."""
     nf = NoiseFilter(enabled=False)
     assert nf.is_enabled is False
 
@@ -81,5 +95,6 @@ def test_enable_and_disable_toggle_is_enabled_property():
 
 
 def test_default_construction_is_enabled():
+    """Check that default construction is enabled."""
     nf = NoiseFilter()
     assert nf.is_enabled is True

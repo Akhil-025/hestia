@@ -33,6 +33,7 @@ _RATE_WINDOW = 10.0
 
 
 class HestiaWebUI:
+    """Hestia web UI."""
     def __init__(
         self,
         memory,  # MnemosyneEngine
@@ -50,10 +51,11 @@ class HestiaWebUI:
         tts=None,  # HestiaTTS | None — powers /api/tts
         voice_state=None,  # core.voice_state.VoiceState | None — powers /api/voice/*
         iris=None,  # IrisEngine | None — photos in the cross-module search
-        live_hub: Optional[LiveHub] = None,  # live updates (#187); one is made if omitted
-        process_traced_fn: Optional[Callable] = None,  # text -> (reply, routing record) (#189)
-        config_path=None,  # laptop_config.yaml, for the settings page (#188)
-        password: Optional[str] = None,  # login (#186) — plain text; prefer password_hash
+        live_hub: Optional[LiveHub] = None,  # live updates; one is made if omitted
+        process_traced_fn: Optional[Callable] = None,  # text -> (reply, routing record)
+        config_path=None,  # laptop_config.yaml, for the settings page
+        stream_fn: Optional[Callable] = None,  # text -> iterator of reply chunks (live replies and voice chat)
+        password: Optional[str] = None,  # login — plain text; prefer password_hash
         password_hash: Optional[str] = None,
         secret_key: Optional[str] = None,  # signs session cookies
         session_hours: float = 12.0,
@@ -61,6 +63,36 @@ class HestiaWebUI:
         allowed_origins=None,  # extra Origins allowed to POST (reverse proxies)
         session_key_file=None,  # where a generated cookie-signing key is kept
     ) -> None:
+        """Initialise the ``HestiaWebUI``.
+
+        Args:
+            memory: Memory engine to use.
+            skill_loader: The skill loader. Optional.
+            process_fn (Optional[Callable[[str], str]]): Callback for process. Optional.
+            host (str): Host name or address. Defaults to ``'127.0.0.1'``.
+            port (int): TCP port. Defaults to ``5000``.
+            api_key (Optional[str]): The api key. Optional.
+            apollo: The Apollo health engine. Optional.
+            pluto: The Pluto finance engine. Optional.
+            artemis: The Artemis habit engine. Optional.
+            chronos: The Chronos time engine. Optional.
+            athena: The Athena research engine. Optional.
+            stt: The stt. Optional.
+            tts: The tts. Optional.
+            voice_state: The voice state. Optional.
+            iris: The Iris vision engine. Optional.
+            live_hub (Optional[LiveHub]): The live hub. Optional.
+            process_traced_fn (Optional[Callable]): Callback for process traced. Optional.
+            config_path: Path of the config. Optional.
+            stream_fn (Optional[Callable]): Callback for stream. Optional.
+            password (Optional[str]): The password. Optional.
+            password_hash (Optional[str]): The password hash. Optional.
+            secret_key (Optional[str]): The secret key. Optional.
+            session_hours (float): The session hours. Defaults to ``12.0``.
+            cookie_secure (bool): If True, cookie secure. Defaults to ``False``.
+            allowed_origins: The allowed origins. Optional.
+            session_key_file: Path of the session key. Optional.
+        """
         self.memory = memory
         self.skill_loader = skill_loader
         self.process_fn = process_fn
@@ -77,6 +109,7 @@ class HestiaWebUI:
         self.iris = iris
         self.live_hub = live_hub or LiveHub()
         self.process_traced_fn = process_traced_fn
+        self.stream_fn = stream_fn
         self.config_path = Path(config_path) if config_path else None
         self.auth = PasswordAuth(password=password, password_hash=password_hash)
         self._secret_key = secret_key
@@ -120,9 +153,9 @@ class HestiaWebUI:
     # ── Startup ─────────────────────────────────────────
 
     def _warn_missing_deps(self) -> None:
-        # skill_loader is an optional, not-yet-implemented feature — its
-        # absence is expected in most deployments, so this stays at debug
-        # level rather than warning on every single startup.
+        """Skill_loader is an optional, not-yet-implemented feature — its absence is expected in most
+        deployments, so this stays at debug level rather than warning on every single startup.
+        """
         if self.skill_loader is None:
             logger.debug("[WebUI] skill_loader not provided (optional).")
         if self.process_fn is None:
@@ -136,17 +169,32 @@ class HestiaWebUI:
     _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
     def _auth_mode(self) -> str:
+        """Return the auth mode.
+
+        Returns:
+            str: The auth mode.
+        """
         if self.auth.enabled:
             return "password"
         return "api_key" if self.api_key else "none"
 
     def _api_key_ok(self) -> bool:
+        """Return the api key ok.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         if not self.api_key:
             return False
         supplied = request.headers.get("X-API-Key") or request.args.get("api_key") or ""
         return hmac.compare_digest(supplied.encode("utf-8"), self.api_key.encode("utf-8"))
 
     def _is_authenticated(self) -> bool:
+        """Return whether authenticated.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         if self._api_key_ok():
             return True
         return bool(self.auth.enabled and session.get("auth") is True)
@@ -158,6 +206,9 @@ class HestiaWebUI:
         page makes your browser POST to this one); SameSite=Lax already stops
         most of it and this closes the rest. No Origin header (curl, scripts)
         is fine: a script has no ambient cookie to abuse.
+
+        Returns:
+            bool: True if so, otherwise False.
         """
         origin = request.headers.get("Origin")
         if not origin or origin == "null":
@@ -172,7 +223,7 @@ class HestiaWebUI:
 
         Three modes, chosen by what is configured:
 
-        * password (#186)  a login page and a signed session cookie. The page
+        * password  a login page and a signed session cookie. The page
           and every /api/* call need a session; the API key, if one is also
           set, still works for scripts.
         * api_key          /api/* needs X-API-Key (or ?api_key=); the page is
@@ -180,6 +231,9 @@ class HestiaWebUI:
         * none             unauthenticated, allowed only on a loopback host.
           Binding to a LAN address with neither configured is refused at
           start-up rather than run open by accident.
+
+        Raises:
+            ValueError: If ``self.host not in self._LOOPBACK_HOSTS``.
         """
         password_on = self.auth.enabled
         if not self.api_key and not password_on:
@@ -215,6 +269,11 @@ class HestiaWebUI:
 
         @self.app.before_request
         def _guard():
+            """Guard.
+
+            Returns:
+                HTTP response for the client.
+            """
             path = request.path
             if path.startswith("/static/") or path == "/api/auth/status":
                 return None
@@ -233,6 +292,7 @@ class HestiaWebUI:
             return None
 
     def start(self) -> None:
+        """Start the ``HestiaWebUI``."""
         try:
             from core.event_bus import bus
             self.live_hub.attach_bus(bus)
@@ -245,6 +305,7 @@ class HestiaWebUI:
         logger.info("[WebUI] Running at http://%s:%s", self.host, self.port)
 
     def _run(self) -> None:
+        """Run the ``HestiaWebUI``."""
         try:
             from waitress import serve
             # Each open live-update stream holds one thread, so leave room for
@@ -257,17 +318,29 @@ class HestiaWebUI:
     # ── UI ──────────────────────────────────────────────
 
     def _register_ui_routes(self) -> None:
+        """Register ui routes."""
         @self.app.route("/")
         def index():
+            """Handle ``GET /``.
+
+            Returns:
+                HTTP response for the client.
+            """
             return render_template("index.html", auth_mode=self._auth_mode())
 
     # ── MEMORY ROUTES (FULLY FIXED) ─────────────────────
 
     def _register_memory_routes(self) -> None:
+        """Register memory routes."""
         app = self.app
 
         @app.route("/api/history")
         def api_history():
+            """Handle ``GET /api/history``.
+
+            Returns:
+                HTTP response for the client.
+            """
             try:
                 limit = max(1, min(int(request.args.get("limit", 50)), 500))
             except ValueError:
@@ -300,6 +373,11 @@ class HestiaWebUI:
 
         @app.route("/api/notes")
         def api_notes():
+            """Handle ``GET /api/notes``.
+
+            Returns:
+                HTTP response for the client.
+            """
             try:
                 limit = max(1, min(int(request.args.get("limit", 50)), 500))
             except ValueError:
@@ -326,6 +404,11 @@ class HestiaWebUI:
 
         @app.route("/api/facts")
         def api_facts():
+            """Handle ``GET /api/facts``.
+
+            Returns:
+                HTTP response for the client.
+            """
             try:
                 return jsonify(self.memory.db.get_all_facts())
             except Exception:
@@ -334,11 +417,13 @@ class HestiaWebUI:
 
         @app.route("/api/location", methods=["POST"])
         def api_location():
-            """
-            Accept {"lat": ..., "lon": ...} from the browser's
+            """Accept {"lat": ..., "lon": ...} from the browser's
             navigator.geolocation (see templates/index.html) and persist it
             via Mnemosyne so every god can read it back through
             MnemosyneEngine.get_context()["device_location"].
+
+            Returns:
+                HTTP response for the client.
             """
             try:
                 payload = request.get_json(silent=True) or {}
@@ -365,6 +450,11 @@ class HestiaWebUI:
 
         @app.route("/api/preferences")
         def api_preferences():
+            """Handle ``GET /api/preferences``.
+
+            Returns:
+                HTTP response for the client.
+            """
             try:
                 facts = self.memory.db.get_all_facts()
                 prefs = {f["key"]: f["value"] for f in facts}
@@ -375,6 +465,11 @@ class HestiaWebUI:
 
         @app.route("/api/moods")
         def api_moods():
+            """Handle ``GET /api/moods``.
+
+            Returns:
+                HTTP response for the client.
+            """
             if not self.apollo:
                 return jsonify([])
             try:
@@ -390,6 +485,11 @@ class HestiaWebUI:
 
         @app.route("/api/stats")
         def api_stats():
+            """Handle ``GET /api/stats``.
+
+            Returns:
+                HTTP response for the client.
+            """
             cache = self._stats_cache
 
             if cache.get("data") and time.monotonic() < cache.get("expires_at", 0):
@@ -411,6 +511,11 @@ class HestiaWebUI:
 
         @app.route("/api/skills")
         def api_skills():
+            """Handle ``GET /api/skills``.
+
+            Returns:
+                HTTP response for the client.
+            """
             if not self.skill_loader:
                 return jsonify([])
 
@@ -433,6 +538,11 @@ class HestiaWebUI:
 
         @app.route("/api/export")
         def api_export():
+            """Handle ``GET /api/export``.
+
+            Returns:
+                HTTP response for the client.
+            """
             try:
                 return jsonify({
                     "facts": self.memory.db.get_all_facts(),
@@ -450,7 +560,14 @@ class HestiaWebUI:
         """Returns True if the request is allowed, False if the caller
         should be rejected with 429. Shared by /api/chat and
         /api/chat/stream so the limit can't be bypassed by switching
-        endpoints."""
+        endpoints.
+
+        Args:
+            ip (str): The ip.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         now = time.monotonic()
         bucket = self._rate_buckets[ip]
         bucket[:] = [t for t in bucket if now - t < _RATE_WINDOW]
@@ -464,6 +581,12 @@ class HestiaWebUI:
 
         The ``origin("web")`` tag lets the live feed tell this tab's own
         messages from ones that arrived by voice or Telegram.
+
+        Args:
+            text (str): The text to work on.
+
+        Returns:
+            tuple: The result of run chat.
         """
         with self.live_hub.origin("web"):
             if self.process_traced_fn is not None:
@@ -472,7 +595,14 @@ class HestiaWebUI:
 
     @staticmethod
     def _public_trace(trace: Optional[dict]) -> Optional[dict]:
-        """The part of a routing record the "Why this answer?" panel shows."""
+        """The part of a routing record the "Why this answer?" panel shows.
+
+        Args:
+            trace (Optional[dict]): The trace.
+
+        Returns:
+            Optional[dict]: The public trace.
+        """
         if not trace:
             return None
         out = {k: trace.get(k) for k in (
@@ -484,7 +614,14 @@ class HestiaWebUI:
     @staticmethod
     def _validate_chat_text(body: dict) -> tuple[Optional[str], Optional[tuple]]:
         """Returns (text, None) on success or (None, (error_body, status))
-        on failure."""
+        on failure.
+
+        Args:
+            body (dict): Body text.
+
+        Returns:
+            tuple[Optional[str], Optional[tuple]]: The result of validate chat text.
+        """
         text = (body.get("text") or "").strip()
         if not text:
             return None, ({"error": "Empty"}, 400)
@@ -493,8 +630,14 @@ class HestiaWebUI:
         return text, None
 
     def _register_chat_routes(self) -> None:
+        """Register chat routes."""
         @self.app.route("/api/chat", methods=["POST"])
         def api_chat():
+            """Handle ``POST /api/chat``.
+
+            Returns:
+                HTTP response for the client.
+            """
             if not self.process_fn:
                 return jsonify({"error": "Chat disabled"}), 503
 
@@ -520,6 +663,11 @@ class HestiaWebUI:
 
         @self.app.route("/api/chat/stream", methods=["POST"])
         def api_chat_stream():
+            """Handle ``POST /api/chat/stream``.
+
+            Returns:
+                HTTP response for the client.
+            """
             if not self.process_fn:
                 return jsonify({"error": "Chat disabled"}), 503
 
@@ -535,9 +683,38 @@ class HestiaWebUI:
             if error:
                 return jsonify(error[0]), error[1]
 
-            # The reply is produced before the response starts so the routing
-            # record (#189) can travel in a header; the words are still sent
-            # one at a time as before.
+            # ?live=1 streams the reply as the model writes it (plain chat token by token, everything else as
+            # one piece). Without it, the reply is produced first so the routing record can travel in a
+            # header, then sent a word at a time as before.
+            if self.stream_fn is not None and request.args.get("live"):
+                stream_fn, hub = self.stream_fn, self.live_hub
+
+                owner = getattr(stream_fn, "__self__", None)
+                public_trace = self._public_trace
+
+                def live():
+                    """Helper used by ``api_chat_stream``: live.
+
+                    Yields:
+                        Each item in turn.
+                    """
+                    with hub.origin("web"):
+                        try:
+                            for chunk in stream_fn(text):
+                                yield chunk
+                        except Exception:
+                            logger.exception("[WebUI] live chat stream error")
+                            yield "\n\n(Something went wrong.)"
+                            return
+                        # the routing record can't go in a header once the reply has started, so it follows
+                        # the reply after an ASCII record separator, which the page strips off
+                        getter = getattr(owner, "last_trace", None)
+                        trace = public_trace(getter()) if callable(getter) else None
+                        if trace:
+                            yield "\x1e" + json.dumps(trace, ensure_ascii=True, separators=(",", ":"))
+                return Response(stream_with_context(live()), mimetype="text/plain",
+                                headers={"X-Hestia-Live": "1", "Cache-Control": "no-cache"})
+
             try:
                 response, trace = self._run_chat(text)
                 response = response or "..."
@@ -546,6 +723,11 @@ class HestiaWebUI:
                 return jsonify({"error": "Failed"}), 500
 
             def generate():
+                """Generate.
+
+                Yields:
+                    Each item in turn.
+                """
                 for word in response.split(" "):
                     yield word + " "
 
@@ -567,8 +749,128 @@ class HestiaWebUI:
     # with (or get cancelled by) local barge-in.
 
     def _register_voice_routes(self) -> None:
+        """Register voice routes."""
+        @self.app.route("/api/iris/identify", methods=["POST"])
+        def api_iris_identify():
+            """Upload a photo: Iris says what it is; for a part, Hephaestus works out everything about it.
+            The optional 'note' field gives scale or corrections ("next to a credit card", "6 mm thick").
+            The browser's file name is never used on disk; uploads are kept in data/iris/uploads so follow-up
+            questions ("make it 7075", "how many teeth?") can refer back to the photo.
+
+            Returns:
+                HTTP response for the client.
+            """
+            import os
+            import uuid
+            from pathlib import Path
+            if not self.iris:
+                return jsonify({"error": "Iris (photos) is turned off in your config."}), 503
+            max_bytes = 20 * 1024 * 1024
+            if (request.content_length or 0) > max_bytes + 100_000:
+                return jsonify({"error": "That image is larger than 20 MB."}), 413
+            f = request.files.get("image")
+            if f is None or not f.filename:
+                return jsonify({"error": "Choose a photo first."}), 400
+            ext = os.path.splitext(f.filename)[1].lower()
+            if ext not in (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".heic"):
+                return jsonify({"error": "Use a jpg, png, webp, bmp, tiff or heic photo."}), 400
+            up = Path("data/iris/uploads")
+            up.mkdir(parents=True, exist_ok=True)
+            dest = up / f"{uuid.uuid4().hex}{ext}"
+            data = f.read(max_bytes + 1)
+            if len(data) > max_bytes:
+                return jsonify({"error": "That image is larger than 20 MB."}), 413
+            dest.write_bytes(data)
+            note = (request.form.get("note") or "")[:300]
+            try:
+                res = self.iris.handle("iris_identify", {"image_path": str(dest), "raw_query": note}, {"raw_query": note})
+                return jsonify({"response": res.get("response", ""), "data": res.get("data", {})})
+            except Exception:
+                logger.exception("[WebUI] iris identify error")
+                return jsonify({"error": "Failed"}), 500
+
+        @self.app.route("/api/voice/capabilities")
+        def api_voice_capabilities():
+            """What the voice chat can do on this machine.
+
+            Returns:
+                HTTP response for the client.
+            """
+            return jsonify({"stt": self.stt is not None, "tts": self.tts is not None,
+                            "stream": self.stream_fn is not None or self.process_fn is not None})
+
+        @self.app.route("/api/voice/converse", methods=["POST"])
+        def api_voice_converse():
+            """One turn of a spoken conversation. Send the utterance as 'audio' (16 kHz WAV from the page, or
+            any format ffmpeg reads) or as 'text'; get back newline-delimited JSON events: what was heard, the reply
+            as it's written, and each sentence's audio as soon as it is spoken. Closing the request (you started
+            talking again) stops the reply.
+
+            Returns:
+                HTTP response for the client.
+            """
+            import threading
+            from core.live_voice import LiveTurn
+            if not (self.stream_fn or self.process_fn):
+                return jsonify({"error": "Chat disabled"}), 503
+            ip = request.remote_addr or "unknown"
+            if not self._check_rate_limit(ip):
+                return jsonify({"error": "Rate limit exceeded"}), 429
+            stream_fn = self.stream_fn or (lambda t: iter([self.process_fn(t) or ""]))
+            tts = self.tts
+            turn = LiveTurn(stream_fn, (lambda s: tts.synthesize_wav_bytes(s)) if tts is not None else None,
+                            (lambda a: self.stt.transcribe_audio(a)) if self.stt is not None else None)
+            body = request.get_json(silent=True) if request.is_json else None
+            text = ((body or {}).get("text") or request.form.get("text") or "").strip()
+            speak = str((body or {}).get("speak", request.form.get("speak", "1"))).lower() not in ("0", "false", "no")
+            audio = request.files.get("audio")
+            heard_from_audio = False
+            if not text and audio is not None:
+                raw = audio.read(15 * 1024 * 1024 + 1)
+                if len(raw) > 15 * 1024 * 1024:
+                    return jsonify({"error": "Audio too large"}), 413
+                if self.stt is None:
+                    return jsonify({"error": "Voice input not available"}), 503
+                try:
+                    text = turn.hear(raw)
+                except Exception:
+                    logger.exception("[WebUI] converse: could not understand the audio")
+                    return jsonify({"error": "Could not understand that audio"}), 400
+                heard_from_audio = True
+            if not text and not heard_from_audio:
+                return jsonify({"error": "Send audio or text"}), 400
+            if len(text) > MAX_TEXT_LENGTH:
+                return jsonify({"error": "Too long"}), 413
+            cancel = threading.Event()
+            hub = self.live_hub
+
+            def events():
+                """Helper used by ``api_voice_converse``: events.
+
+                Yields:
+                    Each item in turn.
+                """
+                yield json.dumps({"t": "heard", "text": text}) + "\n"
+                if not text:
+                    yield json.dumps({"t": "done", "text": "", "ms": {}}) + "\n"
+                    return
+                with hub.origin("web"):
+                    try:
+                        for ev in turn.events(text, cancel, speak=speak):
+                            yield json.dumps(ev) + "\n"
+                    finally:
+                        cancel.set()
+
+            return Response(stream_with_context(events()), mimetype="application/x-ndjson",
+                            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
         @self.app.route("/api/stt", methods=["POST"])
         def api_stt():
+            """Handle ``POST /api/stt``.
+
+            Returns:
+                HTTP response for the client.
+            """
             if not self.stt:
                 return jsonify({"error": "Voice input not available"}), 503
 
@@ -612,6 +914,11 @@ class HestiaWebUI:
 
         @self.app.route("/api/tts", methods=["POST"])
         def api_tts():
+            """Handle ``POST /api/tts``.
+
+            Returns:
+                HTTP response for the client.
+            """
             if not self.tts:
                 return jsonify({"error": "Voice output not available"}), 503
 
@@ -634,12 +941,17 @@ class HestiaWebUI:
                 return jsonify({"error": "Synthesis failed"}), 500
 
         # Live voice-pipeline state for the "listening" indicator and the
-        # do-not-disturb toggle (backlog #178, #173). The state comes from
+        # do-not-disturb toggle. The state comes from
         # the voice loop itself (core/voice_state.py), so the dot reflects
         # whether the *server's* microphone is actually open — which matters
         # when voice mode runs headless and there is no terminal to look at.
         @self.app.route("/api/voice/state")
         def api_voice_state():
+            """Handle ``GET /api/voice/state``.
+
+            Returns:
+                HTTP response for the client.
+            """
             if self.voice_state is None:
                 return jsonify({
                     "active": False, "state": "inactive", "detail": None,
@@ -650,6 +962,11 @@ class HestiaWebUI:
 
         @self.app.route("/api/voice/dnd", methods=["POST"])
         def api_voice_dnd():
+            """Handle ``POST /api/voice/dnd``.
+
+            Returns:
+                HTTP response for the client.
+            """
             if self.voice_state is None:
                 return jsonify({"error": "Voice state not available"}), 503
             body = request.get_json(silent=True) or {}
@@ -667,8 +984,14 @@ class HestiaWebUI:
     # ── ADMIN ───────────────────────────────────────────
 
     def _register_admin_routes(self) -> None:
+        """Register admin routes."""
         @self.app.route("/api/reload", methods=["POST"])
         def api_reload():
+            """Handle ``POST /api/reload``.
+
+            Returns:
+                HTTP response for the client.
+            """
             if not self.skill_loader:
                 return jsonify({"error": "No loader"}), 503
 
@@ -682,10 +1005,16 @@ class HestiaWebUI:
     # ── PLUTO (finance) ─────────────────────────────────
 
     def _register_pluto_routes(self) -> None:
+        """Register pluto routes."""
         app = self.app
 
         @app.route("/api/pluto/expenses")
         def api_pluto_expenses():
+            """Handle ``GET /api/pluto/expenses``.
+
+            Returns:
+                HTTP response for the client.
+            """
             if not self.pluto:
                 return jsonify([])
             try:
@@ -697,6 +1026,11 @@ class HestiaWebUI:
 
         @app.route("/api/pluto/totals")
         def api_pluto_totals():
+            """Handle ``GET /api/pluto/totals``.
+
+            Returns:
+                HTTP response for the client.
+            """
             if not self.pluto:
                 return jsonify([])
             try:
@@ -710,6 +1044,11 @@ class HestiaWebUI:
 
         @app.route("/api/pluto/investments")
         def api_pluto_investments():
+            """Handle ``GET /api/pluto/investments``.
+
+            Returns:
+                HTTP response for the client.
+            """
             if not self.pluto:
                 return jsonify([])
             try:
@@ -720,6 +1059,11 @@ class HestiaWebUI:
 
         @app.route("/api/pluto/portfolio")
         def api_pluto_portfolio():
+            """Handle ``GET /api/pluto/portfolio``.
+
+            Returns:
+                HTTP response for the client.
+            """
             if not self.pluto:
                 return jsonify({"error": "Pluto disabled"}), 503
             try:
@@ -728,11 +1072,20 @@ class HestiaWebUI:
                 logger.exception("[WebUI] pluto portfolio error")
                 return jsonify({"error": "Failed"}), 500
 
-        # --- backlog #139-#145 -------------------------------------------
+        # --- -------------------------------------------
         # Each returns the engine's {response, data, confidence} dict, 503 when
         # Pluto is off, and a generic 500 (details go to the log, not the page).
 
         def _pluto_call(label, fn):
+            """Helper used by ``_register_pluto_routes``: pluto call.
+
+            Args:
+                label: Label text.
+                fn: Function to call.
+
+            Returns:
+                HTTP response for the client.
+            """
             if not self.pluto:
                 return jsonify({"error": "Pluto disabled"}), 503
             try:
@@ -743,6 +1096,11 @@ class HestiaWebUI:
 
         @app.route("/api/pluto/forecast")
         def api_pluto_forecast():
+            """Handle ``GET /api/pluto/forecast``.
+
+            Returns:
+                HTTP response for the client.
+            """
             try:
                 days = max(1, min(int(request.args.get("days", 7)), 60))
             except ValueError:
@@ -751,6 +1109,11 @@ class HestiaWebUI:
 
         @app.route("/api/pluto/backtest/sweep")
         def api_pluto_backtest_sweep():
+            """Handle ``GET /api/pluto/backtest/sweep``.
+
+            Returns:
+                HTTP response for the client.
+            """
             ticker = (request.args.get("ticker") or "").strip()[:30]
             if not ticker:
                 return jsonify({"error": "ticker is required"}), 400
@@ -763,17 +1126,32 @@ class HestiaWebUI:
 
         @app.route("/api/pluto/data-sources")
         def api_pluto_data_sources():
+            """Handle ``GET /api/pluto/data-sources``.
+
+            Returns:
+                HTTP response for the client.
+            """
             from modules.pluto.throttle import MONITOR
             from modules.pluto.market_data import retry_settings
             return jsonify({"sources": MONITOR.snapshot(), "retry": retry_settings()})
 
         @app.route("/api/pluto/rebalance")
         def api_pluto_rebalance():
+            """Handle ``GET /api/pluto/rebalance``.
+
+            Returns:
+                HTTP response for the client.
+            """
             entities = {k: request.args[k][:30] for k in ("threshold", "contribution") if request.args.get(k)}
             return _pluto_call("rebalance", lambda: self.pluto.rebalancer.suggest(entities))
 
         @app.route("/api/pluto/quant-score")
         def api_pluto_quant_score():
+            """Handle ``GET /api/pluto/quant-score``.
+
+            Returns:
+                HTTP response for the client.
+            """
             ticker = (request.args.get("ticker") or "").strip()[:20]
             if not ticker:
                 return jsonify({"error": "ticker is required"}), 400
@@ -781,6 +1159,11 @@ class HestiaWebUI:
 
         @app.route("/api/pluto/explain")
         def api_pluto_explain():
+            """Handle ``GET /api/pluto/explain``.
+
+            Returns:
+                HTTP response for the client.
+            """
             name = (request.args.get("name") or "").strip()[:60]
             if not name:
                 return jsonify({"error": "name is required"}), 400
@@ -788,11 +1171,20 @@ class HestiaWebUI:
 
         @app.route("/api/pluto/networth")
         def api_pluto_networth():
+            """Handle ``GET /api/pluto/networth``.
+
+            Returns:
+                HTTP response for the client.
+            """
             return _pluto_call("networth", lambda: self.pluto.networth.net_worth({}))
 
         @app.route("/api/pluto/receipt", methods=["POST"])
         def api_pluto_receipt():
-            """Upload a receipt photo (backlog #141). The browser's file name is never used on disk."""
+            """Upload a receipt photo. The browser's file name is never used on disk.
+
+            Returns:
+                HTTP response for the client.
+            """
             import os
             import tempfile
             from modules.pluto.receipts import IMAGE_EXTENSIONS, MAX_IMAGE_BYTES
@@ -827,10 +1219,16 @@ class HestiaWebUI:
     # ── ARTEMIS (habits/goals) ───────────────────────────
 
     def _register_artemis_routes(self) -> None:
+        """Register artemis routes."""
         app = self.app
 
         @app.route("/api/artemis/habits")
         def api_artemis_habits():
+            """Handle ``GET /api/artemis/habits``.
+
+            Returns:
+                HTTP response for the client.
+            """
             if not self.artemis:
                 return jsonify([])
             try:
@@ -842,6 +1240,11 @@ class HestiaWebUI:
 
         @app.route("/api/artemis/goals")
         def api_artemis_goals():
+            """Handle ``GET /api/artemis/goals``.
+
+            Returns:
+                HTTP response for the client.
+            """
             if not self.artemis:
                 return jsonify([])
             try:
@@ -853,6 +1256,11 @@ class HestiaWebUI:
 
         @app.route("/api/artemis/summary")
         def api_artemis_summary():
+            """Handle ``GET /api/artemis/summary``.
+
+            Returns:
+                HTTP response for the client.
+            """
             if not self.artemis:
                 return jsonify({})
             try:
@@ -863,6 +1271,14 @@ class HestiaWebUI:
 
         @app.route("/api/artemis/habits/<name>/complete", methods=["POST"])
         def api_artemis_complete_habit(name):
+            """Handle ``POST /api/artemis/habits/<name>/complete``.
+
+            Args:
+                name: Name to use.
+
+            Returns:
+                HTTP response for the client.
+            """
             if not self.artemis:
                 return jsonify({"error": "Artemis disabled"}), 503
             try:
@@ -873,11 +1289,14 @@ class HestiaWebUI:
 
         @app.route("/api/artemis/heatmap")
         def api_artemis_heatmap():
-            """Per-habit completion grid for the Heatmap tab (#183).
+            """Per-habit completion grid for the Heatmap tab.
 
             ``since`` is the first day completion dates were recorded for
             that habit: earlier days are *unknown*, not missed, so the UI
             greys them out rather than painting them as failures.
+
+            Returns:
+                HTTP response for the client.
             """
             if not self.artemis:
                 return jsonify({"days": [], "habits": []})
@@ -904,14 +1323,25 @@ class HestiaWebUI:
     # ── APOLLO (health dashboards) ───────────────────────
 
     def _register_apollo_routes(self) -> None:
+        """Register apollo routes."""
         app = self.app
 
         def _dashboard():
+            """Helper used by ``_register_apollo_routes``: dashboard.
+
+            Returns:
+                The dashboard.
+            """
             days = max(7, min(int(request.args.get("days", 30)), 180))
             return self.apollo.dashboard_data(days)
 
         @app.route("/api/apollo/dashboard")
         def api_apollo_dashboard():
+            """Handle ``GET /api/apollo/dashboard``.
+
+            Returns:
+                HTTP response for the client.
+            """
             if not self.apollo or not hasattr(self.apollo, "dashboard_data"):
                 return jsonify({})
             try:
@@ -921,7 +1351,20 @@ class HestiaWebUI:
                 return jsonify({})
 
         def _section(key):
+            """Helper used by ``_register_apollo_routes``: section.
+
+            Args:
+                key: Lookup key.
+
+            Returns:
+                The section.
+            """
             def view():
+                """View.
+
+                Returns:
+                    HTTP response for the client.
+                """
                 if not self.apollo or not hasattr(self.apollo, "dashboard_data"):
                     return jsonify([])
                 try:
@@ -939,10 +1382,16 @@ class HestiaWebUI:
     # ── CHRONOS (time/calendar) ──────────────────────────
 
     def _register_chronos_routes(self) -> None:
+        """Register chronos routes."""
         app = self.app
 
         @app.route("/api/chronos/now")
         def api_chronos_now():
+            """Handle ``GET /api/chronos/now``.
+
+            Returns:
+                HTTP response for the client.
+            """
             if not self.chronos:
                 return jsonify({})
             try:
@@ -953,6 +1402,11 @@ class HestiaWebUI:
 
         @app.route("/api/chronos/weather")
         def api_chronos_weather():
+            """Handle ``GET /api/chronos/weather``.
+
+            Returns:
+                HTTP response for the client.
+            """
             if not self.chronos:
                 return jsonify({"error": "Chronos disabled"}), 503
             try:
@@ -960,7 +1414,7 @@ class HestiaWebUI:
                 try:
                     context = self.memory.get_context() or {}
                 except Exception:
-                    pass
+                    logging.getLogger(__name__).debug("ignored error in api_chronos_weather", exc_info=True)
                 return jsonify(self.chronos.handle("get_weather", {}, context))
             except Exception:
                 logger.exception("[WebUI] chronos weather error")
@@ -969,10 +1423,16 @@ class HestiaWebUI:
     # ── ATHENA (document RAG) ────────────────────────────
 
     def _register_athena_routes(self) -> None:
+        """Register athena routes."""
         app = self.app
 
         @app.route("/api/athena/status")
         def api_athena_status():
+            """Handle ``GET /api/athena/status``.
+
+            Returns:
+                HTTP response for the client.
+            """
             if not self.athena:
                 return jsonify({})
             try:
@@ -983,6 +1443,11 @@ class HestiaWebUI:
 
         @app.route("/api/athena/query", methods=["POST"])
         def api_athena_query():
+            """Handle ``POST /api/athena/query``.
+
+            Returns:
+                HTTP response for the client.
+            """
             if not self.athena:
                 return jsonify({"error": "Athena disabled"}), 503
 
@@ -994,7 +1459,7 @@ class HestiaWebUI:
                 return jsonify({"error": "Too long"}), 413
 
             try:
-                # "debug": true adds the semantic/BM25 score breakdown (#64).
+                # "debug": true adds the semantic/BM25 score breakdown.
                 entities = {"query": query}
                 if body.get("debug"):
                     entities["debug"] = True
@@ -1005,8 +1470,12 @@ class HestiaWebUI:
 
         @app.route("/api/athena/feedback", methods=["POST"])
         def api_athena_feedback():
-            """Mark a source of the last search relevant / not relevant (#63).
-            Body: {"index": 2, "relevant": false} or {"file_name": "x.pdf", ...}."""
+            """Mark a source of the last search relevant / not relevant.
+            Body: {"index": 2, "relevant": false} or {"file_name": "x.pdf", ...}.
+
+            Returns:
+                HTTP response for the client.
+            """
             if not self.athena:
                 return jsonify({"error": "Athena disabled"}), 503
             body = request.get_json(silent=True) or {}
@@ -1023,7 +1492,11 @@ class HestiaWebUI:
 
         @app.route("/api/athena/ingest", methods=["POST"])
         def api_athena_ingest():
-            """Start indexing in the background (backlog #70); poll /ingest-status."""
+            """Start indexing in the background; poll /ingest-status.
+
+            Returns:
+                HTTP response for the client.
+            """
             starter = getattr(self.athena, "start_ingest_background", None)
             if not callable(starter):
                 return jsonify({"error": "Athena disabled"}), 503
@@ -1037,6 +1510,11 @@ class HestiaWebUI:
 
         @app.route("/api/athena/ingest-status")
         def api_athena_ingest_status():
+            """Handle ``GET /api/athena/ingest-status``.
+
+            Returns:
+                HTTP response for the client.
+            """
             getter = getattr(self.athena, "ingest_status", None)
             if not callable(getter):
                 return jsonify({"running": False, "total": 0, "done": 0, "percent": 0})
@@ -1048,7 +1526,11 @@ class HestiaWebUI:
 
         @app.route("/api/athena/citation-graph")
         def api_athena_citation_graph():
-            """Which indexed papers cite which, as nodes/links JSON (backlog #60)."""
+            """Which indexed papers cite which, as nodes/links JSON.
+
+            Returns:
+                HTTP response for the client.
+            """
             getter = getattr(self.athena, "citation_graph", None)
             if not callable(getter):
                 return jsonify({"error": "Athena disabled"}), 503
@@ -1060,7 +1542,11 @@ class HestiaWebUI:
 
         @app.route("/api/athena/citation-graph/view")
         def api_athena_citation_graph_view():
-            """The same graph as a self-contained interactive page (shown in an iframe)."""
+            """The same graph as a self-contained interactive page (shown in an iframe).
+
+            Returns:
+                HTTP response for the client.
+            """
             renderer = getattr(self.athena, "citation_graph_html", None)
             if not callable(renderer):
                 return "Athena disabled", 503
@@ -1075,11 +1561,16 @@ class HestiaWebUI:
     # ── MNEMOSYNE (knowledge graph, study, quizzes) ──────
 
     def _register_mnemosyne_routes(self) -> None:
+        """Register mnemosyne routes."""
         app = self.app
 
         @app.route("/api/mnemosyne/graph")
         def api_mnemosyne_graph():
-            """Nodes and links for the force-directed graph view (backlog #32)."""
+            """Nodes and links for the force-directed graph view.
+
+            Returns:
+                HTTP response for the client.
+            """
             getter = getattr(self.memory, "get_graph_data", None)
             if not callable(getter):
                 return jsonify({"nodes": [], "links": []})
@@ -1090,9 +1581,50 @@ class HestiaWebUI:
                 logger.exception("[WebUI] mnemosyne graph error")
                 return jsonify({"nodes": [], "links": []})
 
+        @app.route("/api/mnemosyne/web")
+        def api_mnemosyne_web():
+            """The memory web as nodes and links; ?focus=topic for one neighbourhood.
+
+            Returns:
+                HTTP response for the client.
+            """
+            web = getattr(self.memory, "memory_web", None)
+            if web is None:
+                return jsonify({"nodes": [], "links": []})
+            try:
+                sync = getattr(self.memory, "sync_memory_web", None)
+                if callable(sync):
+                    sync()
+                max_nodes = max(1, min(int(request.args.get("max_nodes", 200)), 800))
+                return jsonify(web.graph(max_nodes=max_nodes, focus=(request.args.get("focus") or None)))
+            except Exception:
+                logger.exception("[WebUI] memory web error")
+                return jsonify({"nodes": [], "links": []})
+
+        @app.route("/api/mnemosyne/web/view")
+        def api_mnemosyne_web_view():
+            """Interactive picture of the memory web (self-contained page, no internet needed).
+
+            Returns:
+                HTTP response for the client.
+            """
+            render = getattr(self.memory, "memory_web_html", None)
+            if not callable(render):
+                return Response("The memory web isn't available.", mimetype="text/plain", status=503)
+            try:
+                max_nodes = max(1, min(int(request.args.get("max_nodes", 220)), 800))
+                return Response(render(request.args.get("focus") or None, max_nodes), mimetype="text/html")
+            except Exception:
+                logger.exception("[WebUI] memory web view error")
+                return Response("Failed", mimetype="text/plain", status=500)
+
         @app.route("/api/mnemosyne/dashboard")
         def api_mnemosyne_dashboard():
-            """Facts / summaries / DB size / embeddings (#49)."""
+            """Facts / summaries / DB size / embeddings.
+
+            Returns:
+                HTTP response for the client.
+            """
             getter = getattr(self.memory, "get_memory_dashboard", None)
             if not callable(getter):
                 return jsonify({})
@@ -1104,7 +1636,11 @@ class HestiaWebUI:
 
         @app.route("/api/mnemosyne/export")
         def api_mnemosyne_export():
-            """Full memory backup as a download (#44). ?format=json (default) or markdown."""
+            """Full memory backup as a download. ?format=json (default) or markdown.
+
+            Returns:
+                HTTP response for the client.
+            """
             exporter = getattr(self.memory, "export_memory", None)
             if not callable(exporter):
                 return jsonify({"error": "Export unavailable"}), 503
@@ -1120,7 +1656,11 @@ class HestiaWebUI:
 
         @app.route("/api/mnemosyne/learning")
         def api_mnemosyne_learning():
-            """Study-card counts plus the per-subject quiz strength/weakness map."""
+            """Study-card counts plus the per-subject quiz strength/weakness map.
+
+            Returns:
+                HTTP response for the client.
+            """
             out: dict = {"study": {"total": 0, "due": 0, "new": 0}, "quiz": {}}
             try:
                 store = getattr(self.memory, "study_store", None)
@@ -1137,19 +1677,30 @@ class HestiaWebUI:
                 logger.exception("[WebUI] mnemosyne learning error")
             return jsonify(out)
 
-    # ── LOGIN (#186) ────────────────────────────────────
+    # ── LOGIN ────────────────────────────────────
 
     def _register_login_routes(self) -> None:
+        """Register login routes."""
         app = self.app
 
         @app.route("/api/auth/status")
         def api_auth_status():
+            """Handle ``GET /api/auth/status``.
+
+            Returns:
+                HTTP response for the client.
+            """
             return jsonify({"mode": self._auth_mode(),
                             "authenticated": self._is_authenticated()
                             if self._auth_mode() != "none" else True})
 
         @app.route("/login", methods=["GET", "POST"])
         def login():
+            """Handle ``GET/POST /login``.
+
+            Returns:
+                HTTP response for the client.
+            """
             if not self.auth.enabled:
                 return redirect("/")
             nxt = safe_next(request.values.get("next"))
@@ -1184,17 +1735,29 @@ class HestiaWebUI:
 
         @app.route("/logout", methods=["POST"])
         def logout():
+            """Handle ``POST /logout``.
+
+            Returns:
+                HTTP response for the client.
+            """
             session.clear()
             return redirect("/login", code=303)
 
-    # ── TODAY + ACTIVITY (#180, #182) ───────────────────
+    # ── TODAY + ACTIVITY ───────────────────
 
     _DASH_TTL = 20.0
 
     @staticmethod
     def _iso_utc(ts) -> Optional[str]:
         """SQLite stores 'YYYY-MM-DD HH:MM:SS' in UTC; give browsers an
-        unambiguous ISO string (a bare one is read as *local* time)."""
+        unambiguous ISO string (a bare one is read as *local* time).
+
+        Args:
+            ts: The ts.
+
+        Returns:
+            Optional[str]: The iso utc.
+        """
         if not ts:
             return None
         ts = str(ts)
@@ -1204,14 +1767,28 @@ class HestiaWebUI:
 
     @staticmethod
     def _module_of(intent: str) -> str:
+        """Return the module of.
+
+        Args:
+            intent (str): Intent name.
+
+        Returns:
+            str: The module of.
+        """
         from core.web_live import module_for
         return module_for(intent)
 
     def _register_dashboard_routes(self) -> None:
+        """Register dashboard routes."""
         app = self.app
 
         @app.route("/api/dashboard/today")
         def api_dashboard_today():
+            """Handle ``GET /api/dashboard/today``.
+
+            Returns:
+                HTTP response for the client.
+            """
             from core.web_dashboard import build_today
             now = time.monotonic()
             stamp, cached = self._dash_cache
@@ -1228,6 +1805,11 @@ class HestiaWebUI:
 
         @app.route("/api/activity")
         def api_activity():
+            """Handle ``GET /api/activity``.
+
+            Returns:
+                HTTP response for the client.
+            """
             try:
                 limit = max(1, min(int(request.args.get("limit", 50)), 200))
             except ValueError:
@@ -1259,11 +1841,17 @@ class HestiaWebUI:
                 "modules": sorted({i["module"] for i in items}),
             })
 
-    # ── LIVE UPDATES (#187) ─────────────────────────────
+    # ── LIVE UPDATES ─────────────────────────────
 
     def _register_live_routes(self) -> None:
+        """Register live routes."""
         @self.app.route("/api/live/stream")
         def api_live_stream():
+            """Handle ``GET /api/live/stream``.
+
+            Returns:
+                HTTP response for the client.
+            """
             sub = self.live_hub.subscribe(
                 request.headers.get("Last-Event-ID") or request.args.get("last_id"))
             if sub is None:
@@ -1273,11 +1861,17 @@ class HestiaWebUI:
                 headers={"Cache-Control": "no-cache, no-transform",
                          "X-Accel-Buffering": "no"})
 
-    # ── CROSS-MODULE SEARCH (#184) ──────────────────────
+    # ── CROSS-MODULE SEARCH ──────────────────────
 
     def _register_search_routes(self) -> None:
+        """Register search routes."""
         @self.app.route("/api/search")
         def api_search():
+            """Handle ``GET /api/search``.
+
+            Returns:
+                HTTP response for the client.
+            """
             from core.web_search import search_all, MAX_QUERY_LENGTH
             q = (request.args.get("q") or "").strip()
             if len(q) < 2:
@@ -1292,13 +1886,19 @@ class HestiaWebUI:
                 limit = 8
             return jsonify(search_all(self, q, limit))
 
-    # ── SETTINGS (#188) ─────────────────────────────────
+    # ── SETTINGS ─────────────────────────────────
 
     def _register_settings_routes(self) -> None:
+        """Register settings routes."""
         from core import web_settings
 
         @self.app.route("/api/settings", methods=["GET", "POST"])
         def api_settings():
+            """Handle ``GET/POST /api/settings``.
+
+            Returns:
+                HTTP response for the client.
+            """
             if self.config_path is None or not self.config_path.exists():
                 return jsonify({"error": "Settings file not available"}), 503
             if request.method == "GET":
@@ -1324,17 +1924,32 @@ class HestiaWebUI:
             return jsonify({"saved": saved, "restart_required": True,
                             "backup": self.config_path.name + ".bak"})
 
-    # ── DATA EXPORT (#190) ──────────────────────────────
+    # ── DATA EXPORT ──────────────────────────────
 
     def _register_export_routes(self) -> None:
+        """Register export routes."""
         from core import web_export
 
         @self.app.route("/api/export/datasets")
         def api_export_datasets():
+            """Handle ``GET /api/export/datasets``.
+
+            Returns:
+                HTTP response for the client.
+            """
             return jsonify(web_export.available(self))
 
         @self.app.route("/api/export/<module>/<dataset>")
         def api_export_dataset(module: str, dataset: str):
+            """Handle ``GET /api/export/<module>/<dataset>``.
+
+            Args:
+                module (str): The module to work with.
+                dataset (str): The dataset.
+
+            Returns:
+                HTTP response for the client.
+            """
             fmt = (request.args.get("format") or "csv").lower()
             if fmt not in ("csv", "json"):
                 return jsonify({"error": "format must be csv or json"}), 400
@@ -1360,6 +1975,11 @@ class HestiaWebUI:
     # ── STATS ───────────────────────────────────────────
 
     def _get_stats(self) -> dict:
+        """Return the stats.
+
+        Returns:
+            dict: The stats.
+        """
         try:
             data = self.memory.get_stats()
         except Exception:

@@ -63,12 +63,21 @@ _DEFAULT_PORT = 11434
 
 @dataclass(frozen=True)
 class OllamaConfig:
+    """Ollama config record."""
     model: str = _DEFAULT_MODEL
     host: str = _DEFAULT_HOST
     port: int = _DEFAULT_PORT
 
     @classmethod
     def from_dict(cls, cfg: dict[str, Any]) -> "OllamaConfig":
+        """Build an instance from dict.
+
+        Args:
+            cfg (dict[str, Any]): Configuration mapping.
+
+        Returns:
+            'OllamaConfig': The from dict.
+        """
         return cls(
             model=str(cfg.get("model", _DEFAULT_MODEL)),
             host=str(cfg.get("host", _DEFAULT_HOST)),
@@ -143,7 +152,9 @@ bullet points."""
 
 
 class ArtemisEngine(BaseModule):
+    """Artemis engine."""
     name = "artemis"
+    QUERIES = {"active_goals": "query_active_goals", "habit_history": "query_habit_history"}
 
     _INTENTS: frozenset[str] = frozenset({
         "add_habit", "complete_habit", "list_habits", "remove_habit",
@@ -151,13 +162,25 @@ class ArtemisEngine(BaseModule):
         "remove_goal", "abandon_goal", "get_at_risk_goals",
         "productivity_summary", "get_motivation",
         "suggest_activity",
-        # backlog #123, #128, #125
         "set_habit_grace", "pause_habit", "resume_habit", "weekly_habit_review",
-        # backlog #122, #124, #127, #130
         "start_focus", "stop_focus", "focus_stats",
         "decompose_goal", "complete_milestone",
         "list_goal_templates", "add_goal_from_template", "list_badges",
+        "streak_break_note",
+        "streak_break_reflection",   # the same, under a name that isn't Mnemosyne's "note"
+        # Is each goal on track (deadline, pace, stalled), and the next step on each (modules/artemis/drift.py).
+        "goal_drift", "next_actions",
     })
+
+    # Other modules' events that can tick off one of your habits, so a workout logged with Apollo
+    # doesn't also have to be marked in Artemis. Matching is by words in the habit's name (or habit_links config).
+    EVENT_SUBSCRIPTIONS = {
+        "apollo.workout_logged": "on_linked_activity",
+        "orpheus.words_logged": "on_linked_activity",
+        "dionysus.item_finished": "on_linked_activity",
+        # A decision you made in Ares: offer to turn it into a goal with steps.
+        "decision.made": "on_decision_made",
+    }
 
     def __init__(
         self,
@@ -167,29 +190,61 @@ class ArtemisEngine(BaseModule):
         habit_grace_days: int = 0,
         timezone_name: str = "UTC",
         nudges: Optional[dict] = None,
+        habit_links: Optional[dict] = None,
+        notify: Optional[Any] = None,
     ) -> None:
-        # habit_grace_days (config: artemis.habit_grace_days) is the default grace period
-        # for habits that don't set their own (#123). Ignored when a tracker is passed in.
+        """Habit_grace_days (config: artemis.habit_grace_days) is the default grace period for habits that
+        don't set their own. Ignored when a tracker is passed in.
+
+        Args:
+            ollama_cfg (Optional[dict[str, Any]]): Ollama settings (``model``, ``host``, ``port``). Optional.
+            tracker (Optional[ArtemisTracker]): The tracker. Optional.
+            llm (Optional[Any]): Language-model client. Optional.
+            habit_grace_days (int): The habit grace days. Defaults to ``0``.
+            timezone_name (str): The timezone name. Defaults to ``'UTC'``.
+            nudges (Optional[dict]): The nudges. Optional.
+            habit_links (Optional[dict]): The habit links. Optional.
+            notify (Optional[Any]): The notify. Optional.
+        """
         self.tracker = tracker or ArtemisTracker(default_grace_days=habit_grace_days, timezone_name=timezone_name)
-        # Smart nudges (#129): config artemis.nudges.{enabled, lateness_minutes}.
+        # Smart nudges: config artemis.nudges.{enabled, lateness_minutes}.
         nudges = nudges or {}
         self._nudges_enabled = bool(nudges.get("enabled", True))
         self._nudge_lateness = max(0, int(nudges.get("lateness_minutes", 60)))
         self._focus_timer: Optional[threading.Timer] = None
+        # {habit name: [event topics]} overrides the word matching for those habits; False turns linking off.
+        self._habit_links = habit_links
+        self._notify = notify            # callable(text); None -> the "speak" event on the bus
+        self._risk_reported: dict[str, datetime] = {}   # goal -> when goal.at_risk was last published
         self._cfg = OllamaConfig.from_dict(ollama_cfg or {})
         self._llm_instance = llm  # HestiaLLM | None — preferred path
 
     def can_handle(self, intent: str) -> bool:
+        """Return whether this module handles *intent*.
+
+        Args:
+            intent (str): Intent name.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return intent in self._INTENTS
 
     def handle(self, intent: str, entities: dict, context: dict) -> dict:
-        # State reads/writes go through ArtemisTracker, which can raise
-        # TrackerError (e.g. StateCorruptedError, or an OSError wrapped on
-        # write failure) for problems that aren't the caller's fault, on
-        # top of the HabitNotFoundError/GoalNotFoundError/ValueError cases
-        # handled per-intent below. Catch it here so a corrupted or
-        # temporarily-unwritable state file degrades to a clear response
-        # instead of bubbling up to the orchestrator's generic error.
+        """State reads/writes go through ArtemisTracker, which can raise TrackerError (e.g.
+        StateCorruptedError, or an OSError wrapped on write failure) for problems that aren't the
+        caller's fault, on top of the HabitNotFoundError/GoalNotFoundError/ValueError cases handled
+        per-intent below. Catch it here so a corrupted or temporarily-unwritable state file degrades to
+        a clear response instead of bubbling up to the orchestrator's generic error.
+
+        Args:
+            intent (str): Intent name.
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         try:
             result = self._handle(intent, entities, context)
             if intent in _BADGE_INTENTS:
@@ -208,6 +263,16 @@ class ArtemisEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _handle(self, intent: str, entities: dict, context: dict) -> dict:
+        """Handle the ``handle`` request.
+
+        Args:
+            intent (str): Intent name.
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if intent == "add_habit":
             return self._add_habit(entities)
         if intent == "complete_habit":
@@ -228,6 +293,10 @@ class ArtemisEngine(BaseModule):
             return self._abandon_goal(entities)
         if intent == "get_at_risk_goals":
             return self._at_risk_goals()
+        if intent == "goal_drift":
+            return self._goal_drift()
+        if intent == "next_actions":
+            return self._next_actions(entities, context)
         if intent == "productivity_summary":
             return self._productivity_summary()
         if intent == "get_motivation":
@@ -240,6 +309,8 @@ class ArtemisEngine(BaseModule):
             return self._pause_habit(entities, context)
         if intent == "resume_habit":
             return self._resume_habit(entities, context)
+        if intent in ("streak_break_note", "streak_break_reflection"):
+            return self._streak_break_note(entities, context)
         if intent == "weekly_habit_review":
             return self._weekly_habit_review()
         if intent == "start_focus":
@@ -265,6 +336,14 @@ class ArtemisEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _add_habit(self, entities: dict) -> dict:
+        """Add habit.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         name = entities.get("name", "").strip()
         if not name:
             return _ok("Please specify a habit name.")
@@ -272,6 +351,14 @@ class ArtemisEngine(BaseModule):
         return _ok(f"Added habit '{name}'.")
 
     def _complete_habit(self, entities: dict) -> dict:
+        """Complete habit.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         name = entities.get("name", "").strip()
         if not name:
             return _ok("Please specify a habit name.")
@@ -285,6 +372,8 @@ class ArtemisEngine(BaseModule):
             )
 
         streak = result["streak"]
+        if not result["already_done"]:
+            self.events.publish("habit_completed", {"name": name, "streak": streak})
         if result["already_done"]:
             response = f"'{name}' is already marked complete for today. Current streak: {streak} days."
         else:
@@ -297,9 +386,20 @@ class ArtemisEngine(BaseModule):
             callout = _milestone_callout(streak, result["is_new_best"])
             if callout:
                 response += f" {callout}"
+            if result.get("broke_streak", 0) >= 3:
+                response += (f" That ended a {result['broke_streak']}-day streak. If you like, tell me why "
+                             f"(\"note on my {name} streak: ...\") and I'll keep it with the habit.")
         return _ok(response, data=result)
 
     def _remove_habit(self, entities: dict) -> dict:
+        """Remove habit.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         name = entities.get("name", "").strip()
         if not name:
             return _ok("Please specify a habit name.")
@@ -310,6 +410,11 @@ class ArtemisEngine(BaseModule):
         return _ok(f"Removed habit '{name}'.")
 
     def _list_habits(self) -> dict:
+        """List habits.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         habits = self.tracker.get_habits()
         today = date.today()
         if not habits:
@@ -330,7 +435,11 @@ class ArtemisEngine(BaseModule):
         return _ok(response, data=data)
 
     def _announce_badges(self, result: dict) -> None:
-        """Append any badge earned by this action to its reply (#127). Never fails the action."""
+        """Append any badge earned by this action to its reply. Never fails the action.
+
+        Args:
+            result (dict): Result to inspect.
+        """
         try:
             new = self.tracker.award_badges()
         except Exception:
@@ -341,13 +450,27 @@ class ArtemisEngine(BaseModule):
             result.setdefault("data", {})["new_badges"] = new
 
     # ------------------------------------------------------------------
-    # Focus sessions / Pomodoro (#122)
+    # Focus sessions / Pomodoro
     # ------------------------------------------------------------------
 
     def _now(self) -> datetime:
+        """Return the now.
+
+        Returns:
+            datetime: The now.
+        """
         return self.tracker.now()
 
     def _start_focus(self, entities: dict, context: dict) -> dict:
+        """Handle the ``start_focus`` request.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         raw = str(entities.get("raw_query") or context.get("raw_query") or "")
         minutes = _parse_count(entities.get("minutes", entities.get("duration")), raw, unit="min(?:ute)?")
         if minutes is None and re.search(r"\bhour\b", raw, re.I):
@@ -371,15 +494,34 @@ class ArtemisEngine(BaseModule):
         except ValueError as exc:
             return _ok(str(exc), confidence=0.5)
         self._schedule_focus_timer(session["start"], minutes)
+        ends = (now + timedelta(minutes=minutes)).isoformat()
+        self.events.publish("focus_started", {"minutes": minutes, "task": task or "", "ends_at": ends})
         on = f" on {task}" if task else ""
         return _ok(f"Focus session started{on}: {minutes} minutes. I'll tell you when it's time for a break.",
                    data={"session": session})
 
     def _finish_focus(self, now: datetime) -> Optional[dict]:
+        """Finish focus.
+
+        Args:
+            now (datetime): Current time (injectable for tests).
+
+        Returns:
+            Optional[dict]: The result of finish focus.
+        """
         self._cancel_focus_timer()
-        return self.tracker.stop_focus(now)
+        record = self.tracker.stop_focus(now)
+        if record:
+            self.events.publish("focus_ended", {"minutes": record.get("minutes") or 0,
+                                                "task": record.get("task") or ""})
+        return record
 
     def _stop_focus(self) -> dict:
+        """Stop focus.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         record = self._finish_focus(self._now())
         if record is None:
             return _ok("No focus session is running.", confidence=0.6)
@@ -390,12 +532,22 @@ class ArtemisEngine(BaseModule):
                    data={"session": record})
 
     def _break_advice(self) -> str:
+        """Break advice.
+
+        Returns:
+            str: The result of break advice.
+        """
         n = self.tracker.completed_focus_today(self._now())
         if n and n % 4 == 0:
             return f"That's {n} today, so take a longer break (about 15 minutes)."
         return f"Take a {extras.DEFAULT_BREAK_MINUTES}-minute break."
 
     def _focus_stats(self) -> dict:
+        """Return the focus stats.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         now = self._now()
         stats = self.tracker.focus_stats(now)
         active = self.tracker.active_focus(now)
@@ -414,6 +566,12 @@ class ArtemisEngine(BaseModule):
         return _ok(" ".join(parts), data=stats)
 
     def _schedule_focus_timer(self, start_iso: str, minutes: int) -> None:
+        """Schedule focus timer.
+
+        Args:
+            start_iso (str): The start iso.
+            minutes (int): Duration in minutes.
+        """
         self._cancel_focus_timer()
         timer = threading.Timer(minutes * 60, self._on_focus_timer, args=(start_iso,))
         timer.daemon = True
@@ -421,12 +579,17 @@ class ArtemisEngine(BaseModule):
         timer.start()
 
     def _cancel_focus_timer(self) -> None:
+        """Cancel focus timer."""
         timer, self._focus_timer = self._focus_timer, None
         if timer is not None:
             timer.cancel()
 
     def _on_focus_timer(self, start_iso: str) -> None:
-        """Timer thread: close the session it was set for and announce the break."""
+        """Timer thread: close the session it was set for and announce the break.
+
+        Args:
+            start_iso (str): The start iso.
+        """
         try:
             active = self.tracker.active_focus(self._now())
             if not active or active.get("start") != start_iso:
@@ -434,6 +597,8 @@ class ArtemisEngine(BaseModule):
             record = self.tracker.stop_focus(self._now())
             self._focus_timer = None
             if record:
+                self.events.publish("focus_ended", {"minutes": record.get("minutes") or 0,
+                                                    "task": record.get("task") or ""})
                 text = f"Focus session finished: {record['minutes']} minutes. " + self._break_advice()
                 new = self.tracker.award_badges()
                 if new:
@@ -443,10 +608,20 @@ class ArtemisEngine(BaseModule):
             logger.exception("Focus timer callback failed.")
 
     # ------------------------------------------------------------------
-    # Goal milestones (#124) and templates (#130)
+    # Goal milestones and templates
     # ------------------------------------------------------------------
 
     def _pick_goal(self, entities: dict, context: dict, need_milestones: bool = False) -> tuple[Optional[str], Optional[dict]]:
+        """Handle the ``pick_goal`` request.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+            need_milestones (bool): If True, need milestones. Defaults to ``False``.
+
+        Returns:
+            tuple[Optional[str], Optional[dict]]: The result of pick goal.
+        """
         goals = {n: g for n, g in self.tracker.get_goals().items() if g.status == "active"}
         if need_milestones:
             goals = {n: g for n, g in goals.items() if g.milestones}
@@ -465,6 +640,15 @@ class ArtemisEngine(BaseModule):
         return None, _ok("Which goal? You have: " + ", ".join(goals) + ".", confidence=0.5)
 
     def _decompose_goal(self, entities: dict, context: dict) -> dict:
+        """Handle the ``decompose_goal`` request.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         asked = str(entities.get("name") or entities.get("goal") or "").strip()
         raw = str(entities.get("raw_query") or context.get("raw_query") or "")
         goals = self.tracker.get_goals()
@@ -489,6 +673,15 @@ class ArtemisEngine(BaseModule):
                    data={"goal": name, "milestones": steps})
 
     def _complete_milestone(self, entities: dict, context: dict) -> dict:
+        """Handle the ``complete_milestone`` request.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         name, reply = self._pick_goal(entities, context, need_milestones=True)
         if reply:
             return reply
@@ -512,11 +705,25 @@ class ArtemisEngine(BaseModule):
         return _ok(msg, data=result)
 
     def _list_goal_templates(self) -> dict:
+        """List goal templates.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         lines = [f"{t['title']} ({len(t['milestones'])} steps, ~{t['days']} days)" for t in GOAL_TEMPLATES.values()]
         return _ok("Goal templates: " + "; ".join(lines) + ". Say 'start the Run a 5K template' to use one.",
                    data={"templates": list(GOAL_TEMPLATES)})
 
     def _add_goal_from_template(self, entities: dict, context: dict) -> dict:
+        """Handle the ``add_goal_from_template`` request.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         raw = str(entities.get("raw_query") or context.get("raw_query") or "")
         key = find_template(str(entities.get("template") or "")) or find_template(str(entities.get("name") or "")) \
             or find_template(raw)
@@ -536,10 +743,15 @@ class ArtemisEngine(BaseModule):
                    data={"goal": name, "template": key, "due_date": due})
 
     # ------------------------------------------------------------------
-    # Badges (#127)
+    # Badges
     # ------------------------------------------------------------------
 
     def _list_badges(self) -> dict:
+        """List badges.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         self.tracker.award_badges()
         earned = self.tracker.earned_badges()
         if not earned:
@@ -551,13 +763,18 @@ class ArtemisEngine(BaseModule):
         return _ok(f"Badges earned: {got}.{more}", data={"earned": earned})
 
     # ------------------------------------------------------------------
-    # Smart nudges (#129)
+    # Smart nudges
     # ------------------------------------------------------------------
 
     def check_habit_nudges(self, now: Optional[datetime] = None) -> Optional[str]:
-        """
-        Heartbeat hook. A gentle reminder for one habit that's usually logged by now and hasn't
+        """Heartbeat hook. A gentle reminder for one habit that's usually logged by now and hasn't
         been today, at most one per habit per day. None when nothing is due or nudges are off.
+
+        Args:
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            Optional[str]: The result of check habit nudges.
         """
         if not self._nudges_enabled:
             return None
@@ -571,11 +788,19 @@ class ArtemisEngine(BaseModule):
         return f"Gentle nudge: you usually log '{pick['name']}' by around {at}, and it's not done yet today.{stake}"
 
     # ------------------------------------------------------------------
-    # Grace periods (#123), pauses (#128), weekly review (#125)
+    # Grace periods, pauses, weekly review
     # ------------------------------------------------------------------
 
     def _pick_habit(self, entities: dict, context: dict) -> tuple[Optional[str], Optional[dict]]:
-        """(habit name, None) or (None, a ready-made reply) when it can't tell which habit."""
+        """(habit name, None) or (None, a ready-made reply) when it can't tell which habit.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            tuple[Optional[str], Optional[dict]]: The result of pick habit.
+        """
         habits = self.tracker.get_habits()
         if not habits:
             return None, _ok("You have no habits tracked yet.", confidence=0.6)
@@ -589,6 +814,15 @@ class ArtemisEngine(BaseModule):
         return None, _ok("Which habit? You have: " + ", ".join(habits) + ".", confidence=0.5)
 
     def _set_habit_grace(self, entities: dict, context: dict) -> dict:
+        """Handle the ``set_habit_grace`` request.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         name, reply = self._pick_habit(entities, context)
         if reply:
             return reply
@@ -610,6 +844,15 @@ class ArtemisEngine(BaseModule):
         )
 
     def _pause_habit(self, entities: dict, context: dict) -> dict:
+        """Handle the ``pause_habit`` request.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         name, reply = self._pick_habit(entities, context)
         if reply:
             return reply
@@ -627,7 +870,57 @@ class ArtemisEngine(BaseModule):
             return _ok(f"Paused '{name}' until {result['until']}.{keep}", data=result)
         return _ok(f"Paused '{name}' until you resume it. Say 'resume {name}' when you're back.{keep}", data=result)
 
+    def _streak_break_note(self, entities: dict, context: dict) -> dict:
+        """With a note, record why a streak broke; without one, list the recent breaks and their notes.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        note = str(entities.get("note") or entities.get("reason") or "").strip()
+        asked = str(entities.get("name") or entities.get("habit") or "").strip()
+        if not note:
+            name = None
+            if asked:
+                name, reply = self._pick_habit(entities, context)
+                if reply:
+                    return reply
+            rows = self.tracker.streak_breaks(name, limit=10)
+            if not rows:
+                scope = f"'{name}'" if name else "any habit"
+                return _ok(f"No broken streaks recorded for {scope} yet.", data={"breaks": []})
+            lines = []
+            for r in rows:
+                why = f": {r['note']}" if r["note"] else " (no note)"
+                lines.append(f"{r['date']} {r['habit']} lost a {r['streak']}-day streak{why}")
+            noted = [r["note"] for r in rows if r["note"]]
+            text = "Recent broken streaks: " + "; ".join(lines) + "."
+            if len(noted) >= 3:
+                text += " Look for a pattern in those reasons; it's usually the most useful part."
+            return _ok(text, data={"breaks": rows})
+        name, reply = self._pick_habit(entities, context)
+        if reply:
+            return reply
+        try:
+            entry = self.tracker.note_streak_break(name, note)
+        except ValueError as exc:
+            return _ok(str(exc), confidence=0.6)
+        return _ok(f"Noted for '{name}': the {entry['streak']}-day streak that ended {entry['date']} - \"{entry['note']}\".",
+                   data=entry)
+
     def _resume_habit(self, entities: dict, context: dict) -> dict:
+        """Handle the ``resume_habit`` request.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         name, reply = self._pick_habit(entities, context)
         if reply:
             return reply
@@ -637,6 +930,11 @@ class ArtemisEngine(BaseModule):
         return _ok(f"Resumed '{name}'. Its streak is {result['streak']} day{'s' if result['streak'] != 1 else ''}.", data=result)
 
     def _weekly_habit_review(self) -> dict:
+        """Return the weekly habit review.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         review = self.tracker.weekly_review()
         rows = review["habits"]
         if not rows:
@@ -664,12 +962,66 @@ class ArtemisEngine(BaseModule):
     # Goals
     # ------------------------------------------------------------------
 
+    _MONTHS = {m: i for i, m in enumerate(
+        ["january", "february", "march", "april", "may", "june", "july", "august",
+         "september", "october", "november", "december"], 1)}
+
+    def _resolve_due_date(self, raw: str, hinted: Optional[str]) -> tuple[Optional[str], Optional[str]]:
+        """Pick a due date in code, never trusting the model's guess at the year.
+
+        Returns (iso_date_or_None, note_or_None). "by September" means the end of
+        the next September that has not already passed. A model-supplied date
+        that is in the past is discarded.
+
+        Args:
+            raw (str): The raw.
+            hinted (Optional[str]): The hinted.
+
+        Returns:
+            tuple[Optional[str], Optional[str]]: The result of resolve due date.
+        """
+        import calendar
+        import re as _re
+        today = self._now().date()
+        text = (raw or "").lower()
+        m = _re.search(r"\b(" + "|".join(self._MONTHS) + r")(?:\s+(\d{1,2}))?(?:,?\s+(20\d{2}))?\b", text)
+        if m:
+            month = self._MONTHS[m.group(1)]
+            year = int(m.group(3)) if m.group(3) else today.year
+            day = int(m.group(2)) if m.group(2) and 1 <= int(m.group(2)) <= 31 else None
+            day = min(day, calendar.monthrange(year, month)[1]) if day else calendar.monthrange(year, month)[1]
+            d = today.replace(year=year, month=month, day=day)
+            if d < today and not m.group(3):
+                year += 1
+                d = d.replace(year=year, day=min(day, calendar.monthrange(year, month)[1]))
+            if d < today:
+                return None, f"{d.isoformat()} is already in the past, so I left the due date empty."
+            return d.isoformat(), None
+        if hinted:
+            try:
+                d = datetime.strptime(str(hinted)[:10], "%Y-%m-%d").date()
+            except ValueError:
+                return hinted, None  # let the tracker validate and ask
+            if d < today:
+                return None, f"I ignored the date {d.isoformat()} because it is in the past."
+            return d.isoformat(), None
+        return None, None
+
     def _add_goal(self, entities: dict) -> dict:
+        """Add goal.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         name = entities.get("name", "").strip()
         if not name:
             return _ok("Please specify a goal name.")
 
-        due_date = entities.get("due_date") or None
+        due_date, due_note = self._resolve_due_date(
+            str(entities.get("raw_query") or ""), entities.get("due_date") or None)
         priority = entities.get("priority") or None
         try:
             self.tracker.add_goal(name, due_date=due_date, priority=priority)
@@ -679,9 +1031,17 @@ class ArtemisEngine(BaseModule):
         extras = [p for p in (f"due {due_date}" if due_date else None,
                                f"{priority} priority" if priority else None) if p]
         suffix = f" ({', '.join(extras)})" if extras else ""
-        return _ok(f"Goal '{name}' added{suffix}.")
+        return _ok(f"Goal '{name}' added{suffix}." + (f" {due_note}" if due_note else ""))
 
     def _update_goal(self, entities: dict) -> dict:
+        """Update goal.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         name = entities.get("name", "").strip()
         progress = entities.get("progress")
         due_date = entities.get("due_date")
@@ -732,6 +1092,11 @@ class ArtemisEngine(BaseModule):
         return _ok(f"Goal '{name}' updated: " + ", ".join(updates) + ".")
 
     def _list_goals(self) -> dict:
+        """List goals.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         goals = self.tracker.get_goals()
         active = {g: v for g, v in goals.items() if v.status == "active"}
         if not active:
@@ -743,6 +1108,14 @@ class ArtemisEngine(BaseModule):
         return _ok(response, data=data)
 
     def _remove_goal(self, entities: dict) -> dict:
+        """Remove goal.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         name = entities.get("name", "").strip()
         if not name:
             return _ok("Please specify a goal name.")
@@ -753,6 +1126,14 @@ class ArtemisEngine(BaseModule):
         return _ok(f"Removed goal '{name}'.")
 
     def _abandon_goal(self, entities: dict) -> dict:
+        """Return the abandon goal.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         name = entities.get("name", "").strip()
         if not name:
             return _ok("Please specify a goal name.")
@@ -763,6 +1144,11 @@ class ArtemisEngine(BaseModule):
         return _ok(f"Marked goal '{name}' as abandoned.")
 
     def _at_risk_goals(self) -> dict:
+        """Return the at risk goals.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         today = date.today()
         at_risk = self.tracker.get_at_risk_goals(
             days_threshold=_AT_RISK_DAYS_THRESHOLD,
@@ -786,6 +1172,11 @@ class ArtemisEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _productivity_summary(self) -> dict:
+        """Return the productivity summary.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         habits = self.tracker.get_habits()
         goals = self.tracker.get_goals()
         today = date.today()
@@ -865,11 +1256,16 @@ class ArtemisEngine(BaseModule):
         return _ok(response, data=data, confidence=0.8)
 
     def _suggest_activity(self, entities: dict) -> dict:
-        """
-        Suggest a concrete activity to break stagnation, via the Bored
+        """Suggest a concrete activity to break stagnation, via the Bored
         API (free, no key; falls back to a small static list if the
         remote service is unreachable — see core/free_apis.py). New
         intent: `suggest_activity`.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         activity_type = (entities.get("type") or entities.get("category") or "").strip() or None
         suggestion = _fa_suggest_activity(activity_type)
@@ -881,6 +1277,11 @@ class ArtemisEngine(BaseModule):
         return _ok(response, data={"suggestion": suggestion}, confidence=0.75)
 
     def _motivation(self) -> dict:
+        """Return the motivation.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         habits = self.tracker.get_habits()
         goals = self.tracker.get_goals()
         today = date.today()
@@ -920,13 +1321,16 @@ class ArtemisEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _llm(self, prompt: str) -> str:
-        """
-        Call the LLM and return a non-empty stripped response.
+        """Call the LLM and return a non-empty stripped response.
 
-        Raises
-        ------
-        LLMError
-            If the LLM returns an empty string.
+        Args:
+            prompt (str): Prompt sent to the language model.
+
+        Returns:
+            str: The llm.
+
+        Raises:
+            LLMError: If the LLM returns an empty string.
         """
         if self._llm_instance is not None:
             result = self._llm_instance.generate(prompt)
@@ -945,8 +1349,233 @@ class ArtemisEngine(BaseModule):
     # Cross-module context / analysis
     # ------------------------------------------------------------------
 
+    def linked_habits(self, topic: str, payload: dict) -> list[str]:
+        """Habits an event from another module completes. Explicit ``habit_links`` win; otherwise a habit matches
+        when a word of its name is one of the activity's words ("gym" for a workout, "reading" for a finished
+        book). Paused habits and habits already done today are left out.
+
+        Args:
+            topic (str): The topic.
+            payload (dict): Request or event payload.
+
+        Returns:
+            list[str]: The linked habits.
+        """
+        if self._habit_links is False:
+            return []
+        today = self.tracker.now().date()
+        habits = {n: h for n, h in self.tracker.get_habits().items()
+                  if not h.paused_on(today) and h.last_done != today.isoformat()}
+        if isinstance(self._habit_links, dict) and self._habit_links:
+            linked = [n for n, topics in self._habit_links.items()
+                      if n in habits and topic in (topics if isinstance(topics, (list, tuple, set)) else [topics])]
+            if linked:
+                return linked
+        words = set(_LINK_WORDS.get(topic, ()))
+        if topic == "apollo.workout_logged":
+            words |= set(re.findall(r"[a-z]+", str(payload.get("type") or "").lower()))
+        if topic == "dionysus.item_finished":
+            words = set(_FINISH_WORDS.get(str(payload.get("kind") or ""), ()))
+        if not words:
+            return []
+        return [n for n in habits if words & set(re.findall(r"[a-z]+", n.lower()))]
+
+    def _goal_drift(self) -> dict:
+        """Which goals are off track and why: close to the deadline, behind pace, or stalled.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        from .drift import check_goal
+        today = self._now().date()
+        found = {}
+        for name, g in sorted(self.tracker.get_goals().items()):
+            why = check_goal(g, today)
+            if why:
+                found[name] = why
+        if not found:
+            return _ok("Every active goal looks on track.", data={"off_track": {}})
+        return _ok(f"{len(found)} goal{'s' if len(found) != 1 else ''} off track: "
+                   + "; ".join(f"{n} ({w})" for n, w in found.items()) + ".", data={"off_track": found})
+
+    def _next_actions(self, entities: dict, context: dict) -> dict:
+        """The next step on each active goal, most pressing first; "send it to Todoist" adds the top one there.
+
+        Todoist is reached through Hermes (the gateway), as a plan step that asks first.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        from .drift import check_goal, next_action
+        today = self._now().date()
+        rank = {"high": 0, "medium": 1, "low": 2}
+        rows = []
+        for name, g in self.tracker.get_goals().items():
+            if g.status != "active":
+                continue
+            step = next_action(g)
+            why = check_goal(g, today)
+            left = g.days_until_due(today)
+            rows.append((0 if why else 1, rank.get(g.priority or "", 1), left if left is not None else 10 ** 6,
+                         name, step, why))
+        if not rows:
+            return _ok("You have no active goals. Add one with 'new goal: ...'.", data={"actions": []})
+        rows.sort()
+        lines, actions = [], []
+        for _, _, _, name, step, why in rows[:8]:
+            what = step or f"break it into steps (say 'plan my goal {name}')"
+            lines.append(f"- {name}: {what}" + (f" ({why})" if why else ""))
+            actions.append({"goal": name, "next": step, "at_risk": why})
+        raw = str(entities.get("raw_query") or context.get("raw_query") or "")
+        if re.search(r"\btodoist\b", raw, re.I):
+            top = next((a for a in actions if a["next"]), None)
+            if top:
+                res = self.actions.request("todoist_add_task", {"content": f"{top['next']} ({top['goal']})"},
+                                           label="add the next step to Todoist")
+                lines.append("I've asked to add it to Todoist; confirm when asked." if res and res.get("proposed")
+                             else "Added to Todoist." if res else "Todoist isn't connected, so I couldn't add it.")
+        return _ok("Next steps:\n" + "\n".join(lines), data={"actions": actions})
+
+    def on_decision_made(self, envelope: dict) -> None:
+        """Offer to turn a decision you analysed in Ares into a goal with steps (``decision.made``).
+
+        Only for plans, decisions and career choices; hand-logged money decisions are left alone. Nothing
+        changes until you approve the proposal.
+
+        Args:
+            envelope (dict): The event envelope.
+        """
+        p = envelope.get("payload") or {}
+        if p.get("kind") not in ("decision", "career", "plan"):
+            return
+        topic = str(p.get("topic") or "").strip()
+        if not topic or topic.lower() in {n.lower() for n in self.tracker.get_goals()}:
+            return
+        self.actions.propose(f"Follow through on: {topic[:60]}",
+                             [{"intent": "add_goal", "args": {"name": topic[:120]}},
+                              {"intent": "decompose_goal", "args": {"name": topic[:120]}}])
+
+    def run_background_jobs(self) -> int:
+        """Report goals that are off track (``goal.at_risk``), each at most once a week.
+
+        Returns:
+            int: How many were reported on this run.
+        """
+        from .drift import check_goal
+        now = self._now()
+        sent = 0
+        for name, g in self.tracker.get_goals().items():
+            why = check_goal(g, now.date())
+            last = self._risk_reported.get(name)
+            if not why or (last is not None and (now - last).days < 7):
+                continue
+            self.events.publish("goal_at_risk", {"goal": name, "reason": why, "progress": float(g.progress or 0),
+                                                 "due_date": g.due_date or ""})
+            self._risk_reported[name] = now
+            sent += 1
+        return sent
+
+    def on_linked_activity(self, envelope: dict) -> None:
+        """Event handler (bus worker thread): complete the habits another module's activity counts for, and say
+        so once. Never raises into the bus beyond what the event wiring records.
+
+        Args:
+            envelope (dict): The envelope.
+        """
+        topic = str(envelope.get("topic") or "")
+        payload = envelope.get("payload") or {}
+        done = []
+        for name in self.linked_habits(topic, payload):
+            try:
+                result = self.tracker.complete_habit(name)
+            except (HabitNotFoundError, TrackerError):
+                continue
+            if not result.get("already_done"):
+                done.append((name, result["streak"]))
+        if not done:
+            return
+        source = {"apollo.workout_logged": "the workout", "orpheus.words_logged": "your writing",
+                  "dionysus.item_finished": "finishing that"}.get(topic, "that")
+        names = ", ".join(f"'{n}' ({s}-day streak)" for n, s in done)
+        text = f"Also ticked off {names} for {source}."
+        try:
+            if self._notify is not None:
+                self._notify(text)
+            else:
+                from core.event_bus import bus
+                bus.emit("speak", {"text": text, "module": "artemis"})
+        except Exception:
+            logger.debug("could not announce linked habit completion", exc_info=True)
+
+    def daily_score_parts(self) -> list[dict]:
+        """Habits done today out of the habits that count today (paused ones don't).
+
+        Returns:
+            list[dict]: The daily score parts.
+        """
+        today = self.tracker.now().date()
+        habits = [h for h in self.tracker.get_habits().values() if not h.paused_on(today)]
+        if not habits:
+            return []
+        done = sum(1 for h in habits if h.last_done == today.isoformat())
+        return [{"name": "habits", "score": round(done / len(habits) * 100), "weight": 2,
+                 "detail": f"{done} of {len(habits)} habit{'s' if len(habits) != 1 else ''} done"}]
+
+    def inbox_items(self) -> list[dict]:
+        """Habits whose streak ends unless they are done today. Read-only.
+
+        Returns:
+            list[dict]: The inbox items.
+        """
+        today = self.tracker.now().date()
+        out = []
+        for name, h in self.tracker.get_habits().items():
+            if h.streak >= 2 and h.streak_ends_if_skipped_today(today, self.tracker.default_grace_days):
+                out.append({"key": f"streak:{name}:{today.isoformat()}", "kind": "habit",
+                            "title": f"Do '{name}' today to keep your {h.streak}-day streak",
+                            "priority": 2 if h.streak >= 7 else 1})
+        return sorted(out, key=lambda i: -i["priority"])
+
+    def query_habit_history(self, params: dict) -> dict:
+        """Per-habit completion history, for other modules through the Query Port (the Oracle).
+
+        Args:
+            params (dict): Unused.
+
+        Returns:
+            dict: ``{name: {"dates": [iso], "since": iso, "streak": int, "last_done": iso}}``.
+        """
+        return self.tracker.habit_history()
+
+    def query_active_goals(self, params: dict) -> list[dict]:
+        """Active goals, for other modules through the Query Port.
+
+        Args:
+            params (dict): Unused; present for the Query Port's calling convention.
+
+        Returns:
+            list[dict]: ``name``, ``progress`` (0 to 1), ``due_date``, ``priority`` and ``created_at`` of each
+                active goal.
+        """
+        out = []
+        for name, g in sorted(self.tracker.get_goals().items()):
+            if getattr(g, "status", "active") == "active":
+                out.append({"name": name, "progress": float(getattr(g, "progress", 0.0) or 0.0),
+                            "due_date": getattr(g, "due_date", None) or None,
+                            "priority": getattr(g, "priority", None),
+                            "created_at": getattr(g, "created_at", "") or ""})
+        return out
+
     def get_context(self) -> dict:
-        """Expose current habit/goal state for Hecate and secondary enrichment."""
+        """Expose current habit/goal state for Hecate and secondary enrichment.
+
+        Returns:
+            dict: The context.
+        """
         try:
             habits = self.tracker.get_habits()
             goals = self.tracker.get_goals()
@@ -963,6 +1592,11 @@ class ArtemisEngine(BaseModule):
             return {}
 
     def analyze(self):
+        """Analyze the ``ArtemisEngine``.
+
+        Returns:
+            The result of analyze.
+        """
         habits = self.tracker.get_habits()
         goals = self.tracker.get_goals()
 
@@ -990,6 +1624,11 @@ class ArtemisEngine(BaseModule):
         return insights
 
     def suggest_next_action(self):
+        """Suggest next action.
+
+        Returns:
+            The result of suggest next action.
+        """
         insights = self.analyze()
 
         if insights["weak_habits"]:
@@ -1013,7 +1652,14 @@ _DECOMPOSE_PROMPT = (
 
 
 def _parse_steps(text: str) -> list[str]:
-    """Milestone titles from an LLM reply: a JSON array, else numbered/bulleted lines. 3 to 8 kept."""
+    """Milestone titles from an LLM reply: a JSON array, else numbered/bulleted lines. 3 to 8 kept.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        list[str]: The parsed steps.
+    """
     import json
     body = (text or "").strip()
     steps: list[str] = []
@@ -1032,6 +1678,14 @@ def _parse_steps(text: str) -> list[str]:
 
 
 def _fmt_minutes(minutes: float) -> str:
+    """Format minutes as text.
+
+    Args:
+        minutes (float): Duration in minutes.
+
+    Returns:
+        str: The formatted minutes.
+    """
     total = max(0, int(round(minutes)))
     if total < 60:
         return f"{total} min"
@@ -1040,6 +1694,14 @@ def _fmt_minutes(minutes: float) -> str:
 
 
 def _badge_text(ids: list[str]) -> str:
+    """Return the badge text.
+
+    Args:
+        ids (list[str]): The ids.
+
+    Returns:
+        str: The badge text.
+    """
     names = ", ".join(f"{BADGES[b][0]} ({BADGES[b][1]})" for b in ids if b in BADGES)
     return f"\U0001F3C5 New badge{'s' if len(ids) != 1 else ''}: {names}!"
 
@@ -1049,7 +1711,15 @@ _WORD_NUMBERS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "fi
 
 
 def _find_habit(habits: dict, text: str) -> Optional[str]:
-    """The habit *text* refers to: its name inside the text (longest wins), else one shared word."""
+    """The habit *text* refers to: its name inside the text (longest wins), else one shared word.
+
+    Args:
+        habits (dict): The habits.
+        text (str): The habit *text* refers to: its name inside the text (longest wins), else one shared word.
+
+    Returns:
+        Optional[str]: The habit.
+    """
     low = (text or "").lower().strip()
     if not low:
         return None
@@ -1064,7 +1734,14 @@ def _find_habit(habits: dict, text: str) -> Optional[str]:
 
 
 def _stem(word: str) -> str:
-    """Crude stem so "running" matches "run" and "meditation" matches "meditate"."""
+    """Crude stem so "running" matches "run" and "meditation" matches "meditate".
+
+    Args:
+        word (str): The word to work on.
+
+    Returns:
+        str: The stem.
+    """
     for suffix in ("ation", "ing", "ed", "es", "s", "e"):
         if word.endswith(suffix) and len(word) - len(suffix) >= 3:
             word = word[: -len(suffix)]
@@ -1073,7 +1750,17 @@ def _stem(word: str) -> str:
 
 
 def _parse_count(value: Any, raw: str, unit: str, allow_weeks: bool = False) -> Optional[int]:
-    """A number of days from an entity (3, "3", "3 days") or from the raw request ("for two weeks")."""
+    """A number of days from an entity (3, "3", "3 days") or from the raw request ("for two weeks").
+
+    Args:
+        value (Any): The value to work on.
+        raw (str): The raw.
+        unit (str): The unit.
+        allow_weeks (bool): If True, allow weeks. Defaults to ``False``.
+
+    Returns:
+        Optional[int]: The parsed count.
+    """
     if value is not None and not isinstance(value, bool):
         m = re.search(r"\d+", str(value))
         if m:
@@ -1093,16 +1780,47 @@ def _parse_count(value: Any, raw: str, unit: str, allow_weeks: bool = False) -> 
     return None
 
 
+# Words in a habit's name that an activity elsewhere counts for. Kept short and specific on purpose:
+# a habit only matches on a whole word, so "read" doesn't match "bread" and "run" doesn't match "brunch".
+_LINK_WORDS = {
+    "apollo.workout_logged": ("workout", "workouts", "exercise", "gym", "fitness", "train", "training", "sport",
+                              "move", "active"),
+    "orpheus.words_logged": ("write", "writing", "words", "novel", "draft", "journal", "journaling", "blog"),
+}
+_FINISH_WORDS = {
+    "read": ("read", "reading", "book", "books"),
+    "watch": (),            # watching a film isn't usually a habit to keep
+    "play": (),             # finishing a game isn't a practice habit
+    "listen": ("listen", "listening", "podcast", "podcasts"),
+}
+
+
 def _ok(response: str, data: Optional[dict[str, Any]] = None, confidence: float = 0.9) -> dict[str, Any]:
+    """Return the ok.
+
+    Args:
+        response (str): Response to inspect.
+        data (Optional[dict[str, Any]]): Input data. Optional.
+        confidence (float): The confidence. Defaults to ``0.9``.
+
+    Returns:
+        dict[str, Any]: Response dict with the reply text under ``response``.
+    """
     return {"response": response, "data": data or {}, "confidence": confidence}
 
 
 def _milestone_callout(streak: int, is_new_best: bool) -> str:
-    """
-    Build a short callout string for complete_habit — a milestone-day
+    """Build a short callout string for complete_habit — a milestone-day
     marker, a new-best-streak marker, or both. Empty string if neither
     applies. "New best" is only surfaced past day 1, since every fresh
     habit trivially sets a "best" of 1.
+
+    Args:
+        streak (int): The streak.
+        is_new_best (bool): If True, is new best.
+
+    Returns:
+        str: The milestone callout.
     """
     parts = []
     if streak in _MILESTONE_DAYS:
@@ -1113,6 +1831,15 @@ def _milestone_callout(streak: int, is_new_best: bool) -> str:
 
 
 def _format_habits(habits: dict[str, Habit], today: date) -> str:
+    """Format habits as text.
+
+    Args:
+        habits (dict[str, Habit]): The habits.
+        today (date): Today's date (injectable for tests).
+
+    Returns:
+        str: The formatted habits.
+    """
     if not habits:
         return "  None tracked"
     return "\n".join(
@@ -1123,6 +1850,14 @@ def _format_habits(habits: dict[str, Habit], today: date) -> str:
 
 
 def _format_goals(goals: dict[str, Goal]) -> str:
+    """Format goals as text.
+
+    Args:
+        goals (dict[str, Goal]): The goals.
+
+    Returns:
+        str: The formatted goals.
+    """
     active = {g: v for g, v in goals.items() if v.status == "active"}
     if not active:
         return "  None active"
@@ -1138,6 +1873,15 @@ def _format_goals(goals: dict[str, Goal]) -> str:
 
 
 def _format_at_risk(at_risk: dict[str, Goal], today: date) -> str:
+    """Format at risk as text.
+
+    Args:
+        at_risk (dict[str, Goal]): The at risk.
+        today (date): Today's date (injectable for tests).
+
+    Returns:
+        str: The formatted at risk.
+    """
     if not at_risk:
         return "  None"
     lines = []
@@ -1149,7 +1893,15 @@ def _format_at_risk(at_risk: dict[str, Goal], today: date) -> str:
 
 
 def _static_coaching(insights: dict, at_risk: dict[str, Goal]) -> str:
-    """Deterministic fallback for the AI coaching paragraph when the LLM is unavailable."""
+    """Deterministic fallback for the AI coaching paragraph when the LLM is unavailable.
+
+    Args:
+        insights (dict): The insights.
+        at_risk (dict[str, Goal]): The at risk.
+
+    Returns:
+        str: The static coaching.
+    """
     bits = [f"Avg streak is {insights['avg_streak']} days."]
     if insights["strong_habits"]:
         bits.append(f"Keep up '{insights['strong_habits'][0]}'.")

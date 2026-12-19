@@ -2,7 +2,7 @@
 modules/chronos/ics.py
 
 Minimal, dependency-free iCalendar (RFC 5545) reader/writer for Chronos
-reminders (backlog #90: "ICS export/import so Chronos reminders can
+reminders ("ICS export/import so Chronos reminders can
 round-trip with any standard calendar app").
 
 Scope, deliberately narrow
@@ -43,7 +43,14 @@ _FOLD_LIMIT = 75
 # ---------------------------------------------------------------------------
 
 def escape_text(value: str) -> str:
-    """Escape a TEXT value (RFC 5545 section 3.3.11)."""
+    """Escape a TEXT value (RFC 5545 section 3.3.11).
+
+    Args:
+        value (str): The value to work on.
+
+    Returns:
+        str: The result of escape text.
+    """
     return (
         (value or "")
         .replace("\\", "\\\\")
@@ -56,6 +63,14 @@ def escape_text(value: str) -> str:
 
 
 def unescape_text(value: str) -> str:
+    """Return the unescape text.
+
+    Args:
+        value (str): The value to work on.
+
+    Returns:
+        str: The unescape text.
+    """
     out: list[str] = []
     i = 0
     while i < len(value):
@@ -72,7 +87,15 @@ def unescape_text(value: str) -> str:
 
 def fold_line(line: str) -> str:
     """Fold *line* at 75 **octets** (not characters) without ever splitting a
-    multi-byte UTF-8 sequence, joining segments with CRLF + one space."""
+    multi-byte UTF-8 sequence, joining segments with CRLF + one space.
+
+    Args:
+        line (str): Fold *line* at 75 **octets** (not characters) without ever splitting a multi-byte UTF-8
+            sequence, joining segments with CRLF + one space.
+
+    Returns:
+        str: The result of fold line.
+    """
     encoded = line.encode("utf-8")
     if len(encoded) <= _FOLD_LIMIT:
         return line
@@ -92,6 +115,14 @@ def fold_line(line: str) -> str:
 
 
 def _fmt_utc(dt: datetime) -> str:
+    """Format utc as text.
+
+    Args:
+        dt (datetime): The dt.
+
+    Returns:
+        str: The formatted utc.
+    """
     return dt.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
@@ -101,8 +132,7 @@ def build_ics(
     now: Optional[datetime] = None,
     calendar_name: str = "Hestia reminders",
 ) -> str:
-    """
-    Serialise *items* to an iCalendar document (CRLF line endings).
+    """Serialise *items* to an iCalendar document (CRLF line endings).
 
     Each item is a plain dict with:
       ``uid``           str    stable identifier
@@ -114,6 +144,14 @@ def build_ics(
                         DTSTART is written in UTC.
       ``rrule``         str|None - RRULE value
       ``description``   str|None
+
+    Args:
+        items (Iterable[dict[str, Any]]): Serialise *items* to an iCalendar document (CRLF line endings).
+        now (Optional[datetime]): Current time (injectable for tests). Optional.
+        calendar_name (str): The calendar name. Defaults to ``'Hestia reminders'``.
+
+    Returns:
+        str: The ics.
     """
     stamp = _fmt_utc(now or datetime.now(timezone.utc))
     lines: list[str] = [
@@ -177,7 +215,14 @@ class ParsedItem:
 
 
 def unfold(text: str) -> list[str]:
-    """Undo RFC 5545 line folding; tolerates CRLF, LF and stray CRs."""
+    """Undo RFC 5545 line folding; tolerates CRLF, LF and stray CRs.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        list[str]: The unfold.
+    """
     raw = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     out: list[str] = []
     for line in raw:
@@ -190,7 +235,14 @@ def unfold(text: str) -> list[str]:
 
 def _split_property(line: str) -> tuple[str, dict[str, str], str]:
     """``NAME;P=V;P2="v:x":value`` -> (NAME, {P: V, ...}, value). The first
-    colon *outside double quotes* separates the parameters from the value."""
+    colon *outside double quotes* separates the parameters from the value.
+
+    Args:
+        line (str): One line of text.
+
+    Returns:
+        tuple[str, dict[str, str], str]: The result of split property.
+    """
     in_quotes = False
     colon = -1
     for i, ch in enumerate(line):
@@ -225,7 +277,14 @@ def _split_property(line: str) -> tuple[str, dict[str, str], str]:
 
 
 def parse_duration(value: str) -> Optional[timedelta]:
-    """RFC 5545 DURATION, e.g. ``-PT15M``, ``PT0S``, ``-P1DT2H``, ``P1W``."""
+    """RFC 5545 DURATION, e.g. ``-PT15M``, ``PT0S``, ``-P1DT2H``, ``P1W``.
+
+    Args:
+        value (str): The value to work on.
+
+    Returns:
+        Optional[timedelta]: The parsed duration.
+    """
     m = re.fullmatch(
         r"([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?",
         value.strip().upper(),
@@ -242,8 +301,18 @@ def parse_duration(value: str) -> Optional[timedelta]:
 def _parse_dt(
     value: str, params: dict[str, str]
 ) -> tuple["datetime | date", Optional[str], bool, bool, Optional[str]]:
-    """-> (value, tzid, is_utc, is_all_day, warning). Raises ValueError if
-    the value is unparseable."""
+    """Parse dt.
+
+    Gives (value, tzid, is_utc, is_all_day, warning). Raises ValueError if
+    the value is unparseable.
+
+    Args:
+        value (str): The value to work on.
+        params (dict[str, str]): The params.
+
+    Returns:
+        The parsed dt.
+    """
     value = value.strip()
     if params.get("VALUE", "").upper() == "DATE" or re.fullmatch(r"\d{8}", value):
         return datetime.strptime(value, "%Y%m%d").date(), None, False, True, None
@@ -265,12 +334,17 @@ def _parse_dt(
 
 
 def parse_ics(text: str) -> tuple[list[ParsedItem], list[str]]:
-    """
-    Parse *text* into importable items.
+    """Parse *text* into importable items.
 
     Returns ``(items, notes)`` where *notes* are document-level problems
     (no calendar found, malformed components skipped). Per-item problems live
     on ``ParsedItem.warnings``. Never raises on malformed input.
+
+    Args:
+        text (str): Parse *text* into importable items.
+
+    Returns:
+        tuple[list[ParsedItem], list[str]]: The parsed ics.
     """
     notes: list[str] = []
     lines = unfold(text or "")
@@ -282,6 +356,11 @@ def parse_ics(text: str) -> tuple[list[ParsedItem], list[str]]:
     cur: Optional[dict[str, Any]] = None
 
     def finish(component: dict[str, Any]) -> None:
+        """Finish.
+
+        Args:
+            component (dict[str, Any]): The component.
+        """
         try:
             item = _component_to_item(component)
         except ValueError as exc:
@@ -321,6 +400,17 @@ def parse_ics(text: str) -> tuple[list[ParsedItem], list[str]]:
 
 
 def _component_to_item(comp: dict[str, Any]) -> Optional[ParsedItem]:
+    """Return the component to item.
+
+    Args:
+        comp (dict[str, Any]): The comp.
+
+    Returns:
+        Optional[ParsedItem]: The component to item.
+
+    Raises:
+        ValueError: When the wrapped operation fails.
+    """
     props: dict[str, tuple[dict[str, str], str]] = {}
     for name, params, value in comp["props"]:
         props.setdefault(name, (params, value))
@@ -393,7 +483,14 @@ def _component_to_item(comp: dict[str, Any]) -> Optional[ParsedItem]:
 
 
 def own_reminder_id(uid: Optional[str]) -> Optional[int]:
-    """If *uid* is one Chronos itself exported, the reminder id inside it."""
+    """If *uid* is one Chronos itself exported, the reminder id inside it.
+
+    Args:
+        uid (Optional[str]): If *uid* is one Chronos itself exported, the reminder id inside it.
+
+    Returns:
+        Optional[int]: The own reminder id.
+    """
     if not uid:
         return None
     m = _UID_RE.match(uid.strip())
@@ -401,4 +498,12 @@ def own_reminder_id(uid: Optional[str]) -> Optional[int]:
 
 
 def make_uid(reminder_id: int) -> str:
+    """Build a uid.
+
+    Args:
+        reminder_id (int): Identifier of the reminder.
+
+    Returns:
+        str: The uid.
+    """
     return f"hestia-reminder-{reminder_id}@{UID_DOMAIN}"

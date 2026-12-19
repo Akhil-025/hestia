@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type_name": "part.detected",
+  "owner": "iris",
+  "topic": "iris.part_detected",
+  "schema_version": 1,
+  "sensitivity": "normal",
+  "description": "Iris identified a mechanical part in a photo (a PartObservation is attached by reference to the photo).",
+  "payload": {
+    "type": "object",
+    "required": [
+      "object",
+      "part_type",
+      "photo"
+    ],
+    "properties": {
+      "object": {
+        "type": "string"
+      },
+      "part_type": {
+        "type": "string"
+      },
+      "photo": {
+        "type": "string"
+      },
+      "confidence": {
+        "type": "number"
+      }
+    }
+  }
+}

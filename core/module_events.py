@@ -1,17 +1,16 @@
 """
 core/module_events.py
 
-Module-to-module events through the bus (backlog #10), without modules ever
+Module-to-module events through the bus, without modules ever
 calling each other.
 
-What was there before
----------------------
-``core/event_bus.py`` existed and was used, but only for notifications aimed at
-the front-end: ``speak``, ``wake_detected``, ``morning_brief_requested`` and a
-couple of heartbeat events. Modules did not publish facts about what they had
-done and nothing could subscribe to them, so "when I log a workout, Artemis
-should know" could only be done by one module importing another, which the
-architecture forbids.
+Why
+---
+``core/event_bus.py`` also carries front-end notifications (``speak``,
+``wake_detected``, ``morning_brief_requested``). This layer adds facts that
+modules publish about what they have done, so "when I log a workout, Artemis
+should know" never needs one module to import another, which the architecture
+forbids.
 
 The contract
 ------------
@@ -24,8 +23,18 @@ The contract
 
   and a method ``on_expense_logged(self, envelope: dict) -> None``. A pattern
   ending in ``.*`` (``"pluto.*"``) matches every event from that module.
-* The subscriber is given a plain-data *envelope* (``id``, ``topic``,
-  ``source``, ``ts``, ``payload``), never a reference to the publisher.
+* The subscriber is given a plain-data *envelope*, never a reference to the
+  publisher: ``id`` (increasing int), ``uid`` (globally unique), ``topic``,
+  ``type`` (the canonical ``noun.verb`` name from ``contracts/events``),
+  ``source``, ``ts``, ``payload``, ``subject_ref``, ``schema_version``,
+  ``correlation_id`` (the user request), ``causation_id`` (the event that led
+  to this one) and ``sensitivity``.
+* Contracts (``core/event_contracts.py``): an event with a contract may only be
+  published by its owner and only with a valid payload; anything else is
+  refused and recorded. A subscription may name the topic
+  (``artemis.habit_completed``) or the type (``habit.completed``).
+* Delivery is at-least-once safe: each subscriber ignores an envelope ``uid``
+  it has already handled.
 * Delivery is asynchronous (the bus's worker pool), so a slow or failing
   subscriber can never delay or break the publisher, and a module is never
   handed its own events back. A failing subscriber counts toward its module's
@@ -53,10 +62,34 @@ _EVENT_RE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$")
 _ids = itertools.count(1)
 
 
-def make_envelope(topic: str, source: str, payload: Any) -> dict:
+def make_envelope(topic: str, source: str, payload: Any, *, type_name: Optional[str] = None,
+                  subject_ref: Optional[dict] = None, schema_version: int = 1,
+                  sensitivity: str = "normal") -> dict:
+    """Build an event envelope.
+
+    The correlation and causation ids are taken from the current trace
+    (``core/trace.py``).
+
+    Args:
+        topic (str): Bus topic, ``<module>.<event>``.
+        source (str): The publishing module.
+        payload (Any): Event payload; None becomes ``{}``.
+        type_name (Optional[str]): Canonical ``noun.verb`` type; defaults to the topic.
+        subject_ref (Optional[dict]): Reference to the thing the event is about, such as
+            ``{"noun": "expense", "id": 42}``. Optional.
+        schema_version (int): Version of the payload schema. Defaults to ``1``.
+        sensitivity (str): ``normal``, ``private`` or ``secret``. Defaults to ``'normal'``.
+
+    Returns:
+        dict: The envelope.
+    """
+    from core import trace
     return {
-        "id": next(_ids), "topic": topic, "source": source,
-        "ts": time.time(), "payload": payload if payload is not None else {},
+        "id": next(_ids), "uid": trace.new_id(), "topic": topic, "type": type_name or topic,
+        "source": source, "ts": time.time(), "payload": payload if payload is not None else {},
+        "subject_ref": subject_ref, "schema_version": schema_version,
+        "correlation_id": trace.current_correlation(), "causation_id": trace.current_causation(),
+        "sensitivity": sensitivity,
     }
 
 
@@ -69,20 +102,43 @@ class EventLedger:
     """
 
     def __init__(self, size: int = 200) -> None:
+        """Initialise the ``EventLedger``.
+
+        Args:
+            size (int): The size. Defaults to ``200``.
+        """
         self._lock = threading.Lock()
         self._recent: Deque[dict] = deque(maxlen=size)
         self._dead: Deque[dict] = deque(maxlen=size)
+        self._refused: Deque[dict] = deque(maxlen=size)
         self._counts: Counter = Counter()
 
     def __call__(self, data: Any) -> None:       # bus wildcard callback
+        """Call the object.
+
+        Args:
+            data (Any): Input data.
+        """
         pass
 
     def record_published(self, envelope: dict) -> None:
+        """Record published.
+
+        Args:
+            envelope (dict): The envelope.
+        """
         with self._lock:
             self._counts[envelope["topic"]] += 1
-            self._recent.append({k: envelope[k] for k in ("id", "topic", "source", "ts")})
+            self._recent.append({k: envelope.get(k) for k in ("id", "topic", "type", "source", "ts", "correlation_id")})
 
     def record_dead_letter(self, envelope: dict, subscriber: str, error: BaseException) -> None:
+        """Record dead letter.
+
+        Args:
+            envelope (dict): The envelope.
+            subscriber (str): The subscriber.
+            error (BaseException): The error.
+        """
         with self._lock:
             self._dead.append({
                 "id": envelope.get("id"), "topic": envelope.get("topic"),
@@ -90,19 +146,62 @@ class EventLedger:
                 "ts": time.time(),
             })
 
+    def record_refused(self, source: str, event: str, reason: str) -> None:
+        """Record an event a module tried to publish but was not allowed to.
+
+        Args:
+            source (str): The module that tried to publish.
+            event (str): The event name or type.
+            reason (str): Why it was refused.
+        """
+        with self._lock:
+            self._refused.append({"source": source, "event": event, "reason": reason, "ts": time.time()})
+
+    def refused(self) -> list[dict]:
+        """Return the refused publishes, oldest first.
+
+        Returns:
+            list[dict]: One dict per refusal with ``source``, ``event``, ``reason`` and ``ts``.
+        """
+        with self._lock:
+            return list(self._refused)
+
     def recent(self, limit: int = 20) -> list[dict]:
+        """Return the recent.
+
+        Args:
+            limit (int): Maximum number of items to return. Defaults to ``20``.
+
+        Returns:
+            list[dict]: The recent.
+        """
         with self._lock:
             return list(self._recent)[-limit:]
 
     def dead_letters(self) -> list[dict]:
+        """Return the dead letters.
+
+        Returns:
+            list[dict]: The dead letters.
+        """
         with self._lock:
             return list(self._dead)
 
     def counts(self) -> dict[str, int]:
+        """Return the counts.
+
+        Returns:
+            dict[str, int]: The counts.
+        """
         with self._lock:
             return dict(self._counts)
 
     def summary(self) -> str:
+        """Return the summary.
+
+        Returns:
+            str: The summary.
+        """
         counts, dead = self.counts(), self.dead_letters()
         if not counts:
             return "No module events have been published yet."
@@ -115,24 +214,81 @@ class ModuleEventPort:
     """The publishing handle a module gets as ``self.events``."""
 
     def __init__(self, bus, module: str, ledger: Optional[EventLedger] = None) -> None:
+        """Initialise the ``ModuleEventPort``.
+
+        Args:
+            bus: Event bus to publish to.
+            module (str): The module to work with.
+            ledger (Optional[EventLedger]): The ledger. Optional.
+        """
         self._bus = bus
         self._module = module
         self._ledger = ledger
 
-    def publish(self, event: str, payload: Optional[dict] = None) -> Optional[int]:
-        """Publish ``<module>.<event>``. Returns the event id, or None when the
-        name is invalid (logged, never raised: publishing must not break a
-        handler that has already done its real work)."""
+    def publish(self, event: str, payload: Optional[dict] = None, *,
+                subject_ref: Optional[dict] = None) -> Optional[int]:
+        """Publish an event from this module.
+
+        *event* is the module-local name (``habit_completed``, published as
+        ``<module>.habit_completed``) or a contracted type (``alert.raised``).
+        Never raises: publishing must not break a handler that has already done
+        its real work, so a refused event is logged and recorded instead.
+
+        Args:
+            event (str): Event name or contracted type.
+            payload (Optional[dict]): Event payload. Optional.
+            subject_ref (Optional[dict]): Reference to the thing the event is about. Optional.
+
+        Returns:
+            Optional[int]: The envelope id, or None when the event was refused.
+        """
         if not isinstance(event, str) or not _EVENT_RE.match(event):
             logger.warning("%s: ignoring event with invalid name %r.", self._module, event)
             return None
-        topic = f"{self._module}.{event}"
-        env = make_envelope(topic, self._module, payload)
+        from core.event_contracts import registry
+        contract = registry().resolve(self._module, event)
+        payload = payload if payload is not None else {}
+        if contract is None:
+            if "." in event:
+                logger.warning("%s: %r is not a contracted event type; refused.", self._module, event)
+                self._refuse(event, "no contract for this type")
+                return None
+            env = make_envelope(f"{self._module}.{event}", self._module, payload, subject_ref=subject_ref)
+        else:
+            if not contract.may_publish(self._module):
+                logger.warning("%s may not publish %s (owned by %s).", self._module, contract.type_name, contract.owner)
+                self._refuse(contract.type_name, f"owned by {contract.owner}")
+                return None
+            problems = contract.validate_payload(payload)
+            if problems:
+                logger.warning("%s: refused %s: %s", self._module, contract.type_name, "; ".join(problems))
+                self._refuse(contract.type_name, "; ".join(problems))
+                return None
+            env = make_envelope(contract.topic_for(self._module), self._module, payload,
+                                type_name=contract.type_name, subject_ref=subject_ref,
+                                schema_version=contract.schema_version, sensitivity=contract.sensitivity)
         publish_envelope(self._bus, self._ledger, env)
         return env["id"]
 
+    def _refuse(self, event: str, reason: str) -> None:
+        """Record a refused publish in the ledger.
+
+        Args:
+            event (str): The event name or type that was refused.
+            reason (str): Why it was refused.
+        """
+        if self._ledger is not None:
+            self._ledger.record_refused(self._module, event, reason)
+
 
 def publish_envelope(bus, ledger: Optional[EventLedger], env: dict) -> None:
+    """Publish envelope.
+
+    Args:
+        bus: Event bus to publish to.
+        ledger (Optional[EventLedger]): The ledger.
+        env (dict): The env.
+    """
     if ledger is not None:
         ledger.record_published(env)
     try:
@@ -141,7 +297,37 @@ def publish_envelope(bus, ledger: Optional[EventLedger], env: dict) -> None:
         logger.exception("Could not publish %s.", env.get("topic"))
 
 
+def _bus_key(pattern: str) -> str:
+    """Return the bus event a subscription *pattern* must listen on.
+
+    Wildcards and shared contract types listen on ``*``; a contracted type
+    listens on its contract's topic; anything else is already a topic.
+
+    Args:
+        pattern (str): The subscription pattern.
+
+    Returns:
+        str: The bus event name to register on.
+    """
+    if _is_wild(pattern):
+        return "*"
+    from core.event_contracts import registry
+    contract = registry().get(pattern)
+    if contract is not None:
+        return "*" if "*" in contract.topic else contract.topic
+    return pattern
+
+
 def topic_matches(pattern: str, topic: str) -> bool:
+    """Return the topic matches.
+
+    Args:
+        pattern (str): Pattern to match.
+        topic (str): The topic.
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
     if pattern == "*":
         return True
     if pattern.endswith(".*"):
@@ -150,10 +336,26 @@ def topic_matches(pattern: str, topic: str) -> bool:
 
 
 def _is_wild(pattern: str) -> bool:
+    """Return whether wild.
+
+    Args:
+        pattern (str): Pattern to match.
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
     return pattern == "*" or pattern.endswith(".*")
 
 
 def valid_pattern(pattern: str) -> bool:
+    """Return the valid pattern.
+
+    Args:
+        pattern (str): Pattern to match.
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
     if pattern == "*":
         return True
     base = pattern[:-2] if pattern.endswith(".*") else pattern
@@ -169,6 +371,13 @@ class ModuleEventWiring:
     """
 
     def __init__(self, bus, guard, ledger: Optional[EventLedger] = None) -> None:
+        """Initialise the ``ModuleEventWiring``.
+
+        Args:
+            bus: Event bus to publish to.
+            guard: The guard.
+            ledger (Optional[EventLedger]): The ledger. Optional.
+        """
         self.bus = bus
         self.guard = guard
         self.ledger = ledger or EventLedger()
@@ -178,7 +387,14 @@ class ModuleEventWiring:
     def attach(self, module) -> list[str]:
         """Give *module* its publishing port and subscribe its handlers.
         Returns the patterns subscribed. Bad declarations are skipped with a
-        warning rather than failing registration."""
+        warning rather than failing registration.
+
+        Args:
+            module: Give *module* its publishing port and subscribe its handlers.
+
+        Returns:
+            list[str]: The result of attach.
+        """
         name = module.name
         try:
             module.events = ModuleEventPort(self.bus, name, self.ledger)
@@ -194,34 +410,71 @@ class ModuleEventWiring:
                                name, pattern, method_name)
                 continue
             cb = self._make_callback(name, pattern, handler)
-            self.bus.on("*" if _is_wild(pattern) else pattern, cb)
+            key = _bus_key(pattern)
+            self.bus.on(key, cb)
             with self._lock:
-                self._subs.setdefault(name, []).append((pattern, cb))
+                self._subs.setdefault(name, []).append((key, cb))
             patterns.append(pattern)
         return patterns
 
     def detach(self, name: str) -> None:
+        """Detach.
+
+        Args:
+            name (str): Name to use.
+        """
         with self._lock:
             subs = self._subs.pop(name, [])
-        for pattern, cb in subs:
+        for key, cb in subs:
             try:
-                self.bus.off("*" if _is_wild(pattern) else pattern, cb)
+                self.bus.off(key, cb)
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("ignored error in detach", exc_info=True)
 
     def _make_callback(self, module: str, pattern: str, handler: Callable) -> Callable:
+        """Build a callback.
+
+        Args:
+            module (str): The module to work with.
+            pattern (str): Pattern to match.
+            handler (Callable): Handler to call.
+
+        Returns:
+            Callable: The callback.
+        """
+        seen: dict = {}
+        seen_lock = threading.Lock()
+
         def _deliver(data: Any) -> None:
+            """Deliver.
+
+            Args:
+                data (Any): Input data.
+            """
             if not isinstance(data, dict) or "topic" not in data or "source" not in data:
                 return                     # not a module envelope (e.g. "speak")
-            if not topic_matches(pattern, data["topic"]) or data["source"] == module:
+            if data["source"] == module:
                 return
+            if not (topic_matches(pattern, data["topic"])
+                    or (data.get("type") and data["type"] != data["topic"] and topic_matches(pattern, data["type"]))):
+                return
+            uid = data.get("uid")
+            if uid is not None:
+                with seen_lock:
+                    if uid in seen:
+                        return             # redelivered: handlers must be idempotent, so skip it
+                    seen[uid] = None
+                    if len(seen) > 4096:
+                        seen.pop(next(iter(seen)))
             try:
                 self.guard.before(module)
             except Exception:
                 self.ledger.record_dead_letter(data, module, RuntimeError("module breaker open"))
                 return
             try:
-                handler(data)
+                from core import trace
+                with trace.caused_by(data):
+                    handler(data)
             except Exception as exc:
                 logger.exception("%s failed handling %s.", module, data.get("topic"))
                 self.guard.failure(module)
@@ -232,5 +485,10 @@ class ModuleEventWiring:
         return _deliver
 
     def subscriptions(self) -> dict[str, list[str]]:
+        """Return the subscriptions.
+
+        Returns:
+            dict[str, list[str]]: The subscriptions.
+        """
         with self._lock:
-            return {m: [p for p, _ in subs] for m, subs in self._subs.items()}
+            return {m: [cb.__qualname__.split("[", 1)[1].rstrip("]") for _, cb in subs] for m, subs in self._subs.items()}

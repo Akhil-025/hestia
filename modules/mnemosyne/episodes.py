@@ -1,7 +1,7 @@
 """
 modules/mnemosyne/episodes.py
 
-Episodic memory clustering (backlog #43): group related interactions into
+Episodic memory clustering: group related interactions into
 "episodes" ("everything about the GATE prep", "the Thursday flight booking")
 so long-range recall can answer "what were we doing about X" rather than
 returning isolated messages.
@@ -70,7 +70,14 @@ DENSE = "dense"
 
 
 def tokenize(text: str) -> list[str]:
-    """Lower-cased content words, stop-words removed, plural 's' stripped."""
+    """Lower-cased content words, stop-words removed, plural 's' stripped.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        list[str]: The result of tokenize.
+    """
     out = []
     for tok in _TOKEN_RE.findall((text or "").lower()):
         if tok in _STOP:
@@ -82,18 +89,42 @@ def tokenize(text: str) -> list[str]:
 
 
 def _interaction_text(item: dict) -> str:
-    # The user's words carry the topic; the response is context, so it gets
-    # one pass while the user text is counted twice.
+    """The user's words carry the topic; the response is context, so it gets one pass while the user
+    text is counted twice.
+
+    Args:
+        item (dict): The item to work on.
+
+    Returns:
+        str: The interaction text.
+    """
     user = item.get("query") or item.get("user_text") or ""
     resp = (item.get("response") or item.get("hestia_response") or "")[:200]
     return f"{user} {user} {resp}"
 
 
 def sparse_vector(text: str) -> dict[str, float]:
+    """Return the sparse vector.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        dict[str, float]: The sparse vector.
+    """
     return dict(Counter(tokenize(text)))
 
 
 def _cos_sparse(a: dict, b: dict) -> float:
+    """Return the cos sparse.
+
+    Args:
+        a (dict): The a.
+        b (dict): The b.
+
+    Returns:
+        float: The cos sparse.
+    """
     if not a or not b:
         return 0.0
     if len(a) > len(b):
@@ -105,6 +136,15 @@ def _cos_sparse(a: dict, b: dict) -> float:
 
 
 def _cos_dense(a: Sequence[float], b: Sequence[float]) -> float:
+    """Return the cos dense.
+
+    Args:
+        a (Sequence[float]): The a.
+        b (Sequence[float]): The b.
+
+    Returns:
+        float: The cos dense.
+    """
     if not a or not b or len(a) != len(b):
         return 0.0
     dot = sum(x * y for x, y in zip(a, b))
@@ -114,11 +154,30 @@ def _cos_dense(a: Sequence[float], b: Sequence[float]) -> float:
 
 
 def cosine(kind: str, a: Any, b: Any) -> float:
+    """Return the cosine.
+
+    Args:
+        kind (str): Kind of item.
+        a (Any): The a.
+        b (Any): The b.
+
+    Returns:
+        float: The cosine.
+    """
     return _cos_sparse(a, b) if kind == SPARSE else _cos_dense(a, b)
 
 
 def _add_into(kind: str, centroid: Any, vec: Any) -> Any:
-    """Return centroid + vec (running sum; cosine is scale-invariant)."""
+    """Return centroid + vec (running sum; cosine is scale-invariant).
+
+    Args:
+        kind (str): Kind of item.
+        centroid (Any): The centroid.
+        vec (Any): Embedding vector.
+
+    Returns:
+        Any: The result of add into.
+    """
     if kind == SPARSE:
         merged = dict(centroid or {})
         for k, v in vec.items():
@@ -135,6 +194,7 @@ def _add_into(kind: str, centroid: Any, vec: Any) -> Any:
 
 @dataclass
 class ClusterConfig:
+    """Cluster config record."""
     gap_minutes: float = 30.0          # follow-up window (halves the threshold)
     max_age_hours: float = 48.0        # how long an episode stays joinable
     sparse_threshold: float = 0.25
@@ -144,6 +204,7 @@ class ClusterConfig:
 
 @dataclass
 class EpisodeState:
+    """Episode state record."""
     id: Optional[int] = None           # None until persisted
     kind: str = SPARSE
     centroid: Any = field(default_factory=dict)
@@ -156,10 +217,23 @@ class EpisodeState:
     dirty: bool = False
 
     def label(self, n: int = 3) -> str:
+        """Label the ``EpisodeState``.
+
+        Args:
+            n (int): How many items to return. Defaults to ``3``.
+
+        Returns:
+            str: The result of label.
+        """
         ranked = sorted(self.keywords.items(), key=lambda kv: (-kv[1], kv[0]))
         return ", ".join(k for k, _ in ranked[:n]) or "misc"
 
     def top_intent(self) -> Optional[str]:
+        """Return the top intent.
+
+        Returns:
+            Optional[str]: The top intent.
+        """
         skip = {"chat", "clarify_intent", ""}
         real = Counter({k: v for k, v in self.intents.items() if k not in skip})
         pool = real or self.intents
@@ -167,7 +241,14 @@ class EpisodeState:
 
 
 def parse_timestamp(value: Any) -> datetime:
-    """SQLite CURRENT_TIMESTAMP ('YYYY-MM-DD HH:MM:SS') or ISO-8601, naive UTC."""
+    """SQLite CURRENT_TIMESTAMP ('YYYY-MM-DD HH:MM:SS') or ISO-8601, naive UTC.
+
+    Args:
+        value (Any): The value to work on.
+
+    Returns:
+        datetime: The parsed timestamp.
+    """
     if isinstance(value, datetime):
         dt = value
     else:
@@ -183,12 +264,23 @@ def assign_interactions(
     vectors: Optional[Sequence[Sequence[float]]] = None,
     cfg: Optional[ClusterConfig] = None,
 ) -> dict[Any, EpisodeState]:
-    """
-    Assign chronologically-ordered *items* to *episodes* (mutated in place;
+    """Assign chronologically-ordered *items* to *episodes* (mutated in place;
     new ones are appended). Each item needs ``id``, ``pushed_at`` and text
     (``query``/``response``). ``vectors`` (same length as *items*) switches
     to dense mode. Returns ``{item_id: EpisodeState}`` for every item that
     joined or started an episode (ignored filler is absent).
+
+    Args:
+        episodes (list[EpisodeState]): Assign chronologically-ordered *items* to *episodes* (mutated in place;
+            new ones are appended).
+        items (list[dict]): Assign chronologically-ordered *items* to *episodes* (mutated in place; new ones
+            are appended).
+        vectors (Optional[Sequence[Sequence[float]]]): ``vectors`` (same length as *items*) switches to dense
+            mode. Optional.
+        cfg (Optional[ClusterConfig]): Configuration mapping. Optional.
+
+    Returns:
+        dict[Any, EpisodeState]: The result of assign interactions.
     """
     cfg = cfg or ClusterConfig()
     kind = DENSE if vectors is not None else SPARSE
@@ -285,6 +377,12 @@ class EpisodeStore:
     """
 
     def __init__(self, db_path: str, cfg: Optional[ClusterConfig] = None) -> None:
+        """Initialise the ``EpisodeStore``.
+
+        Args:
+            db_path (str): Path of the SQLite database file.
+            cfg (Optional[ClusterConfig]): Configuration mapping. Optional.
+        """
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self.cfg = cfg or ClusterConfig()
         self._lock = threading.Lock()
@@ -297,12 +395,27 @@ class EpisodeStore:
     # -- helpers ---------------------------------------------------------
 
     def _get_state(self, key: str, default: str = "0") -> str:
+        """Return the state.
+
+        Args:
+            key (str): Lookup key.
+            default (str): Value to fall back to. Defaults to ``'0'``.
+
+        Returns:
+            str: The state.
+        """
         row = self._conn.execute(
             "SELECT value FROM episode_state WHERE key = ?", (key,)
         ).fetchone()
         return row["value"] if row else default
 
     def _set_state(self, key: str, value: str) -> None:
+        """Set state.
+
+        Args:
+            key (str): Lookup key.
+            value (str): The value to work on.
+        """
         self._conn.execute(
             """
             INSERT INTO episode_state (key, value) VALUES (?, ?)
@@ -312,6 +425,14 @@ class EpisodeStore:
         )
 
     def _load_open(self, since: datetime) -> list[EpisodeState]:
+        """Load open.
+
+        Args:
+            since (datetime): The since.
+
+        Returns:
+            list[EpisodeState]: The open.
+        """
         rows = self._conn.execute(
             "SELECT * FROM episodes WHERE end_at >= ?", (since.strftime(_DT_FMT),)
         ).fetchall()
@@ -334,11 +455,20 @@ class EpisodeStore:
         embed_fn: Optional[Callable[[list[str]], list[list[float]]]] = None,
         batch_limit: int = 500,
     ) -> dict:
-        """
-        Cluster interactions logged since the last run. Returns
+        """Cluster interactions logged since the last run. Returns
         ``{"processed", "episodes_touched", "new_episodes"}``. Never raises
         on an embedding failure — it falls back to bag-of-words for that
         batch and logs it.
+
+        Args:
+            embed_fn (Optional[Callable[[list[str]], list[list[float]]]]): Callback for embed. Optional.
+            batch_limit (int): The batch limit. Defaults to ``500``.
+
+        Returns:
+            dict: The result of cluster new.
+
+        Raises:
+            ValueError: If ``len(vectors) != len(items)``.
         """
         last_id = int(self._get_state("last_interaction_id", "0"))
         rows = self._conn.execute(
@@ -407,6 +537,14 @@ class EpisodeStore:
 
     @staticmethod
     def _episode_params(ep: EpisodeState) -> tuple:
+        """Return the episode params.
+
+        Args:
+            ep (EpisodeState): The ep.
+
+        Returns:
+            tuple: The episode params.
+        """
         return (
             ep.label(), ep.kind, json.dumps(ep.centroid),
             json.dumps(dict(ep.keywords)), json.dumps(dict(ep.intents)),
@@ -418,6 +556,15 @@ class EpisodeStore:
     # -- queries ---------------------------------------------------------
 
     def list_episodes(self, limit: int = 10, min_size: int = 1) -> list[dict]:
+        """List episodes.
+
+        Args:
+            limit (int): Maximum number of items to return. Defaults to ``10``.
+            min_size (int): Minimum size. Defaults to ``1``.
+
+        Returns:
+            list[dict]: The episodes.
+        """
         rows = self._conn.execute(
             "SELECT id, label, start_at, end_at, size, intents FROM episodes "
             "WHERE size >= ? ORDER BY end_at DESC LIMIT ?",
@@ -426,6 +573,14 @@ class EpisodeStore:
         return [self._row_to_summary(r) for r in rows]
 
     def _row_to_summary(self, r: sqlite3.Row) -> dict:
+        """Return the row to summary.
+
+        Args:
+            r (sqlite3.Row): The r.
+
+        Returns:
+            dict: The row to summary.
+        """
         intents = Counter(json.loads(r["intents"] or "{}"))
         skip = {"chat", "clarify_intent", ""}
         real = Counter({k: v for k, v in intents.items() if k not in skip})
@@ -437,11 +592,19 @@ class EpisodeStore:
         }
 
     def find_episodes(self, query: str, limit: int = 3, min_size: int = 2) -> list[dict]:
-        """
-        Episodes best matching *query* by keyword overlap with each
+        """Episodes best matching *query* by keyword overlap with each
         episode's accumulated keywords (weighted by how often each appeared),
         best first. Multi-message episodes only by default — a single
         stray message isn't an "episode" worth recalling.
+
+        Args:
+            query (str): Episodes best matching *query* by keyword overlap with each episode's accumulated
+                keywords (weighted by how often each appeared), best first.
+            limit (int): Maximum number of items to return. Defaults to ``3``.
+            min_size (int): Minimum size. Defaults to ``2``.
+
+        Returns:
+            list[dict]: The episodes.
         """
         terms = set(tokenize(query))
         if not terms:
@@ -462,6 +625,15 @@ class EpisodeStore:
         return [self._row_to_summary(s[3]) for s in scored[:limit]]
 
     def get_members(self, episode_id: int, limit: int = 20) -> list[dict]:
+        """Return the members.
+
+        Args:
+            episode_id (int): Identifier of the episode.
+            limit (int): Maximum number of items to return. Defaults to ``20``.
+
+        Returns:
+            list[dict]: The members.
+        """
         rows = self._conn.execute(
             """
             SELECT l.id, l.user_text, l.hestia_response, l.intent, l.pushed_at
@@ -477,6 +649,11 @@ class EpisodeStore:
         ]
 
     def stats(self) -> dict:
+        """Return the stats.
+
+        Returns:
+            dict: The stats.
+        """
         row = self._conn.execute(
             "SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS members FROM episodes"
         ).fetchone()

@@ -1,5 +1,5 @@
 """
-core/web_auth.py - password login for the web UI (backlog #186).
+core/web_auth.py - password login for the web UI.
 
 The web UI already had an optional shared API key (``X-API-Key``). That is
 fine for scripts but awkward for a person: the key sits in session storage and
@@ -42,6 +42,7 @@ MIN_SECRET_LEN = 32
 
 
 class PasswordAuth:
+    """Password auth."""
     def __init__(
         self,
         password: Optional[str] = None,
@@ -51,6 +52,15 @@ class PasswordAuth:
         lockout_seconds: float = 60.0,
         clock=time.monotonic,
     ) -> None:
+        """Initialise the ``PasswordAuth``.
+
+        Args:
+            password (Optional[str]): The password. Optional.
+            password_hash (Optional[str]): The password hash. Optional.
+            max_failures (int): Maximum failures. Defaults to ``5``.
+            lockout_seconds (float): The lockout seconds. Defaults to ``60.0``.
+            clock: Clock function returning the current time. Defaults to ``time.monotonic``.
+        """
         self._password = password or None
         self._hash = password_hash or None
         self.max_failures = max(1, int(max_failures))
@@ -62,12 +72,24 @@ class PasswordAuth:
 
     @property
     def enabled(self) -> bool:
+        """The enabled.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return bool(self._password or self._hash)
 
     # -- checking ---------------------------------------------------------
 
     def verify(self, candidate: str) -> bool:
-        """True if *candidate* is the password. Constant-time for plain text."""
+        """True if *candidate* is the password. Constant-time for plain text.
+
+        Args:
+            candidate (str): True if *candidate* is the password.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         if not self.enabled or not isinstance(candidate, str) or not candidate:
             return False
         if self._hash:
@@ -86,7 +108,14 @@ class PasswordAuth:
     # -- throttling -------------------------------------------------------
 
     def locked_for(self, ip: str) -> int:
-        """Seconds left on *ip*'s lockout (0 = not locked)."""
+        """Seconds left on *ip*'s lockout (0 = not locked).
+
+        Args:
+            ip (str): Seconds left on *ip*'s lockout (0 = not locked).
+
+        Returns:
+            int: The locked for.
+        """
         with self._lock:
             rec = self._fails.get(ip)
             if not rec:
@@ -100,7 +129,14 @@ class PasswordAuth:
             return int(left) + 1 if left > 0 else 0
 
     def record_failure(self, ip: str) -> int:
-        """Count a wrong password. Returns lockout seconds (0 = none yet)."""
+        """Count a wrong password. Returns lockout seconds (0 = none yet).
+
+        Args:
+            ip (str): The ip.
+
+        Returns:
+            int: The result of record failure.
+        """
         with self._lock:
             now = self._clock()
             # Drop stale entries so the table cannot grow without bound.
@@ -115,6 +151,11 @@ class PasswordAuth:
             return 0
 
     def record_success(self, ip: str) -> None:
+        """Record success.
+
+        Args:
+            ip (str): The ip.
+        """
         with self._lock:
             self._fails.pop(ip, None)
 
@@ -126,6 +167,13 @@ def resolve_secret_key(configured: Optional[str], key_file: Optional[str]) -> st
     then a key generated once and kept in *key_file* (so a restart does not
     sign everyone out), then a throwaway in-memory key if the file cannot be
     written. A throwaway key only means logging in again after a restart.
+
+    Args:
+        configured (Optional[str]): The configured.
+        key_file (Optional[str]): Path of the key.
+
+    Returns:
+        str: The result of resolve secret key.
     """
     if configured and len(configured) >= MIN_SECRET_LEN:
         return configured
@@ -158,11 +206,19 @@ def resolve_secret_key(configured: Optional[str], key_file: Optional[str]) -> st
 
 
 def safe_next(target: Optional[str], default: str = "/") -> str:
-    """A post-login redirect target that stays on this site.
+    r"""A post-login redirect target that stays on this site.
 
     Only a plain path is allowed. ``//evil.example``, ``https://evil.example``
-    and ``/\\evil.example`` (browsers treat the backslash as a slash) fall back
+    and ``/\evil.example`` (browsers treat the backslash as a slash) fall back
     to *default*.
+
+    Args:
+        target (Optional[str]): The target to act on.
+        default (str): ``//evil.example``, ``https://evil.example`` and ``/\evil.example`` (browsers treat the
+            backslash as a slash) fall back to *default*.
+
+    Returns:
+        str: The safe next.
     """
     if not target or not isinstance(target, str):
         return default

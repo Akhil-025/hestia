@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type_name": "words.logged",
+  "owner": "orpheus",
+  "topic": "orpheus.words_logged",
+  "schema_version": 1,
+  "sensitivity": "normal",
+  "description": "Creative words were logged for a project.",
+  "payload": {
+    "type": "object",
+    "required": [
+      "words"
+    ],
+    "properties": {
+      "words": {
+        "type": "integer"
+      },
+      "today": {
+        "type": "integer"
+      },
+      "project": {
+        "type": "string"
+      }
+    }
+  }
+}

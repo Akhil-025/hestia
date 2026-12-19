@@ -1,7 +1,7 @@
 """
 scripts/smoke_test.py
 
-Pre-deploy gate (backlog #212): boot the real Hestia, send ten canonical
+Pre-deploy gate: boot the real Hestia, send ten canonical
 queries, and fail unless every one gets a proper reply.
 
     python scripts/smoke_test.py                       # boot, run, exit 0 / 1
@@ -73,6 +73,7 @@ _FAILURE_MARKERS = (
 
 @dataclass
 class QueryResult:
+    """Query result record."""
     query: str
     ok: bool
     seconds: float
@@ -81,7 +82,14 @@ class QueryResult:
 
 
 def looks_like_error(reply: object) -> Optional[str]:
-    """Why *reply* is not an acceptable answer, or None if it is."""
+    """Why *reply* is not an acceptable answer, or None if it is.
+
+    Args:
+        reply (object): Why *reply* is not an acceptable answer, or None if it is.
+
+    Returns:
+        Optional[str]: The looks like error.
+    """
     if reply is None:
         return "no reply"
     text = str(reply).strip()
@@ -95,6 +103,17 @@ def looks_like_error(reply: object) -> Optional[str]:
 
 
 def evaluate(query: str, reply: object, seconds: float, max_seconds: float) -> QueryResult:
+    """Evaluate.
+
+    Args:
+        query (str): The user's query.
+        reply (object): Reply text.
+        seconds (float): Duration in seconds.
+        max_seconds (float): Maximum seconds.
+
+    Returns:
+        QueryResult: The result of evaluate.
+    """
     problem = looks_like_error(reply)
     if problem is None and seconds > max_seconds:
         problem = f"took {seconds:.1f}s, over the {max_seconds:g}s limit"
@@ -109,7 +128,18 @@ def run_queries(
     max_seconds: float = 60.0,
     clock: Callable[[], float] = time.perf_counter,
 ) -> list[QueryResult]:
-    """Send each query through *ask*. An exception is a failure, never a crash."""
+    """Send each query through *ask*. An exception is a failure, never a crash.
+
+    Args:
+        ask (Callable[[str], object]): Send each query through *ask*.
+        queries (Sequence[str]): The queries.
+        max_seconds (float): Maximum seconds. Defaults to ``60.0``.
+        clock (Callable[[], float]): Clock function returning the current time. Defaults to
+            ``time.perf_counter``.
+
+    Returns:
+        list[QueryResult]: The result of run queries.
+    """
     results: list[QueryResult] = []
     for q in queries:
         start = clock()
@@ -124,7 +154,14 @@ def run_queries(
 
 
 def routing_problem(decision: object) -> Optional[str]:
-    """Why a ``resolve_only`` result is not an acceptable routing, or None."""
+    """Why a ``resolve_only`` result is not an acceptable routing, or None.
+
+    Args:
+        decision (object): The decision.
+
+    Returns:
+        Optional[str]: The routing problem.
+    """
     if not isinstance(decision, dict):
         return "no routing decision"
     if "error" in decision:
@@ -143,6 +180,17 @@ def run_routing_only(
     *,
     clock: Callable[[], float] = time.perf_counter,
 ) -> list[QueryResult]:
+    """Run routing only.
+
+    Args:
+        resolve (Callable[[str], object]): The resolve.
+        queries (Sequence[str]): The queries.
+        clock (Callable[[], float]): Clock function returning the current time. Defaults to
+            ``time.perf_counter``.
+
+    Returns:
+        list[QueryResult]: The result of run routing only.
+    """
     results: list[QueryResult] = []
     for q in queries:
         start = clock()
@@ -162,12 +210,27 @@ def run_routing_only(
 
 
 def load_queries(path: str) -> list[str]:
-    """One query per line; blank lines and ``#`` comments are ignored."""
+    """One query per line; blank lines and ``#`` comments are ignored.
+
+    Args:
+        path (str): Filesystem path to work on.
+
+    Returns:
+        list[str]: The queries.
+    """
     lines = Path(path).read_text(encoding="utf-8").splitlines()
     return [ln.strip() for ln in lines if ln.strip() and not ln.strip().startswith("#")]
 
 
 def format_report(results: Sequence[QueryResult]) -> str:
+    """Format report as text.
+
+    Args:
+        results (Sequence[QueryResult]): The results.
+
+    Returns:
+        str: The formatted report.
+    """
     out = []
     for r in results:
         mark = "ok  " if r.ok else "FAIL"
@@ -184,12 +247,27 @@ def format_report(results: Sequence[QueryResult]) -> str:
 
 
 def exit_code(results: Sequence[QueryResult]) -> int:
+    """Return the exit code.
+
+    Args:
+        results (Sequence[QueryResult]): The results.
+
+    Returns:
+        int: The exit code.
+    """
     return 0 if results and all(r.ok for r in results) else 1
 
 
 def boot_hestia(config_path: Optional[str] = None):
     """Construct the real application. Imported lazily: it is heavy, and the
-    rest of this module must stay importable without it."""
+    rest of this module must stay importable without it.
+
+    Args:
+        config_path (Optional[str]): Path of the config. Optional.
+
+    Returns:
+        The boot hestia.
+    """
     root = Path(__file__).resolve().parent.parent
     if str(root) not in sys.path:
         sys.path.insert(0, str(root))
@@ -198,6 +276,14 @@ def boot_hestia(config_path: Optional[str] = None):
 
 
 def main(argv: Optional[list[str]] = None) -> int:
+    """Return the main.
+
+    Args:
+        argv (Optional[list[str]]): Command-line arguments (defaults to ``sys.argv``).
+
+    Returns:
+        int: The main.
+    """
     ap = argparse.ArgumentParser(description="Boot Hestia and send canonical queries.")
     ap.add_argument("--config", default=None, help="config file (default: main.py's default)")
     ap.add_argument("--queries", help="file with one query per line instead of the built-in ten")

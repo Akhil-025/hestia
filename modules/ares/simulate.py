@@ -1,6 +1,6 @@
 # modules/ares/simulate.py
 """
-Lightweight Monte Carlo for numeric decisions (backlog #156).
+Lightweight Monte Carlo for numeric decisions.
 
 Deliberately LLM-free: every number in the output comes from numbers the
 user supplied, so there is nothing for a small local model to invent.
@@ -43,7 +43,17 @@ class SimulationInputError(ValueError):
 
 
 def parse_amount(value) -> float:
-    """'2 lakh', '₹1,50,000', '75k', '-3m', 1200 -> float. Raises SimulationInputError."""
+    """'2 lakh', '₹1,50,000', '75k', '-3m', 1200 -> float. Raises SimulationInputError.
+
+    Args:
+        value: The value to work on.
+
+    Returns:
+        float: The parsed amount.
+
+    Raises:
+        SimulationInputError: If ``suffix not in _SUFFIX``.
+    """
     if isinstance(value, bool):
         raise SimulationInputError(f"{value!r} is not a number.")
     if isinstance(value, (int, float)):
@@ -62,6 +72,17 @@ def parse_amount(value) -> float:
 
 
 def _prob(value) -> float:
+    """Return the prob.
+
+    Args:
+        value: The value to work on.
+
+    Returns:
+        float: The prob.
+
+    Raises:
+        SimulationInputError: If ``p < 0``.
+    """
     p = parse_amount(str(value).replace("%", "")) if not isinstance(value, (int, float)) else float(value)
     if p < 0:
         raise SimulationInputError("Probabilities can't be negative.")
@@ -69,9 +90,14 @@ def _prob(value) -> float:
 
 
 def parse_text(text: str) -> dict | None:
-    """
-    Best-effort extraction of one option from free text. Returns an option dict
+    """Best-effort extraction of one option from free text. Returns an option dict
     ({"scenarios": [...]} or {"low":..,"likely":..,"high":..}) or None.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        dict | None: The parsed text.
     """
     text = text or ""
 
@@ -113,7 +139,17 @@ def parse_text(text: str) -> dict | None:
 
 
 def _normalise(option: dict) -> dict:
-    """Validate one option and return {name, kind, scenarios|low/likely/high, cost, notes}."""
+    """Validate one option and return {name, kind, scenarios|low/likely/high, cost, notes}.
+
+    Args:
+        option (dict): The option.
+
+    Returns:
+        dict: The cleaned value.
+
+    Raises:
+        SimulationInputError: When this point is reached.
+    """
     notes: list[str] = []
     name = str(option.get("name") or "Option").strip() or "Option"
     cost = parse_amount(option["cost"]) if option.get("cost") not in (None, "") else 0.0
@@ -169,6 +205,16 @@ def _normalise(option: dict) -> dict:
 
 
 def _draw(opt: dict, rng: random.Random, runs: int) -> list[float]:
+    """Draw.
+
+    Args:
+        opt (dict): The opt.
+        rng (random.Random): Random number generator.
+        runs (int): The runs.
+
+    Returns:
+        list[float]: The result of draw.
+    """
     if opt["kind"] == "range":
         lo, mo, hi = opt["low"], opt["mode"], opt["high"]
         if lo == hi:
@@ -180,18 +226,47 @@ def _draw(opt: dict, rng: random.Random, runs: int) -> list[float]:
 
 
 def _expected(opt: dict) -> float:
+    """Return the expected.
+
+    Args:
+        opt (dict): The opt.
+
+    Returns:
+        float: The expected.
+    """
     if opt["kind"] == "range":
         return (opt["low"] + opt["mode"] + opt["high"]) / 3.0
     return sum(p * v for p, v in opt["scenarios"])
 
 
 def _pct(sorted_vals: list[float], q: float) -> float:
+    """Return the pct.
+
+    Args:
+        sorted_vals (list[float]): The sorted vals.
+        q (float): The search query.
+
+    Returns:
+        float: The pct.
+    """
     idx = min(len(sorted_vals) - 1, max(0, int(round(q * (len(sorted_vals) - 1)))))
     return sorted_vals[idx]
 
 
 def run(options: list[dict], runs: int = DEFAULT_RUNS, seed: int | None = None) -> dict:
-    """Simulate every option. Raises SimulationInputError on bad input."""
+    """Simulate every option. Raises SimulationInputError on bad input.
+
+    Args:
+        options (list[dict]): Settings.
+        runs (int): The runs. Defaults to ``DEFAULT_RUNS``.
+        seed (int | None): Random seed. Optional.
+
+    Returns:
+        dict: The result of run.
+
+    Raises:
+        SimulationInputError: If ``not options``.
+    """
     if not options:
         raise SimulationInputError("Nothing to simulate.")
     runs = max(MIN_RUNS, min(MAX_RUNS, int(runs)))
@@ -228,12 +303,29 @@ def run(options: list[dict], runs: int = DEFAULT_RUNS, seed: int | None = None) 
 
 
 def _fmt(x: float) -> str:
+    """Format the value as text.
+
+    Args:
+        x (float): The x.
+
+    Returns:
+        str: The formatted text.
+    """
     if abs(x) >= 100:
         return f"{x:,.0f}"
     return f"{x:,.2f}"
 
 
 def format_result(topic: str, result: dict) -> str:
+    """Format result as text.
+
+    Args:
+        topic (str): The topic.
+        result (dict): Result to inspect.
+
+    Returns:
+        str: The formatted result.
+    """
     lines = [f"Monte Carlo: {topic.title()} ({result['runs']:,} runs)", ""]
     for r in result["options"]:
         if len(result["options"]) > 1 or r["name"] != "Option":

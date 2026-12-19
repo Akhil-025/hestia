@@ -22,14 +22,25 @@ class HestiaLLMAdapter:
     """
 
     def __init__(self, hestia_llm) -> None:
+        """Initialise the ``HestiaLLMAdapter``.
+
+        Args:
+            hestia_llm: The hestia llm.
+        """
         self.llm = hestia_llm
 
     # ── Core interface (used by QueryService._generate_answer) ───────────────
 
     def generate(self, prompt: str, timeout: int = 60) -> Dict[str, Any]:
-        """
-        Generate a response and return a normalized dict.
+        """Generate a response and return a normalized dict.
         Athena expects: {"text": str, "error": str|None, "meta": dict}
+
+        Args:
+            prompt (str): Prompt sent to the language model.
+            timeout (int): Timeout in seconds. Defaults to ``60``.
+
+        Returns:
+            Dict[str, Any]: The generated result.
         """
         try:
             response = self.llm.generate(prompt)
@@ -77,9 +88,19 @@ class HestiaLLMAdapter:
         sources: List[SourceDocument],
         use_cloud: bool = False,
     ) -> str:
-        """
-        Build a full RAG prompt from sources and generate an answer.
+        """Build a full RAG prompt from sources and generate an answer.
         Returns the answer string (not a dict).
+
+        Args:
+            question (str): The user's question.
+            sources (List[SourceDocument]): The sources.
+            use_cloud (bool): If True, use cloud. Defaults to ``False``.
+
+        Returns:
+            str: The generated answer.
+
+        Raises:
+            RuntimeError: If ``result.get('error')``.
         """
         builder = (
             PromptBuilder.for_cloud_llm() if use_cloud
@@ -92,5 +113,9 @@ class HestiaLLMAdapter:
         return result.get("text", "")
 
     def has_cloud_llm(self) -> bool:
-        """Athena checks this before trying a cloud fallback."""
+        """Athena checks this before trying a cloud fallback.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return False

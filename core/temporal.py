@@ -1,7 +1,7 @@
 """
 core/temporal.py
 
-Temporal normaliser (Hardening Plan, Phase 3.4).
+Temporal normaliser.
 
 The NLU model regularly puts a whole phrase such as ``"tomorrow at 5pm"`` in
 the ``time`` entity (or in ``date``), while consumers such as Hermes'
@@ -46,7 +46,14 @@ _NEXT_WD_RE = re.compile(
 
 
 def _extract_time(text: str) -> Tuple[Optional[str], str]:
-    """Return (HH:MM or None, text with the time phrase removed)."""
+    """Return (HH:MM or None, text with the time phrase removed).
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        Tuple[Optional[str], str]: The parsed time.
+    """
     if _NOON_RE.search(text):
         return "12:00", _NOON_RE.sub(" ", text)
     if _MIDNIGHT_RE.search(text):
@@ -71,7 +78,15 @@ def _extract_time(text: str) -> Tuple[Optional[str], str]:
 
 
 def _extract_date(text: str, today: date) -> Tuple[Optional[str], str]:
-    """Return (canonical date or None, text with the date phrase removed)."""
+    """Return (canonical date or None, text with the date phrase removed).
+
+    Args:
+        text (str): The text to work on.
+        today (date): Today's date (injectable for tests).
+
+    Returns:
+        Tuple[Optional[str], str]: The parsed date.
+    """
     low = text.lower()
     m = _ISO_RE.search(low)
     if m:
@@ -104,7 +119,16 @@ def _extract_date(text: str, today: date) -> Tuple[Optional[str], str]:
 
 def split_date_time(date_str: str = "", time_str: str = "",
                     today: Optional[date] = None) -> Tuple[str, str]:
-    """Split combined phrases into canonical (date, time). Never raises."""
+    """Split combined phrases into canonical (date, time). Never raises.
+
+    Args:
+        date_str (str): The date str. Defaults to ``''``.
+        time_str (str): The time str. Defaults to ``''``.
+        today (Optional[date]): Today's date (injectable for tests). Optional.
+
+    Returns:
+        Tuple[str, str]: The result of split date time.
+    """
     try:
         today = today or datetime.now().date()
         d_in = str(date_str or "").strip()
@@ -136,7 +160,15 @@ def split_date_time(date_str: str = "", time_str: str = "",
 
 def normalize_event_entities(entities: dict,
                              today: Optional[date] = None) -> dict:
-    """Return a copy of *entities* with date/time split and canonicalised."""
+    """Return a copy of *entities* with date/time split and canonicalised.
+
+    Args:
+        entities (dict): Return a copy of *entities* with date/time split and canonicalised.
+        today (Optional[date]): Today's date (injectable for tests). Optional.
+
+    Returns:
+        dict: The cleaned event entities.
+    """
     out = dict(entities or {})
     if not (out.get("date") or out.get("time")):
         return out

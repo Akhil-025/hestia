@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type_name": "intent.handled",
+  "owner": "orchestrator",
+  "topic": "intent.handled",
+  "schema_version": 1,
+  "sensitivity": "normal",
+  "description": "The orchestrator dispatched an intent.",
+  "payload": {
+    "type": "object",
+    "required": [
+      "module",
+      "intent",
+      "ok"
+    ],
+    "properties": {
+      "module": {
+        "type": "string"
+      },
+      "intent": {
+        "type": "string"
+      },
+      "ok": {
+        "type": "boolean"
+      },
+      "ms": {
+        "type": "number"
+      }
+    }
+  }
+}

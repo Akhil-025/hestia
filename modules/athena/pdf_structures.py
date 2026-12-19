@@ -1,8 +1,8 @@
 """
 modules/athena/pdf_structures.py
 
-Tables and figure captions from PDFs, indexed as their own chunks
-(backlog #58, #59).
+Tables and figure captions from PDFs, indexed as their own chunks.
+
 
 Why separate chunks
 -------------------
@@ -72,15 +72,27 @@ _SENTENCE_END = (".", "?", "!")
 # ---------------------------------------------------------------------------
 
 def clean_cell(cell: Any) -> str:
-    """One table cell as single-spaced text; None becomes empty."""
+    """One table cell as single-spaced text; None becomes empty.
+
+    Args:
+        cell (Any): The cell.
+
+    Returns:
+        str: The cleaned cell.
+    """
     return " ".join(str(cell).split()) if cell is not None else ""
 
 
 def normalise_table(rows: Any) -> Optional[list[list[str]]]:
-    """
-    Clean a raw pdfplumber table. Drops empty rows and empty columns, pads
+    """Clean a raw pdfplumber table. Drops empty rows and empty columns, pads
     ragged rows, and returns None for anything too small to be a real table
     (a one-column "table" is almost always a layout artefact).
+
+    Args:
+        rows (Any): Database rows.
+
+    Returns:
+        Optional[list[list[str]]]: The cleaned table.
     """
     if not rows:
         return None
@@ -101,10 +113,19 @@ def table_to_texts(
     rows: list[list[str]], page: int, label: Optional[str] = None,
     caption: Optional[str] = None, max_chars: int = _MAX_TABLE_CHUNK_CHARS,
 ) -> list[str]:
-    """
-    Render a normalised table as one or more chunk texts. The first row is
+    """Render a normalised table as one or more chunk texts. The first row is
     the header; each following row becomes ``Header: value; Header: value``.
     Every chunk repeats the title and column line so it stands alone.
+
+    Args:
+        rows (list[list[str]]): Database rows.
+        page (int): Page to work on.
+        label (Optional[str]): Label text. Optional.
+        caption (Optional[str]): The caption. Optional.
+        max_chars (int): Maximum chars. Defaults to ``_MAX_TABLE_CHUNK_CHARS``.
+
+    Returns:
+        list[str]: The table to texts.
     """
     header = [h or f"Column {i + 1}" for i, h in enumerate(rows[0])]
     title = f"{label or 'Table'} (page {page})"
@@ -139,13 +160,18 @@ def table_to_texts(
 # ---------------------------------------------------------------------------
 
 def extract_page_captions(text: str) -> list[dict[str, str]]:
-    """
-    Captions found in one page's text, in reading order. Each is
+    """Captions found in one page's text, in reading order. Each is
     ``{"kind": "figure"|"table", "label": "Figure 3", "number": "3", "text": ...}``.
 
     A caption may wrap onto following lines. Heuristic: if the first line
     already ends a sentence it is taken alone; otherwise up to two further
     lines are joined, stopping early at a sentence end or at another caption.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        list[dict[str, str]]: The parsed page captions.
     """
     lines = (text or "").splitlines()
     out: list[dict[str, str]] = []
@@ -180,6 +206,16 @@ def extract_page_captions(text: str) -> list[dict[str, str]]:
 
 
 def figure_text(label: str, page: int, caption: str) -> str:
+    """Return the figure text.
+
+    Args:
+        label (str): Label text.
+        page (int): Page to work on.
+        caption (str): The caption.
+
+    Returns:
+        str: The figure text.
+    """
     return f"{label} (page {page}): {caption}"
 
 
@@ -193,10 +229,18 @@ def extract_structures(
     index_figures: bool = True,
     max_pages: int = 300,
 ) -> list[dict[str, Any]]:
-    """
-    Table and figure chunk dicts for one PDF (same shape as the text chunks
+    """Table and figure chunk dicts for one PDF (same shape as the text chunks
     produced by PDFProcessor.process_pdf, plus ``content_type``). Returns
     [] on any problem.
+
+    Args:
+        file_path (str): Path of the file to work on.
+        extract_tables (bool): If True, extract tables. Defaults to ``True``.
+        index_figures (bool): If True, index figures. Defaults to ``True``.
+        max_pages (int): Maximum pages. Defaults to ``300``.
+
+    Returns:
+        list[dict[str, Any]]: The parsed structures.
     """
     if not (extract_tables or index_figures):
         return []
@@ -257,6 +301,20 @@ def extract_structures(
 
 def _chunk(text: str, file_path: str, file_name: str, page: int, total_pages: int,
            chunk_number: int, content_type: str) -> dict[str, Any]:
+    """Chunk.
+
+    Args:
+        text (str): The text to work on.
+        file_path (str): Path of the file to work on.
+        file_name (str): The file name.
+        page (int): Page to work on.
+        total_pages (int): The total pages.
+        chunk_number (int): The chunk number.
+        content_type (str): The content type.
+
+    Returns:
+        dict[str, Any]: The result of chunk.
+    """
     return {
         "text": text,
         "file_name": file_name,
@@ -281,12 +339,17 @@ _STRUCT_QUERY_RE = re.compile(
 
 
 def infer_content_type(query: str) -> Optional[str]:
-    """
-    "find the graph that shows X" -> "figure"; "which table lists Y" -> "table";
+    """"find the graph that shows X" -> "figure"; "which table lists Y" -> "table";
     anything else -> None. Deliberately narrow: it only fires when the query
     OPENS as a find/show/which request naming a figure or table, so an
     ordinary question that merely mentions a graph ("explain graph theory")
     is never hijacked into a caption search.
+
+    Args:
+        query (str): The user's query.
+
+    Returns:
+        Optional[str]: The result of infer content type.
     """
     m = _STRUCT_QUERY_RE.match(query or "")
     if not m:
@@ -303,7 +366,15 @@ _QUERY_FILLER = frozenset(
 
 
 def lexical_overlap(query: str, text: str) -> float:
-    """Fraction of the query's content words that appear in *text* (0..1)."""
+    """Fraction of the query's content words that appear in *text* (0..1).
+
+    Args:
+        query (str): The user's query.
+        text (str): Fraction of the query's content words that appear in *text* (0..1).
+
+    Returns:
+        float: The lexical overlap.
+    """
     terms = {w for w in _WORD_RE.findall((query or "").lower()) if w not in _QUERY_FILLER}
     if not terms:
         return 0.0

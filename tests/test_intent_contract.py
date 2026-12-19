@@ -1,6 +1,6 @@
 # tests/test_intent_contract.py
 """
-Registry <-> module contract (backlog #210).
+Registry <-> module contract.
 
 Invariants, each of which has silently broken routing before:
 
@@ -48,7 +48,24 @@ _MODULES_DIR = _ROOT / "modules"
 # The list is closed: a new entry needs a reason, and an entry that stops being
 # true fails test_alias_allowlist_has_no_stale_entries so it can't rot.
 DOCUMENTED_ALIASES: dict[str, dict[str, str]] = {
-    "artemis": {"list_goals": "legacy spelling of the registered get_goals"},
+    "artemis": {"list_goals": "legacy spelling of the registered get_goals",
+                "streak_break_note": "old name of artemis_streak_break_reflection (config/intent_renames.yaml)"},
+    "apollo": {
+        "set_health_goal": "old name of apollo_set_health_target (config/intent_renames.yaml)",
+        "get_goal_progress": "old name of apollo_get_target_progress (config/intent_renames.yaml)",
+        "get_goal_pace": "old name of apollo_get_target_pace (config/intent_renames.yaml)",
+    },
+    "hephaestus": {"system_status": "old name of hephaestus_machine_status (config/intent_renames.yaml)"},
+    "pluto": {
+        "add_goal": "old name of pluto_add_target (config/intent_renames.yaml)",
+        "remove_goal": "old name of pluto_remove_target (config/intent_renames.yaml)",
+        "goal_status": "old name of pluto_target_status (config/intent_renames.yaml)",
+        "goal_contribute": "old name of pluto_target_contribute (config/intent_renames.yaml)",
+        "goal_plan": "old name of pluto_target_plan (config/intent_renames.yaml)",
+        "goal_probability": "old name of pluto_target_probability (config/intent_renames.yaml)",
+        "log_decision": "forwarded to Ares, which owns decisions (ares_log_decision)",
+        "review_decisions": "forwarded to Ares, which owns decisions (ares_review_decisions)",
+    },
     "athena": {
         "query_documents": "legacy spelling of athena_search",
         "search_documents": "legacy spelling of athena_search",
@@ -69,10 +86,19 @@ DOCUMENTED_ALIASES: dict[str, dict[str, str]] = {
 
 
 class _Unresolved(Exception):
+    """Unresolved."""
     pass
 
 
 def _module_assignments(tree: ast.Module) -> dict[str, ast.expr]:
+    """Return the module assignments.
+
+    Args:
+        tree (ast.Module): The tree.
+
+    Returns:
+        dict[str, ast.expr]: The module assignments.
+    """
     out: dict[str, ast.expr] = {}
     for node in tree.body:
         if isinstance(node, ast.Assign):
@@ -85,7 +111,16 @@ def _module_assignments(tree: ast.Module) -> dict[str, ast.expr]:
 
 
 def _resolve_import(path: Path, node: ast.ImportFrom, name: str) -> Optional[tuple[Path, str]]:
-    """Source file and original name for ``from .x import name`` (relative only)."""
+    """Source file and original name for ``from .x import name`` (relative only).
+
+    Args:
+        path (Path): Filesystem path to work on.
+        node (ast.ImportFrom): Graph or syntax-tree node.
+        name (str): Name to use.
+
+    Returns:
+        Optional[tuple[Path, str]]: The result of resolve import.
+    """
     if node.level == 0:
         return None
     base = path.parent
@@ -101,7 +136,17 @@ def _resolve_import(path: Path, node: ast.ImportFrom, name: str) -> Optional[tup
 
 def _eval_set(node: ast.expr, path: Path, tree: ast.Module, depth: int = 0) -> frozenset[str]:
     """Evaluate a set expression made of literals, same-file names, relative
-    imports and ``|`` / ``+`` / ``-``. Anything else is unresolved."""
+    imports and ``|`` / ``+`` / ``-``. Anything else is unresolved.
+
+    Args:
+        node (ast.expr): Graph or syntax-tree node.
+        path (Path): Filesystem path to work on.
+        tree (ast.Module): The tree.
+        depth (int): The depth. Defaults to ``0``.
+
+    Returns:
+        frozenset[str]: The eval set.
+    """
     if depth > 6:
         raise _Unresolved("too deep")
     if isinstance(node, (ast.Set, ast.List, ast.Tuple)):
@@ -136,6 +181,14 @@ def _eval_set(node: ast.expr, path: Path, tree: ast.Module, depth: int = 0) -> f
 
 
 def _class_attr(cls: ast.ClassDef, attr: str) -> Optional[ast.expr]:
+    """Return the class attr.
+
+    Args:
+        attr (str): Attribute name.
+
+    Returns:
+        Optional[ast.expr]: The class attr.
+    """
     for st in cls.body:
         if isinstance(st, ast.Assign):
             for t in st.targets:
@@ -154,6 +207,9 @@ def discover_declarations() -> tuple[dict[str, set[str]], dict[str, str], list[s
     attributes that couldn't be evaluated statically (reported, never ignored).
     ``*_INTENT_ALIASES`` dicts are not scanned: they map a spelling onto an
     intent the module already declares.
+
+    Returns:
+        The result of discover declarations.
     """
     declared: dict[str, set[str]] = {}
     files: dict[str, str] = {}
@@ -192,20 +248,29 @@ DECLARED, CLASS_FILES, UNRESOLVED = discover_declarations()
 
 
 def _registered_for(module: str, intent: str) -> bool:
-    """Is *intent* (as a module declares it) registered to *module*?"""
+    """Is *intent* (as a module declares it) registered to *module*?
+
+    Args:
+        module (str): Is *intent* (as a module declares it) registered to *module*?
+        intent (str): Is *intent* (as a module declares it) registered to *module*?
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
     return any(INTENT_MODULE_MAP.get(c) == module for c in (intent, f"{module}_{intent}"))
 
 
 # --------------------------------------------------------- 1. declared => registered
 
 def test_the_scan_found_the_modules_it_should():
-    # A scanner that finds nothing would make every check below vacuously pass.
+    """A scanner that finds nothing would make every check below vacuously pass."""
     assert len(DECLARED) >= 8, sorted(DECLARED)
     assert {"apollo", "hermes", "hephaestus", "mnemosyne"} <= set(DECLARED)
     assert sum(len(v) for v in DECLARED.values()) > 100
 
 
 def test_every_declared_set_could_be_read():
+    """Check that every declared set could be read."""
     assert UNRESOLVED == [], (
         "These _INTENTS attributes are built in a way the checker can't read; make them a "
         f"literal set or a union of named sets so the contract is checkable: {UNRESOLVED}"
@@ -213,12 +278,17 @@ def test_every_declared_set_could_be_read():
 
 
 def test_mnemosyne_extension_intents_are_resolved_through_the_import():
-    # mnemosyne declares frozenset({...}) | EXTENSION_INTENTS from .extensions
+    """Mnemosyne declares frozenset({...}) | EXTENSION_INTENTS from .extensions."""
     assert "start_quiz" in DECLARED["mnemosyne"] and "recall" in DECLARED["mnemosyne"]
 
 
 @pytest.mark.parametrize("module", sorted(DECLARED))
 def test_declared_intents_are_in_the_registry(module):
+    """Check that declared intents are in the registry.
+
+    Args:
+        module: The module to work with.
+    """
     allowed = DOCUMENTED_ALIASES.get(module, {})
     missing = sorted(i for i in DECLARED[module]
                      if not _registered_for(module, i) and i not in allowed)
@@ -231,6 +301,7 @@ def test_declared_intents_are_in_the_registry(module):
 
 
 def test_alias_allowlist_has_no_stale_entries():
+    """Check that alias allowlist has no stale entries."""
     for module, aliases in DOCUMENTED_ALIASES.items():
         assert module in DECLARED, f"{module} no longer declares any intents"
         for intent, reason in aliases.items():
@@ -244,6 +315,7 @@ def test_alias_allowlist_has_no_stale_entries():
 # --------------------------------------------------------- 3. registry module names
 
 def test_every_registry_target_is_a_real_module():
+    """Check that every registry target is a real module."""
     real = set(DECLARED) | {"core", "iris"}      # iris declares its set inline in can_handle()
     unknown = sorted({m for m in INTENT_MODULE_MAP.values() if m not in real})
     assert not unknown, f"registry routes to modules with no class of that name: {unknown}"
@@ -254,6 +326,7 @@ def test_every_registry_target_is_a_real_module():
 _CLASSES = {
     "apollo": ("modules.apollo.engine", "ApolloEngine"),
     "ares": ("modules.ares.engine", "AresEngine"),
+    "oracle": ("modules.oracle.engine", "OracleEngine"),
     "artemis": ("modules.artemis.engine", "ArtemisEngine"),
     "athena": ("modules.athena.engine", "AthenaEngine"),
     "chronos": ("modules.chronos.engine", "ChronosEngine"),
@@ -270,6 +343,7 @@ _CLASSES = {
 
 
 def test_every_registry_module_has_a_class_to_check():
+    """Check that every registry module has a class to check."""
     assert set(INTENT_MODULE_MAP.values()) <= set(_CLASSES), (
         "add the new module to _CLASSES: "
         f"{sorted(set(INTENT_MODULE_MAP.values()) - set(_CLASSES))}"
@@ -278,6 +352,11 @@ def test_every_registry_module_has_a_class_to_check():
 
 @pytest.mark.parametrize("module", sorted(_CLASSES))
 def test_module_accepts_every_intent_registered_to_it(module):
+    """Check that module accepts every intent registered to it.
+
+    Args:
+        module: The module to work with.
+    """
     mod_name, cls_name = _CLASSES[module]
     try:
         cls = getattr(importlib.import_module(mod_name), cls_name)
@@ -304,8 +383,9 @@ def test_module_accepts_every_intent_registered_to_it(module):
 
 
 def test_a_made_up_intent_is_rejected_by_the_modules_that_can_be_probed():
-    # Guards the guard: a can_handle that returns True for everything would
-    # pass the check above without proving anything.
+    """Guards the guard: a can_handle that returns True for everything would pass the check above
+    without proving anything.
+    """
     probed = 0
     for module, (mod_name, cls_name) in _CLASSES.items():
         if module == "core":                         # CoreModule is the catch-all by design

@@ -1,0 +1,107 @@
+# config/india_rules.yaml
+#
+# Indian tax and scheme figures used by Pluto's calculators (modules/pluto/fpwm.py, wealth.py, everyday.py).
+# They are set by law or by the government and change, usually at the Budget (February) and on 1 April.
+#
+# TO UPDATE: edit the numbers, then change `financial_year`, `as_of` and `review_by`, and run the tests.
+# tests/test_pluto_rules.py compares this file with the built-in defaults in modules/pluto/rules.py, so update
+# those too (or the test tells you they differ). After `review_by`, tax replies add a "figures may be out of date" note.
+#
+# If this file is missing or a section is invalid, Pluto falls back to the built-in defaults and logs a warning.
+
+meta:
+  financial_year: "2026-27"
+  as_of: 2026-12-15
+  review_by: 2027-04-01
+
+income_tax:
+  cess: 0.04
+  new_regime:
+    standard_deduction: 75000
+    rebate_limit: 1200000        # no tax if taxable income is at or below this (section 87A), with marginal relief just above
+    rebate_max: 60000
+    slabs: [[400000, 0.0], [800000, 0.05], [1200000, 0.10], [1600000, 0.15], [2000000, 0.20], [2400000, 0.25], [null, 0.30]]
+  old_regime:
+    standard_deduction: 50000
+    rebate_limit: 500000
+    rebate_max: 12500
+    slabs: [[250000, 0.0], [500000, 0.05], [1000000, 0.20], [null, 0.30]]
+  surcharge:
+    bands: [[5000000, 0.10], [10000000, 0.15], [20000000, 0.25], [50000000, 0.37]]   # on net taxable income above each limit
+    new_regime_cap: 0.25
+
+capital_gains:
+  equity:                        # listed shares and equity funds
+    long_term_months: 12         # held longer than this is long term
+    stcg_rate: 0.20
+    ltcg_rate: 0.125
+    ltcg_exemption: 125000       # per financial year
+  other:                         # debt funds bought before the cut-off, gold, property
+    long_term_months: 24
+    ltcg_rate: 0.125
+  indexation_cutoff: 2024-07-23  # property bought before this may use 20% with indexation if that is lower
+  indexation_rate: 0.20
+  debt_fund_cutoff: 2023-04-01   # debt fund units bought on or after this are always taxed at the slab rate
+  cii:                           # Cost Inflation Index by financial year (the year it starts in)
+    2001: 100
+    2002: 105
+    2003: 109
+    2004: 113
+    2005: 117
+    2006: 122
+    2007: 129
+    2008: 137
+    2009: 148
+    2010: 167
+    2011: 184
+    2012: 200
+    2013: 220
+    2014: 240
+    2015: 254
+    2016: 264
+    2017: 272
+    2018: 280
+    2019: 289
+    2020: 301
+    2021: 317
+    2022: 331
+    2023: 348
+    2024: 363
+    2025: 376
+    2026: 384
+
+reinvestment:                    # relief on long-term gains reinvested (Income-tax Act 2025 numbering in brackets)
+  house_cap: 100000000           # sections 54 / 54F (82 / 86): new-house cost counted up to Rs 10 crore
+  bonds_cap: 5000000             # section 54EC (85): bonds up to Rs 50 lakh, land or building gains only
+  bonds_months: 6                # bonds bought within this many months of the sale
+  bonds_lockin_years: 5
+  buy_before_years: 1            # new house bought up to 1 year before ...
+  buy_after_years: 2             # ... or 2 years after the sale
+  construct_years: 3             # or constructed within 3 years
+
+losses:
+  carry_forward_years: 8         # capital losses carry forward 8 years (return filed on time)
+
+deductions:
+  limit_80c: 150000              # old regime only
+  limit_nps_1b: 50000            # extra NPS deduction, old regime only
+  hra:
+    metro_pct: 50
+    non_metro_pct: 40
+    rent_less_pct_of_basic: 10
+
+schemes:
+  ppf:
+    annual_cap: 150000
+    default_rate: 7.1            # reset quarterly by the government
+  epf:
+    default_rate: 8.25           # set each year
+    eps_rate: 0.0833
+    eps_wage_cap: 15000
+  gratuity:
+    exempt_limit: 2000000
+  professional_tax_default: 2500 # varies by state
+
+advance_tax:
+  minimum: 10000                 # not required if net tax after TDS is below this
+  instalments: [[6, 15, 0.15], [9, 15, 0.45], [12, 15, 0.75], [3, 15, 1.0]]   # month, day, cumulative share

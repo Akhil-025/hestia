@@ -1,7 +1,7 @@
 """
 modules/athena/services/citation_graph_service.py
 
-Cross-document citation graph (backlog #60): which of YOUR indexed papers cite
+Cross-document citation graph: which of YOUR indexed papers cite
 which of your other indexed papers.
 
 How it works
@@ -58,6 +58,14 @@ _RELIABLE_YEAR_SOURCES = ("arxiv", "front-matter")
 # ---------------------------------------------------------------------------
 
 def _page_lines(page) -> list[tuple[str, float]]:
+    """Page lines.
+
+    Args:
+        page: Page to work on.
+
+    Returns:
+        list[tuple[str, float]]: The result of page lines.
+    """
     lines = []
     for block in (page.get_text("dict") or {}).get("blocks", []):
         for ln in block.get("lines", []):
@@ -69,6 +77,18 @@ def _page_lines(page) -> list[tuple[str, float]]:
 
 
 def _read_pdf(path: str, file_name: str) -> tuple[bib.Identity, list[bib.Reference], str]:
+    """Read pdf.
+
+    Args:
+        path (str): Filesystem path to work on.
+        file_name (str): The file name.
+
+    Returns:
+        tuple[bib.Identity, list[bib.Reference], str]: The pdf.
+
+    Raises:
+        RuntimeError: If ``_pdf is None``.
+    """
     if _pdf is None:
         raise RuntimeError("PyMuPDF is not installed")
     with _pdf.open(path) as doc:
@@ -98,6 +118,15 @@ def _read_pdf(path: str, file_name: str) -> tuple[bib.Identity, list[bib.Referen
 
 
 def _read_other(path: str, file_name: str) -> tuple[bib.Identity, list[bib.Reference], str]:
+    """Read other.
+
+    Args:
+        path (str): Filesystem path to work on.
+        file_name (str): The file name.
+
+    Returns:
+        tuple[bib.Identity, list[bib.Reference], str]: The other.
+    """
     from modules.athena.document_processor import extract_text_from_file
     pages = extract_text_from_file(path)
     text = "\n".join(p.get("text", "") for p in pages)
@@ -115,7 +144,15 @@ def _read_other(path: str, file_name: str) -> tuple[bib.Identity, list[bib.Refer
 
 
 def read_document(path: str, file_name: str) -> dict[str, Any]:
-    """Parse one file: {"identity", "references", "status"}. Never raises."""
+    """Parse one file: {"identity", "references", "status"}. Never raises.
+
+    Args:
+        path (str): Filesystem path to work on.
+        file_name (str): The file name.
+
+    Returns:
+        dict[str, Any]: The document.
+    """
     try:
         if not os.path.isfile(path):
             return {"identity": bib.identity_from_filename(file_name), "references": [], "status": "missing"}
@@ -132,7 +169,13 @@ def read_document(path: str, file_name: str) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 class _ParseCache:
+    """Parse cache."""
     def __init__(self, path: Optional[str]) -> None:
+        """Initialise the ``_ParseCache``.
+
+        Args:
+            path (Optional[str]): Filesystem path to work on.
+        """
         self.path = path
         self._lock = threading.Lock()
         self._data: dict[str, Any] = {}
@@ -144,6 +187,14 @@ class _ParseCache:
 
     @staticmethod
     def signature(path: str) -> str:
+        """Return the signature.
+
+        Args:
+            path (str): Filesystem path to work on.
+
+        Returns:
+            str: The signature.
+        """
         try:
             st = os.stat(path)
             return f"{int(st.st_mtime)}:{st.st_size}:v{bib.PARSER_VERSION}"
@@ -151,6 +202,14 @@ class _ParseCache:
             return ""
 
     def get(self, path: str):
+        """Return the value.
+
+        Args:
+            path (str): Filesystem path to work on.
+
+        Returns:
+            The requested value.
+        """
         sig = self.signature(path)
         entry = self._data.get(path)
         if not sig or not entry or entry.get("sig") != sig:
@@ -160,6 +219,12 @@ class _ParseCache:
                 "status": entry["status"]}
 
     def put(self, path: str, parsed: dict) -> None:
+        """Put the ``_ParseCache``.
+
+        Args:
+            path (str): Filesystem path to work on.
+            parsed (dict): The parsed.
+        """
         sig = self.signature(path)
         if not sig or parsed["status"] in ("unreadable", "missing"):
             return                                   # a transient failure must not be remembered
@@ -167,6 +232,7 @@ class _ParseCache:
                             "references": [r.to_dict() for r in parsed["references"]]}
 
     def save(self) -> None:
+        """Save the ``_ParseCache``."""
         if not self.path:
             return
         with self._lock:
@@ -184,11 +250,69 @@ class _ParseCache:
 # ---------------------------------------------------------------------------
 
 class CitationGraphService:
+    """Citation graph service."""
     def __init__(self, rag, cache_path: Optional[str] = None) -> None:
+        """Initialise the ``CitationGraphService``.
+
+        Args:
+            rag: Retrieval index.
+            cache_path (Optional[str]): Path of the cache. Optional.
+        """
         self.rag = rag
         self._cache = _ParseCache(cache_path)
 
+    def identity_for(self, source: str) -> Optional[dict[str, Any]]:
+        """Find the library document a free-text source names, and what it says about itself.
+
+        Matches on an exact DOI or arXiv id in *source*, then on the document's
+        own title or file name appearing in *source* (or the other way round).
+        Only documents already parsed or cheap to parse are read; nothing is
+        guessed, and an ambiguous match returns None.
+
+        Args:
+            source (str): What the user wants to cite ("Attention Is All You Need", a DOI, a file name).
+
+        Returns:
+            Optional[dict[str, Any]]: ``file_name``, ``subject`` and the identity fields (title, authors, year,
+                doi, arxiv_id), or None when no single document matches.
+        """
+        text = (source or "").strip()
+        if not text:
+            return None
+        doi, arxiv = bib.clean_doi(bib.find_doi(text)), bib.find_arxiv_id(text)
+        want = bib.norm_title(text)
+        hits = []
+        for src in self.rag.list_document_sources():
+            path = src.get("file_path") or ""
+            result = self._cache.get(path) if path else None
+            if result is None:
+                result = read_document(path, src["file_name"])
+                if path:
+                    self._cache.put(path, result)
+            ident = result["identity"]
+            title = bib.norm_title(ident.title or "")
+            stem = bib.norm_title(Path(src["file_name"]).stem.replace("_", " "))
+            if (doi and ident.doi and bib.clean_doi(ident.doi) == doi) or (arxiv and ident.arxiv_id == arxiv):
+                hits = [(src, ident)]
+                break
+            if want and ((title and len(title.split()) >= 3 and (title in want or want in title))
+                         or (stem and (stem == want or want in stem))):
+                hits.append((src, ident))
+        self._cache.save()
+        if len(hits) != 1:
+            return None
+        src, ident = hits[0]
+        return {"file_name": src["file_name"], "subject": src.get("subject"), **ident.to_dict()}
+
     def build(self, subject: Optional[str] = None) -> dict[str, Any]:
+        """Build the ``CitationGraphService``.
+
+        Args:
+            subject (Optional[str]): Subject line. Optional.
+
+        Returns:
+            dict[str, Any]: The result.
+        """
         sources = self.rag.list_document_sources(subject=subject)
         parsed: dict[str, dict] = {}
         meta: dict[str, dict] = {}
@@ -277,7 +401,15 @@ class CitationGraphService:
 # ---------------------------------------------------------------------------
 
 def find_node(graph: dict, query: str) -> tuple[Optional[dict], list[dict]]:
-    """(the one matching node, []) or (None, candidates) when zero or several match."""
+    """(the one matching node, []) or (None, candidates) when zero or several match.
+
+    Args:
+        graph (dict): The graph to work on.
+        query (str): The user's query.
+
+    Returns:
+        tuple[Optional[dict], list[dict]]: The node.
+    """
     q = (query or "").strip().lower()
     if not q:
         return None, []
@@ -292,7 +424,15 @@ def find_node(graph: dict, query: str) -> tuple[Optional[dict], list[dict]]:
 
 
 def describe(graph: dict, focus: Optional[dict] = None) -> str:
-    """A reply that reads well aloud."""
+    """A reply that reads well aloud.
+
+    Args:
+        graph (dict): The graph to work on.
+        focus (Optional[dict]): The focus. Optional.
+
+    Returns:
+        str: The text.
+    """
     s = graph["stats"]
     if not s["documents"]:
         return "There are no indexed documents to build a citation graph from yet."
@@ -324,7 +464,14 @@ _GENERIC_SUBJECT = {"", "my", "all", "everything", "my papers", "my documents", 
 
 
 def parse_graph_request(raw: str) -> tuple[str, str]:
-    """(subject, focus) from phrasings like "who cites attention is all you need" or "citation graph for physics"."""
+    """(subject, focus) from phrasings like "who cites attention is all you need" or "citation graph for physics".
+
+    Args:
+        raw (str): The raw.
+
+    Returns:
+        tuple[str, str]: The parsed graph request.
+    """
     text = (raw or "").strip().rstrip("?.! ")
     m = re.search(r"\bwho\s+cites\s+(.+)$", text, re.I) or re.search(r"\bwhat\s+does\s+(.+?)\s+cite\b", text, re.I) \
         or re.search(r"\b(?:centred|centered|focus(?:ed)?)\s+on\s+(.+)$", text, re.I)

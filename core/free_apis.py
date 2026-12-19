@@ -66,6 +66,20 @@ class FreeAPIError(Exception):
 
 def _get(url: str, *, params: Optional[dict] = None, headers: Optional[dict] = None,
           timeout: int = _DEFAULT_TIMEOUT) -> Any:
+    """Return the value.
+
+    Args:
+        url (str): URL to fetch or open.
+        params (Optional[dict]): The params. Optional.
+        headers (Optional[dict]): The headers. Optional.
+        timeout (int): Timeout in seconds. Defaults to ``_DEFAULT_TIMEOUT``.
+
+    Returns:
+        Any: The requested value.
+
+    Raises:
+        FreeAPIError: When the wrapped operation fails.
+    """
     try:
         resp = requests.get(url, params=params, headers=headers, timeout=timeout)
         resp.raise_for_status()
@@ -81,7 +95,19 @@ def _get(url: str, *, params: Optional[dict] = None, headers: Optional[dict] = N
 # ---------------------------------------------------------------------------
 
 def convert_currency(amount: float, from_currency: str, to_currency: str) -> float:
-    """Convert `amount` from one ISO currency code to another via Frankfurter."""
+    """Convert `amount` from one ISO currency code to another via Frankfurter.
+
+    Args:
+        amount (float): Amount of money.
+        from_currency (str): The from currency.
+        to_currency (str): The to currency.
+
+    Returns:
+        float: The result of convert currency.
+
+    Raises:
+        FreeAPIError: If ``to_currency not in rates``.
+    """
     from_currency = from_currency.upper().strip()
     to_currency = to_currency.upper().strip()
     if from_currency == to_currency:
@@ -97,7 +123,15 @@ def convert_currency(amount: float, from_currency: str, to_currency: str) -> flo
 
 
 def fx_rate(from_currency: str, to_currency: str) -> float:
-    """Return the current 1-unit exchange rate from_currency -> to_currency."""
+    """Return the current 1-unit exchange rate from_currency -> to_currency.
+
+    Args:
+        from_currency (str): The from currency.
+        to_currency (str): The to currency.
+
+    Returns:
+        float: The fx rate.
+    """
     return convert_currency(1.0, from_currency, to_currency)
 
 
@@ -112,9 +146,14 @@ _EDGAR_HEADERS = {
 
 
 def sec_company_facts(cik: str) -> dict:
-    """
-    Fetch a public company's SEC 'company facts' (financial data over time)
+    """Fetch a public company's SEC 'company facts' (financial data over time)
     by CIK (Central Index Key, e.g. '0000320193' for Apple).
+
+    Args:
+        cik (str): The cik.
+
+    Returns:
+        dict: The sec company facts.
     """
     cik = cik.strip().lstrip("0").zfill(10)
     url = f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
@@ -122,9 +161,17 @@ def sec_company_facts(cik: str) -> dict:
 
 
 def sec_company_search(company_name: str) -> list[dict]:
-    """
-    Look up ticker/CIK candidates for a company name using SEC's public
+    """Look up ticker/CIK candidates for a company name using SEC's public
     company_tickers.json index (small, cached by SEC at the edge).
+
+    Args:
+        company_name (str): The company name.
+
+    Returns:
+        list[dict]: The sec company search.
+
+    Raises:
+        FreeAPIError: If ``not isinstance(company_name, str) or not company_name.strip()``.
     """
     if isinstance(company_name, (list, tuple)):
         company_name = " ".join(str(c) for c in company_name)
@@ -144,11 +191,16 @@ def sec_company_search(company_name: str) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 def fred_series_latest(series_id: str) -> Optional[float]:
-    """
-    Return the latest observed value for a FRED economic series
+    """Return the latest observed value for a FRED economic series
     (e.g. 'CPIAUCSL' for US CPI). Returns None (not an error) if
     FRED_API_KEY isn't configured, so callers can treat it as
     "macro context unavailable" rather than a hard failure.
+
+    Args:
+        series_id (str): Identifier of the series.
+
+    Returns:
+        Optional[float]: The fred series latest.
     """
     api_key = os.getenv("FRED_API_KEY", "").strip()
     if not api_key:
@@ -178,7 +230,15 @@ def fred_series_latest(series_id: str) -> Optional[float]:
 # ---------------------------------------------------------------------------
 
 def food_lookup(query: str, limit: int = 5) -> list[dict]:
-    """Search Open Food Facts by product name; returns simplified records."""
+    """Search Open Food Facts by product name; returns simplified records.
+
+    Args:
+        query (str): The user's query.
+        limit (int): Maximum number of items to return. Defaults to ``5``.
+
+    Returns:
+        list[dict]: The food lookup.
+    """
     data = _get(
         "https://world.openfoodfacts.org/cgi/search.pl",
         params={
@@ -208,7 +268,15 @@ def food_lookup(query: str, limit: int = 5) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 def exercise_lookup(query: str, limit: int = 5) -> list[dict]:
-    """Search wger's public exercise database by (English) name substring."""
+    """Search wger's public exercise database by (English) name substring.
+
+    Args:
+        query (str): The user's query.
+        limit (int): Maximum number of items to return. Defaults to ``5``.
+
+    Returns:
+        list[dict]: The result of exercise lookup.
+    """
     data = _get(
         "https://wger.de/api/v2/exercise/search/",
         params={"term": query, "language": "en", "format": "json"},
@@ -230,14 +298,28 @@ def exercise_lookup(query: str, limit: int = 5) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 def public_holidays(year: int, country_code: str = "IN") -> list[dict]:
-    """All public holidays for a given year/country (ISO 3166-1 alpha-2)."""
+    """All public holidays for a given year/country (ISO 3166-1 alpha-2).
+
+    Args:
+        year (int): The year.
+        country_code (str): The country code. Defaults to ``'IN'``.
+
+    Returns:
+        list[dict]: The public holidays.
+    """
     return _get(f"https://date.nager.at/api/v3/publicholidays/{year}/{country_code}")
 
 
 def is_public_holiday(iso_date: str, country_code: str = "IN") -> Optional[str]:
-    """
-    Return the holiday's local name if `iso_date` (YYYY-MM-DD) is a public
+    """Return the holiday's local name if `iso_date` (YYYY-MM-DD) is a public
     holiday in `country_code`, else None.
+
+    Args:
+        iso_date (str): The iso date.
+        country_code (str): The country code. Defaults to ``'IN'``.
+
+    Returns:
+        Optional[str]: True if so, otherwise False.
     """
     year = iso_date.split("-")[0]
     try:
@@ -267,9 +349,14 @@ _ACTIVITY_FALLBACKS: list[dict] = [
 
 
 def suggest_activity(activity_type: Optional[str] = None) -> dict:
-    """
-    Suggest a random activity to fight stagnation/boredom. Falls back to a
+    """Suggest a random activity to fight stagnation/boredom. Falls back to a
     static local list if the remote service is unavailable.
+
+    Args:
+        activity_type (Optional[str]): The activity type. Optional.
+
+    Returns:
+        dict: The result of suggest activity.
     """
     params = {"type": activity_type} if activity_type else None
     try:
@@ -286,7 +373,14 @@ def suggest_activity(activity_type: Optional[str] = None) -> dict:
 # ---------------------------------------------------------------------------
 
 def audiodb_artist_lookup(artist_name: str) -> Optional[dict]:
-    """Look up an artist's bio/genre/style from TheAudioDB (fallback to Spotify)."""
+    """Look up an artist's bio/genre/style from TheAudioDB (fallback to Spotify).
+
+    Args:
+        artist_name (str): The artist name.
+
+    Returns:
+        Optional[dict]: The audiodb artist lookup.
+    """
     data = _get(f"https://www.theaudiodb.com/api/v1/json/2/search.php", params={"s": artist_name})
     artists = data.get("artists") or []
     if not artists:
@@ -302,7 +396,15 @@ def audiodb_artist_lookup(artist_name: str) -> Optional[dict]:
 
 
 def audiodb_top_tracks(artist_name: str, limit: int = 5) -> list[dict]:
-    """Return an artist's most popular tracks (used as a Spotify fallback)."""
+    """Return an artist's most popular tracks (used as a Spotify fallback).
+
+    Args:
+        artist_name (str): The artist name.
+        limit (int): Maximum number of items to return. Defaults to ``5``.
+
+    Returns:
+        list[dict]: The audiodb top tracks.
+    """
     data = _get(
         "https://www.theaudiodb.com/api/v1/json/2/mostpopular.php",
         params={"s": artist_name},
@@ -319,7 +421,14 @@ def audiodb_top_tracks(artist_name: str, limit: int = 5) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 def meal_suggestion(cuisine: Optional[str] = None) -> Optional[dict]:
-    """Random meal idea, optionally filtered by cuisine/area (e.g. 'Indian')."""
+    """Random meal idea, optionally filtered by cuisine/area (e.g. 'Indian').
+
+    Args:
+        cuisine (Optional[str]): The cuisine. Optional.
+
+    Returns:
+        Optional[dict]: The meal suggestion.
+    """
     if cuisine:
         data = _get(
             "https://www.themealdb.com/api/json/v1/1/filter.php",
@@ -340,7 +449,11 @@ def meal_suggestion(cuisine: Optional[str] = None) -> Optional[dict]:
 
 
 def cocktail_suggestion() -> Optional[dict]:
-    """Random cocktail idea for `plan_outing` / date-night suggestions."""
+    """Random cocktail idea for `plan_outing` / date-night suggestions.
+
+    Returns:
+        Optional[dict]: The cocktail suggestion.
+    """
     data = _get("https://www.thecocktaildb.com/api/json/v1/1/random.php")
     drinks = data.get("drinks") or []
     if not drinks:
@@ -354,7 +467,15 @@ def cocktail_suggestion() -> Optional[dict]:
 # ---------------------------------------------------------------------------
 
 def trivia_question(category: Optional[int] = None, difficulty: Optional[str] = None) -> Optional[dict]:
-    """One random trivia question — used to spice up `plan_outing` suggestions."""
+    """One random trivia question — used to spice up `plan_outing` suggestions.
+
+    Args:
+        category (Optional[int]): Category name. Optional.
+        difficulty (Optional[str]): The difficulty. Optional.
+
+    Returns:
+        Optional[dict]: The trivia question.
+    """
     params: dict[str, Any] = {"amount": 1, "type": "multiple"}
     if category:
         params["category"] = category
@@ -378,7 +499,14 @@ def trivia_question(category: Optional[int] = None, difficulty: Optional[str] = 
 # ---------------------------------------------------------------------------
 
 def country_info(name: str) -> Optional[dict]:
-    """Basic country metadata (capital, region, currencies, languages)."""
+    """Basic country metadata (capital, region, currencies, languages).
+
+    Args:
+        name (str): Name to use.
+
+    Returns:
+        Optional[dict]: The country info.
+    """
     data = _get(f"https://restcountries.com/v3.1/name/{name}")
     if not data:
         return None

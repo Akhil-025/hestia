@@ -10,7 +10,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class PlutoConfig(BaseSettings):
-    # PostgreSQL / TimescaleDB
+    """PostgreSQL / TimescaleDB."""
     pg_dsn: PostgresDsn = "postgresql://postgres:password@localhost:5432/pluto"
     pg_pool_min: int = 1
     pg_pool_max: int = 10

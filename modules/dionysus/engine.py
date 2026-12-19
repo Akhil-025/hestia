@@ -3,8 +3,10 @@
 import json
 import logging
 import os
+import time
 import re
 import base64
+from datetime import date, datetime
 from pathlib import Path
 from typing import Optional
 
@@ -31,15 +33,15 @@ OMDB_KEY          = os.getenv("OMDB_API_KEY", "")
 SPOTIFY_CLIENT_ID = os.getenv("SPOTIFY_CLIENT_ID", "")
 SPOTIFY_CLIENT_SECRET = os.getenv("SPOTIFY_CLIENT_SECRET", "")
 
-# Backlog #147: a dismissal stops counting after this many days, so a title can
+# A dismissal stops counting after this many days, so a title can
 # come back after a long gap. 0 / None = dismissals never expire.
 _DEFAULT_DISMISS_EXPIRE_DAYS = 180.0
 
-# Backlog #152: used when the user doesn't say when. Chronos parses the phrase.
+# Used when the user doesn't say when. Chronos parses the phrase.
 _DEFAULT_RECHARGE_SCHEDULE = "every Sunday at 4pm"
 _DEFAULT_RECHARGE_DURATION = "2 hours"
 
-# Backlog #151: rough per-person ranges (rupees) for words like "cheap" or
+# Rough per-person ranges (rupees) for words like "cheap" or
 # "fine dining". These are ballpark figures, not live prices; edit freely.
 _BUDGET_TIERS = {
     "cheap":   (0, 500),
@@ -106,9 +108,54 @@ Respond with ONLY valid JSON:
 JSON only."""
 
 
+
+def _normalise_recommendations(value, intent: str) -> list:
+    """Local models sometimes return the recommendations as one string, a list of strings or null instead of a
+    list of objects; the formatters then crashed with AttributeError / TypeError. Always a list of dicts here:
+    'Inception (2010)' becomes {"title": "Inception", "year": "2010"}, 'Nujabes - Aruarian Dance' becomes
+    {"artist": "Nujabes", "track": "Aruarian Dance"}.
+
+    Args:
+        value: The value to work on.
+        intent (str): Intent name.
+
+    Returns:
+        list: The cleaned recommendations.
+    """
+    if value is None or value == "":
+        return []
+    if isinstance(value, dict):
+        value = [value]
+    elif isinstance(value, str):
+        value = [p for p in re.split(r"\n+|;\s*", value) if p.strip()]
+    elif not isinstance(value, (list, tuple)):
+        return []
+    music = "music" in intent
+    out = []
+    for item in value:
+        if isinstance(item, dict):
+            out.append(item)
+            continue
+        if item is None:
+            continue
+        text = re.sub(r"^\s*(?:[-*\u2022]|\d+[.)])\s*", "", str(item)).strip()
+        if not text:
+            continue
+        if music:
+            artist, _, track = text.partition(" - ")
+            out.append({"artist": artist.strip(), "track": track.strip(), "reason": ""})
+        else:
+            m = re.match(r"^(.*?)\s*\((\d{4})\)\s*$", text)
+            out.append({"title": m.group(1) if m else text, "year": m.group(2) if m else "", "reason": ""})
+    return out
+
+
 class DionysusEngine(BaseModule):
+    """Dionysus engine."""
     name = "dionysus"
     _INTENTS = {
+        # Your own lists: watch, read, play, listen
+        "list_add", "show_list", "finish_item",
         "recommend_movie",
         "find_restaurant",
         "recommend_music",
@@ -116,45 +163,97 @@ class DionysusEngine(BaseModule):
         "dismiss_recommendation",
         "mark_seen",
         "recommend_recipe",
-        # Backlog #146, #150, #152, #269
         "find_events",
         "surprise_me",
         "schedule_recharge",
         "more_like_this",
         "less_like_this",
-        # Backlog #148
         "set_outing_preferences",
         "plan_group_outing",
         "clear_group_outing",
+        # What fits right now: free time, fun budget, sleep and mood (modules/dionysus/fit.py).
+        "what_fits",
     }
 
     def __init__(self, ollama_cfg: dict = None, browser_agent=None, memory=None, llm=None,
                  mood_aware: bool = True,
                  dismiss_expire_days: Optional[float] = _DEFAULT_DISMISS_EXPIRE_DAYS):
+        """Initialise the ``DionysusEngine``.
+
+        Args:
+            ollama_cfg (dict): Ollama settings (``model``, ``host``, ``port``). Optional.
+            browser_agent: The browser agent. Optional.
+            memory: Unused; kept so older callers still work. Saved places and preferences come from
+                Mnemosyne through the Query Port. Optional.
+            llm: Language-model client. Optional.
+            mood_aware (bool): If True, mood aware. Defaults to ``True``.
+            dismiss_expire_days (Optional[float]): The dismiss expire days. Defaults to
+                ``_DEFAULT_DISMISS_EXPIRE_DAYS``.
+        """
         self._ollama  = ollama_cfg or {}
-        # Backlog #147. ``dionysus.dismiss_expire_days``; 0 or None = never expire.
+        # ``dionysus.dismiss_expire_days``; 0 or None = never expire.
         self._expire_days = float(dismiss_expire_days) if dismiss_expire_days else None
-        self._chronos = None
-        # Backlog #149. Opt-out via ``dionysus.mood_aware: false``.
+        # Opt-out via ``dionysus.mood_aware: false``.
         self._mood_aware = bool(mood_aware)
-        self._apollo = None
         self._browser = browser_agent
-        self._memory  = memory
         self._llm_instance = llm  # HestiaLLM | None — preferred path
         os.makedirs(os.path.dirname(_DB_PATH), exist_ok=True)
         self.db = DionysusDB(_DB_PATH)
 
+    # The Oracle raises cross-domain risks; a burnout risk gets one recharge proposal (never a booking).
+    EVENT_SUBSCRIPTIONS = {"risk.raised": "on_risk_raised"}
+
+    def on_risk_raised(self, envelope: dict) -> None:
+        """Propose a recharge break when the Oracle raises a burnout risk.
+
+        The proposal is a plan that waits for the user; Chronos books the time
+        only after they say yes. At most one proposal per week.
+
+        Args:
+            envelope (dict): The ``risk.raised`` event.
+        """
+        p = envelope.get("payload") or {}
+        if p.get("kind") != "burnout" or p.get("level") not in ("watch", "elevated"):
+            return
+        week = time.strftime("%G-W%V")
+        if getattr(self, "_recharge_proposed_week", None) == week:
+            return
+        task = "take a recharge break (1 hour): switch off work and do something just for you"
+        plan_id = self.actions.propose("A recharge break, because strain signals are up", [
+            {"intent": "set_reminder", "args": {"raw_query": f"remind me to {task} this saturday at 4pm", "task": task},
+             "label": "book a recharge break on Saturday at 4 pm"}])
+        if plan_id:
+            self._recharge_proposed_week = week
+
     def attach_apollo(self, apollo) -> None:
-        """Read-only link to Apollo so recommendations can reflect a mood the
-        user has *logged* (backlog #149). Never used when they gave a mood."""
-        self._apollo = apollo
+        """Kept so older wiring still runs; it does nothing.
+
+        A logged mood now comes from Apollo's ``recent_mood`` query, so Dionysus
+        keeps no reference to Apollo.
+
+        Args:
+            apollo: Ignored.
+        """
 
     def attach_chronos(self, chronos) -> None:
-        """Link to Chronos so recharge routines (backlog #152) can be created as
-        repeating reminders. Without it, ``schedule_recharge`` says it can't."""
-        self._chronos = chronos
+        """Kept so older wiring still runs; it does nothing.
+
+        Recharge routines are booked by Chronos through a plan step
+        (``set_reminder``), so Dionysus keeps no reference to Chronos.
+
+        Args:
+            chronos: Ignored.
+        """
 
     def _dismissed(self, type_: str) -> list[str]:
+        """Return the dismissed.
+
+        Args:
+            type_ (str): The type.
+
+        Returns:
+            list[str]: The dismissed.
+        """
         return self.db.dismissed_titles(type_, expire_days=self._expire_days)
 
     def _mood_hint(self, entities: dict, kind: str):
@@ -164,18 +263,21 @@ class DionysusEngine(BaseModule):
         Apollo isn't attached, the user said a mood/genre, the query names
         something specific, or no mood was logged in the last 48 hours.
         Otherwise ``{"mood", "prompt", "header", "low_trend"}``.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            kind (str): Kind of item.
+
+        Returns:
+            The mood hint.
         """
-        if not self._mood_aware or self._apollo is None:
+        if not self._mood_aware:
             return None
         if entities.get("mood") or entities.get("genre"):
             return None
         if not _is_generic_request(entities.get("raw_query")):
             return None
-        try:
-            ctx = self._apollo.recent_mood_context()
-        except Exception:
-            log.warning("Apollo mood lookup failed; ignoring.", exc_info=True)
-            return None
+        ctx = self.queries.ask("apollo", "recent_mood", {}, default=None)
         if not ctx or not ctx.get("mood"):
             return None
         mood = ctx["mood"]
@@ -195,9 +297,27 @@ class DionysusEngine(BaseModule):
         }
 
     def can_handle(self, intent: str) -> bool:
+        """Return whether this module handles *intent*.
+
+        Args:
+            intent (str): Intent name.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return intent in self._INTENTS
 
     def handle(self, intent: str, entities: dict, context: dict) -> dict:
+        """Handle the ``DionysusEngine``.
+
+        Args:
+            intent (str): Intent name.
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if intent == "recommend_movie":
             return self._recommend_movie(entities)
         if intent == "find_restaurant":
@@ -214,6 +334,8 @@ class DionysusEngine(BaseModule):
             return self._recommend_recipe(entities)
         if intent == "find_events":
             return self._find_events(entities)
+        if intent == "what_fits":
+            return self._what_fits(entities)
         if intent == "surprise_me":
             return self._surprise_me(entities)
         if intent == "schedule_recharge":
@@ -228,19 +350,167 @@ class DionysusEngine(BaseModule):
             return self._plan_group_outing(entities)
         if intent == "clear_group_outing":
             return self._clear_group_outing(entities)
+        if intent == "list_add":
+            return self._list_add(entities)
+        if intent == "show_list":
+            return self._show_list(entities)
+        if intent == "finish_item":
+            return self._finish_item(entities)
         return {"response": "Unknown Dionysus intent.", "data": {}, "confidence": 0.0}
 
+    # ── my lists (watch / read / play / listen) ──────────────────────────────
+    # Recommendations come and go; these are the things the user has decided they want to get to. Finishing one with
+    # a rating also feeds the same like/dislike signal "more like this" uses, so recommendations learn from it.
+
+    def _list_add(self, entities: dict) -> dict:
+        """List add.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        title = _clean_title(entities.get("title") or entities.get("name"))
+        raw = str(entities.get("raw_query") or "")
+        kind = _list_kind(entities.get("list") or entities.get("type"), raw)
+        if not title:
+            return {"response": f"What should I add to your {_LIST_NAMES[kind]}?", "data": {}, "confidence": 0.5}
+        note = str(entities.get("note") or "").strip()[:200]
+        if self.db.list_add(kind, title, note) is None:
+            return {"response": f"'{title}' is already on your {_LIST_NAMES[kind]}.", "data": {"kind": kind},
+                    "confidence": 0.8}
+        n = len(self.db.list_open(kind))
+        return {"response": f"Added '{title}' to your {_LIST_NAMES[kind]} ({n} on it now).",
+                "data": {"kind": kind, "title": title}, "confidence": 0.95}
+
+    def _show_list(self, entities: dict) -> dict:
+        """Show list.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        raw = str(entities.get("raw_query") or "").lower()
+        kind = _list_kind(entities.get("list") or entities.get("type"), raw, default=None)
+        if entities.get("finished") or re.search(r"\b(finished|watched|read|played|done|completed)\b.*\b(this|last) "
+                                                    r"(year|month)\b|\bwhat have i (watched|read|played|finished)\b", raw):
+            return self._show_finished(kind, raw)
+        items = self.db.list_open(kind)
+        label = _LIST_NAMES[kind] if kind else "lists"
+        if not items:
+            return {"response": f"Your {label} {'is' if kind else 'are'} empty. Say \"add Dune to my watchlist\" to "
+                                f"start one.", "data": {"items": []}, "confidence": 0.85}
+        if entities.get("pick") or re.search(r"\b(pick|choose|suggest|what should i)\b", raw):
+            # The one that has waited longest: the list is a queue, and an old entry is the one most at risk of
+            # never happening. Short items first when the user says they don't have long.
+            pool = items
+            if re.search(r"\b(short|quick|not much time|tired)\b", raw):
+                noted = [i for i in items if re.search(r"\bshort|\bquick|\b\d{2}\s*min", i["note"], re.I)]
+                pool = noted or items
+            pick = pool[0]
+            waited = _days_since(pick["added_at"])
+            wait_txt = "You added it today." if waited == 0 else \
+                f"It's been waiting {waited} day{'s' if waited != 1 else ''}."
+            return {"response": f"How about '{pick['title']}' from your {_LIST_NAMES[pick['kind']]}? {wait_txt}"
+                                + (f" Your note: {pick['note']}." if pick["note"] else ""),
+                    "data": {"pick": pick}, "confidence": 0.9}
+        lines = []
+        for k in ([kind] if kind else list(_LIST_NAMES)):
+            these = [i for i in items if i["kind"] == k]
+            if these:
+                shown = ", ".join(i["title"] for i in these[:10]) + (f" and {len(these) - 10} more" if len(these) > 10 else "")
+                lines.append(f"{_LIST_NAMES[k].capitalize()} ({len(these)}): {shown}.")
+        return {"response": " ".join(lines), "data": {"items": items}, "confidence": 0.95}
+
+    def _show_finished(self, kind: Optional[str], raw: str) -> dict:
+        """Show finished.
+
+        Args:
+            kind (Optional[str]): Kind of item.
+            raw (str): The raw.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        today = date.today()
+        since = (today.replace(day=1) if "month" in raw else today.replace(month=1, day=1)).isoformat()
+        rows = self.db.list_finished(kind, since)
+        span = "this month" if "month" in raw else "this year"
+        if not rows:
+            return {"response": f"Nothing finished from your lists {span} yet.", "data": {"items": []}, "confidence": 0.85}
+        rated = [r for r in rows if r["rating"] is not None]
+        best = max(rated, key=lambda r: r["rating"]) if rated else None
+        text = f"{len(rows)} finished {span}: " + ", ".join(
+            r["title"] + (f" ({_stars(r['rating'])})" if r["rating"] is not None else "") for r in rows[:12]) + "."
+        if best and len(rated) > 1:
+            text += f" Top rated: {best['title']}."
+        return {"response": text, "data": {"items": rows}, "confidence": 0.95}
+
+    def _finish_item(self, entities: dict) -> dict:
+        """Finish item.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        title = _clean_title(entities.get("title") or entities.get("name"))
+        raw = str(entities.get("raw_query") or "")
+        kind = _list_kind(entities.get("list") or entities.get("type"), raw, default=None)
+        if not title:
+            return {"response": "What did you finish?", "data": {}, "confidence": 0.5}
+        rating = _parse_rating(entities.get("rating"), raw)
+        item = self.db.list_find(title, kind)
+        if item is None:
+            # Finished something that was never on a list: still worth remembering (and learning from).
+            kind = kind or "watch"
+            item_id = self.db.list_add(kind, title)
+            item = {"id": item_id, "title": title, "kind": kind}
+        self.db.list_finish(item["id"], rating)
+        rec_type = _LIST_REC_TYPE[item["kind"]]
+        self.db.log(rec_type, item["title"], "finished from my list", rating)
+        self.db.mark_seen(item["title"], rec_type)              # never recommended again
+        taste = ""
+        if rating is not None and rating >= 4:
+            self.db.set_feedback(item["title"], 1, rec_type)
+            taste = " I'll lean toward things like it."
+        elif rating is not None and rating <= 2:
+            self.db.set_feedback(item["title"], -1, rec_type)
+            taste = " I'll steer away from things like it."
+        self.events.publish("item_finished", {"kind": item["kind"], "title": item["title"], "rating": rating})
+        left = len(self.db.list_open(item["kind"]))
+        stars = f" ({_stars(rating)})" if rating is not None else ""
+        return {"response": f"Marked '{item['title']}' as finished{stars}.{taste} "
+                            f"{left} left on your {_LIST_NAMES[item['kind']]}.",
+                "data": {"title": item["title"], "kind": item["kind"], "rating": rating}, "confidence": 0.95}
+
     def get_context(self) -> dict:
+        """Return the context.
+
+        Returns:
+            dict: The context.
+        """
         return {}
 
     # ── dismiss_recommendation / mark_seen ──────────────────────────────────────
-    #
     # DionysusDB has always supported dismiss()/mark_seen()/seen_titles() —
     # used to keep repeat recommendations out of _recommend_movie's and
     # _recommend_music's prompts — but nothing ever called them, so users
     # had no way to say "not that one" or "already watched it".
 
     def _dismiss_recommendation(self, entities: dict) -> dict:
+        """Dismiss recommendation.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         title = (entities.get("title") or entities.get("raw_query", "")).strip()
         if not title:
             return {
@@ -256,6 +526,14 @@ class DionysusEngine(BaseModule):
         }
 
     def _mark_seen(self, entities: dict) -> dict:
+        """Mark seen.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         title = (entities.get("title") or entities.get("raw_query", "")).strip()
         if not title:
             return {
@@ -280,6 +558,14 @@ class DionysusEngine(BaseModule):
     # ── helpers ───────────────────────────────────────────────────────────────
 
     def _ollama_call(self, prompt: str) -> str:
+        """Return the ollama call.
+
+        Args:
+            prompt (str): Prompt sent to the language model.
+
+        Returns:
+            str: The ollama call.
+        """
         if self._llm_instance is not None:
             return self._llm_instance.generate(prompt, fmt="json")
         return generate(
@@ -291,6 +577,14 @@ class DionysusEngine(BaseModule):
         )
 
     def _ollama_text(self, prompt: str) -> str:
+        """Return the ollama text.
+
+        Args:
+            prompt (str): Prompt sent to the language model.
+
+        Returns:
+            str: The ollama text.
+        """
         if self._llm_instance is not None:
             return self._llm_instance.generate(prompt)
         return generate(
@@ -301,15 +595,39 @@ class DionysusEngine(BaseModule):
         )
 
     def _parse(self, raw: str, intent: str) -> Optional[dict]:
+        """Parse the ``DionysusEngine``.
+
+        Args:
+            raw (str): The raw.
+            intent (str): Intent name.
+
+        Returns:
+            Optional[dict]: The parsed value.
+        """
         try:
-            return json.loads(raw)
+            parsed = json.loads(raw)
         except Exception:
             log.warning("Dionysus: failed to parse JSON for %s", intent)
             return None
+        if not isinstance(parsed, dict):
+            log.warning("Dionysus: expected a JSON object for %s, got %s", intent, type(parsed).__name__)
+            return None
+        if "recommendations" in parsed:
+            parsed["recommendations"] = _normalise_recommendations(parsed["recommendations"], intent)
+        return parsed
 
     # ── recommend_movie ───────────────────────────────────────────────────────
 
     def _recommend_movie(self, entities: dict, surprise: bool = False) -> dict:
+        """Recommend movie.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            surprise (bool): If True, surprise. Defaults to ``False``.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         mood_genre = (
             entities.get("mood")
             or entities.get("genre")
@@ -348,7 +666,11 @@ class DionysusEngine(BaseModule):
         if surprise:
             lines = ["Surprise movies, outside your usual taste\n"]
         else:
-            lines = [hint["header"] + "\n"] if hint else [f"Movies for '{mood_genre}'\n"]
+            _g = str(mood_genre or "").strip()
+            _generic = (not _g) or _g.lower() in {"something good", "not specified"} \
+                or _g.lower() == str(entities.get("raw_query") or "").strip().lower()
+            lines = [hint["header"] + "\n"] if hint else [
+                "Movie picks\n" if _generic else f"Movies for '{_g}'\n"]
         enriched = []
 
         for rec in recs:
@@ -381,6 +703,15 @@ class DionysusEngine(BaseModule):
         }
 
     def _fetch_omdb(self, title: str, year: str) -> Optional[dict]:
+        """Fetch omdb.
+
+        Args:
+            title (str): Title text.
+            year (str): The year.
+
+        Returns:
+            Optional[dict]: The omdb.
+        """
         if not OMDB_KEY:
             return None
         try:
@@ -397,7 +728,14 @@ class DionysusEngine(BaseModule):
 
     @staticmethod
     def _rating_note(omdb: dict) -> str:
-        # OMDB free tier doesn't give streaming — note availability from ratings
+        """OMDB free tier doesn't give streaming — note availability from ratings.
+
+        Args:
+            omdb (dict): The omdb.
+
+        Returns:
+            str: The rating note.
+        """
         rated = omdb.get("Rated", "")
         genre = omdb.get("Genre", "")
         if rated or genre:
@@ -406,9 +744,37 @@ class DionysusEngine(BaseModule):
 
     # ── find_restaurant ───────────────────────────────────────────────────────
 
+    def _resolve_area(self, area: str) -> str:
+        """Turn "", "near me", "nearby" into the user's live location label.
+
+        Args:
+            area (str): The area.
+
+        Returns:
+            str: The result of resolve area.
+        """
+        area = (area or "").strip()
+        if area and area.lower() not in _HERE_WORDS:
+            return area
+        label = self.queries.ask("mnemosyne", "location_label", {}, default=None)
+        if label:
+            return label
+        pref = self.queries.ask("mnemosyne", "preference", {"key": "location"}, default="")
+        return pref or "Mumbai"
+
     def _find_restaurant(self, entities: dict) -> dict:
+        """Find restaurant.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         cuisine = entities.get("cuisine", "")
-        area    = entities.get("area") or entities.get("location", "Mumbai")
+        _given  = (entities.get("area") or entities.get("location") or "").strip()
+        area    = self._resolve_area(_given)
+        _named  = bool(_given) and _given.lower() not in _HERE_WORDS
         budget  = entities.get("budget", "")
 
         # Nothing to search for ("I am hungry" was routed here with no
@@ -422,7 +788,8 @@ class DionysusEngine(BaseModule):
                 "confidence": 0.6,
             }
 
-        query = f"best {cuisine} restaurants in {area} Mumbai"
+        query = f"best {cuisine} restaurants in {area}" + (" Mumbai" if _named and "mumbai" not in area.lower() else "")
+        query = query.replace("  ", " ")
         if budget:
             query += f" {budget} budget"
 
@@ -445,7 +812,7 @@ class DionysusEngine(BaseModule):
         # log and format
         self.db.log("restaurant", query, raw_results)
 
-        # Backlog #151: respect a budget. Search results are just titles, so we
+        # Respect a budget. Search results are just titles, so we
         # never invent prices: we flag results that state a price over budget
         # and explain what the budget words usually mean.
         budget_info = _parse_budget(budget)
@@ -457,7 +824,7 @@ class DionysusEngine(BaseModule):
                 price = _price_in_text(name)
                 if price is not None and price > budget_info["amount"]:
                     flag = "  (price shown is over your budget)"
-            # Backlog #151: a per-result estimate, only from what the title
+            # A per-result estimate, only from what the title
             # itself says (a price band like ₹₹, or a word like "fine dining").
             # A plain amount in the title is already visible, so it is not
             # repeated; a title that says nothing gets no estimate at all.
@@ -488,6 +855,15 @@ class DionysusEngine(BaseModule):
     # ── recommend_music ───────────────────────────────────────────────────────
 
     def _recommend_music(self, entities: dict, surprise: bool = False) -> dict:
+        """Recommend music.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            surprise (bool): If True, surprise. Defaults to ``False``.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         mood      = entities.get("mood") or entities.get("raw_query", "good vibes")
         hint      = None if surprise else self._mood_hint(entities, "Music")
         if hint:
@@ -569,6 +945,11 @@ class DionysusEngine(BaseModule):
         }
 
     def _get_spotify_token(self) -> Optional[str]:
+        """Return the spotify token.
+
+        Returns:
+            Optional[str]: The spotify token.
+        """
         if not SPOTIFY_CLIENT_ID or not SPOTIFY_CLIENT_SECRET:
             return None
         try:
@@ -588,6 +969,15 @@ class DionysusEngine(BaseModule):
             return None
 
     def _fetch_spotify(self, artist: str, track: str) -> Optional[dict]:
+        """Fetch spotify.
+
+        Args:
+            artist (str): The artist.
+            track (str): The track.
+
+        Returns:
+            Optional[dict]: The spotify.
+        """
         token = self._get_spotify_token()
         if not token:
             return None
@@ -609,6 +999,14 @@ class DionysusEngine(BaseModule):
     # ── plan_outing ───────────────────────────────────────────────────────────
 
     def _plan_outing(self, entities: dict) -> dict:
+        """Plan outing.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         topic = (
             entities.get("topic")
             or entities.get("time")
@@ -616,10 +1014,9 @@ class DionysusEngine(BaseModule):
         )
 
         # Use the user's saved location preference, if any, to narrow the search.
-        if self._memory:
-            loc = self._memory.get_preference("location", "")
-            if loc:
-                topic = f"{topic} near {loc}"
+        loc = self.queries.ask("mnemosyne", "preference", {"key": "location"}, default="")
+        if loc:
+            topic = f"{topic} near {loc}"
 
         if not self._browser:
             return {
@@ -638,10 +1035,17 @@ class DionysusEngine(BaseModule):
 
         places_block = "\n".join(place_results) or "No places found"
 
-        # Backlog #151: a stated budget steers the plan, and the total is
+        # A stated budget steers the plan, and the total is
         # added up in code from the per-slot estimates (not taken on trust).
+        # Without one, what's left in your fun budgets this month (from Pluto) stands in.
+        from .fit import budget_cap, describe, gather
+        fit = gather(self.queries.ask)
+        if entities.get("budget") in (None, "") and budget_cap(fit) is not None:
+            entities = dict(entities, budget=str(int(budget_cap(fit))))
         budget_info = _parse_budget(entities.get("budget"))
         budget_rule = ""
+        limits = [p for p in describe(fit) if not p.startswith("mood")]
+        fit_rule = ("\nRight now: " + "; ".join(limits) + ". Fit the plan to that.\n") if limits else ""
         if budget_info and budget_info["amount"] is not None:
             budget_rule = (
                 f"\nThe user's budget is about \u20b9{budget_info['amount']:,.0f} per "
@@ -658,7 +1062,7 @@ class DionysusEngine(BaseModule):
         # Ollama builds the itinerary
         raw    = self._ollama_call(
             _OUTING_PROMPT.format(topic=topic, places=places_block,
-                                  budget_rule=budget_rule)
+                                  budget_rule=budget_rule + fit_rule)
         )
         result = self._parse(raw, "plan_outing")
 
@@ -713,10 +1117,15 @@ class DionysusEngine(BaseModule):
         }
 
     def _recommend_recipe(self, entities: dict) -> dict:
-        """
-        Suggest a meal or cocktail via TheMealDB / TheCocktailDB (both
+        """Suggest a meal or cocktail via TheMealDB / TheCocktailDB (both
         free, community test key "1" — fine for hobby/personal-scale
         use). New intent: `recommend_recipe`.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         cuisine = (entities.get("cuisine") or entities.get("area") or "").strip() or None
         want_cocktail = (entities.get("category") or "").strip().lower() == "drink"
@@ -743,13 +1152,20 @@ class DionysusEngine(BaseModule):
         self.db.log("recipe", pick.get("name", ""), response)
         return {"response": response, "data": data, "confidence": 0.85}
 
-    # ── find_events (backlog #146) ────────────────────────────────────────────
+    # ── find_events ────────────────────────────────────────────
 
     def _find_events(self, entities: dict) -> dict:
         """Events in the user's city via web search (BookMyShow / Insider style
         listings). Results are search hits, not verified listings, and the reply
         says so. Each hit is logged as type "event" so it can be dismissed,
-        marked seen, or given more/less-like-this feedback like anything else."""
+        marked seen, or given more/less-like-this feedback like anything else.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if not self._browser:
             return {
                 "response": "Browser agent not available for event search.",
@@ -758,9 +1174,7 @@ class DionysusEngine(BaseModule):
             }
 
         area = (entities.get("area") or entities.get("location") or "").strip()
-        if not area or area.lower() in _HERE_WORDS:
-            loc = self._memory.get_preference("location", "") if self._memory else ""
-            area = loc or "Mumbai"
+        area = self._resolve_area(area)
         when = (entities.get("date") or entities.get("time") or "").strip()
         category = (entities.get("category") or entities.get("genre")
                     or entities.get("topic") or "").strip()
@@ -811,16 +1225,31 @@ class DionysusEngine(BaseModule):
             "confidence": 0.8,
         }
 
-    # ── surprise_me (backlog #150) ────────────────────────────────────────────
+    # ── surprise_me ────────────────────────────────────────────
 
-    # ---- group outings (backlog #148) ----
+    # ---- group outings ----
 
     @staticmethod
     def _group_name(entities: dict) -> str:
+        """Group name.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            str: The result of group name.
+        """
         return (str(entities.get("group") or "friends").strip() or "friends")[:40]
 
     def _set_outing_preferences(self, entities: dict) -> dict:
-        """Remember what one person said: availability, likes, dislikes, budget."""
+        """Remember what one person said: availability, likes, dislikes, budget.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         grp = self._group_name(entities)
         person = str(entities.get("person") or entities.get("name") or "me").strip()[:40]
         if not person:
@@ -853,6 +1282,14 @@ class DionysusEngine(BaseModule):
                 "data": {"group": grp, "person": person, "saved": sorted(fields)}, "confidence": 0.9}
 
     def _plan_group_outing(self, entities: dict) -> dict:
+        """Plan group outing.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         grp = self._group_name(entities)
         rows = self.db.get_group(grp)
         if not rows:
@@ -870,6 +1307,14 @@ class DionysusEngine(BaseModule):
                 "confidence": 0.85 if result["known"] else 0.5}
 
     def _clear_group_outing(self, entities: dict) -> dict:
+        """Clear group outing.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         grp = self._group_name(entities)
         person = str(entities.get("person") or "").strip()
         if person:
@@ -880,9 +1325,37 @@ class DionysusEngine(BaseModule):
         return {"response": f"Cleared '{grp}' ({n} {'person' if n == 1 else 'people'})." if n
                 else f"'{grp}' was already empty.", "data": {}, "confidence": 0.9}
 
+    def _what_fits(self, entities: dict) -> dict:
+        """What kind of thing fits right now, from your free time, fun budget, sleep and mood.
+
+        Args:
+            entities (dict): Unused.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        from .fit import describe, gather, suggest_kind
+        c = gather(self.queries.ask)
+        kind = suggest_kind(c)
+        idea = {"rest": "a quiet evening: an easy film or music, and an early night",
+                "at_home": "something at home: a film from your list, a new recipe, or a game",
+                "short_outing": "a short outing close by: a café, a walk, or a small event",
+                "outing": "a proper outing: say \"plan an outing\" and I'll make a plan"}[kind]
+        bits = describe(c)
+        lead = ("Given " + "; ".join(bits) + ", ") if bits else "I don't know much about your day, so "
+        return {"response": f"{lead}{idea} would fit.", "data": {"constraints": c, "suggest": kind},
+                "confidence": 0.85 if bits else 0.6}
+
     def _surprise_me(self, entities: dict) -> dict:
         """Movies (default) or music picked on purpose from outside the user's
-        recent taste, to counter recommendation staleness."""
+        recent taste, to counter recommendation staleness.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: The surprise me.
+        """
         text = " ".join(
             str(entities.get(k) or "") for k in ("type", "category", "topic", "raw_query")
         ).lower()
@@ -895,8 +1368,16 @@ class DionysusEngine(BaseModule):
         return result
 
     def _taste_block(self, type_: str, surprise: bool = False) -> str:
-        """Extra prompt lines built from the user's own feedback (#269) and,
-        for "surprise me" (#150), a request to step outside their recent picks."""
+        """Extra prompt lines built from the user's own feedback and,
+        for "surprise me", a request to step outside their recent picks.
+
+        Args:
+            type_ (str): The type.
+            surprise (bool): If True, surprise. Defaults to ``False``.
+
+        Returns:
+            str: The taste block.
+        """
         liked = self.db.feedback_titles(type_, 1)
         disliked = self.db.feedback_titles(type_, -1)
         parts: list[str] = []
@@ -915,9 +1396,18 @@ class DionysusEngine(BaseModule):
             parts.append(f"The user did not like these (avoid similar): {', '.join(disliked)}.")
         return ("\n".join(parts) + "\n") if parts else ""
 
-    # ── more_like_this / less_like_this (backlog #269) ────────────────────────
+    # ── more_like_this / less_like_this ────────────────────────
 
     def _give_feedback(self, entities: dict, value: int) -> dict:
+        """Give feedback.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            value (int): The value to work on.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         title = str(entities.get("title") or "").strip()
         type_ = _norm_type(entities.get("type") or entities.get("category"))
         if title.lower() in _DEICTIC:
@@ -974,17 +1464,17 @@ class DionysusEngine(BaseModule):
             "confidence": 0.9,
         }
 
-    # ── schedule_recharge (backlog #152) ──────────────────────────────────────
+    # ── schedule_recharge ──────────────────────────────────────
 
     def _schedule_recharge(self, entities: dict) -> dict:
-        """A repeating "recharge" downtime block, created as a Chronos reminder."""
-        if self._chronos is None:
-            return {
-                "response": "I need Chronos to set repeating reminders, and it isn't connected right now.",
-                "data": {},
-                "confidence": 0.2,
-            }
+        """A repeating "recharge" downtime block, created as a Chronos reminder.
 
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         raw = str(entities.get("raw_query") or "")
         schedule = str(entities.get("schedule") or "").strip()
         if not schedule:
@@ -1010,19 +1500,17 @@ class DionysusEngine(BaseModule):
                 }
 
         task = f"take your recharge break ({duration}): switch off work and do something just for you"
-        try:
-            res = self._chronos.handle(
-                "set_reminder",
-                {"raw_query": f"remind me to {task} {schedule}", "task": task},
-                {},
-            )
-        except Exception:
-            log.exception("schedule_recharge: Chronos failed.")
+        # Dionysus proposes the downtime; Chronos owns the time and books it (a plan step).
+        res = self.actions.request("set_reminder", {"raw_query": f"remind me to {task} {schedule}", "task": task},
+                                   label=f"book a recharge break {schedule}")
+        if res is None:
             return {
-                "response": "I couldn't set the recharge reminder. Please try again.",
+                "response": "I couldn't set the recharge reminder: Chronos isn't available right now.",
                 "data": {},
                 "confidence": 0.2,
             }
+        if res.get("proposed"):
+            return {"response": res["response"], "data": {"plan_id": res["proposed"]}, "confidence": 0.6}
 
         data = (res or {}).get("data") or {}
         if not data.get("recurring"):
@@ -1043,6 +1531,14 @@ class DionysusEngine(BaseModule):
 
     @staticmethod
     def _format_outing(result: dict) -> str:
+        """Format outing as text.
+
+        Args:
+            result (dict): Result to inspect.
+
+        Returns:
+            str: The formatted outing.
+        """
         lines = [f"Outing Plan: {result.get('title', '')}", ""]
 
         for slot in result.get("slots", []):
@@ -1089,12 +1585,19 @@ _GENERIC_WORDS = frozenset(
 
 def _is_generic_request(raw_query) -> bool:
     """True when the query names nothing specific (no genre, title, artist or
-    mood word), so a logged mood is a fair thing to go on."""
+    mood word), so a logged mood is a fair thing to go on.
+
+    Args:
+        raw_query: The raw query.
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
     tokens = [t for t in re.findall(r"[a-z']+", str(raw_query or "").lower())]
     return all(t in _GENERIC_WORDS for t in tokens)
 
 
-# ── helpers for #151 (budget), #269 (feedback targets), #146 (events) ─────────
+# ── helpers (budget), feedback targets, events ─────────
 
 _HERE_WORDS = frozenset({"near me", "nearby", "here", "around me", "around here", "close by"})
 
@@ -1114,7 +1617,135 @@ _TYPE_WORDS = {
 }
 
 
+_LIST_NAMES = {"watch": "watchlist", "read": "reading list", "play": "games list", "listen": "listening list"}
+_LIST_REC_TYPE = {"watch": "movie", "read": "book", "play": "game", "listen": "music"}
+_LIST_WORDS = [
+    ("read", r"\b(read|reading|book|books|novel|novels)\b"),
+    ("play", r"\b(play|playing|game|games|gaming)\b"),
+    ("listen", r"\b(listen|listening|album|albums|podcast|podcasts)\b"),
+    ("watch", r"\b(watch|watchlist|watching|movie|movies|film|films|show|shows|series|anime)\b"),
+]
+
+
+def _list_kind(value, raw: str = "", default: Optional[str] = "watch") -> Optional[str]:
+    """watch / read / play / listen from an entity or the user's words.
+
+    Args:
+        value: The value to work on.
+        raw (str): The raw. Defaults to ``''``.
+        default (Optional[str]): Value to fall back to. Defaults to ``'watch'``.
+
+    Returns:
+        Optional[str]: The kind.
+    """
+    for text in (str(value or ""), str(raw or "")):
+        for kind, rx in _LIST_WORDS:
+            if re.search(rx, text, re.I):
+                return kind
+    return default
+
+
+def _clean_title(value) -> str:
+    """Clean title.
+
+    Args:
+        value: The value to work on.
+
+    Returns:
+        str: The cleaned title.
+    """
+    if isinstance(value, (list, tuple)):
+        value = ", ".join(str(v) for v in value)
+    title = " ".join(str(value or "").split()).strip(" \"'.")
+    return title[:150]
+
+
+def _scale(v: float, out_of: float = 5.0) -> Optional[float]:
+    """A rating on a 1-5 scale, to the nearest half star.
+
+    Args:
+        v (float): The v.
+        out_of (float): The out of. Defaults to ``5.0``.
+
+    Returns:
+        Optional[float]: The result of scale.
+    """
+    if out_of == 10 or (out_of == 5 and 5 < v <= 10):
+        v = v / 2
+    if not 0 < v <= 5:
+        return None
+    return round(v * 2) / 2
+
+
+def _parse_rating(value, raw: str = "") -> Optional[float]:
+    """A 1-5 rating from the rating entity ("4", "8/10") or the user's words ("4 stars", "8 out of 10", "loved it").
+    A bare number in the sentence is not a rating ("finished season 2"); it needs stars or a scale.
+
+    Args:
+        value: The value to work on.
+        raw (str): The raw. Defaults to ``''``.
+
+    Returns:
+        Optional[float]: The parsed rating.
+    """
+    texts = [str(value)] if value not in (None, "") else []
+    texts.append(str(raw or ""))
+    for i, text in enumerate(texts):
+        m = re.search(r"(\d+(?:\.\d+)?)\s*(?:/|out of)\s*(5|10)\b", text)
+        if m:
+            return _scale(float(m.group(1)), float(m.group(2)))
+        m = re.search(r"(\d+(?:\.\d+)?)\s*(?:stars?|\u2b50|\u2605)", text, re.I)
+        if m:
+            return _scale(float(m.group(1)))
+        if i == 0 and value not in (None, "") and re.fullmatch(r"\s*\d+(?:\.\d+)?\s*", text):
+            return _scale(float(text))
+    low = str(raw or "").lower()
+    if re.search(r"\b(loved|amazing|brilliant|fantastic|masterpiece)\b", low):
+        return 5.0
+    if re.search(r"\b(hated|awful|terrible|boring|waste of time)\b", low):
+        return 1.0
+    return None
+
+
+def _stars(rating: Optional[float]) -> str:
+    """Return the stars.
+
+    Args:
+        rating (Optional[float]): The rating.
+
+    Returns:
+        str: The stars.
+    """
+    if rating is None:
+        return ""
+    return f"{rating:g}/5"
+
+
+def _days_since(ts) -> int:
+    """Return the days since.
+
+    Args:
+        ts: The ts.
+
+    Returns:
+        int: The days since.
+    """
+    try:
+        d = datetime.fromisoformat(str(ts).replace("Z", "")[:19])
+        return max(0, (datetime.now() - d).days)
+    except ValueError:
+        return 0
+
+
 def _norm_type(value) -> Optional[str]:
+    """Return the norm type.
+
+    Args:
+        value: The value to work on.
+
+    Returns:
+        Optional[str]: The norm type.
+    """
     return _TYPE_WORDS.get(str(value or "").strip().lower())
 
 
@@ -1124,13 +1755,28 @@ _MULT = {"k": 1_000, "thousand": 1_000, "lakh": 100_000, "lakhs": 100_000,
 
 
 def _number(match) -> float:
+    """Return the number.
+
+    Args:
+        match: The match.
+
+    Returns:
+        float: The number.
+    """
     n = float(match.group(1).replace(",", ""))
     return n * _MULT.get((match.group(2) or "").lower(), 1)
 
 
 def _to_rupees(value) -> Optional[float]:
-    """A rupee amount from whatever the model wrote ("400", "\u20b9300-500", "free").
-    Ranges use the upper end so estimates err on the high side."""
+    """A rupee amount from whatever the model wrote ("400", "₹300-500", "free").
+    Ranges use the upper end so estimates err on the high side.
+
+    Args:
+        value: The value to work on.
+
+    Returns:
+        Optional[float]: The value as rupees.
+    """
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
@@ -1143,7 +1789,14 @@ def _to_rupees(value) -> Optional[float]:
 
 
 def _outing_total(result: dict) -> Optional[float]:
-    """Sum of the per-slot cost estimates, or None if no slot gave one."""
+    """Sum of the per-slot cost estimates, or None if no slot gave one.
+
+    Args:
+        result (dict): Result to inspect.
+
+    Returns:
+        Optional[float]: The outing total.
+    """
     costs = [
         _to_rupees(slot.get("cost_per_person"))
         for slot in (result.get("slots") or []) if isinstance(slot, dict)
@@ -1154,7 +1807,14 @@ def _outing_total(result: dict) -> Optional[float]:
 
 def _parse_budget(raw) -> Optional[dict]:
     """``{"amount": per-person rupees | None, "tier": cheap/mid/premium | None}``
-    from text like "under 1500", "2k for two", or "cheap"; None if neither."""
+    from text like "under 1500", "2k for two", or "cheap"; None if neither.
+
+    Args:
+        raw: The raw.
+
+    Returns:
+        Optional[dict]: The parsed budget.
+    """
     text = str(raw or "").strip().lower()
     if not text or text in {"none", "null", "n/a"}:
         return None
@@ -1171,12 +1831,29 @@ def _parse_budget(raw) -> Optional[dict]:
 
 
 def _range_text(lo, hi) -> str:
+    """Return the range text.
+
+    Args:
+        lo: The lo.
+        hi: The hi.
+
+    Returns:
+        str: The range text.
+    """
     if hi is None:
         return f"\u20b9{lo:,.0f}+"
     return f"\u20b9{lo:,.0f}\u2013{hi:,.0f}"
 
 
 def _budget_note(info: Optional[dict]) -> str:
+    """Return the budget note.
+
+    Args:
+        info (Optional[dict]): The info.
+
+    Returns:
+        str: The budget note.
+    """
     if not info:
         return ""
     if info["amount"] is not None:
@@ -1195,7 +1872,14 @@ _PRICE_RANGE_RE = re.compile(
 
 
 def _price_in_text(text: str) -> Optional[float]:
-    """A per-person price stated in a search-result title, if there is one."""
+    """A per-person price stated in a search-result title, if there is one.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        Optional[float]: The price in text.
+    """
     m = _PRICE_RANGE_RE.search(text or "")
     if m:
         k = 1000 if (m.group(4) or m.group(2)) else 1
@@ -1210,7 +1894,7 @@ def _price_in_text(text: str) -> Optional[float]:
     return price
 
 
-# Backlog #151: price bands a listing title can carry without stating a number.
+# Price bands a listing title can carry without stating a number.
 _LEVEL_RE = re.compile(r"(?<![\u20b9$\u00a3\u20ac])(\u20b9{1,4}|\${1,4})(?![\u20b9$\d])")
 _LEVEL_TIER = {1: "cheap", 2: "mid", 3: "premium", 4: "premium"}
 _KEYWORD_TIERS = [
@@ -1228,6 +1912,12 @@ def _restaurant_estimate(title: str) -> Optional[dict]:
     returns None (the amount is already on the line), and a title that says
     nothing returns None rather than a guess. ``low``/``high`` are rupees per
     person; ``high`` is None for an open-ended premium band.
+
+    Args:
+        title (str): Title text.
+
+    Returns:
+        Optional[dict]: The restaurant estimate.
     """
     text = title or ""
     if _price_in_text(text) is not None:
@@ -1248,6 +1938,14 @@ def _restaurant_estimate(title: str) -> Optional[dict]:
 
 
 def _estimate_text(est: dict) -> str:
+    """Estimate text.
+
+    Args:
+        est (dict): The est.
+
+    Returns:
+        str: The computed text.
+    """
     band = _range_text(est["low"], est["high"])
     if est["basis"] == "price level":
         return f"price level {est['level']}, about {band} per person"
@@ -1255,7 +1953,15 @@ def _estimate_text(est: dict) -> str:
 
 
 def _estimate_verdict(est: dict, budget_info: Optional[dict]) -> str:
-    """How an estimated band sits against the stated budget ('' if no budget)."""
+    """How an estimated band sits against the stated budget ('' if no budget).
+
+    Args:
+        est (dict): The est.
+        budget_info (Optional[dict]): The budget info.
+
+    Returns:
+        str: The computed verdict.
+    """
     if not budget_info:
         return ""
     if budget_info["amount"] is not None:

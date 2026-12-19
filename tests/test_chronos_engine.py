@@ -1,7 +1,7 @@
 # tests/test_chronos_engine.py
 """
 End-to-end tests for ChronosEngine's extended reminder features
-(backlog #81-#90) against a real SQLite database and a fake clock.
+against a real SQLite database and a fake clock.
 
 Run with:  pytest tests/test_chronos_engine.py -v
 """
@@ -26,44 +26,102 @@ class FakeMemory:
     """Just enough of MnemosyneEngine for Chronos."""
 
     def __init__(self, db):
+        """Initialise the instance.
+
+        Args:
+            db: Database handle.
+        """
         self.db = db
         self.listeners = []
         self.loc = None
 
     def add_location_listener(self, cb):
+        """Add location listener.
+
+        Args:
+            cb: Function to call.
+        """
         self.listeners.append(cb)
 
     def get_device_location(self):
+        """Return the device location.
+
+        Returns:
+            The device location.
+        """
         return self.loc
 
     def add_reminder(self, text, due):
+        """Add reminder.
+
+        Args:
+            text: The text to work on.
+            due: The due.
+        """
         self.db.add_reminder(text, due)
 
 
 class Rig:
+    """Rig."""
     def __init__(self, tmp_path):
+        """Initialise the instance.
+
+        Args:
+            tmp_path: Pytest fixture giving a temporary directory.
+        """
         self.db = MnemosyneDB(str(tmp_path / "t.db"))
         self.mem = FakeMemory(self.db)
         self.now = datetime(2026, 9, 29, 6, 0, tzinfo=IST).astimezone(timezone.utc)
         self.said = []
         self.engine = ChronosEngine(
-            memory=self.mem, local_tz="Asia/Kolkata", clock=lambda: self.now,
+            store=self.db, local_tz="Asia/Kolkata", clock=lambda: self.now,
             notify=self.said.append, exports_dir=str(tmp_path),
         )
+        from tests.port_fakes import DictQueries
+        # Mnemosyne answers device-location questions through the Query Port.
+        self.engine.queries = DictQueries({("mnemosyne", "device_location"): lambda p: self.mem.loc})
 
     def set_time(self, *args):
+        """Set time.
+
+        Args:
+            *args: Extra positional arguments, passed through.
+        """
         self.now = datetime(*args, tzinfo=IST).astimezone(timezone.utc)
 
     def ask(self, intent, raw="", **entities):
+        """Ask the ``Rig``.
+
+        Args:
+            intent: Intent name.
+            raw (str): The raw. Defaults to ``''``.
+            **entities: Extra keyword arguments, passed through.
+
+        Returns:
+            The result of ask.
+        """
         return self.engine.handle(intent, {"raw_query": raw, **entities}, {})
 
 
 @pytest.fixture
 def rig(tmp_path):
+    """Provide rig for the tests.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+
+    Returns:
+        The rig.
+    """
     return Rig(tmp_path)
 
 
 def test_engine_is_extended_with_a_database(rig):
+    """Check that engine is extended with a database.
+
+    Args:
+        rig: The rig.
+    """
     assert rig.engine.extended
     for intent in ("list_reminders", "cancel_reminder", "snooze_reminder", "get_agenda",
                    "mark_holiday", "unmark_holiday", "save_place", "export_calendar",
@@ -72,10 +130,24 @@ def test_engine_is_extended_with_a_database(rig):
 
 
 def test_location_listener_is_registered(rig):
-    assert rig.engine.on_location in rig.mem.listeners or rig.mem.listeners
+    """Check that location listener is registered.
+
+    Args:
+        rig: The rig.
+    """
+    assert ChronosEngine.EVENT_SUBSCRIPTIONS["location.changed"] == "on_location_event"
+    seen = []
+    rig.engine.on_location = lambda lat, lon, src=None: seen.append((lat, lon, src))
+    rig.engine.on_location_event({"payload": {"lat": 19.1, "lon": 72.8, "source": "gps"}})
+    assert seen == [(19.1, 72.8, "gps")]
 
 
 def test_recurring_reminder_fires_and_advances(rig):
+    """Check that recurring reminder fires and advances.
+
+    Args:
+        rig: The rig.
+    """
     r = rig.ask("set_reminder", "remind me to take vitamins every weekday at 7am", task="take vitamins")
     assert "every weekday at 7:00 AM" in r["response"]
     rig.set_time(2026, 9, 29, 7, 0, 30)
@@ -88,23 +160,43 @@ def test_recurring_reminder_fires_and_advances(rig):
 
 
 def test_recurring_reminder_describes_yearly_dates(rig):
+    """Check that recurring reminder describes yearly dates.
+
+    Args:
+        rig: The rig.
+    """
     r = rig.ask("set_reminder", "remind me to renew the domain every year on march 5", task="renew the domain")
     assert "March 5" in r["response"]
 
 
 def test_unsupported_nth_weekday_is_refused_not_guessed(rig):
+    """Check that unsupported nth weekday is refused not guessed.
+
+    Args:
+        rig: The rig.
+    """
     r = rig.ask("set_reminder", "remind me to plan the first monday of every month", task="plan")
     assert r["confidence"] == 0.0 or "can't" in r["response"].lower()
     assert rig.db.list_reminders() == []
 
 
 def test_time_zone_reminder(rig):
+    """Test time zone reminder.
+
+    Args:
+        rig: The rig.
+    """
     r = rig.ask("set_reminder", "remind me to call the bank at 9am London time",
                 task="call the bank", time="09:00")
     assert "London" in r["response"]
 
 
 def test_snooze_after_fire_creates_a_linked_copy(rig):
+    """Check that snooze after fire creates a linked copy.
+
+    Args:
+        rig: The rig.
+    """
     rig.ask("set_reminder", "remind me to stretch in 10 minutes")
     rig.now += timedelta(minutes=11)
     assert [f.text for f in rig.engine.poll_once()] == ["stretch"]
@@ -115,11 +207,21 @@ def test_snooze_after_fire_creates_a_linked_copy(rig):
 
 
 def test_snooze_with_nothing_to_snooze(rig):
+    """Check that snooze with nothing to snooze.
+
+    Args:
+        rig: The rig.
+    """
     r = rig.ask("snooze_reminder", "snooze")
     assert r["data"]["snoozed"] is False
 
 
 def test_missed_reminder_is_surfaced_once(rig):
+    """Check that missed reminder is surfaced once.
+
+    Args:
+        rig: The rig.
+    """
     rig.ask("set_reminder", "remind me to stretch in 10 minutes")
     rig.now += timedelta(hours=1)
     fired = rig.engine.poll_once()
@@ -129,6 +231,11 @@ def test_missed_reminder_is_surfaced_once(rig):
 
 
 def test_holiday_marking_skips_flagged_reminders(rig):
+    """Check that holiday marking skips flagged reminders.
+
+    Args:
+        rig: The rig.
+    """
     rig.ask("set_reminder", "remind me to study every evening but not on holidays", task="study")
     rig.ask("mark_holiday", "mark today as a holiday", date="today")
     rig.set_time(2026, 9, 29, 18, 1)
@@ -137,18 +244,33 @@ def test_holiday_marking_skips_flagged_reminders(rig):
 
 
 def test_agenda_lists_todays_reminders(rig):
+    """Check that agenda lists todays reminders.
+
+    Args:
+        rig: The rig.
+    """
     rig.ask("set_reminder", "remind me to take vitamins every weekday at 7am", task="take vitamins")
     r = rig.ask("get_agenda", "what's on my plate today")
     assert "take vitamins" in r["response"]
 
 
 def test_agenda_does_not_call_todays_occurrence_overdue_tomorrow(rig):
+    """Check that agenda does not call todays occurrence overdue tomorrow.
+
+    Args:
+        rig: The rig.
+    """
     rig.ask("set_reminder", "remind me to take vitamins every weekday at 7am", task="take vitamins")
     r = rig.ask("get_agenda", "what does my day look like tomorrow", date="tomorrow")
     assert "Overdue" not in r["response"]
 
 
 def test_location_reminder_arms_then_fires_on_arrival(rig):
+    """Check that location reminder arms then fires on arrival.
+
+    Args:
+        rig: The rig.
+    """
     rig.ask("save_place", "save my location as home", place="home", lat=19.07, lon=72.87)
     r = rig.ask("set_reminder", "remind me to buy milk when I get home", task="buy milk")
     assert "when you get home" in r["response"]
@@ -159,6 +281,11 @@ def test_location_reminder_arms_then_fires_on_arrival(rig):
 
 
 def test_ics_export_then_import_does_not_duplicate(rig):
+    """Check that ics export then import does not duplicate.
+
+    Args:
+        rig: The rig.
+    """
     rig.ask("set_reminder", "remind me to study every evening", task="study")
     out = rig.ask("export_calendar", "export my reminders")
     path = out["data"]["path"]
@@ -170,6 +297,11 @@ def test_ics_export_then_import_does_not_duplicate(rig):
 
 
 def test_cancel_one_and_cancel_all(rig):
+    """Check that cancel one and cancel all.
+
+    Args:
+        rig: The rig.
+    """
     rig.ask("set_reminder", "remind me to go to the gym in 2 hours")
     rig.ask("set_reminder", "remind me to call mom in 3 hours")
     r = rig.ask("cancel_reminder", "cancel the gym reminder")
@@ -180,6 +312,11 @@ def test_cancel_one_and_cancel_all(rig):
 
 
 def test_scheduler_start_and_stop(rig):
+    """Check that scheduler start and stop.
+
+    Args:
+        rig: The rig.
+    """
     assert rig.engine.start_scheduler(interval=0.05) is True
     assert rig.engine.start_scheduler(interval=0.05) is False    # already running
     assert rig.engine.scheduler_running
@@ -188,6 +325,11 @@ def test_scheduler_start_and_stop(rig):
 
 
 def test_old_database_is_migrated_and_keeps_its_rows(tmp_path):
+    """Check that old database is migrated and keeps its rows.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     path = str(tmp_path / "old.db")
     conn = sqlite3.connect(path)
     conn.execute("CREATE TABLE reminders (id INTEGER PRIMARY KEY, text TEXT, due_time TIMESTAMP, "

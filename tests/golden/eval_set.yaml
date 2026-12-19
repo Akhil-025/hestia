@@ -19,7 +19,7 @@
   category: clean
   layer: deterministic
 - utterance: goal pace
-  intent: apollo_get_goal_pace
+  intent: apollo_get_target_pace
   category: clean
   layer: deterministic
 - utterance: health summary
@@ -279,11 +279,11 @@
   category: clean
   layer: deterministic
 - utterance: which habits help my mood
-  intent: apollo_habit_mood_correlation
+  intent: oracle_habit_mood_correlation
   category: clean
   layer: deterministic
 - utterance: wihch habits help my mood
-  intent: apollo_habit_mood_correlation
+  intent: oracle_habit_mood_correlation
   category: typo
   layer: llm
 - utterance: get every module s view
@@ -1452,7 +1452,7 @@
   entities:
     type: index funds
 - utterance: am I hitting my workout target
-  intent: apollo_get_goal_progress
+  intent: apollo_get_target_progress
   category: conversational
   layer: llm
   entities: {}
@@ -1588,7 +1588,7 @@
   entities:
     broker: zerodha
 - utterance: set a weight goal of 68 kg by 2026-12-31
-  intent: apollo_set_health_goal
+  intent: apollo_set_health_target
   category: conversational
   layer: llm
   entities:
@@ -1817,7 +1817,7 @@
   layer: llm
   entities: {}
 - utterance: how am I doing on my health goals
-  intent: apollo_get_goal_progress
+  intent: apollo_get_target_progress
   category: conversational
   layer: llm
   entities: {}
@@ -1990,7 +1990,7 @@
   entities:
     task: study
 - utterance: set a daily water goal of 2000ml
-  intent: apollo_set_health_goal
+  intent: apollo_set_health_target
   category: conversational
   layer: llm
   entities:
@@ -2066,7 +2066,7 @@
   entities:
     company: Apple
 - utterance: set a goal of 4 workouts a week
-  intent: apollo_set_health_goal
+  intent: apollo_set_health_target
   category: conversational
   layer: llm
   entities:
@@ -2171,7 +2171,7 @@
   entities:
     topic: CFD project
 - utterance: I want to reach 68 kg
-  intent: apollo_set_health_goal
+  intent: apollo_set_health_target
   category: conversational
   layer: llm
   entities:

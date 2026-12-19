@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Convert the legacy monolithic config/nlu_prompt.txt into data (Phase 1.2):
+Convert the legacy monolithic config/nlu_prompt.txt into data:
 
     config/nlu_examples.yaml   examples (utterance -> intent, entities) + per-section notes
 
@@ -16,6 +16,14 @@ DST = ROOT / "config" / "nlu_examples.yaml"
 
 
 def parse(text: str):
+    """Parse.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        The parsed value.
+    """
     sections, examples = {}, []
     section, notes, pending = "general", [], None
     for raw in text.replace("\r\n", "\n").split("\n"):
@@ -50,6 +58,11 @@ def parse(text: str):
 
 
 def main() -> int:
+    """Return the main.
+
+    Returns:
+        int: The main.
+    """
     import yaml
     sections, examples = parse(SRC.read_text(encoding="utf-8"))
     notes = {k: " ".join(x for x in v if x) for k, v in sections.items()}

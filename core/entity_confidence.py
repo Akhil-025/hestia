@@ -1,7 +1,7 @@
 """
 core/entity_confidence.py
 
-Per-entity confidence scores (backlog #23).
+Per-entity confidence scores.
 
 Overall classification confidence (the top-level `confidence` field
 `core/nlu.py` already returns) answers "how sure is the model that this is
@@ -63,13 +63,21 @@ _MIN_TEXT_LENGTH = 2
 
 
 def _matches_any(key: str, hints: tuple[str, ...]) -> bool:
+    """Return the matches any.
+
+    Args:
+        key (str): Lookup key.
+        hints (tuple[str, ...]): The hints.
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
     lowered = key.lower()
     return any(hint in lowered for hint in hints)
 
 
 def _score_date_time(value: Any) -> float:
-    """
-    Confidence for a date/time-shaped entity, via dateparser if available.
+    """Confidence for a date/time-shaped entity, via dateparser if available.
 
     dateparser is an existing project dependency (core/chronos.py and
     Hermes already use it for the same purpose), so this doesn't add a
@@ -79,6 +87,12 @@ def _score_date_time(value: Any) -> float:
     month) to *some* datetime without any signal here that it had to
     guess, so this stays a notch below what a verified email or a
     directly-echoed number gets.
+
+    Args:
+        value (Any): The value to work on.
+
+    Returns:
+        float: The computed date time.
     """
     text = str(value or "").strip()
     if not text:
@@ -92,6 +106,14 @@ def _score_date_time(value: Any) -> float:
 
 
 def _score_email(value: Any) -> float:
+    """Score email.
+
+    Args:
+        value (Any): The value to work on.
+
+    Returns:
+        float: The computed email.
+    """
     text = str(value or "").strip()
     if not text:
         return 0.0
@@ -99,10 +121,16 @@ def _score_email(value: Any) -> float:
 
 
 def _score_amount(value: Any, raw_query: str) -> float:
-    """
-    Confidence for a numeric entity: high if it's a real number AND that
+    """Confidence for a numeric entity: high if it's a real number AND that
     same number appears in the original query text (so it was extracted,
     not invented), lower if only one of those holds.
+
+    Args:
+        value (Any): The value to work on.
+        raw_query (str): The raw query.
+
+    Returns:
+        float: The computed amount.
     """
     text = str(value).strip() if value is not None else ""
     if not text:
@@ -116,6 +144,14 @@ def _score_amount(value: Any, raw_query: str) -> float:
 
 
 def _score_generic_text(value: Any) -> float:
+    """Score generic text.
+
+    Args:
+        value (Any): The value to work on.
+
+    Returns:
+        float: The computed generic text.
+    """
     text = str(value).strip() if value is not None else ""
     if len(text) < _MIN_TEXT_LENGTH:
         return 0.0 if not text else 0.3
@@ -123,8 +159,7 @@ def _score_generic_text(value: Any) -> float:
 
 
 def score_entities(entities: dict[str, Any], raw_query: str = "") -> dict[str, float]:
-    """
-    Score every entity in *entities* against its key-name-inferred type.
+    """Score every entity in *entities* against its key-name-inferred type.
 
     Returns a flat ``{key: confidence}`` dict, confidence in [0, 1].
     Never raises: an entity whose value can't be scored for any reason
@@ -132,6 +167,13 @@ def score_entities(entities: dict[str, Any], raw_query: str = "") -> dict[str, f
     conservative generic-text fallback rather than aborting the whole
     call, since one bad field must never hide the other entities'
     otherwise-valid scores.
+
+    Args:
+        entities (dict[str, Any]): Score every entity in *entities* against its key-name-inferred type.
+        raw_query (str): The raw query. Defaults to ``''``.
+
+    Returns:
+        dict[str, float]: The computed entities.
     """
     scores: dict[str, float] = {}
     for key, value in (entities or {}).items():
@@ -152,12 +194,17 @@ def score_entities(entities: dict[str, Any], raw_query: str = "") -> dict[str, f
 
 
 def lowest_confidence_entity(scores: dict[str, float]) -> tuple[str, float] | None:
-    """
-    The single lowest-scored entity, or None if *scores* is empty.
+    """The single lowest-scored entity, or None if *scores* is empty.
 
     A small convenience for a caller that wants "is there anything here
     worth double-checking" without writing its own min() over an
     empty-dict-safe comparison.
+
+    Args:
+        scores (dict[str, float]): The single lowest-scored entity, or None if *scores* is empty.
+
+    Returns:
+        tuple[str, float] | None: The lowest confidence entity.
     """
     if not scores:
         return None

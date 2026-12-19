@@ -2,7 +2,7 @@
 core/event_queue.py
 
 A small durable local queue that lets Hestia's processes talk to each other
-(backlog #20, and the cross-process half of #10).
+(and the cross-process half).
 
 Why SQLite and not Redis/ZeroMQ
 -------------------------------
@@ -65,6 +65,13 @@ class EventQueue:
 
     def __init__(self, path: "str | Path" = DEFAULT_PATH, origin: Optional[str] = None,
                  retention_seconds: float = RETENTION_SECONDS) -> None:
+        """Initialise the ``EventQueue``.
+
+        Args:
+            path ('str | Path'): Filesystem path to work on. Defaults to ``DEFAULT_PATH``.
+            origin (Optional[str]): The origin. Optional.
+            retention_seconds (float): The retention seconds. Defaults to ``RETENTION_SECONDS``.
+        """
         self.path = Path(path)
         self.origin = origin or f"proc-{os.getpid()}"
         self.retention = float(retention_seconds)
@@ -77,6 +84,11 @@ class EventQueue:
     # -- connections (sqlite connections are per-thread) -------------------
 
     def _conn(self) -> sqlite3.Connection:
+        """Return the conn.
+
+        Returns:
+            sqlite3.Connection: The conn.
+        """
         conn = getattr(self._local, "conn", None)
         if conn is None:
             conn = sqlite3.connect(str(self.path), timeout=10, isolation_level=None)
@@ -88,6 +100,16 @@ class EventQueue:
     # -- publish / consume --------------------------------------------------
 
     def publish(self, topic: str, payload: Any = None, origin: Optional[str] = None) -> int:
+        """Publish the ``EventQueue``.
+
+        Args:
+            topic (str): The topic.
+            payload (Any): Request or event payload. Optional.
+            origin (Optional[str]): The origin. Optional.
+
+        Returns:
+            int: The result of publish.
+        """
         body = json.dumps(payload if payload is not None else {}, ensure_ascii=False, default=str)
         cur = self._conn().execute(
             "INSERT INTO events (topic, origin, ts, payload) VALUES (?,?,?,?)",
@@ -96,18 +118,31 @@ class EventQueue:
         return int(cur.lastrowid)
 
     def latest_id(self) -> int:
+        """Return the latest id.
+
+        Returns:
+            int: The latest id.
+        """
         row = self._conn().execute("SELECT COALESCE(MAX(id),0) FROM events").fetchone()
         return int(row[0])
 
     def start_from_now(self, consumer: str) -> None:
         """Create the consumer's cursor at the current end if it has none, so a
-        brand-new consumer doesn't replay history."""
+        brand-new consumer doesn't replay history.
+
+        Args:
+            consumer (str): The consumer.
+        """
         self._conn().execute(
             "INSERT OR IGNORE INTO cursors (consumer, last_id) VALUES (?,?)",
             (consumer, self.latest_id()))
 
     def start_from_beginning(self, consumer: str) -> None:
-        """Create the consumer's cursor at the start of the log if it has none."""
+        """Create the consumer's cursor at the start of the log if it has none.
+
+        Args:
+            consumer (str): The consumer.
+        """
         self._conn().execute(
             "INSERT OR IGNORE INTO cursors (consumer, last_id) VALUES (?,0)", (consumer,))
 
@@ -115,7 +150,18 @@ class EventQueue:
                 limit: int = 100) -> list[dict]:
         """New events for *consumer* (optionally only *topics*, where a trailing
         ``*`` is a prefix match). The cursor advances past everything scanned,
-        including events filtered out, so they aren't re-read."""
+        including events filtered out, so they aren't re-read.
+
+        Args:
+            consumer (str): New events for *consumer* (optionally only *topics*, where a trailing ``*`` is a
+                prefix match).
+            topics (Optional[Iterable[str]]): New events for *consumer* (optionally only *topics*, where a
+                trailing ``*`` is a prefix match).
+            limit (int): Maximum number of items to return. Defaults to ``100``.
+
+        Returns:
+            list[dict]: The result of consume.
+        """
         conn = self._conn()
         row = conn.execute("SELECT last_id FROM cursors WHERE consumer=?", (consumer,)).fetchone()
         if row is None:
@@ -140,6 +186,7 @@ class EventQueue:
         return out
 
     def _maybe_purge(self) -> None:
+        """Maybe purge."""
         now = time.time()
         if now - self._last_purge < 60:
             return
@@ -150,6 +197,11 @@ class EventQueue:
             logger.debug("Queue purge failed.", exc_info=True)
 
     def stats(self) -> dict:
+        """Return the stats.
+
+        Returns:
+            dict: The stats.
+        """
         conn = self._conn()
         n = conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
         cursors = {c: i for c, i in conn.execute("SELECT consumer, last_id FROM cursors")}
@@ -158,6 +210,15 @@ class EventQueue:
 
 
 def _topic_in(topic: str, patterns: list) -> bool:
+    """Return the topic in.
+
+    Args:
+        topic (str): The topic.
+        patterns (list): The patterns.
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
     for p in patterns:
         if p == topic or (p.endswith("*") and topic.startswith(p[:-1])):
             return True
@@ -174,6 +235,16 @@ class QueueWorker:
     def __init__(self, queue: EventQueue, consumer: str, topics: Optional[Iterable[str]],
                  callback: Callable[[dict], None], interval: float = POLL_INTERVAL,
                  from_beginning: bool = False) -> None:
+        """Initialise the ``QueueWorker``.
+
+        Args:
+            queue (EventQueue): The queue.
+            consumer (str): The consumer.
+            topics (Optional[Iterable[str]]): The topics.
+            callback (Callable[[dict], None]): Function to call.
+            interval (float): The interval. Defaults to ``POLL_INTERVAL``.
+            from_beginning (bool): If True, from beginning. Defaults to ``False``.
+        """
         self.queue, self.consumer = queue, consumer
         self.topics = list(topics) if topics is not None else None
         self.callback, self.interval = callback, interval
@@ -185,6 +256,7 @@ class QueueWorker:
             queue.start_from_now(consumer)
 
     def start(self) -> None:
+        """Start the ``QueueWorker``."""
         if self._thread and self._thread.is_alive():
             return
         self._stop.clear()
@@ -192,11 +264,21 @@ class QueueWorker:
         self._thread.start()
 
     def stop(self, timeout: float = 2.0) -> None:
+        """Stop the ``QueueWorker``.
+
+        Args:
+            timeout (float): Timeout in seconds. Defaults to ``2.0``.
+        """
         self._stop.set()
         if self._thread:
             self._thread.join(timeout)
 
     def poll_once(self) -> int:
+        """Poll once.
+
+        Returns:
+            int: The result of poll once.
+        """
         events = self.queue.consume(self.consumer, self.topics)
         for ev in events:
             try:
@@ -206,6 +288,7 @@ class QueueWorker:
         return len(events)
 
     def _run(self) -> None:
+        """Run the ``QueueWorker``."""
         while not self._stop.is_set():
             try:
                 busy = self.poll_once()
@@ -221,6 +304,7 @@ class QueueWorker:
 # ---------------------------------------------------------------------------
 
 class RPCTimeout(Exception):
+    """RPC timeout."""
     pass
 
 
@@ -233,13 +317,34 @@ class QueueRPC:
     """
 
     def __init__(self, queue: EventQueue, consumer: str, interval: float = POLL_INTERVAL) -> None:
+        """Initialise the ``QueueRPC``.
+
+        Args:
+            queue (EventQueue): The queue.
+            consumer (str): The consumer.
+            interval (float): The interval. Defaults to ``POLL_INTERVAL``.
+        """
         self.queue, self.consumer, self.interval = queue, consumer, interval
         self._worker: Optional[QueueWorker] = None
 
     def serve(self, name: str, handler: Callable[[dict], Any]) -> QueueWorker:
+        """Serve the ``QueueRPC``.
+
+        Args:
+            name (str): Name to use.
+            handler (Callable[[dict], Any]): Handler to call.
+
+        Returns:
+            QueueWorker: The result of serve.
+        """
         topic = f"rpc.{name}"
 
         def _on(ev: dict) -> None:
+            """Helper used by ``serve``: on.
+
+            Args:
+                ev (dict): The ev.
+            """
             payload = ev["payload"] or {}
             cid = payload.get("cid")
             try:
@@ -257,6 +362,20 @@ class QueueRPC:
         return self._worker
 
     def call(self, name: str, body: Optional[dict] = None, timeout: float = 120.0) -> Any:
+        """Call the ``QueueRPC``.
+
+        Args:
+            name (str): Name to use.
+            body (Optional[dict]): Body text. Optional.
+            timeout (float): Timeout in seconds. Defaults to ``120.0``.
+
+        Returns:
+            Any: The result of call.
+
+        Raises:
+            RPCTimeout: When this point is reached.
+            RuntimeError: When this point is reached.
+        """
         cid = uuid.uuid4().hex
         reply_topic = f"rpc.reply.{cid}"
         consumer = f"{self.consumer}.reply.{cid}"
@@ -295,6 +414,17 @@ class EventBridge:
     def __init__(self, bus, queue: EventQueue, consumer: str,
                  export: Iterable[str] = (), imports: Iterable[str] = (),
                  interval: float = POLL_INTERVAL) -> None:
+        """Initialise the ``EventBridge``.
+
+        Args:
+            bus: Event bus to publish to.
+            queue (EventQueue): The queue.
+            consumer (str): The consumer.
+            export (Iterable[str]): ``export``: bus topics sent out to the queue. Defaults to ``()``.
+            imports (Iterable[str]): ``imports``: queue topics re-emitted onto the local bus. Defaults to
+                ``()``.
+            interval (float): The interval. Defaults to ``POLL_INTERVAL``.
+        """
         self.bus, self.queue = bus, queue
         self.export = set(export)
         self.imports = list(imports)
@@ -307,7 +437,20 @@ class EventBridge:
             if self.imports else None
 
     def _make_exporter(self, topic: str) -> Callable:
+        """Build a exporter.
+
+        Args:
+            topic (str): The topic.
+
+        Returns:
+            Callable: The exporter.
+        """
         def _export(data: Any) -> None:
+            """Export.
+
+            Args:
+                data (Any): Input data.
+            """
             if isinstance(data, dict) and data.get("_remote"):
                 return
             try:
@@ -318,6 +461,11 @@ class EventBridge:
         return _export
 
     def _on_event(self, ev: dict) -> None:
+        """React to event.
+
+        Args:
+            ev (dict): The ev.
+        """
         if ev["origin"] == self.queue.origin:
             return
         payload = dict(ev["payload"]) if isinstance(ev["payload"], dict) else {"value": ev["payload"]}
@@ -326,15 +474,17 @@ class EventBridge:
         self.bus.emit(ev["topic"], payload)
 
     def start(self) -> None:
+        """Start the ``EventBridge``."""
         if self._worker:
             self._worker.start()
 
     def stop(self) -> None:
+        """Stop the ``EventBridge``."""
         if self._worker:
             self._worker.stop()
         for topic, cb in self._callbacks:
             try:
                 self.bus.off(topic, cb)
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("ignored error in stop", exc_info=True)
         self._callbacks.clear()

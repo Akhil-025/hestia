@@ -17,7 +17,7 @@ Design notes
 - Every public method conforms to the BaseModule response contract:
   {response: str, data: dict, confidence: float}.
 
-Extended reminders (backlog #81-#90)
+Extended reminders
 ------------------------------------
 The engine is a thin intent router. The rules live in sibling modules so
 they can be tested without HTTP, threads or a real clock:
@@ -50,6 +50,7 @@ from modules.base import BaseModule
 from core.free_apis import FreeAPIError, is_public_holiday, public_holidays
 
 from . import agenda as agenda_mod
+from .planning import PLANNING_INTENTS, ChronosPlanningMixin
 from .recurrence import (
     Recurrence,
     extract_recurrence,
@@ -267,7 +268,7 @@ class ReminderParseError(ChronosError):
 # Engine
 # ---------------------------------------------------------------------------
 
-class ChronosEngine(BaseModule):
+class ChronosEngine(ChronosPlanningMixin, BaseModule):
     """
     Time, date, weather, and reminder module.
 
@@ -284,7 +285,7 @@ class ChronosEngine(BaseModule):
         Defaults to UTC when omitted or invalid.
     hermes, artemis, dionysus:
         Optional sibling modules used by the "what's on my plate" aggregator
-        (backlog #86) and weather-triggered suggestions (#88). They are
+        and weather-triggered suggestions. They are
         usually attached after construction with ``attach_sources`` because
         Chronos is registered before they exist.
     notify:
@@ -311,14 +312,22 @@ class ChronosEngine(BaseModule):
     _INTENTS: frozenset[str] = frozenset(
         {
             "get_time", "get_date", "get_weather", "set_reminder", "get_holiday",
-            # Reminder management (backlog #81-#90)
+            # Reminder management
             "list_reminders", "cancel_reminder", "snooze_reminder",
             "get_agenda", "mark_holiday", "unmark_holiday", "save_place",
             "export_calendar", "import_calendar", "weather_plan",
-            # Backlog #163: the few things that need attention this week
+            # The few things that need attention this week
             "weekly_focus",
+            # World clock and time zones, date maths, timers, stopwatch, countdowns, free time, air, sun
+            "convert_time", "meeting_planner", "date_math", "timer", "stopwatch", "countdown",
+            "find_free_time", "air_quality", "sun_times",
         }
-    )
+    ) | PLANNING_INTENTS     # time blocks, backward planning, smart snooze (modules/chronos/planning.py)
+
+    # Mnemosyne announces device-location changes; location reminders fire from them.
+    EVENT_SUBSCRIPTIONS = {"location.changed": "on_location_event"}
+    QUERIES = {"day_load": "query_day_load", "due_reminders": "query_due_reminders",
+               "free_time_today": "query_free_time_today"}
 
     def __init__(
         self,
@@ -326,6 +335,7 @@ class ChronosEngine(BaseModule):
         city_coords: Optional[CityCoords] = None,
         local_tz: Optional[str] = None,
         *,
+        store: Any = None,
         hermes: Any = None,
         artemis: Any = None,
         dionysus: Any = None,
@@ -336,14 +346,43 @@ class ChronosEngine(BaseModule):
         exports_dir: Optional[str] = None,
         default_snooze_minutes: float = 10,
         proactive_weather: bool = False,
+        data_dir: Optional[str] = None,
+        work_hours: tuple = (9, 18),
     ) -> None:
-        self._memory = memory
+        """Initialise the ``ChronosEngine``.
+
+        Args:
+            memory (Any): Unused; kept so older callers still work. Chronos keeps its own database and reads
+                preferences from Mnemosyne through the Query Port.
+            city_coords (Optional[CityCoords]): Optional mapping of ``{city_name_lower: (lat, lon)}`` that
+                extends or overrides ``_CITY_COORDS``.
+            local_tz (Optional[str]): IANA timezone string for local-time display (e.g. ``"Asia/Kolkata"``).
+                Defaults to UTC when omitted or invalid.
+            store (Any): Chronos's reminder store (``modules/chronos/store.py``). When omitted, one is opened under
+                *data_dir* if that is given; with neither, reminders are one-shot and not saved. Optional.
+            hermes (Any): Unused; calendar events come from Hermes's ``upcoming_events`` query. Optional.
+            artemis (Any): Unused; goals come from Artemis's ``active_goals`` query. Optional.
+            dionysus (Any): Unused; indoor ideas are asked of Dionysus through a plan step. Optional.
+            notify (Optional[Callable[[str], None]]): ``callable(text)`` used to announce fired reminders.
+                Defaults to emitting ``speak`` on the event bus.
+            clock (Optional[Callable[[], datetime]]): Zero-arg callable returning the current aware datetime
+                (tests). Optional.
+            skip_public_holidays (bool): When True, reminders that skip holidays also skip *public* holidays
+                (looked up via Nager.Date); user-marked days always count. Defaults to ``False``.
+            holiday_country (Optional[str]): ISO country code for public-holiday lookups (default ``IN``).
+            exports_dir (Optional[str]): Where ICS exports are written (default ``data/exports``).
+            default_snooze_minutes (float): Length of a snooze when the user doesn't say. Defaults to ``10``.
+            proactive_weather (bool): When True the scheduler warns once each morning if rain threatens an
+                outdoor plan in today's agenda. Defaults to ``False``.
+            data_dir (Optional[str]): Path of the data folder. Optional.
+            work_hours (tuple): The work hours. Defaults to ``(9, 18)``.
+        """
         self._coords: CityCoords = {**_CITY_COORDS, **(city_coords or {})}
         self._tz = _resolve_tz(local_tz)
         self._clock: Callable[[], datetime] = clock or (lambda: datetime.now(timezone.utc))
-        self._hermes = hermes
-        self._artemis = artemis
-        self._dionysus = dionysus
+        from modules.chronos.sources import CalendarSource, GoalsSource
+        self._hermes = CalendarSource(self)
+        self._artemis = GoalsSource(self)
         self._notify = notify or _default_notify
         self._country = (holiday_country or _DEFAULT_COUNTRY).upper()
         self._exports_dir = Path(exports_dir or _DEFAULT_EXPORTS_DIR)
@@ -353,14 +392,28 @@ class ChronosEngine(BaseModule):
         self._weather_next_try: Optional[datetime] = None
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
+        self._data_dir = Path(data_dir or "data/chronos")
+        self._work_hours = (int(work_hours[0]), int(work_hours[1]))
+        self._timers = None             # built on first use (they're saved under data_dir)
+        self._countdowns = None
+        self._stopwatch = None
 
-        # The extended reminder features need the Mnemosyne database. A
-        # memory object without it (or no memory at all) keeps the original
-        # one-shot behaviour. The check is made on the *class* so that a
-        # MagicMock stand-in (which invents any attribute you ask it for)
-        # is not mistaken for the real thing.
+        # Reminders, holidays and places live in Chronos's own database. The check is made on the
+        # *class* so that a MagicMock stand-in (which invents any attribute you ask it for) is not
+        # mistaken for a real store; such a stand-in keeps the basic one-shot behaviour.
         self._svc: Optional[ReminderService] = None
-        store = getattr(memory, "db", None)
+        if store is None and data_dir:
+            from modules.chronos.store import ChronosStore
+            store = ChronosStore(str(self._data_dir / "chronos.db"))
+        self._store = store
+        # Time blocks live in Chronos's database (an in-memory one when there's no file).
+        from .blocks import TimeBlocks
+        try:
+            self._blocks = TimeBlocks(getattr(store, "db_path", None) if isinstance(getattr(store, "db_path", None), str)
+                                      else ":memory:")
+        except Exception:
+            logger.warning("Time blocks unavailable.", exc_info=True)
+            self._blocks = None
         if store is not None and callable(getattr(type(store), "add_reminder_full", None)):
             lookup = None
             if skip_public_holidays:
@@ -372,14 +425,6 @@ class ChronosEngine(BaseModule):
                 public_holiday_lookup=lookup,
                 default_snooze=timedelta(minutes=default_snooze_minutes or 10),
             )
-            # Device-location updates (browser GPS / Telegram) feed straight
-            # into location-triggered reminders (#82).
-            adder = getattr(memory, "add_location_listener", None)
-            if callable(adder):
-                try:
-                    adder(self.on_location)
-                except Exception:
-                    logger.exception("Could not register the location listener.")
         logger.info(
             "ChronosEngine ready (tz=%s, cities=%d, reminders=%s).",
             self._tz,
@@ -390,36 +435,154 @@ class ChronosEngine(BaseModule):
     def attach_sources(
         self, hermes: Any = None, artemis: Any = None, dionysus: Any = None,
     ) -> None:
-        """Late-bind the sibling modules the aggregator/weather features use."""
-        if hermes is not None:
-            self._hermes = hermes
-        if artemis is not None:
-            self._artemis = artemis
-        if dionysus is not None:
-            self._dionysus = dionysus
+        """Kept so older wiring still runs; it does nothing.
+
+        The agenda reads calendar events and goals through the Query Port, and
+        indoor ideas are asked of Dionysus through a plan step, so Chronos keeps
+        no reference to those modules.
+
+        Args:
+            hermes (Any): Ignored. Optional.
+            artemis (Any): Ignored. Optional.
+            dionysus (Any): Ignored. Optional.
+        """
+
+    def ask(self, module: str, name: str, params: Optional[dict] = None, default: Any = None) -> Any:
+        """Ask another module a read-only question (used by the agenda's sources).
+
+        Args:
+            module (str): The module that owns the data.
+            name (str): Query name.
+            params (Optional[dict]): Query parameters. Optional.
+            default (Any): Returned when the query is unavailable. Optional.
+
+        Returns:
+            Any: The answer, or *default*.
+        """
+        return self.queries.ask(module, name, params, default=default)
+
+    def query_free_time_today(self, params: dict) -> dict:
+        """Free time left today, from your reminders, calendar and time blocks, for other modules.
+
+        Args:
+            params (dict): ``window`` as ``[start_hour, end_hour]`` (default 8 to 23).
+
+        Returns:
+            dict: ``minutes`` free in total, ``longest`` free stretch in minutes, and ``next_free`` (ISO) or None.
+        """
+        from . import clock as clk
+        now = self._now_in(self._tz)
+        win = params.get("window") or (8, 23)
+        try:
+            slots = clk.free_slots(self._busy_for(now.date()), now.date(), self._tz, now,
+                                   window=(int(win[0]), int(win[1])), min_minutes=15)
+        except Exception:
+            logger.debug("free_time_today failed", exc_info=True)
+            return {"minutes": 0, "longest": 0, "next_free": None}
+        return {"minutes": sum(s.minutes for s in slots), "longest": max((s.minutes for s in slots), default=0),
+                "next_free": slots[0].start.isoformat() if slots else None}
+
+    def query_due_reminders(self, params: dict) -> list[dict]:
+        """Reminders that are due now and not yet done, for other modules through the Query Port.
+
+        Args:
+            params (dict): Unused; present for the Query Port's calling convention.
+
+        Returns:
+            list[dict]: The due reminder rows.
+        """
+        getter = getattr(self._store, "get_due_reminders_full", None)
+        return [dict(r) for r in (getter() or [])] if callable(getter) else []
+
+    def query_day_load(self, params: dict) -> dict[str, int]:
+        """How many pending reminders fall on each coming day, for the Oracle's collision check.
+
+        Args:
+            params (dict): ``days`` ahead to look (default 14).
+
+        Returns:
+            dict[str, int]: ISO date (in your time zone) to number of reminders.
+        """
+        lister = getattr(self._store, "list_reminders", None)
+        if not callable(lister):
+            return {}
+        days = max(1, min(60, int(params.get("days") or 14)))
+        today = self._clock().astimezone(self._tz).date()
+        out: dict[str, int] = {}
+        for r in lister("pending"):
+            try:
+                due = datetime.fromisoformat(str(r.get("due_time")).replace("Z", "+00:00"))
+            except (TypeError, ValueError):
+                continue
+            if due.tzinfo is None:
+                due = due.replace(tzinfo=timezone.utc)
+            d = due.astimezone(self._tz).date()
+            if today <= d <= today + timedelta(days=days):
+                out[d.isoformat()] = out.get(d.isoformat(), 0) + 1
+        return out
+
+    def export_reminders(self) -> list[dict]:
+        """Every reminder in Chronos's database, for CSV/JSON export.
+
+        Returns:
+            list[dict]: One dict per reminder, any status; empty when reminders aren't saved.
+        """
+        lister = getattr(self._store, "list_reminders", None)
+        return list(lister(status=None)) if callable(lister) else []
+
+    def on_location_event(self, envelope: dict) -> None:
+        """Handle Mnemosyne's ``location.changed`` event.
+
+        Args:
+            envelope (dict): The event envelope.
+        """
+        p = envelope.get("payload") or {}
+        try:
+            self.on_location(float(p["lat"]), float(p["lon"]), p.get("source"))
+        except (KeyError, TypeError, ValueError):
+            logger.debug("location event without usable coordinates: %r", p)
 
     @property
     def extended(self) -> bool:
-        """True when the database-backed reminder features are available."""
+        """True when the database-backed reminder features are available.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return self._svc is not None
 
     def _now_in(self, tz: Any) -> datetime:
+        """Return the now in.
+
+        Args:
+            tz (Any): Time zone to use.
+
+        Returns:
+            datetime: The now in.
+        """
         return self._clock().astimezone(tz)
 
     def dashboard_data(self, horizon_days: int = 7) -> dict:
         """Today's agenda plus the reminders due over the next *horizon_days*.
 
-        Read-only and structured, for the web dashboard (#180). Today's list
+        Read-only and structured, for the web dashboard. Today's list
         is the full agenda (reminders, calendar events, goals due). The look
         ahead is reminders only: asking the calendar for each future day would
         mean a Google round-trip per day every time the page refreshes.
+
+        Args:
+            horizon_days (int): Today's agenda plus the reminders due over the next *horizon_days*. Defaults
+                to ``7``.
+
+        Returns:
+            dict: The dashboard data.
         """
         from datetime import timedelta
 
         now = self._now_in(self._tz)
         today = now.date()
         agenda = agenda_mod.build_agenda(
-            self._svc, today, self._tz, now, hermes=self._hermes, artemis=self._artemis,
+            self._svc, today, self._tz, now, hermes=self._hermes, artemis=self._artemis, blocks=self._blocks,
         )
         upcoming: list[dict] = []
         if self._svc is not None:
@@ -444,13 +607,28 @@ class ChronosEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def can_handle(self, intent: str) -> bool:
+        """Return whether this module handles *intent*.
+
+        Args:
+            intent (str): Intent name.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return intent in self._INTENTS
 
     def handle(self, intent: str, entities: dict, context: dict) -> dict:
-        """
-        Dispatch an intent to the appropriate handler.
+        """Dispatch an intent to the appropriate handler.
 
         Never raises; all errors produce a graceful response dict.
+
+        Args:
+            intent (str): Intent name.
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         try:
             return self._dispatch(intent, entities or {}, context or {})
@@ -460,8 +638,42 @@ class ChronosEngine(BaseModule):
             )
             return _err("Something went wrong in the time module.")
 
+    def inbox_items(self) -> list[dict]:
+        """Reminders that are overdue (urgent) or due in the next 24 hours. Read-only.
+
+        Returns:
+            list[dict]: The inbox items.
+        """
+        db = self._store
+        if db is None or not hasattr(db, "list_reminders"):
+            return []
+        now = datetime.now(timezone.utc)
+        out = []
+        for r in db.list_reminders("pending"):
+            due_raw = r.get("due_time")
+            if not due_raw:
+                continue
+            try:
+                due = datetime.fromisoformat(str(due_raw).replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if due.tzinfo is None:
+                due = due.replace(tzinfo=timezone.utc)
+            hours = (due - now).total_seconds() / 3600
+            if hours > 24:
+                continue
+            local = due.astimezone(self._tz)
+            when = f"overdue since {local:%a %H:%M}" if hours < 0 else f"due {local:%a %H:%M}"
+            out.append({"key": f"reminder:{r.get('id')}", "kind": "reminder", "title": str(r.get("text") or "reminder"),
+                        "detail": when, "priority": 2 if hours < 0 else 1, "due": due.isoformat()})
+        return out
+
     def get_context(self) -> dict:
-        """Return a lightweight time context for NLU enrichment."""
+        """Return a lightweight time context for NLU enrichment.
+
+        Returns:
+            dict: The context.
+        """
         try:
             now = self._now_in(self._tz)
             return {
@@ -480,6 +692,16 @@ class ChronosEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _dispatch(self, intent: str, entities: dict, context: dict) -> dict:
+        """Route *intent* to the handler that answers it.
+
+        Args:
+            intent (str): Intent name.
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if intent == "get_time":
             # The NLU has been observed to return "get_time" (high confidence)
             # for phrasings like "what is todays date" that are clearly
@@ -491,6 +713,9 @@ class ChronosEngine(BaseModule):
             raw = (entities.get("raw_query") or "").lower()
             if "date" in raw and "time" not in raw and "clock" not in raw:
                 return self._get_date()
+            world = self._world_time(entities)
+            if world is not None:
+                return world
             return self._get_time()
         if intent == "get_date":
             return self._get_date()
@@ -506,6 +731,8 @@ class ChronosEngine(BaseModule):
             return self._cancel_reminder(entities)
         if intent == "snooze_reminder":
             return self._snooze_reminder(entities)
+        if intent in PLANNING_INTENTS:
+            return self._dispatch_planning(intent, entities)
         if intent == "get_agenda":
             return self._get_agenda(entities)
         if intent == "weekly_focus":
@@ -522,13 +749,440 @@ class ChronosEngine(BaseModule):
             return self._import_calendar(entities)
         if intent == "weather_plan":
             return self._weather_plan(entities)
+        handlers = {"convert_time": self._convert_time, "meeting_planner": self._meeting_planner,
+               "date_math": self._date_math, "timer": self._timer, "stopwatch": self._stopwatch_intent,
+               "countdown": self._countdown, "find_free_time": self._find_free_time,
+               "air_quality": self._air_quality, "sun_times": self._sun_times}
+        if intent in handlers:
+            return handlers[intent](entities)
         return _err(f"Unknown intent: {intent!r}")
+
+    # ------------------------------------------------------------------
+    # World clock, date maths, timers, stopwatch, countdowns, free time, air, sun
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _raw(entities: dict) -> str:
+        """Return the raw.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            str: The raw.
+        """
+        return str(entities.get("raw_query") or entities.get("query") or entities.get("text") or "")
+
+    def _home_label(self) -> str:
+        """Return the home label.
+
+        Returns:
+            str: The home label.
+        """
+        return "you"
+
+    def _world_time(self, entities: dict) -> Optional[dict]:
+        """Return the world time.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            Optional[dict]: Response dict with the reply text under ``response``.
+        """
+        from . import clock as clk
+        raw = self._raw(entities)
+        loc = (entities.get("location") or "").strip()
+        places = clk.find_places(f"{loc} {raw}" if loc and loc.lower() not in raw.lower() else raw)
+        home = getattr(self._tz, "key", None)
+        places = [p for p in places if p.zone != home] or ([] if not places else [])
+        if not places:
+            return None
+        now = self._clock()
+        text = clk.world_time(places, now, self._tz)
+        return _ok(text, data={"places": [{"place": p.label, "zone": p.zone,
+                                           "time": now.astimezone(ZoneInfo(p.zone)).isoformat()} for p in places]},
+                   confidence=0.95)
+
+    def _convert_time(self, entities: dict) -> dict:
+        """Convert time.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        from . import clock as clk
+        raw = self._raw(entities)
+        r = clk.convert(raw, self._clock(), self._tz)
+        if r is None:
+            world = self._world_time(entities)
+            if world is not None:
+                return world
+            return _clarify("Which time and where? For example: \"what's 3 pm IST in London\" or "
+                            "\"convert 9 am PST to IST\".")
+        return _ok(r["text"], data=r, confidence=0.95)
+
+    def _meeting_planner(self, entities: dict) -> dict:
+        """Return the meeting planner.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        from . import clock as clk
+        raw = self._raw(entities)
+        places = clk.find_places(raw)
+        home = getattr(self._tz, "key", "UTC")
+        zones = [("you", home)] + [(p.label, p.zone) for p in places if p.zone != home]
+        seen, uniq = set(), []
+        for label, z in zones:
+            if z not in seen:
+                seen.add(z)
+                uniq.append((label, z))
+        if len(uniq) < 2:
+            return _clarify("With whom, or which cities? For example: \"best time for a call with London and "
+                            "New York\".")
+        today = self._now_in(self._tz).date()
+        day = today + timedelta(days=1) if re.search(r"\btomorrow\b", raw, re.I) else today
+        res = clk.meeting_slots(uniq, day, self._work_hours)
+        others = ", ".join(l for l, _ in uniq[1:])
+        lines = "\n".join(f"- {w}" for w in res["windows"])
+        return _ok(f"For you and {others} on {day:%A %d %b}, the best time ({res['level']}):\n{lines}",
+                   data={**res, "day": day.isoformat()}, confidence=0.9)
+
+    def _countdown_board(self):
+        """Return the countdown board.
+
+        Returns:
+            The countdown board.
+        """
+        if self._countdowns is None:
+            from .timers import CountdownBoard
+            self._countdowns = CountdownBoard(self._data_dir / "countdowns.json")
+        return self._countdowns
+
+    def _date_math(self, entities: dict) -> dict:
+        """Return the date math.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        from . import clock as clk
+        raw = self._raw(entities)
+        today = self._now_in(self._tz).date()
+        board = self._countdown_board()
+        holidays = []
+        if self._svc is not None:
+            try:
+                for off in range(0, 400):
+                    d = today + timedelta(days=off)
+                    if self._svc.holiday_label(d):
+                        holidays.append(d)
+            except Exception:
+                holidays = []
+        r = clk.date_answer(raw, today, named=board.date_of, holidays=holidays)
+        if r is None:
+            return _clarify("Ask me things like \"how many days until 15 January\", \"what day is 15 August "
+                            "2027\", \"what's the date 45 days from today\" or \"working days until month end\".")
+        return _ok(r["text"], data=r, confidence=0.95)
+
+    def _countdown(self, entities: dict) -> dict:
+        """Return the countdown.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        from . import clock as clk
+        raw = self._raw(entities)
+        low = raw.lower()
+        board = self._countdown_board()
+        today = self._now_in(self._tz).date()
+        m = re.search(r"\b(?:delete|remove|cancel|stop|forget|clear)\s+(?:the\s+|my\s+)?(.+?)\s+count ?down\b", low) or \
+            re.search(r"\b(?:delete|remove|cancel|stop|forget|clear)\b.*?\bcount ?down\b(?:\s+(?:to|for))?\s*(.*)$", low)
+        if m:
+            name = (m.group(1) or "").strip(" ?.!")
+            k = board.remove(name)
+            return _ok(f"Removed the countdown to {k}." if k else "I don't have a countdown like that.",
+                       data={"removed": k}, confidence=0.9 if k else 0.5)
+        m = re.search(r"\bcount ?down (?:to|for|until|till)\s+(.+?)\s+(?:on|is on|is|at|in)\s+(.+?)[.!?]*$", raw, re.I) or \
+            re.search(r"\b(?:add|create|start|set(?: up)?) (?:a )?count ?down (?:to|for)\s+(.+?)\s+(?:on|is on|at)\s+(.+?)[.!?]*$", raw, re.I) or \
+            re.search(r"\bmy\s+(.+?)\s+is on\s+(.+?)[.!?,]*\s*(?:count ?down|track it|remember)", raw, re.I)
+        if m:
+            when = clk.parse_day(m.group(2), today, "future")
+            if when is None:
+                return _clarify(f"When is {m.group(1)}?")
+            k = board.add(m.group(1), when)
+            n = (when - today).days
+            return _ok(f"Counting down to {k}: {clk._span(n)} to go ({when:%A %d %b %Y}). Ask \"how many days "
+                       f"until {k}\" any time.", data={"name": k, "date": when.isoformat(), "days": n})
+        items = board.items()
+        if not items:
+            return _ok("No countdowns yet. Say \"count down to my thesis defence on 20 January\".",
+                       data={"countdowns": []}, confidence=0.8)
+        lines = []
+        for k, d in items:
+            n = (d - today).days
+            lines.append(f"- {k}: " + ("today!" if n == 0 else f"{clk._span(n)} to go ({d:%a %d %b})" if n > 0
+                                       else f"{clk._span(-n)} ago"))
+        return _ok("Your countdowns:\n" + "\n".join(lines),
+                   data={"countdowns": [{"name": k, "date": d.isoformat()} for k, d in items]})
+
+    def _timer_board(self):
+        """Return the timer board.
+
+        Returns:
+            The timer board.
+        """
+        if self._timers is None:
+            from .timers import TimerBoard
+            self._timers = TimerBoard(self._data_dir / "timers.json",
+                                      lambda text: self._safe_notify(text, urgent=True),
+                                      clock=lambda: self._clock().timestamp())
+        return self._timers
+
+    def _timer(self, entities: dict) -> dict:
+        """Return the timer.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        from .recurrence import parse_duration
+        from .timers import say_duration
+        raw = self._raw(entities)
+        low = raw.lower()
+        board = self._timer_board()
+        now = self._clock().timestamp()
+        label_m = re.search(r"\b(?:for|called|named)\s+(?:the\s+|my\s+)?([a-z][\w ]{1,30}?)(?:\s+timer)?\s*$", low) or \
+            re.search(r"\b(?:the\s+|my\s+|a\s+)([a-z][\w ]{1,20}?)\s+timer\b", low)
+        hint = label_m.group(1).strip() if label_m else ""
+        hint = "" if hint in ("a", "the", "my", "minute", "minutes", "second", "hour") or re.match(r"\d", hint) else hint
+        if re.search(r"\b(cancel|stop|delete|remove|kill|clear)\b", low):
+            targets = board.list() if re.search(r"\ball\b", low) else board.find(hint)
+            if not targets:
+                return _ok("No timer is running.", data={}, confidence=0.7)
+            if len(targets) > 1 and not re.search(r"\ball\b", low):
+                return _clarify("Which one? " + ", ".join(f"{t.label} ({say_duration(t.left(now))} left)" for t in targets))
+            for t in targets:
+                board.cancel(t)
+            return _ok("Cancelled " + ", ".join(f"the {t.label} timer" for t in targets) + ".",
+                       data={"cancelled": [t.label for t in targets]})
+        if re.search(r"\b(pause|hold)\b", low) or re.search(r"\b(resume|continue|unpause|restart)\b", low):
+            targets = board.find(hint)
+            if len(targets) != 1:
+                return _clarify("Which timer?" if targets else "No timer is running.")
+            t = board.pause(targets[0]) if re.search(r"\b(pause|hold)\b", low) else board.resume(targets[0])
+            state = "paused" if t.paused_left is not None else "running"
+            return _ok(f"The {t.label} timer is {state}, {say_duration(t.left(now))} left.", data={"label": t.label})
+        extra = re.search(r"\b(?:add|another|extra|extend(?: it| the [\w ]+ timer)? by)\b", low)
+        dur = parse_duration(raw)
+        if extra and dur and board.list():
+            targets = board.find(hint)
+            if len(targets) != 1:
+                return _clarify("Add it to which timer? " + ", ".join(t.label for t in targets))
+            t = board.extend(targets[0], dur.total_seconds())
+            return _ok(f"Added {say_duration(dur.total_seconds())}: the {t.label} timer has {say_duration(t.left(now))} left.",
+                       data={"label": t.label, "left_s": t.left(now)})
+        if dur and not re.search(r"\bhow (?:long|much)\b|\bleft\b|\bremaining\b", low):
+            label = hint
+            if not label:
+                m2 = re.search(r"\btimer\s+(?:for\s+)?[\w .]*?\b(?:for|to)\s+(?:the\s+)?(.+)$", low)
+                label = m2.group(1).strip(" .!") if m2 and not parse_duration(m2.group(1)) else ""
+            secs = dur.total_seconds()
+            short = (f"{int(secs // 3600)} h " if secs >= 3600 else "") + (f"{int(secs % 3600 // 60)} min" if secs % 3600 >= 60 else "")
+            t = board.start(secs, label or (short.strip() or f"{int(secs)} s") + " timer")
+            ends = datetime.fromtimestamp(t.ends_at, tz=timezone.utc).astimezone(self._tz)
+            what = f"{t.label}, {say_duration(t.seconds)}" if label else f"{say_duration(t.seconds)}"
+            return _ok(f"Timer set: {what} (rings at {ends.strftime('%I:%M:%S %p').lstrip('0')}).",
+                       data={"id": t.id, "label": t.label, "seconds": t.seconds, "ends_at": ends.isoformat()})
+        timers = board.find(hint) if hint else board.list()
+        if not timers:
+            return _ok("No timers running. Say \"set a timer for 10 minutes for the pasta\".", data={"timers": []},
+                       confidence=0.8)
+        parts = [f"{t.label}: {say_duration(t.left(now))} left" + (" (paused)" if t.paused_left is not None else "")
+                 for t in timers]
+        return _ok("; ".join(parts) + ".", data={"timers": [{"label": t.label, "left_s": t.left(now)} for t in timers]})
+
+    def _stopwatch_intent(self, entities: dict) -> dict:
+        """Return the stopwatch intent.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        from .timers import Stopwatch, say_clock
+        low = self._raw(entities).lower()
+        if self._stopwatch is None:
+            self._stopwatch = Stopwatch()
+        sw = self._stopwatch
+        if re.search(r"\breset\b|\bclear\b", low):
+            sw.reset()
+            return _ok("Stopwatch reset.", data={})
+        if re.search(r"\blap\b|\bsplit\b", low):
+            if not sw.running:
+                return _ok("The stopwatch isn't running. Say \"start a stopwatch\".", data={}, confidence=0.6)
+            n, split, total = sw.lap()
+            return _ok(f"Lap {n}: {say_clock(split)} (total {say_clock(total)}).",
+                       data={"lap": n, "split_s": split, "total_s": total})
+        if re.search(r"\b(stop|pause|end|halt)\b", low):
+            total = sw.stop()
+            laps = "" if not sw.laps else f" over {len(sw.laps)} lap(s)"
+            return _ok(f"Stopwatch stopped at {say_clock(total)}{laps}.", data={"total_s": total, "laps": sw.laps})
+        if re.search(r"\b(start|begin|go|resume)\b", low) and not sw.running:
+            resumed = sw.elapsed_before > 0
+            sw.start()
+            return _ok("Stopwatch running" + (f" again from {say_clock(sw.elapsed_before)}." if resumed else "."),
+                       data={"running": True})
+        if not sw.running and sw.elapsed_before == 0:
+            sw.start()
+            return _ok("Stopwatch started.", data={"running": True})
+        return _ok(f"Stopwatch: {say_clock(sw.elapsed())}" + ("" if sw.running else " (stopped)") + ".",
+                   data={"total_s": sw.elapsed(), "running": sw.running})
+
+    def _day_from(self, raw: str):
+        """Return the day from.
+
+        Args:
+            raw (str): The raw.
+
+        Returns:
+            The day from.
+        """
+        from . import clock as clk
+        today = self._now_in(self._tz).date()
+        m = re.search(r"\b(today|tonight|tomorrow|day after tomorrow|(?:on |this |next )?(?:mon|tues|wednes|thurs|fri|satur|sun)day|"
+                      r"on \d{1,2}(?:st|nd|rd|th)? \w+|on \w+ \d{1,2})\b", raw, re.I)
+        if not m:
+            return today
+        word = m.group(1).lower()
+        if word in ("today", "tonight"):
+            return today
+        return clk.parse_day(re.sub(r"^on\s+", "", word), today, "future") or today
+
+    def _find_free_time(self, entities: dict) -> dict:
+        """Find free time.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        from . import clock as clk
+        from .recurrence import parse_duration
+        raw = self._raw(entities)
+        low = raw.lower()
+        now = self._clock()
+        day = self._day_from(raw)
+        part = next((p for p in clk.PARTS if p in low), None)
+        window = clk.PARTS[part] if part else (8, 22)
+        want = parse_duration(raw)
+        need = int(want.total_seconds() // 60) if want else 30
+        agenda = agenda_mod.build_agenda(self._svc, day, self._tz, now, hermes=self._hermes, artemis=self._artemis,
+                                     blocks=self._blocks)
+        slots = clk.free_slots(agenda.items, day, self._tz, now, window=window, min_minutes=need)
+        when = "today" if day == now.astimezone(self._tz).date() else f"{day:%A %d %b}"
+        span = f" {part}" if part else ""
+        if not slots:
+            busy = [i for i in agenda.items if i.when is not None]
+            return _ok(f"No {need}-minute gap{span} {when}" + (f": {len(busy)} things booked." if busy else "."),
+                       data={"slots": [], "day": day.isoformat()}, confidence=0.85)
+        fmt = lambda d: d.strftime("%I:%M %p").lstrip("0")
+        lines = [f"- {fmt(s.start)} to {fmt(s.end)} ({s.minutes // 60} h {s.minutes % 60} min)" if s.minutes >= 60
+                 else f"- {fmt(s.start)} to {fmt(s.end)} ({s.minutes} min)" for s in slots]
+        note = "" if agenda.items else " (nothing is booked, as far as your reminders and calendar know)"
+        return _ok(f"Free{span} {when}{note}:\n" + "\n".join(lines),
+                   data={"slots": [{"start": s.start.isoformat(), "end": s.end.isoformat(), "minutes": s.minutes}
+                                   for s in slots], "day": day.isoformat()}, confidence=0.9)
+
+    def _place_for(self, entities: dict) -> tuple[str, float, float]:
+        """Place for.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            tuple[str, float, float]: The result of place for.
+        """
+        raw = self._raw(entities)
+        if not (entities.get("location") or "").strip():
+            low = raw.lower()
+            for name in sorted(self._coords, key=len, reverse=True):
+                if re.search(rf"\b{re.escape(name)}\b", low):
+                    entities = {**entities, "location": name}
+                    break
+        if not (entities.get("location") or "").strip():
+            live = self._device_location()
+            if live is not None:
+                return "your location", live[0], live[1]
+        name, lat, lon = self._resolve_coords(entities)
+        return name.title() if name else "your area", lat, lon
+
+    def _air_quality(self, entities: dict) -> dict:
+        """Return the air quality.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        from . import sky
+        place, lat, lon = self._place_for(entities)
+        tz = getattr(self._tz, "key", None) or "UTC"
+        try:
+            data = sky.fetch_air(lat, lon, tz)
+        except Exception:
+            logger.info("air quality fetch failed", exc_info=True)
+            return _err("I couldn't fetch air quality right now.")
+        in_india = 6 <= lat <= 37 and 68 <= lon <= 98
+        text, info = sky.describe_air(data, place, self._now_in(self._tz), in_india)
+        return _ok(text, data={"place": place, **info}, confidence=0.9 if info else 0.4)
+
+    def _sun_times(self, entities: dict) -> dict:
+        """Return the sun times.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        from . import sky
+        place, lat, lon = self._place_for(entities)
+        tz = getattr(self._tz, "key", None) or "UTC"
+        try:
+            data = sky.fetch_sun(lat, lon, tz)
+        except Exception:
+            logger.info("sun times fetch failed", exc_info=True)
+            return _err("I couldn't fetch sunrise and sunset right now.")
+        text, info = sky.describe_sun(data, place, self._now_in(self._tz))
+        return _ok(text, data={"place": place, **info}, confidence=0.9 if info else 0.4)
 
     # ------------------------------------------------------------------
     # Private – time / date
     # ------------------------------------------------------------------
 
     def _get_time(self) -> dict:
+        """Return the time.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         now = self._now_in(self._tz)
         return _ok(
             f"It's {now.strftime('%I:%M %p')}.",
@@ -537,6 +1191,11 @@ class ChronosEngine(BaseModule):
         )
 
     def _get_date(self) -> dict:
+        """Return the date.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         now = self._now_in(self._tz)
         return _ok(
             f"Today is {now.strftime('%A, %B %d, %Y')}.",
@@ -549,13 +1208,28 @@ class ChronosEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _get_weather(self, entities: dict, context: dict) -> dict:
-        location = (
-            entities.get("location")
-            or (self._memory.get_preference("location") if self._memory else None)
-            or _DEFAULT_LOCATION
-        )
-        location = location.strip()
-        coords = self._coords.get(location.lower())
+        """Handle the ``get_weather`` request.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        explicit = (entities.get("location") or "").strip()
+        live = None if explicit else self._device_location()
+        if live is not None:
+            # No place named: use where the user actually is right now.
+            location = self.queries.ask("mnemosyne", "location_label", {}, default=None) or "your location"
+            coords = live
+        else:
+            location = (
+                explicit
+                or self.queries.ask("mnemosyne", "preference", {"key": "location"}, default=None)
+                or _DEFAULT_LOCATION
+            ).strip()
+            coords = self._coords.get(location.lower())
 
         using_fallback_location = coords is None
         if using_fallback_location:
@@ -592,10 +1266,21 @@ class ChronosEngine(BaseModule):
         )
 
     # ------------------------------------------------------------------
-    # Private – creating reminders (#81, #82, #84, #85, #87)
+    # Private – creating reminders
     # ------------------------------------------------------------------
 
     def _set_reminder(self, entities: dict) -> dict:
+        """Set reminder.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        exact = self._set_reminder_exact(entities)
+        if exact is not None:
+            return exact
         if self._svc is None:
             return self._set_reminder_basic(entities)
 
@@ -608,14 +1293,14 @@ class ChronosEngine(BaseModule):
             str(x) for x in (task_hint, date_hint, time_hint) if x and str(x).lower() != "none"
         )
 
-        # -- per-reminder time zone (#85) --------------------------------
+        # -- per-reminder time zone --------------------------------
         tz_name = resolve_timezone_name(entities.get("timezone") or entities.get("tz"))
         found_tz, work = extract_timezone(probe)
         tz_name = tz_name or found_tz
         rtz = to_zoneinfo(tz_name, self._tz)
         now = self._now_in(rtz)
 
-        # -- holiday wording (#87) ---------------------------------------
+        # -- holiday wording ---------------------------------------
         skip_holidays = False
         if _SKIP_HOLIDAYS_RE.search(work):
             skip_holidays = True
@@ -623,10 +1308,10 @@ class ChronosEngine(BaseModule):
         if _WORKING_DAY_RE.search(work):
             skip_holidays = True
 
-        # -- "when I get home" (#82) -------------------------------------
+        # -- "when I get home" -------------------------------------
         place_label, work_no_place = _extract_place(work)
 
-        # -- recurrence (#81, #84) ---------------------------------------
+        # -- recurrence ---------------------------------------
         unsupported = unsupported_recurrence_reason(work_no_place)
         if unsupported:
             return _err(unsupported)
@@ -656,8 +1341,52 @@ class ChronosEngine(BaseModule):
             work_no_place, task_hint, date_hint, time_hint, now, rtz, tz_name, skip_holidays,
         )
 
+    def _set_reminder_exact(self, entities: dict) -> Optional[dict]:
+        """Store a reminder another module asked for with an exact time (``task`` plus ISO ``due``).
+
+        Plan steps from other modules (Ares's review dates, Apollo's regimen) pass the time already
+        worked out, so no wording needs parsing.
+
+        Args:
+            entities (dict): ``task`` and ``due`` (ISO 8601 date-time); anything else goes the normal way.
+
+        Returns:
+            Optional[dict]: The response, or None when the request isn't in this form.
+        """
+        task = str(entities.get("task") or "").strip()
+        due_raw = str(entities.get("due") or "").strip()
+        if not task or not due_raw or entities.get("raw_query"):
+            return None
+        try:
+            due = datetime.fromisoformat(due_raw.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        if due.tzinfo is None:
+            due = due.replace(tzinfo=self._tz)
+        due_iso = due.astimezone(timezone.utc).replace(microsecond=0).isoformat()
+        store = self._svc.store if self._svc is not None else self._store
+        try:
+            if hasattr(store, "reminder_exists") and store.reminder_exists(task, due_iso):
+                rid = None
+            elif hasattr(store, "add_reminder_full"):
+                rid = store.add_reminder_full(task, due_iso)
+            else:
+                rid = store.add_reminder(task, due_iso)
+        except Exception:
+            logger.exception("exact reminder could not be saved (task=%r).", task)
+            return _err("I understood the reminder but couldn't save it.")
+        when = due.astimezone(self._tz).strftime("%A, %B %d at %I:%M %p")
+        return _ok(f"Reminder set for {when}: {task}.", data={"task": task, "due": due_iso, "id": rid}, confidence=0.95)
+
     def _set_reminder_basic(self, entities: dict) -> dict:
-        """The original one-shot behaviour (no extended database)."""
+        """The original one-shot behaviour (no extended database).
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         raw: str = entities.get("raw_query") or ""
         task = _extract_task(raw=raw, task_hint=entities.get("task"))
         date_hint: str = entities.get("date") or ""
@@ -683,9 +1412,10 @@ class ChronosEngine(BaseModule):
             )
 
         due_iso = due_dt.isoformat()
-        if self._memory:
+        adder = getattr(self._store, "add_reminder", None)
+        if callable(adder):
             try:
-                self._memory.add_reminder(task, due_iso)
+                adder(task, due_iso)
             except Exception:
                 logger.exception("_set_reminder: failed to persist reminder (task=%r).", task)
                 return _err("I understood the reminder but couldn't save it.")
@@ -702,6 +1432,21 @@ class ChronosEngine(BaseModule):
         self, work: str, task_hint: Any, date_hint: str, time_hint: str,
         now: datetime, rtz: Any, tz_name: Optional[str], skip_holidays: bool,
     ) -> dict:
+        """Build a one shot.
+
+        Args:
+            work (str): The work.
+            task_hint (Any): The task hint.
+            date_hint (str): The date hint.
+            time_hint (str): The time hint.
+            now (datetime): Current time (injectable for tests).
+            rtz (Any): The rtz.
+            tz_name (Optional[str]): The tz name.
+            skip_holidays (bool): If True, skip holidays.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         assert self._svc is not None
         try:
             due = _parse_reminder_time(raw=work, date_hint=date_hint, time_hint=time_hint, base=now)
@@ -751,6 +1496,20 @@ class ChronosEngine(BaseModule):
         self, rule: Recurrence, remaining: str, task_hint: Any, now: datetime,
         rtz: Any, tz_name: Optional[str], skip_holidays: bool,
     ) -> dict:
+        """Build a recurring.
+
+        Args:
+            rule (Recurrence): The rule to apply.
+            remaining (str): The remaining.
+            task_hint (Any): The task hint.
+            now (datetime): Current time (injectable for tests).
+            rtz (Any): The rtz.
+            tz_name (Optional[str]): The tz name.
+            skip_holidays (bool): If True, skip holidays.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         assert self._svc is not None
         task = _extract_task(raw=remaining, task_hint=_clean_task_hint(task_hint, now, rtz))
         first = parse_iso(rule.anchor)
@@ -798,6 +1557,15 @@ class ChronosEngine(BaseModule):
         )
 
     def _create_place_reminder(self, task: str, label: str) -> dict:
+        """Build a place reminder.
+
+        Args:
+            task (str): The task.
+            label (str): Label text.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         assert self._svc is not None
         place = self._lookup_place(label)
         if place is None:
@@ -836,6 +1604,14 @@ class ChronosEngine(BaseModule):
         )
 
     def _lookup_place(self, label: str) -> Optional[tuple[str, float, float]]:
+        """Lookup place.
+
+        Args:
+            label (str): Label text.
+
+        Returns:
+            Optional[tuple[str, float, float]]: The place.
+        """
         assert self._svc is not None
         for cand in _PLACE_SYNONYMS.get(label, (label,)):
             try:
@@ -848,13 +1624,12 @@ class ChronosEngine(BaseModule):
         return None
 
     def _device_location(self) -> Optional[tuple[float, float]]:
-        getter = getattr(self._memory, "get_device_location", None)
-        if not callable(getter):
-            return None
-        try:
-            loc = getter()
-        except Exception:
-            return None
+        """Return the device location.
+
+        Returns:
+            Optional[tuple[float, float]]: The device location.
+        """
+        loc = self.queries.ask("mnemosyne", "device_location", {}, default=None)
         if not isinstance(loc, dict):
             return None
         try:
@@ -863,16 +1638,32 @@ class ChronosEngine(BaseModule):
             return None
 
     # ------------------------------------------------------------------
-    # Private – listing / cancelling / snoozing (#83)
+    # Private – listing / cancelling / snoozing
     # ------------------------------------------------------------------
 
     def _need_extended(self, what: str) -> dict:
+        """Return the need extended.
+
+        Args:
+            what (str): The what.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         return _err(
             f"I can't {what} because my memory module isn't running, so I have "
             "no stored reminders to work with."
         )
 
     def _list_reminders(self, entities: dict) -> dict:
+        """List reminders.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if self._svc is None:
             return self._need_extended("list your reminders")
         raw = entities.get("raw_query") or ""
@@ -908,6 +1699,14 @@ class ChronosEngine(BaseModule):
         )
 
     def _cancel_reminder(self, entities: dict) -> dict:
+        """Cancel reminder.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if self._svc is None:
             return self._need_extended("cancel reminders")
         raw = entities.get("raw_query") or ""
@@ -949,6 +1748,15 @@ class ChronosEngine(BaseModule):
         return self._cancel_rows(matches, now)
 
     def _cancel_rows(self, rows: list[dict[str, Any]], now: datetime) -> dict:
+        """Cancel rows.
+
+        Args:
+            rows (list[dict[str, Any]]): Database rows.
+            now (datetime): Current time (injectable for tests).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         assert self._svc is not None
         done = [r for r in rows if self._svc.cancel(r["id"])]
         if not done:
@@ -965,6 +1773,16 @@ class ChronosEngine(BaseModule):
                    data={"cancelled": [r["id"] for r in done]}, confidence=0.95)
 
     def _ask_which(self, rows: list[dict[str, Any]], verb: str, now: datetime) -> dict:
+        """Ask which.
+
+        Args:
+            rows (list[dict[str, Any]]): Database rows.
+            verb (str): The verb.
+            now (datetime): Current time (injectable for tests).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         assert self._svc is not None
         lines = [f"{r['text']} ({describe_when(self._svc._due_of(r), self._svc.zone_for(r), now)})"
                  for r in rows[:5]]
@@ -974,6 +1792,14 @@ class ChronosEngine(BaseModule):
         )
 
     def _snooze_reminder(self, entities: dict) -> dict:
+        """Snooze reminder.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if self._svc is None:
             return self._need_extended("snooze reminders")
         raw = entities.get("raw_query") or ""
@@ -1008,14 +1834,22 @@ class ChronosEngine(BaseModule):
         )
 
     # ------------------------------------------------------------------
-    # Private – "what's on my plate" (#86)
+    # Private – "what's on my plate"
     # ------------------------------------------------------------------
 
     def _get_agenda(self, entities: dict) -> dict:
+        """Return the agenda.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         now = self._now_in(self._tz)
         day = _resolve_day(entities.get("raw_query") or "", entities.get("date") or "", now)
         agenda = agenda_mod.build_agenda(
-            self._svc, day, self._tz, now, hermes=self._hermes, artemis=self._artemis,
+            self._svc, day, self._tz, now, hermes=self._hermes, artemis=self._artemis, blocks=self._blocks,
         )
         text = agenda_mod.format_agenda(agenda, now.date(), self._tz)
         return _ok(
@@ -1030,16 +1864,23 @@ class ChronosEngine(BaseModule):
         )
 
     # ------------------------------------------------------------------
-    # Private – what needs attention this week (#163)
+    # Private – what needs attention this week
     # ------------------------------------------------------------------
 
     def _weekly_focus(self, entities: dict) -> dict:
         """Rank the next seven days' goals, deadlines, reminders and streaks
         into the few that need attention. Read-only; works with whichever
-        sources are attached."""
+        sources are attached.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         now = self._now_in(self._tz)
         focus = agenda_mod.build_week_focus(
-            self._svc, self._tz, now, hermes=self._hermes, artemis=self._artemis,
+            self._svc, self._tz, now, hermes=self._hermes, artemis=self._artemis, blocks=self._blocks,
         )
         return _ok(
             agenda_mod.format_week_focus(focus),
@@ -1054,10 +1895,19 @@ class ChronosEngine(BaseModule):
         )
 
     # ------------------------------------------------------------------
-    # Private – holidays the user marks (#87)
+    # Private – holidays the user marks
     # ------------------------------------------------------------------
 
     def _mark_holiday(self, entities: dict, *, add: bool) -> dict:
+        """Mark holiday.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            add (bool): If True, add.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if self._svc is None:
             return self._need_extended("track holidays")
         raw = entities.get("raw_query") or ""
@@ -1099,10 +1949,18 @@ class ChronosEngine(BaseModule):
                    data={"unmarked": [d.isoformat() for d in removed]}, confidence=0.95)
 
     # ------------------------------------------------------------------
-    # Private – named places (#82)
+    # Private – named places
     # ------------------------------------------------------------------
 
     def _save_place(self, entities: dict) -> dict:
+        """Save place.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if self._svc is None:
             return self._need_extended("remember places")
         raw = entities.get("raw_query") or ""
@@ -1137,10 +1995,18 @@ class ChronosEngine(BaseModule):
         )
 
     # ------------------------------------------------------------------
-    # Private – ICS export / import (#90)
+    # Private – ICS export / import
     # ------------------------------------------------------------------
 
     def _export_calendar(self, entities: dict) -> dict:
+        """Export calendar.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if self._svc is None:
             return self._need_extended("export reminders")
         text, count, notes = self._svc.export_ics()
@@ -1166,6 +2032,14 @@ class ChronosEngine(BaseModule):
         return _ok(msg, data={"path": str(path), "count": count, "notes": notes}, confidence=0.95)
 
     def _import_calendar(self, entities: dict) -> dict:
+        """Import calendar.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if self._svc is None:
             return self._need_extended("import a calendar")
         text = entities.get("ics_text")
@@ -1209,17 +2083,25 @@ class ChronosEngine(BaseModule):
                          "warnings": result.warnings}, confidence=0.95)
 
     # ------------------------------------------------------------------
-    # Private – weather-triggered suggestions (#88)
+    # Private – weather-triggered suggestions
     # ------------------------------------------------------------------
 
     def _weather_plan(self, entities: dict) -> dict:
+        """Return the weather plan.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         raw = entities.get("raw_query") or ""
         now = self._now_in(self._tz)
         day = _resolve_day(raw, entities.get("date") or "", now)
         activity = str(entities.get("activity") or entities.get("task") or "").strip()
 
         items = agenda_mod.build_agenda(
-            self._svc, day, self._tz, now, hermes=self._hermes, artemis=self._artemis,
+            self._svc, day, self._tz, now, hermes=self._hermes, artemis=self._artemis, blocks=self._blocks,
         ).items
         adhoc = None
         if activity or agenda_mod.is_outdoor(raw):
@@ -1261,40 +2143,50 @@ class ChronosEngine(BaseModule):
             msg += f" Here's an indoor idea: {alt}"
             data["alternative"] = alt
         else:
-            msg += " Want me to suggest something indoors instead?" if self._dionysus is not None \
-                else " You may want to move it or bring an umbrella."
+            msg += " Want me to suggest something indoors instead, or would you rather move it?"
         return _ok(msg, data=data, confidence=0.9)
 
     def _indoor_alternative(self, concern: "agenda_mod.WeatherConcern") -> Optional[str]:
-        """Ask Dionysus's outing planner for an indoor alternative."""
-        if self._dionysus is None:
-            return None
+        """Ask Dionysus's outing planner for an indoor alternative.
+
+        Args:
+            concern ('agenda_mod.WeatherConcern'): The concern.
+
+        Returns:
+            Optional[str]: The indoor alternative.
+        """
         topic = f"an indoor alternative to {concern.item.text}, because of {concern.condition}"
-        try:
-            result = self._dionysus.handle(
-                "plan_outing", {"topic": topic, "raw_query": topic}, {},
-            )
-        except Exception:
-            logger.exception("weather_plan: Dionysus outing planner failed.")
-            return None
-        if not isinstance(result, dict) or float(result.get("confidence") or 0) < 0.5:
+        result = self.actions.request("plan_outing", {"topic": topic, "raw_query": topic},
+                                      label="suggest an indoor alternative")
+        if not isinstance(result, dict) or result.get("proposed") or float(result.get("confidence") or 0) < 0.5:
             return None
         return (result.get("response") or "").strip() or None
 
     def _forecast_for(self, entities: dict) -> dict[str, Any]:
+        """Forecast for.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict[str, Any]: The result of forecast for.
+        """
         _, lat, lon = self._resolve_coords(entities)
         tz_key = getattr(self._tz, "key", None) or "UTC"
         return _fetch_forecast(lat, lon, tz_key)
 
     def _resolve_coords(self, entities: dict) -> tuple[str, float, float]:
+        """Resolve coords.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            tuple[str, float, float]: The result of resolve coords.
+        """
         loc = (entities.get("location") or "").strip()
-        if not loc and self._memory is not None:
-            getter = getattr(self._memory, "get_preference", None)
-            if callable(getter):
-                try:
-                    loc = str(getter("location") or "").strip()
-                except Exception:
-                    loc = ""
+        if not loc:
+            loc = str(self.queries.ask("mnemosyne", "preference", {"key": "location"}, default="") or "").strip()
         coords = self._coords.get(loc.lower()) if loc else None
         if coords is not None:
             return loc, coords[0], coords[1]
@@ -1304,7 +2196,14 @@ class ChronosEngine(BaseModule):
         return _DEFAULT_LOCATION, _DEFAULT_LAT, _DEFAULT_LON
 
     def _maybe_proactive_weather(self, now: Optional[datetime] = None) -> Optional[str]:
-        """Once each morning, warn if rain threatens an outdoor plan today."""
+        """Once each morning, warn if rain threatens an outdoor plan today.
+
+        Args:
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            Optional[str]: The maybe proactive weather.
+        """
         if not self._proactive_weather:
             return None
         now = now or self._now_in(self._tz)
@@ -1326,7 +2225,7 @@ class ChronosEngine(BaseModule):
         self._weather_checked_on, self._weather_attempts, self._weather_next_try = today, 0, None
         try:
             agenda = agenda_mod.build_agenda(
-                self._svc, today, self._tz, now, hermes=self._hermes, artemis=self._artemis,
+                self._svc, today, self._tz, now, hermes=self._hermes, artemis=self._artemis, blocks=self._blocks,
             )
             concerns = agenda_mod.assess_agenda(agenda.items, forecast, self._tz)
         except Exception:
@@ -1335,19 +2234,22 @@ class ChronosEngine(BaseModule):
         if not concerns:
             return None
         msg = "Heads up: " + agenda_mod.format_concerns(concerns, self._tz)
-        if self._dionysus is not None:
-            msg += " Ask me for an indoor alternative if you like."
+        msg += " Ask me for an indoor alternative if you like."
         self._safe_notify(msg)
         return msg
 
     # ------------------------------------------------------------------
-    # Scheduler, announcements, location feed (#81, #82, #89)
+    # Scheduler, announcements, location feed
     # ------------------------------------------------------------------
 
     def poll_once(self) -> list:
         """Fire everything that is due right now and announce it. Anything
         overdue by more than the grace period (Hestia was off) is announced
-        once, flagged as missed, rather than dropped (#89)."""
+        once, flagged as missed, rather than dropped.
+
+        Returns:
+            list: The result of poll once.
+        """
         if self._svc is None:
             return []
         fired = self._svc.tick()
@@ -1360,7 +2262,16 @@ class ChronosEngine(BaseModule):
 
     def on_location(self, lat: float, lon: float, *_ignored: Any) -> list:
         """Feed a device position in (registered as a Mnemosyne location
-        listener). Fires location reminders whose place was just reached."""
+        listener). Fires location reminders whose place was just reached.
+
+        Args:
+            lat (float): Latitude in degrees.
+            lon (float): Longitude in degrees.
+            *_ignored (Any): Extra positional arguments, passed through.
+
+        Returns:
+            list: The on location.
+        """
         if self._svc is None:
             return []
         try:
@@ -1372,30 +2283,65 @@ class ChronosEngine(BaseModule):
         return fired
 
     def _announce(self, fired: list) -> None:
+        """Announce the ``ChronosEngine``.
+
+        Args:
+            fired (list): The fired.
+        """
         if not fired or self._svc is None:
             return
         for line in self._svc.format_fired(fired):
-            self._safe_notify(line)
+            self._safe_notify(line, urgent=True)
+        for f in fired:
+            try:
+                rid = int(getattr(f, "id", 0) or 0)
+                self.events.publish("reminder_fired",
+                                    {"reminder_id": rid, "text": str(f.text), "late": bool(getattr(f, "missed", False))},
+                                    subject_ref={"noun": "reminder", "id": rid})
+            except Exception:
+                logger.debug("could not publish reminder_fired", exc_info=True)
         for f in fired:
             if getattr(f, "series_ended", False):
                 self._safe_notify(f"That was the last repeat of {f.text!r}.")
 
-    def _safe_notify(self, text: str) -> None:
+    def _safe_notify(self, text: str, urgent: bool = False) -> None:
+        """Safe notify.
+
+        Args:
+            text (str): The text to work on.
+            urgent (bool): If True, urgent. Defaults to ``False``.
+        """
         try:
-            self._notify(text)
+            if urgent and self._notify is _default_notify:
+                self._notify(text, urgent=True)
+            else:
+                self._notify(text)
         except Exception:
             logger.exception("notify callback failed for %r", text)
 
     def start_scheduler(self, interval: Optional[float] = None) -> bool:
         """Start the background reminder loop. Returns False when there's
         nothing to schedule (no database) or it's already running. The first
-        pass runs immediately, which is the startup catch-up (#89)."""
+        pass runs immediately, which is the startup catch-up.
+
+        Args:
+            interval (Optional[float]): The interval. Optional.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
+        if (self._data_dir / "timers.json").is_file():
+            try:
+                self._timer_board()     # timers set before a restart ring again (or say they ran out meanwhile)
+            except Exception:
+                logger.exception("could not restore timers")
         if self._svc is None or (self._thread is not None and self._thread.is_alive()):
             return False
         step = float(interval or _SCHEDULER_INTERVAL_S)
         self._stop.clear()
 
         def _loop() -> None:
+            """Loop."""
             while True:
                 try:
                     self.poll_once()
@@ -1410,6 +2356,11 @@ class ChronosEngine(BaseModule):
         return True
 
     def stop_scheduler(self, timeout: float = 2.0) -> None:
+        """Stop scheduler.
+
+        Args:
+            timeout (float): Timeout in seconds. Defaults to ``2.0``.
+        """
         self._stop.set()
         t = self._thread
         if t is not None and t.is_alive() and t is not threading.current_thread():
@@ -1418,6 +2369,11 @@ class ChronosEngine(BaseModule):
 
     @property
     def scheduler_running(self) -> bool:
+        """The scheduler running.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return self._thread is not None and self._thread.is_alive()
 
     # ------------------------------------------------------------------
@@ -1425,10 +2381,15 @@ class ChronosEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _get_holiday(self, entities: dict) -> dict:
-        """
-        Answer "is <date> a public holiday" or "what holidays are there
+        """Answer "is <date> a public holiday" or "what holidays are there
         in <country>". Defaults to today's local date and
         ``_DEFAULT_COUNTRY`` when not specified in entities.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         raw: str = entities.get("raw_query") or ""
         country = (entities.get("country") or _DEFAULT_COUNTRY).strip().upper()
@@ -1511,22 +2472,40 @@ _LIST_NOISE = frozenset({
 
 
 def _now(tz: Any) -> datetime:
-    """Return the current moment as a timezone-aware datetime."""
+    """Return the current moment as a timezone-aware datetime.
+
+    Args:
+        tz (Any): Time zone to use.
+
+    Returns:
+        datetime: The now.
+    """
     return datetime.now(tz)
 
 
-def _default_notify(text: str) -> None:
-    """Announce *text* through the event bus (the assistant speaks it)."""
+def _default_notify(text: str, urgent: bool = False) -> None:
+    """Announce *text* through the event bus (the assistant speaks it). Reminders are marked urgent, so they get
+    through focus mode / do-not-disturb; other announcements are held.
+
+    Args:
+        text (str): Announce *text* through the event bus (the assistant speaks it).
+        urgent (bool): If True, urgent. Defaults to ``False``.
+    """
     try:
         from core.event_bus import bus
-        bus.emit("speak", {"text": text})
+        bus.emit("speak", {"text": text, "priority": "urgent"} if urgent else {"text": text})
     except Exception:
         logger.exception("Could not announce %r on the event bus.", text)
 
 
 def _resolve_tz(tz_str: Optional[str]) -> Any:
-    """
-    Return a ZoneInfo object for *tz_str*, falling back to UTC on failure.
+    """Return a ZoneInfo object for *tz_str*, falling back to UTC on failure.
+
+    Args:
+        tz_str (Optional[str]): Return a ZoneInfo object for *tz_str*, falling back to UTC on failure.
+
+    Returns:
+        Any: The result of resolve tz.
     """
     if not tz_str:
         return timezone.utc
@@ -1538,11 +2517,26 @@ def _resolve_tz(tz_str: Optional[str]) -> Any:
 
 
 def _squash(text: str) -> str:
+    """Return the squash.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        str: The squash.
+    """
     return re.sub(r"\s{2,}", " ", text).strip()
 
 
 def _zone_label(tz_name: Optional[str]) -> str:
-    """'Europe/London' -> 'London time' for speech."""
+    """'Europe/London' -> 'London time' for speech.
+
+    Args:
+        tz_name (Optional[str]): The tz name.
+
+    Returns:
+        str: The zone label.
+    """
     if not tz_name:
         return ""
     city = tz_name.split("/")[-1].replace("_", " ")
@@ -1550,12 +2544,28 @@ def _zone_label(tz_name: Optional[str]) -> str:
 
 
 def _has_clock_time(text: str) -> bool:
+    """Return whether there is clock time.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
     if parse_time_of_day(text) is not None:
         return True
     return bool(re.search(r"\bat\s+\d{1,2}(?::\d{2})?\b", text, re.IGNORECASE))
 
 
 def _fmt_duration(td: timedelta) -> str:
+    """Format duration as text.
+
+    Args:
+        td (timedelta): The td.
+
+    Returns:
+        str: The formatted duration.
+    """
     total = int(td.total_seconds())
     if total >= 86400 and total % 86400 == 0:
         d = total // 86400
@@ -1571,6 +2581,14 @@ def _fmt_duration(td: timedelta) -> str:
 
 
 def _row_summary(row: dict[str, Any]) -> dict[str, Any]:
+    """Return the row summary.
+
+    Args:
+        row (dict[str, Any]): Database row.
+
+    Returns:
+        dict[str, Any]: The row summary.
+    """
     keys = ("id", "text", "due_time", "status", "tz", "recurrence", "skip_holidays",
             "place_label", "fired_at", "missed", "snooze_count")
     return {k: row.get(k) for k in keys}
@@ -1578,7 +2596,16 @@ def _row_summary(row: dict[str, Any]) -> dict[str, Any]:
 
 def _clean_task_hint(hint: Any, now: datetime, tz: Any) -> Optional[str]:
     """An NLU task hint may still carry scheduling words ("study every
-    weekday"); strip them so they don't end up in the label."""
+    weekday"); strip them so they don't end up in the label.
+
+    Args:
+        hint (Any): The hint.
+        now (datetime): Current time (injectable for tests).
+        tz (Any): Time zone to use.
+
+    Returns:
+        Optional[str]: The cleaned task hint.
+    """
     if not hint or str(hint).strip().lower() in {"", "none", "null"}:
         return None
     text = str(hint).strip()
@@ -1590,7 +2617,14 @@ def _clean_task_hint(hint: Any, now: datetime, tz: Any) -> Optional[str]:
 
 
 def _arrival_phrase(label: str) -> str:
-    """"home" -> "get home", "office" -> "get to the office", else "get to X"."""
+    """"home" -> "get home", "office" -> "get to the office", else "get to X".
+
+    Args:
+        label (str): Label text.
+
+    Returns:
+        str: The arrival phrase.
+    """
     label = (label or "").strip()
     if label == "home":
         return "get home"
@@ -1600,13 +2634,28 @@ def _arrival_phrase(label: str) -> str:
 
 
 def _normalise_place(label: str) -> str:
+    """Normalise place.
+
+    Args:
+        label (str): Label text.
+
+    Returns:
+        str: The cleaned place.
+    """
     cleaned = re.sub(r"^(?:the|my)\s+", "", label.strip().lower())
     cleaned = _PLACE_ALIASES.get(cleaned, cleaned)
     return re.sub(r"\s+", " ", cleaned).strip(" '")
 
 
 def _extract_place(text: str) -> tuple[Optional[str], str]:
-    """Find a "when I get <place>" clause. Returns ``(label, text_without_it)``."""
+    """Find a "when I get <place>" clause. Returns ``(label, text_without_it)``.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        tuple[Optional[str], str]: The parsed place.
+    """
     for pattern in _PLACE_CLAUSE_RES:
         m = pattern.search(text)
         if not m:
@@ -1621,7 +2670,15 @@ def _extract_place(text: str) -> tuple[Optional[str], str]:
 
 def _place_label_from_text(entity: str, raw: str) -> Optional[str]:
     """Name for a place being saved: an explicit entity, else phrasing like
-    'this is home', 'save this location as the gym', 'I'm at the office'."""
+    'this is home', 'save this location as the gym', 'I'm at the office'.
+
+    Args:
+        entity (str): The entity.
+        raw (str): The raw.
+
+    Returns:
+        Optional[str]: The result of place label from text.
+    """
     if entity.strip():
         label = _normalise_place(entity)
         return label or None
@@ -1646,7 +2703,17 @@ def _command_hint(
     raw: str, task_entity: Any = None, extra_noise: frozenset[str] = frozenset(),
 ) -> str:
     """Isolate which reminder a management command refers to: the NLU's task
-    entity if usable, else *raw* with command/filler words trimmed off both ends."""
+    entity if usable, else *raw* with command/filler words trimmed off both ends.
+
+    Args:
+        raw (str): Isolate which reminder a management command refers to: the NLU's task entity if usable,
+            else *raw* with command/filler words trimmed off both ends.
+        task_entity (Any): The task entity. Optional.
+        extra_noise (frozenset[str]): The extra noise. Defaults to ``frozenset()``.
+
+    Returns:
+        str: The command hint.
+    """
     if task_entity and str(task_entity).strip().lower() not in {"", "none", "null"}:
         return str(task_entity).strip()
     noise = _MGMT_NOISE | extra_noise
@@ -1664,11 +2731,29 @@ _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
 
 
 def _day_phrase(d: date, today: date) -> str:
+    """Return the day phrase.
+
+    Args:
+        d (date): The d.
+        today (date): Today's date (injectable for tests).
+
+    Returns:
+        str: The day phrase.
+    """
     return agenda_mod.day_label(d, today)
 
 
 def _resolve_day(raw: str, date_hint: str, now: datetime) -> date:
-    """Which calendar day a request is about; today when nothing is said."""
+    """Which calendar day a request is about; today when nothing is said.
+
+    Args:
+        raw (str): The raw.
+        date_hint (str): The date hint.
+        now (datetime): Current time (injectable for tests).
+
+    Returns:
+        date: The result of resolve day.
+    """
     today = now.date()
     text = f"{raw} {date_hint}".lower()
     if re.search(r"\bday after tomorrow\b", text):
@@ -1715,7 +2800,16 @@ _RANGE_WORD_RE = re.compile(r"\b(?:to|through|thru|until|till)\b|\s-\s|\d-\d", r
 def _extract_day_range(raw: str, date_hint: str, now: datetime) -> Optional[list[date]]:
     """Every calendar day a holiday request covers, or ``None`` if no date
     could be found. Handles a single day, "from X to Y", "next week" and
-    "this weekend"."""
+    "this weekend".
+
+    Args:
+        raw (str): The raw.
+        date_hint (str): The date hint.
+        now (datetime): Current time (injectable for tests).
+
+    Returns:
+        Optional[list[date]]: The parsed day range.
+    """
     today = now.date()
     text = f"{raw} {date_hint}".strip()
     low = text.lower()
@@ -1766,6 +2860,15 @@ def _extract_day_range(raw: str, date_hint: str, now: datetime) -> Optional[list
 
 
 def _holiday_label(raw: str, entity: Any = None) -> Optional[str]:
+    """Return the holiday label.
+
+    Args:
+        raw (str): The raw.
+        entity (Any): The entity. Optional.
+
+    Returns:
+        Optional[str]: The holiday label.
+    """
     if entity and str(entity).strip().lower() not in {"", "none", "null"}:
         return str(entity).strip()[:60]
     m = re.search(
@@ -1780,6 +2883,14 @@ def _holiday_label(raw: str, entity: Any = None) -> Optional[str]:
 
 
 def _activity_from_text(raw: str) -> str:
+    """Return the activity from text.
+
+    Args:
+        raw (str): The raw.
+
+    Returns:
+        str: The activity from text.
+    """
     m = agenda_mod._OUTDOOR_RE.search(raw or "")
     return m.group(0).lower() if m else ""
 
@@ -1787,44 +2898,73 @@ def _activity_from_text(raw: str) -> str:
 # -- weather ---------------------------------------------------------------
 
 def _fetch_weather(lat: float, lon: float) -> dict[str, Any]:
-    """
-    Call the Open-Meteo API and return the ``current_weather`` dict.
+    """Call the Open-Meteo API and return current conditions as the legacy ``current_weather`` dict
+    (``temperature``, ``windspeed``, ``weathercode``, ...).
 
-    Raises
-    ------
-    WeatherFetchError
-        On any network, HTTP, or JSON-parse error.
+    Asks for both the legacy ``current_weather=true`` block and the newer ``current=`` variables Open-Meteo now
+    documents, in one request, and accepts whichever comes back, so weather keeps working if the legacy flag is
+    ever retired.
+
+    Args:
+        lat (float): Latitude in degrees.
+        lon (float): Longitude in degrees.
+
+    Returns:
+        dict[str, Any]: The weather.
+
+    Raises:
+        WeatherFetchError: On any network, HTTP, or JSON-parse error, or when neither block is present.
     """
-    url = (
-        f"https://api.open-meteo.com/v1/forecast"
-        f"?latitude={lat}&longitude={lon}"
-        f"&current_weather=true&wind_speed_unit=kmh"
-    )
     try:
-        resp = requests.get(url, timeout=_REQUEST_TIMEOUT)
+        resp = requests.get(
+            "https://api.open-meteo.com/v1/forecast",
+            params={
+                "latitude": lat, "longitude": lon,
+                "current_weather": "true",
+                "current": "temperature_2m,wind_speed_10m,weather_code",
+                "wind_speed_unit": "kmh",
+            },
+            timeout=_REQUEST_TIMEOUT,
+        )
         resp.raise_for_status()
         data: dict = resp.json()
     except requests.RequestException as exc:
         raise WeatherFetchError(f"HTTP request failed: {exc}") from exc
     except ValueError as exc:
         raise WeatherFetchError(f"Response is not valid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise WeatherFetchError("Unexpected response shape.")
 
     weather = data.get("current_weather")
-    if not isinstance(weather, dict):
-        raise WeatherFetchError("'current_weather' key missing from API response.")
-
-    return weather
+    if isinstance(weather, dict) and weather.get("temperature") is not None:
+        return weather
+    current = data.get("current")
+    if isinstance(current, dict) and current.get("temperature_2m") is not None:
+        return {
+            "temperature": current.get("temperature_2m"),
+            "windspeed": current.get("wind_speed_10m"),
+            "weathercode": current.get("weather_code"),
+            "time": current.get("time"),
+        }
+    raise WeatherFetchError("Neither 'current_weather' nor 'current' is in the API response.")
 
 
 def _fetch_forecast(lat: float, lon: float, tz_name: str = "UTC", days: int = 3) -> dict[str, Any]:
-    """
-    Hourly rain probability + weather code from Open-Meteo, with timestamps
+    """Hourly rain probability + weather code from Open-Meteo, with timestamps
     expressed in *tz_name* (the shape ``agenda.assess_agenda`` reads).
 
-    Raises
-    ------
-    WeatherFetchError
-        On any network, HTTP, or JSON-parse error, or an unusable response.
+    Args:
+        lat (float): Latitude in degrees.
+        lon (float): Longitude in degrees.
+        tz_name (str): Hourly rain probability + weather code from Open-Meteo, with timestamps expressed in
+            *tz_name* (the shape ``agenda.assess_agenda`` reads). Defaults to ``'UTC'``.
+        days (int): Number of days. Defaults to ``3``.
+
+    Returns:
+        dict[str, Any]: The forecast.
+
+    Raises:
+        WeatherFetchError: On any network, HTTP, or JSON-parse error, or an unusable response.
     """
     try:
         resp = requests.get(
@@ -1853,8 +2993,7 @@ def _fetch_forecast(lat: float, lon: float, tz_name: str = "UTC", days: int = 3)
 def _search_raw_datetime(
     raw: str, naive_base: datetime, settings: dict[str, Any]
 ) -> Optional[datetime]:
-    """
-    Find a date/time fragment anywhere inside *raw* and return the
+    """Find a date/time fragment anywhere inside *raw* and return the
     datetime it parses to, or ``None`` if nothing trustworthy is found.
 
     ``search_dates()`` is used only to *locate* candidate fragments; each
@@ -1870,6 +3009,15 @@ def _search_raw_datetime(
     Among valid candidates, the first one that re-parses to a moment
     strictly after *naive_base* is returned, so a stray false-positive
     fragment earlier in the sentence doesn't shadow a real, later one.
+
+    Args:
+        raw (str): Find a date/time fragment anywhere inside *raw* and return the datetime it parses to, or
+            ``None`` if nothing trustworthy is found.
+        naive_base (datetime): The naive base.
+        settings (dict[str, Any]): Settings mapping.
+
+    Returns:
+        Optional[datetime]: The raw datetime.
     """
     try:
         found = search_dates(raw, languages=["en"], settings=settings)
@@ -1889,8 +3037,7 @@ def _search_raw_datetime(
 
 
 def _extract_task(raw: str, task_hint: Optional[str]) -> str:
-    """
-    Derive a human-readable task label from the raw query or NLU entity.
+    """Derive a human-readable task label from the raw query or NLU entity.
 
     Strategy
     --------
@@ -1898,6 +3045,13 @@ def _extract_task(raw: str, task_hint: Optional[str]) -> str:
     2. Extract the phrase after the word "to" in *raw* (``"remind me to X"``).
     3. Strip noise words and time suffixes from *raw*.
     4. Fall back to ``_TASK_FALLBACK``.
+
+    Args:
+        raw (str): Extract the phrase after the word "to" in *raw* (``"remind me to X"``).
+        task_hint (Optional[str]): Use *task_hint* if it is a valid, non-trivial string.
+
+    Returns:
+        str: The parsed task.
     """
     # 1 – NLU-provided hint
     if task_hint and str(task_hint).strip().lower() not in {"", "none", "null"}:
@@ -1927,8 +3081,7 @@ def _parse_reminder_time(
     time_hint: str,
     base: datetime,
 ) -> datetime:
-    """
-    Parse a due-datetime for a reminder from available string inputs.
+    """Parse a due-datetime for a reminder from available string inputs.
 
     Resolution order
     ----------------
@@ -1942,10 +3095,17 @@ def _parse_reminder_time(
 
     Returns a timezone-aware datetime in the same timezone as *base*.
 
-    Raises
-    ------
-    ReminderParseError
-        When no strategy can produce a valid future datetime.
+    Args:
+        raw (str): The raw.
+        date_hint (str): ``dateparser`` on the combination of *date_hint* and *time_hint*.
+        time_hint (str): ``dateparser`` on the combination of *date_hint* and *time_hint*.
+        base (datetime): Returns a timezone-aware datetime in the same timezone as *base*.
+
+    Returns:
+        datetime: The parsed reminder time.
+
+    Raises:
+        ReminderParseError: When no strategy can produce a valid future datetime.
     """
     naive_base = base.replace(tzinfo=None)  # dateparser wants naïve
     settings = {
@@ -2004,14 +3164,40 @@ def _ok(
     data: Optional[dict[str, Any]] = None,
     confidence: float = 0.9,
 ) -> dict[str, Any]:
+    """Return the ok.
+
+    Args:
+        response (str): Response to inspect.
+        data (Optional[dict[str, Any]]): Input data. Optional.
+        confidence (float): The confidence. Defaults to ``0.9``.
+
+    Returns:
+        dict[str, Any]: Response dict with the reply text under ``response``.
+    """
     return {"response": response, "data": data or {}, "confidence": confidence}
 
 
 def _err(response: str) -> dict[str, Any]:
+    """Return the err.
+
+    Args:
+        response (str): Response to inspect.
+
+    Returns:
+        dict[str, Any]: Response dict with the reply text under ``response``.
+    """
     return {"response": response, "data": {}, "confidence": 0.0}
 
 
 def _clarify(question: str) -> dict[str, Any]:
+    """Return the clarify.
+
+    Args:
+        question (str): The user's question.
+
+    Returns:
+        dict[str, Any]: Response dict with the reply text under ``response``.
+    """
     return {
         "response": question,
         "data": {"needs_clarification": True},

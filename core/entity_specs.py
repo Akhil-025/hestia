@@ -1,7 +1,7 @@
 """
 core/entity_specs.py
 
-Per-intent entity contracts (Hardening Plan, Phase 3.1): field name, type,
+Per-intent entity contracts: field name, type,
 required, and accepted aliases, for the most-used intents. Generic coercion
 (core/entity_coerce.py) still covers every other intent.
 
@@ -24,6 +24,7 @@ _NUM_RE = re.compile(r"[^\d.\-]")
 
 @dataclass(frozen=True)
 class F:
+    """F record."""
     name: str
     type: str = "str"            # str | num | bool
     required: bool = False
@@ -66,12 +67,28 @@ SPECS: Dict[str, Tuple[F, ...]] = {
 
 
 def _to_str(v: Any) -> str:
+    """Convert to str.
+
+    Args:
+        v (Any): The v.
+
+    Returns:
+        str: The value as str.
+    """
     if isinstance(v, (list, tuple, set)):
         return ", ".join(str(x).strip() for x in v if str(x).strip())
     return str(v).strip()
 
 
 def _to_num(v: Any):
+    """Convert to num.
+
+    Args:
+        v (Any): The v.
+
+    Returns:
+        The value as num.
+    """
     if isinstance(v, bool):
         return None
     if isinstance(v, (int, float)):
@@ -86,6 +103,14 @@ def _to_num(v: Any):
 
 
 def _to_bool(v: Any):
+    """Convert to bool.
+
+    Args:
+        v (Any): The v.
+
+    Returns:
+        The value as bool.
+    """
     if isinstance(v, bool):
         return v
     s = str(v).strip().lower()
@@ -98,12 +123,55 @@ def _to_bool(v: Any):
 
 def requires_entities(intent: str) -> bool:
     """True if the intent has a required entity (so a classifier-only guess,
-    which extracts no entities, is not enough)."""
+    which extracts no entities, is not enough).
+
+    Args:
+        intent (str): Intent name.
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
     return any(f.required for f in SPECS.get(intent, ()))
 
 
+_PLACEHOLDERS = frozenset({"not specified", "unspecified", "none", "n/a", "na", "unknown", "null", "nil"})
+# Facts the model copies from memory into entities of unrelated intents.
+_LEAKED_KEYS = frozenset({"vegetarian", "sister_name", "user_name", "user_job", "allergy", "allergies"})
+_MEMORY_INTENTS = frozenset({"learn_fact", "save_name", "forget_fact", "get_user_info"})
+
+
+def _clean_placeholders(intent: str, ents: Dict[str, Any]) -> Dict[str, Any]:
+    """Remove "not specified"-style values and leaked memory facts.
+
+    Args:
+        intent (str): Intent name.
+        ents (Dict[str, Any]): The ents.
+
+    Returns:
+        Dict[str, Any]: The cleaned placeholders.
+    """
+    out: Dict[str, Any] = {}
+    for k, v in ents.items():
+        if isinstance(v, str) and v.strip().lower() in _PLACEHOLDERS:
+            continue
+        if k in _LEAKED_KEYS and intent not in _MEMORY_INTENTS:
+            continue
+        out[k] = v
+    return out
+
+
 def apply_spec(intent: str, entities: Any) -> Tuple[Dict[str, Any], List[str]]:
+    """Apply spec.
+
+    Args:
+        intent (str): Intent name.
+        entities (Any): Entities the NLU extracted for this request.
+
+    Returns:
+        Tuple[Dict[str, Any], List[str]]: The result of apply spec.
+    """
     ents: Dict[str, Any] = dict(entities) if isinstance(entities, dict) else {}
+    ents = _clean_placeholders(intent, ents)
     spec = SPECS.get(intent)
     if not spec:
         return ents, []

@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 
 class FormattingStrategy(Enum):
+    """Possible formatting strategy values."""
     DETAILED = "detailed"
     COMPACT  = "compact"
     PLAIN    = "plain"
@@ -22,6 +23,7 @@ class FormattingStrategy(Enum):
 
 @dataclass
 class ContextConfig:
+    """Context config record."""
     max_sources: int             = 5
     max_chars_per_source: int    = 2000
     include_headers: bool        = True
@@ -31,6 +33,11 @@ class ContextConfig:
 
     @classmethod
     def for_local_llm(cls) -> "ContextConfig":
+        """Return the for local llm.
+
+        Returns:
+            'ContextConfig': The for local llm.
+        """
         return cls(
             max_sources=3,
             max_chars_per_source=800,
@@ -39,12 +46,27 @@ class ContextConfig:
 
     @classmethod
     def for_cloud_llm(cls) -> "ContextConfig":
+        """Return the for cloud llm.
+
+        Returns:
+            'ContextConfig': The for cloud llm.
+        """
         return cls(max_sources=3, max_chars_per_source=2000, strategy=FormattingStrategy.NUMBERED)
 
 
 class DetailedFormatter:
+    """Detailed formatter."""
     @staticmethod
     def format_source(source: SourceDocument, index: int) -> str:
+        """Format source as text.
+
+        Args:
+            source (SourceDocument): Where the data came from.
+            index (int): The index.
+
+        Returns:
+            str: The formatted source.
+        """
         subject_module = (
             f"{source.subject} → {source.module}" if source.subject and source.module
             else source.subject or "General"
@@ -59,25 +81,56 @@ class DetailedFormatter:
 
 
 class CompactFormatter:
+    """Compact formatter."""
     @staticmethod
     def format_source(source: SourceDocument, index: int) -> str:
+        """Format source as text.
+
+        Args:
+            source (SourceDocument): Where the data came from.
+            index (int): The index.
+
+        Returns:
+            str: The formatted source.
+        """
         return f"[{index}] {source.file_name} (p.{source.page_number})\n{source.text}"
 
 
 class PlainFormatter:
+    """Plain formatter."""
     @staticmethod
     def format_source(source: SourceDocument, index: int) -> str:
+        """Format source as text.
+
+        Args:
+            source (SourceDocument): Where the data came from.
+            index (int): The index.
+
+        Returns:
+            str: The formatted source.
+        """
         return source.text
 
 
 class NumberedFormatter:
+    """Numbered formatter."""
     @staticmethod
     def format_source(source: SourceDocument, index: int) -> str:
+        """Format source as text.
+
+        Args:
+            source (SourceDocument): Where the data came from.
+            index (int): The index.
+
+        Returns:
+            str: The formatted source.
+        """
         citation = f"[Source {index}: {source.file_name}, Page {source.page_number}]"
         return f"{citation}\n{source.text}"
 
 
 class ContextAssembler:
+    """Context assembler."""
     _FORMATTERS = {
         FormattingStrategy.DETAILED: DetailedFormatter(),
         FormattingStrategy.COMPACT:  CompactFormatter(),
@@ -86,6 +139,11 @@ class ContextAssembler:
     }
 
     def __init__(self, config: Optional[ContextConfig] = None):
+        """Initialise the ``ContextAssembler``.
+
+        Args:
+            config (Optional[ContextConfig]): Configuration mapping. Optional.
+        """
         self.config     = config or ContextConfig()
         self._formatter = self._FORMATTERS[self.config.strategy]
 
@@ -95,6 +153,16 @@ class ContextAssembler:
         max_sources: Optional[int] = None,
         max_chars_per_source: Optional[int] = None,
     ) -> str:
+        """Return the assemble.
+
+        Args:
+            sources (List[SourceDocument]): The sources.
+            max_sources (Optional[int]): Maximum sources. Optional.
+            max_chars_per_source (Optional[int]): Maximum chars per source. Optional.
+
+        Returns:
+            str: The assemble.
+        """
         if not sources:
             return "No relevant context available."
 
@@ -115,6 +183,15 @@ class ContextAssembler:
         return self.config.separator.join(formatted_parts)
 
     def _truncate_sources(self, sources: List[SourceDocument], max_chars: int) -> List[SourceDocument]:
+        """Truncate sources.
+
+        Args:
+            sources (List[SourceDocument]): The sources.
+            max_chars (int): Maximum chars.
+
+        Returns:
+            List[SourceDocument]: The result of truncate sources.
+        """
         truncated = []
         for source in sources:
             if len(source.text) <= max_chars:
@@ -134,6 +211,15 @@ class ContextAssembler:
         return truncated
 
     def _smart_truncate(self, text: str, max_chars: int) -> str:
+        """Return the smart truncate.
+
+        Args:
+            text (str): The text to work on.
+            max_chars (int): Maximum chars.
+
+        Returns:
+            str: The smart truncate.
+        """
         if len(text) <= max_chars:
             return text
         truncate_point = max_chars - len(self.config.truncation_suffix)
@@ -151,12 +237,30 @@ class ContextAssembler:
 
     @classmethod
     def from_search_results(cls, search_results: SearchResults, config: Optional[ContextConfig] = None) -> str:
+        """Build an instance from search results.
+
+        Args:
+            search_results (SearchResults): The search results.
+            config (Optional[ContextConfig]): Configuration mapping. Optional.
+
+        Returns:
+            str: The from search results.
+        """
         assembler = cls(config)
         return assembler.assemble(search_results.to_source_documents())
 
 
 # Backward compat
 def assemble_context(sources: List[SourceDocument], include_headers: bool = True) -> str:
+    """Return the assemble context.
+
+    Args:
+        sources (List[SourceDocument]): The sources.
+        include_headers (bool): If True, include headers. Defaults to ``True``.
+
+    Returns:
+        str: The assemble context.
+    """
     config = ContextConfig(
         strategy=FormattingStrategy.DETAILED if include_headers else FormattingStrategy.PLAIN
     )

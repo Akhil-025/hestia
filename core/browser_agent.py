@@ -21,7 +21,7 @@ _MAX_FAILURE_SHOTS = 20
 # process, so a typo like 50 must not be able to exhaust the machine.
 _MAX_POOL_SIZE = 8
 
-# Form-field discovery (backlog #102). Only plain typed-text controls can be
+# Form-field discovery. Only plain typed-text controls can be
 # filled by ``page.fill`` (selects, checkboxes and files need other calls), so
 # only those are offered. The sensitive-name filter is a guard, not a promise:
 # card, ID and one-time-code fields are left out so a spoken command can never
@@ -90,6 +90,11 @@ class _Slot:
     __slots__ = ("browser", "context", "pages")
 
     def __init__(self, browser):
+        """Initialise the ``_Slot``.
+
+        Args:
+            browser: Browser to use.
+        """
         self.browser = browser
         self.context = None
         self.pages: list = []
@@ -98,7 +103,11 @@ class _Slot:
         """Number of pages still open. Forgets pages that have been closed.
         Anything that can't confirm it is open (``is_closed()`` raising or not
         returning False) counts as closed, so a broken page never pins a
-        browser as busy."""
+        browser as busy.
+
+        Returns:
+            int: The live pages.
+        """
         alive = []
         for page in self.pages:
             try:
@@ -124,27 +133,28 @@ class HestiaBrowserAgent:
         pool_size: int = 1,
         clock: Callable[[], float] = time.monotonic,
     ):
-        """
+        """Initialise the ``HestiaBrowserAgent``.
+
         Args:
             confirm_fn: Callable that speaks a question and returns True if user
                         confirms (says yes), False otherwise.
                         If None, all actions auto-confirm (use carefully).
             headless: Run browser headlessly (default True).
                       Set False for debugging or actions needing visible browser
-                      (backlog #108; ``python main.py --headed`` does this).
+                      (``python main.py --headed`` does this).
             screenshot_dir: When set, a failed page action saves a full-page
-                        screenshot here (backlog #103) and logs the path. Off by
+                        screenshot here and logs the path. Off by
                         default because a screenshot can capture personal pages.
                         Only the newest few are kept.
             slow_mo_ms: Milliseconds Playwright waits between actions. Useful
-                        with headless=False so you can follow what it's doing
-                        (backlog #108). 0 = full speed.
+                        with headless=False so you can follow what it's doing.
+                        0 = full speed.
             idle_timeout_seconds: Close the browser(s) after this long without
-                        use and relaunch on the next request (backlog #107).
+                        use and relaunch on the next request.
                         0 = keep them open until close(). Checked on the next
                         call and by close_if_idle(); there is no background
                         thread.
-            pool_size: Most browsers to keep open at once (backlog #107),
+            pool_size: Most browsers to keep open at once,
                         clamped to 1-8. Default 1 = one reused browser, exactly
                         as before. With more than one, a request goes to the
                         least-busy open browser and another is launched only
@@ -153,6 +163,8 @@ class HestiaBrowserAgent:
                         browser for sequential work. Each browser has its own
                         context, so cookies are shared per browser, not across
                         the pool.
+            clock (Callable[[], float]): Clock function returning the current time. Defaults to
+                ``time.monotonic``.
         """
         self.confirm_fn = confirm_fn
         self.headless = headless
@@ -167,7 +179,7 @@ class HestiaBrowserAgent:
         self.last_failure_screenshot: Optional[str] = None
         self._clock = clock
         self._playwright = None
-        # Pooled browsers, oldest first (backlog #107). Each keeps one
+        # Pooled browsers, oldest first. Each keeps one
         # long-lived context shared by every page opened on it, so pages no
         # longer each create (and leak) a fresh context, and cookies and
         # consent choices persist until close() or the idle timeout.
@@ -179,14 +191,29 @@ class HestiaBrowserAgent:
     # browser still read naturally. They describe the first (oldest) browser.
     @property
     def _browser(self):
+        """The browser.
+
+        Returns:
+            The browser.
+        """
         return self._slots[0].browser if self._slots else None
 
     @property
     def _context(self):
+        """The context.
+
+        Returns:
+            The context.
+        """
         return self._slots[0].context if self._slots else None
 
     @property
     def _context_browser(self):
+        """The context browser.
+
+        Returns:
+            The context browser.
+        """
         return self._browser if self._context is not None else None
 
     # ------------------------------------------------------------------
@@ -197,7 +224,11 @@ class HestiaBrowserAgent:
         """Lazy-init Playwright and return a browser to open a page on: the
         least-busy open one, or a newly launched one while the pool has room
         and every open browser is in use. Returns None if Playwright isn't
-        installed."""
+        installed.
+
+        Returns:
+            The browser.
+        """
         with self._lock:
             if self._slots and self._idle_expired():
                 logger.info("Browser idle for over %.0fs; closing it.", self.idle_timeout_seconds)
@@ -231,12 +262,16 @@ class HestiaBrowserAgent:
                 try:
                     closer()
                 except Exception:
-                    pass
+                    logging.getLogger(__name__).debug("ignored error in _drop_dead_slots", exc_info=True)
         self._slots = alive
 
     def _pick_slot(self) -> Optional[_Slot]:
         """Least-busy open browser, or None when a new one should be launched
-        (nothing open yet, or all busy and the pool still has room)."""
+        (nothing open yet, or all busy and the pool still has room).
+
+        Returns:
+            Optional[_Slot]: The result of pick slot.
+        """
         if not self._slots:
             return None
         least = min(self._slots, key=lambda s: s.live_pages())
@@ -247,7 +282,11 @@ class HestiaBrowserAgent:
     def _launch_slot(self) -> Optional[_Slot]:
         """Launch one more browser. Caller holds self._lock. The first launch
         failing raises, as it always has; failing to grow an already-working
-        pool just reuses an open browser."""
+        pool just reuses an open browser.
+
+        Returns:
+            Optional[_Slot]: The result of launch slot.
+        """
         reused_playwright = self._playwright is not None
         if self._playwright is None:
             try:
@@ -276,17 +315,23 @@ class HestiaBrowserAgent:
         return slot
 
     def _idle_expired(self) -> bool:
+        """Return the idle expired.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return (
             self.idle_timeout_seconds > 0
             and (self._clock() - self._last_used) > self.idle_timeout_seconds
         )
 
     def _exit_playwright(self) -> None:
+        """Exit playwright."""
         try:
             if self._playwright:
                 self._playwright.__exit__(None, None, None)
         except Exception:
-            pass
+            logging.getLogger(__name__).debug("ignored error in _exit_playwright", exc_info=True)
         self._playwright = None
 
     def _close_locked(self) -> None:
@@ -299,7 +344,7 @@ class HestiaBrowserAgent:
                 try:
                     closer()
                 except Exception:
-                    pass
+                    logging.getLogger(__name__).debug("ignored error in _close_locked", exc_info=True)
         self._slots = []
         self._exit_playwright()
 
@@ -310,7 +355,11 @@ class HestiaBrowserAgent:
 
     def close_if_idle(self) -> bool:
         """Close the browser(s) if they have sat unused past ``idle_timeout_seconds``.
-        Returns True if they were closed. Safe to call from a periodic job."""
+        Returns True if they were closed. Safe to call from a periodic job.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         with self._lock:
             if self._slots and self._idle_expired():
                 self._close_locked()
@@ -318,7 +367,11 @@ class HestiaBrowserAgent:
         return False
 
     def pool_stats(self) -> dict:
-        """Snapshot for diagnostics: configured size, browsers open, pages in use."""
+        """Snapshot for diagnostics: configured size, browsers open, pages in use.
+
+        Returns:
+            dict: The pool stats.
+        """
         with self._lock:
             return {
                 "pool_size": self.pool_size,
@@ -327,13 +380,27 @@ class HestiaBrowserAgent:
             }
 
     def _confirm(self, question: str) -> bool:
-        """Ask user to confirm an action. Returns True if confirmed."""
+        """Ask user to confirm an action. Returns True if confirmed.
+
+        Args:
+            question (str): The user's question.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         if self.confirm_fn is None:
             return True
         return self.confirm_fn(question)
 
     def _slot_for(self, browser) -> _Slot:
-        """The pool slot holding *browser* (adopting it if it isn't pooled yet)."""
+        """The pool slot holding *browser* (adopting it if it isn't pooled yet).
+
+        Args:
+            browser: The pool slot holding *browser* (adopting it if it isn't pooled yet).
+
+        Returns:
+            _Slot: The slot for.
+        """
         for slot in self._slots:
             if slot.browser is browser:
                 return slot
@@ -343,13 +410,33 @@ class HestiaBrowserAgent:
 
     def _get_context(self, slot: _Slot):
         """Return the slot's shared context, creating it on first use (or
-        after it was discarded because it failed)."""
+        after it was discarded because it failed).
+
+        Args:
+            slot (_Slot): The slot.
+
+        Returns:
+            The context.
+        """
         if slot.context is None:
             slot.context = slot.browser.new_context(user_agent=_USER_AGENT)
+            if getattr(self, "block_trackers", True):
+                # Ads and trackers never load in Hestia's browser: faster pages, nothing reported about you.
+                try:
+                    from modules.hephaestus.nav.fetch import TRACKER_HOSTS, is_blocked
+                    hosts = getattr(self, "blocked_hosts", None) or TRACKER_HOSTS
+                    slot.context.route("**/*", lambda route: route.abort() if is_blocked(route.request.url, hosts)
+                                       else route.continue_())
+                except Exception:
+                    logger.debug("tracker blocking unavailable for this context", exc_info=True)
         return slot.context
 
     def _new_page(self):
-        """Open a new browser page. Returns page or None on failure."""
+        """Open a new browser page. Returns page or None on failure.
+
+        Returns:
+            The page.
+        """
         browser = self._get_browser()
         if not browser:
             return None
@@ -368,12 +455,20 @@ class HestiaBrowserAgent:
             return None
 
     # ------------------------------------------------------------------
-    # Failure diagnostics (backlog #103)
+    # Failure diagnostics
     # ------------------------------------------------------------------
 
     def _snap_failure(self, page, label: str) -> Optional[str]:
         """Save a screenshot of *page* for debugging, if screenshot_dir is set.
-        Never raises; returns the file path or None."""
+        Never raises; returns the file path or None.
+
+        Args:
+            page: Save a screenshot of *page* for debugging, if screenshot_dir is set.
+            label (str): Label text.
+
+        Returns:
+            Optional[str]: The snap failure.
+        """
         if not self.screenshot_dir or page is None:
             return None
         try:
@@ -400,23 +495,122 @@ class HestiaBrowserAgent:
     # ------------------------------------------------------------------
 
     def search_web(self, query: str) -> str:
-        """
-        Open DuckDuckGo, search for query, return top 3 result titles and snippets.
+        """Open DuckDuckGo, search for query, return top 3 result titles and snippets.
         Does NOT require confirmation — read-only action.
+
+        Args:
+            query (str): The user's query.
+
+        Returns:
+            str: The web.
         """
         results = self.search_web_results(query, max_results=3)
         if results:
             return " | ".join(r["title"] for r in results if r.get("title"))
         return f"No results found for '{query}'."
 
-    def search_web_results(self, query: str, max_results: int = 3) -> list[dict[str, str]]:
+    _JUNK_HOSTS = ("microsoft.com/edge", "microsoftedge", "go.microsoft.com", "support.google.com",
+                   "accounts.google.com", "bing.com/ck/")
+
+    def _api_search(self, query: str, max_results: int = 3) -> list[dict[str, str]]:
+        """Search without driving a browser. Never raises; [] means "try the next way".
+
+        Args:
+            query (str): The user's query.
+            max_results (int): Maximum number of results to return. Defaults to ``3``.
+
+        Returns:
+            list[dict[str, str]]: The api search.
         """
-        Open DuckDuckGo, search for query, return up to *max_results*
+        import os
+        import json as _json
+        import urllib.request
+        n = max(1, int(max_results))
+
+        def _clean(items):
+            """Clean.
+
+            Args:
+                items: Items to work on.
+
+            Returns:
+                The cleaned value.
+            """
+            out = []
+            for it in items:
+                url = (it.get("url") or "").strip()
+                title = (it.get("title") or "").strip()
+                if title and url.startswith("http") and not any(j in url.lower() for j in self._JUNK_HOSTS):
+                    out.append({"title": title, "url": url})
+            return out[:n]
+
+        key = os.environ.get("TAVILY_API_KEY", "").strip()
+        if key:
+            try:
+                req = urllib.request.Request(
+                    "https://api.tavily.com/search",
+                    data=_json.dumps({"query": query, "max_results": n}).encode(),
+                    headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
+                with urllib.request.urlopen(req, timeout=15) as r:
+                    data = _json.loads(r.read().decode())
+                hits = _clean([{"title": x.get("title"), "url": x.get("url")} for x in data.get("results", [])])
+                if hits:
+                    return hits
+            except Exception as exc:
+                logger.warning("Tavily search failed: %s", exc)
+
+        key = os.environ.get("BRAVE_API_KEY", "").strip()
+        if key:
+            try:
+                from urllib.parse import quote_plus
+                req = urllib.request.Request(
+                    f"https://api.search.brave.com/res/v1/web/search?q={quote_plus(query)}&count={n}",
+                    headers={"X-Subscription-Token": key, "Accept": "application/json"})
+                with urllib.request.urlopen(req, timeout=15) as r:
+                    data = _json.loads(r.read().decode())
+                hits = _clean([{"title": x.get("title"), "url": x.get("url")}
+                               for x in (data.get("web") or {}).get("results", [])])
+                if hits:
+                    return hits
+            except Exception as exc:
+                logger.warning("Brave search failed: %s", exc)
+
+        try:
+            try:
+                from ddgs import DDGS
+            except ImportError:
+                from duckduckgo_search import DDGS  # older package name
+            with DDGS() as d:
+                raw = list(d.text(query, max_results=n + 3))
+            return _clean([{"title": x.get("title"), "url": x.get("href") or x.get("url")} for x in raw])
+        except ImportError:
+            logger.info("ddgs not installed (pip install ddgs); falling back to browser search.")
+        except Exception as exc:
+            logger.warning("ddgs search failed: %s", exc)
+        return []
+
+    def search_web_results(self, query: str, max_results: int = 3) -> list[dict[str, str]]:
+        """Open DuckDuckGo, search for query, return up to *max_results*
         ``{"title": ..., "url": ...}`` dicts. Unlike search_web(), this keeps
         the result URLs so callers (e.g. Hephaestus.search_and_summarize)
         can scrape each result page instead of just showing its title.
         Does NOT require confirmation — read-only action.
+
+        Order: Tavily/Brave if a key is set in the environment, then the
+        keyless ``ddgs`` package, then the scraping fallbacks below.
+
+        Args:
+            query (str): The user's query.
+            max_results (int): Open DuckDuckGo, search for query, return up to *max_results* ``{"title": ...,
+                "url": ...}`` dicts. Defaults to ``3``.
+
+        Returns:
+            list[dict[str, str]]: The web results.
         """
+        api_hits = self._api_search(query, max_results)
+        if api_hits:
+            return api_hits
+
         page = self._new_page()
         if not page:
             logger.warning("search_web_results: browser not available.")
@@ -483,7 +677,7 @@ class HestiaBrowserAgent:
             try:
                 page.close()
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("ignored error in search_web_results", exc_info=True)
             return []
 
     # ------------------------------------------------------------------
@@ -491,9 +685,15 @@ class HestiaBrowserAgent:
     # ------------------------------------------------------------------
 
     def open_url(self, url: str, confirm: bool = True) -> str:
-        """
-        Navigate to a URL and return the page title.
+        """Navigate to a URL and return the page title.
         Requires confirmation if confirm=True.
+
+        Args:
+            url (str): URL to fetch or open.
+            confirm (bool): If True, confirm. Defaults to ``True``.
+
+        Returns:
+            str: The result of open url.
         """
         if confirm:
             if not self._confirm(f"Should I open {url} in the browser?"):
@@ -514,12 +714,11 @@ class HestiaBrowserAgent:
             try:
                 page.close()
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("ignored error in open_url", exc_info=True)
             return f"I couldn't open that page."
 
     def fill_form(self, url: str, fields: dict[str, str], submit_selector: str = None) -> str:
-        """
-        Navigate to URL, fill form fields, optionally submit.
+        """Navigate to URL, fill form fields, optionally submit.
         fields: dict mapping CSS selector -> value to type.
         submit_selector: CSS selector for submit button (optional).
         Always requires confirmation before submitting.
@@ -527,6 +726,14 @@ class HestiaBrowserAgent:
         If any field can't be filled the form is NOT submitted: a half-filled
         application is worse than no application, so the reply names the
         selectors that failed instead.
+
+        Args:
+            url (str): URL to fetch or open.
+            fields (dict[str, str]): Dict mapping CSS selector -> value to type.
+            submit_selector (str): CSS selector for submit button (optional).
+
+        Returns:
+            str: The result of fill form.
         """
         if not self._confirm(f"I'll fill out a form at {url}. Should I proceed?"):
             return "Okay, cancelled."
@@ -587,17 +794,24 @@ class HestiaBrowserAgent:
             try:
                 page.close()
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("ignored error in fill_form", exc_info=True)
             return "Something went wrong filling that form."
 
     def discover_form_fields(self, url: str) -> Optional[dict]:
-        """Open *url* and list the fields a person could fill (backlog #102),
+        """Open *url* and list the fields a person could fill,
         so a form can be saved by voice without anyone speaking a CSS selector.
 
         Returns ``{"fields": [{"selector", "label", "key"}...], "submit_selector",
         "skipped_sensitive", "skipped_other"}``, or ``None`` when the page
         couldn't be loaded. Read-only: nothing is typed or clicked, so it needs
         no confirmation.
+
+        Args:
+            url (str): Open *url* and list the fields a person could fill, so a form can be saved by voice
+                without anyone speaking a CSS selector.
+
+        Returns:
+            Optional[dict]: The result of discover form fields.
         """
         page = self._new_page()
         if not page:
@@ -616,7 +830,7 @@ class HestiaBrowserAgent:
             try:
                 page.close()
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("ignored error in discover_form_fields", exc_info=True)
             return None
 
     # ------------------------------------------------------------------
@@ -626,7 +840,16 @@ class HestiaBrowserAgent:
     def _load_text(self, url: str, max_chars: int, wait_ms: int = 0):
         """Load *url* and return ``(text, error)``. ``error`` is None on
         success, ``"unavailable"`` when no browser could be opened, or
-        ``"failed"`` when the page couldn't be read."""
+        ``"failed"`` when the page couldn't be read.
+
+        Args:
+            url (str): Load *url* and return ``(text, error)``.
+            max_chars (int): Maximum chars.
+            wait_ms (int): The wait ms. Defaults to ``0``.
+
+        Returns:
+            The text.
+        """
         page = self._new_page()
         if not page:
             return None, "unavailable"
@@ -648,13 +871,18 @@ class HestiaBrowserAgent:
             try:
                 page.close()
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("ignored error in _load_text", exc_info=True)
             return None, "failed"
 
     def get_page_text(self, url: str) -> str:
-        """
-        Fetch a page and return visible text content (first 500 chars).
+        """Fetch a page and return visible text content (first 500 chars).
         Read-only — no confirmation needed.
+
+        Args:
+            url (str): URL to fetch or open.
+
+        Returns:
+            str: The page text.
         """
         text, error = self._load_text(url, 500)
         if error == "unavailable":
@@ -664,13 +892,20 @@ class HestiaBrowserAgent:
         return text or "Page loaded but no readable content found."
 
     def fetch_text(self, url: str, max_chars: int = 20000, wait_ms: int = 1500) -> Optional[str]:
-        """
-        Fetch a page's visible text, up to *max_chars* (default 20,000).
+        """Fetch a page's visible text, up to *max_chars* (default 20,000).
 
         Unlike get_page_text() this returns ``None`` on any failure — browser
         unavailable, load error, or an empty page — instead of a sentence
         that looks like content. Page monitors rely on that: an error message
         must never be mistaken for the page having changed.
+
+        Args:
+            url (str): URL to fetch or open.
+            max_chars (int): Fetch a page's visible text, up to *max_chars* (default 20,000).
+            wait_ms (int): The wait ms. Defaults to ``1500``.
+
+        Returns:
+            Optional[str]: The text.
         """
         max_chars = max(100, min(int(max_chars), 100_000))
         text, error = self._load_text(url, max_chars, wait_ms=wait_ms)
@@ -681,12 +916,22 @@ class HestiaBrowserAgent:
     def fetch_elements(
         self, url: str, selector: str, max_items: int = 50, wait_ms: int = 1500
     ) -> Optional[list[str]]:
-        """
-        Return the visible text of every element matching CSS *selector*
-        (up to *max_items*), for site-specific scrapers (backlog #105).
+        """Return the visible text of every element matching CSS *selector*
+        (up to *max_items*), for site-specific scrapers.
 
         ``None`` means the page couldn't be loaded; ``[]`` means it loaded but
         nothing matched, which usually means the site's layout changed.
+
+        Args:
+            url (str): URL to fetch or open.
+            selector (str): Return the visible text of every element matching CSS *selector* (up to
+                *max_items*), for site-specific scrapers.
+            max_items (int): Return the visible text of every element matching CSS *selector* (up to
+                *max_items*), for site-specific scrapers. Defaults to ``50``.
+            wait_ms (int): The wait ms. Defaults to ``1500``.
+
+        Returns:
+            Optional[list[str]]: The elements.
         """
         page = self._new_page()
         if not page:
@@ -711,13 +956,18 @@ class HestiaBrowserAgent:
             try:
                 page.close()
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("ignored error in fetch_elements", exc_info=True)
             return None
 
     def check_flight_status(self, flight_number: str) -> str:
-        """
-        Search Google Flights for a flight status.
+        """Search Google Flights for a flight status.
         Read-only — no confirmation needed.
+
+        Args:
+            flight_number (str): The flight number.
+
+        Returns:
+            str: The result of check flight status.
         """
         query = f"{flight_number} flight status today"
         page = self._new_page()
@@ -753,17 +1003,26 @@ class HestiaBrowserAgent:
             try:
                 page.close()
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("ignored error in check_flight_status", exc_info=True)
             return "I couldn't check that flight status."
 
 
 # ----------------------------------------------------------------------
-# Form-field discovery helpers (backlog #102). Pure functions so the safety
+# Form-field discovery helpers. Pure functions so the safety
 # rules (what is offered, what is left out) are testable without a browser.
 # ----------------------------------------------------------------------
 
 def _field_key(label: str, name: str, ident: str) -> str:
-    """A short spoken-friendly key (``full_name``) for a field."""
+    """A short spoken-friendly key (``full_name``) for a field.
+
+    Args:
+        label (str): Label text.
+        name (str): Name to use.
+        ident (str): The ident.
+
+    Returns:
+        str: The field key.
+    """
     for source in (label, name, ident):
         slug = re.sub(r"[^a-z0-9]+", "_", str(source or "").lower()).strip("_")
         if slug:
@@ -772,6 +1031,15 @@ def _field_key(label: str, name: str, ident: str) -> str:
 
 
 def _field_selector(ident: str, name: str) -> Optional[str]:
+    """Return the field selector.
+
+    Args:
+        ident (str): The ident.
+        name (str): Name to use.
+
+    Returns:
+        Optional[str]: The field selector.
+    """
     if ident and _SAFE_ID.match(ident):
         return f"#{ident}"
     if name and _SAFE_NAME.match(name):
@@ -785,7 +1053,14 @@ def form_fields_from_raw(raw) -> dict:
     Left out, and counted: password, card, ID and one-time-code fields
     (``skipped_sensitive``); and anything else ``page.fill`` can't type into or
     that has no usable selector (``skipped_other``: hidden, disabled, selects,
-    checkboxes, files, buttons)."""
+    checkboxes, files, buttons).
+
+    Args:
+        raw: The raw.
+
+    Returns:
+        dict: The form fields from raw.
+    """
     raw = raw if isinstance(raw, dict) else {}
     fields: list[dict] = []
     seen_selectors: set[str] = set()

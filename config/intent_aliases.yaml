@@ -39,7 +39,7 @@ apollo_track_sleep:
   - "track my sleep"
   - "i slept"
   - "slept for"
-  # Hinglish (backlog #27)
+  # Hinglish
   - "neend log karo"
   - "mera neend"
   - "kal itni der soya"
@@ -56,7 +56,7 @@ apollo_log_mood:
   - "i'm feeling"
   - "im feeling"
   - "feeling pretty"
-  # Hinglish (backlog #27)
+  # Hinglish
   - "mera mood"
   - "aaj mood theek nahi"
 
@@ -75,7 +75,7 @@ apollo_get_health_summary:
   - "how's my health"
   - "hows my health"
 
-# --- Apollo: units, insights, meals, pain, pace (backlog #111-#120, #126, #161) ----
+# --- Apollo: units, insights, meals, pain, pace ----
 apollo_set_units:
   - "use pounds"
   - "use kg"
@@ -141,12 +141,12 @@ apollo_import_steps:
   - "import steps"
   - "import my steps"
 
-apollo_get_goal_pace:
+apollo_get_target_pace:
   - "goal pace"
   - "am i on pace"
   - "am i on track for my weight"
 
-apollo_habit_mood_correlation:
+oracle_habit_mood_correlation:
   - "habits and mood"
   - "which habits help my mood"
   - "do my habits affect my mood"
@@ -164,7 +164,7 @@ pluto_log_expense:
   - "i spent"
   - "i paid"
   - "add an expense"
-  # Hinglish (backlog #27)
+  # Hinglish
   - "kharch likho"
   - "maine kharch kiya"
   - "paise kharch kiye"
@@ -180,7 +180,7 @@ pluto_spending_report:
   - "what did i spend"
   - "how much did i spend"
 
-# --- Pluto: allocation, receipts, data feeds (backlog #141, #142, #144) -----
+# --- Pluto: allocation, receipts, data feeds -----
 pluto_set_target_allocation:
   - "set my target allocation"
   - "set target allocation"
@@ -214,6 +214,92 @@ pluto_data_source_status:
   - "is the market data throttled"
   - "is the price feed throttled"
   - "are you being rate limited"
+pluto_emi_calculator:
+  - "calculate emi"
+  - "what is the emi on"
+pluto_compare_tax_regimes:
+  - "old vs new tax regime"
+  - "compare tax regimes"
+  - "compare the old and new tax regime"
+pluto_emergency_fund:
+  - "how big should my emergency fund"
+  - "how much emergency fund"
+pluto_fire_number:
+  - "what is my fire number"
+pluto_retirement_plan:
+  - "how much do i need to retire"
+pluto_insurance_need:
+  - "how much term insurance"
+  - "how much life cover"
+pluto_list_loans:
+  - "show my loans"
+  - "list my loans"
+pluto_target_status:
+  - "savings goals"
+  - "my savings goals"
+  - "money goals"
+pluto_financial_review:
+  - "financial checkup"
+  - "financial check up"
+  - "review my finances"
+pluto_doubling_time:
+  - "how long to double my money"
+  - "rule of 72"
+pluto_tax_saving_headroom:
+  - "80c room"
+  - "how much 80c"
+pluto_capital_gains_tax:
+  - "capital gains tax"
+pluto_debt_payoff:
+  - "avalanche or snowball"
+pluto_rent_vs_buy:
+  - "rent or buy"
+  - "should i rent or buy"
+pluto_budget_rule:
+  - "50 30 20"
+pluto_xirr:
+  - "what is my xirr"
+  - "calculate xirr"
+pluto_esop_tax:
+  - "esop tax"
+  - "tax on my esops"
+pluto_capital_gains_other:
+  - "tax on selling my flat"
+  - "tax on selling property"
+  - "tax on debt fund gains"
+  - "tax on gold gains"
+pluto_list_bills:
+  - "my bills"
+  - "what bills are due"
+  - "upcoming bills"
+pluto_list_ious:
+  - "who owes me"
+  - "who owes me money"
+pluto_balance_sheet:
+  - "balance sheet"
+  - "my balance sheet"
+pluto_can_i_afford:
+  - "can i afford"
+pluto_credit_card_cost:
+  - "credit card minimum due"
+  - "minimum due trap"
+pluto_ctc_to_inhand:
+  - "ctc to in hand"
+  - "in hand salary"
+  - "take home salary"
+pluto_gratuity:
+  - "calculate gratuity"
+pluto_advance_tax:
+  - "advance tax"
+pluto_suggest_budgets:
+  - "suggest budgets"
+  - "suggest a budget"
+pluto_unusual_spending:
+  - "unusual spending"
+  - "anything unusual in my spending"
+pluto_fd_calc:
+  - "fd maturity"
+  - "fixed deposit maturity"
 
 # --- Artemis: habits & goals ----------------------------------------------
 complete_habit:
@@ -228,8 +314,7 @@ list_habits:
   - "list my habits"
   - "what are my habits"
   - "show my habits"
-  # Hinglish (backlog #27)
-  - "mere habits dikhao"
+  # Hinglish
   - "habits ki list"
 
 get_goals:
@@ -244,16 +329,19 @@ productivity_summary:
 # --- Chronos: reminders ----------------------------------------------------
 set_reminder:
   - "remind me to"
+  - "remember to"
+  - "don't forget to"
+  - "dont forget to"
   - "set a reminder"
   - "don't let me forget"
   - "dont let me forget"
-  # Hinglish (backlog #27)
+  # Hinglish
   - "yaad dilao"
   - "reminder lagao"
   - "mujhe yaad dilana"
 
 # --- Mnemosyne: facts ------------------------------------------------------
-# --- Chronos: reminder management (backlog #81-#90) ------------------------
+# --- Chronos: reminder management ------------------------
 # Prefix/exact phrases only - each is unambiguous on its own and none begins
 # with "remind me" (that stays with set_reminder above).
 list_reminders:
@@ -298,7 +386,6 @@ get_agenda:
   - "what's my agenda"
   - "whats my agenda"
   - "my agenda"
-  - "what does my day look like"
   - "what's my day look like"
 
 mark_holiday:
@@ -360,15 +447,14 @@ forget_fact:
   - "forget that i"
   - "stop remembering"
 
-# --- Hindi/Hinglish (backlog #27) ------------------------------------------
+# --- Hindi/Hinglish ------------------------------------------
 # Common Romanized Hindi/Hinglish phrasings, merged directly into the
 # relevant intent's block above rather than duplicated here as separate
 # top-level keys — a repeated YAML key silently overwrites the earlier
-# one when parsed, which is exactly what a first draft of this section
-# did (see git history / CHANGELOG.md if curious). Two intents have no
+# one when parsed. Two intents have no
 # earlier English block to merge into, so they're new entries below.
 #
-# Reuses the exact mechanism #22 built for English phrasings the model
+# Reuses the exact mechanism built for English phrasings the model
 # gets wrong — a deterministic, zero-latency pre-LLM match beats hoping
 # the model's Hindi/Hinglish handling is reliable for phrases used often.
 # See config/nlu_prompt.txt's "Multi-language input" section for what
@@ -384,7 +470,7 @@ take_note:
   - "ye likh lo"
   - "yaad rakho ki"
 
-# --- Metis / Orpheus: writing workflow (backlog #164-#168) ------------------
+# --- Metis / Orpheus: writing workflow ------------------
 # Only phrasings that are unambiguous on their own. "revise my last poem",
 # "export my last poem" etc. deliberately stay with the NLU: they need a
 # type/instruction entity to pick the right creation, which an alias can't
@@ -489,7 +575,7 @@ report_mistake:
   - "you got that wrong"
   - "wrong answer"
 
-# --- Mnemosyne: study, quizzes, graph, papers (backlog #31-#47) -------------
+# --- Mnemosyne: study, quizzes, graph, papers -------------
 start_quiz:
   - "quiz me on"
   - "quiz me about"
@@ -599,7 +685,7 @@ athena_search:
   - "turn off retrieval scores"
   - "turn on score breakdown"
   - "turn off score breakdown"
-  # Hardening Plan: document search (as opposed to web / photos)
+  # Document search (as opposed to web / photos)
   - "search my documents for"
   - "search my docs for"
   - "search my files for"
@@ -622,7 +708,7 @@ watch_papers:
   - "check for new papers"
   - "any new papers"
 
-# --- Athena: generated files (backlog #53, #51, #52, #66) -------------------
+# --- Athena: generated files -------------------
 athena_generate_report:
   - "generate a report on"
   - "generate a report about"
@@ -748,7 +834,7 @@ athena_citation_graph:
   - phrase: "what cites"
     match: prefix
 
-# --- Dionysus: feedback, surprises, recharge (#150, #152, #269)
+# --- Dionysus: feedback, surprises, recharge
 # Short, unambiguous prefixes only. Titles and types are left to the module,
 # which falls back to the most recent recommendation when none is given.
 dionysus_more_like_this:
@@ -782,7 +868,7 @@ dionysus_schedule_recharge:
   - "set up a recharge"
   - "set up recharge"
 
-# --- Ares: career ranking, reviews, outcomes, simulation, playbooks (#153-#157)
+# --- Ares: career ranking, reviews, outcomes, simulation, playbooks
 # Prefix phrases only. "remind me to revisit" is longer than set_reminder's
 # "remind me to", and longer prefixes win, so it routes here instead.
 ares_career_ranking:
@@ -845,7 +931,7 @@ ares_delete_playbook:
   - "delete my playbook"
   - "remove the playbook"
 
-# --- Hardening Plan, Phase 2: deterministic layer --------------------------
+# --- Deterministic layer --------------------------
 # Name / profile lookups (previously mis-routed to remove_habit / get_history)
 get_user_info:
   - "mera naam batao"
@@ -988,3 +1074,539 @@ chat:
     match: exact
   - phrase: "hello hestia"
     match: exact
+
+system_health:
+  - "system health"
+  - "health check"
+  - "are my backups working"
+
+pluto_reinvestment_relief:
+  - "capital gains bonds"
+  - "section 54ec"
+  - "save tax on property sale"
+
+pluto_loss_setoff:
+  - "set off my losses"
+  - "carry forward capital loss"
+
+pluto_risk_dashboard:
+  - "risk dashboard"
+  - "portfolio risk"
+  - "how risky is my portfolio"
+
+pluto_value_at_risk:
+  - "value at risk"
+  - "how much could i lose in a day"
+
+pluto_stress_test:
+  - "stress test"
+  - "what if the market crashes"
+
+pluto_target_probability:
+  - "chance of reaching my goal"
+  - "goal probability"
+
+pluto_correlation_check:
+  - "correlation check"
+  - "am i diversified"
+
+pluto_concentration_check:
+  - "concentration check"
+  - "largest holdings"
+
+pluto_risk_contribution:
+  - "risk contribution"
+  - "where is my risk coming from"
+
+pluto_performance_attribution:
+  - "performance attribution"
+  - "what drove my returns"
+
+pluto_liquidity_check:
+  - "liquidity check"
+  - "how liquid am i"
+
+pluto_set_risk_limits:
+  - "set risk limits"
+  - "my risk limits"
+
+pluto_risk_limits_check:
+  - "check risk limits"
+  - "risk limit breaches"
+
+pluto_risk_report:
+  - "risk report"
+  - "export risk report"
+
+pluto_monte_carlo:
+  - "monte carlo my portfolio"
+  - "simulate my portfolio"
+
+pluto_bond_calc:
+  - "bond yield calculator"
+  - "yield to maturity"
+
+pluto_tbill_yield:
+  - "t-bill yield"
+
+pluto_add_bond:
+  - "add a bond"
+
+pluto_list_bonds:
+  - "my bonds"
+  - "bond portfolio"
+
+pluto_remove_bond:
+  - "remove a bond"
+
+pluto_rate_shock:
+  - "if rbi cuts rates"
+  - "if interest rates rise"
+
+pluto_bond_ladder:
+  - "bond ladder"
+
+pluto_credit_loss:
+  - "expected credit loss"
+
+pluto_compare_post_tax_yield:
+  - "post tax yield"
+  - "compare yields after tax"
+
+pluto_yield_curve:
+  - "yield curve"
+
+pluto_deposit_insurance_check:
+  - "dicgc cover"
+  - "deposit insurance"
+
+pluto_dcf_valuation:
+  - "dcf valuation"
+  - "intrinsic value"
+
+pluto_reverse_dcf:
+  - "reverse dcf"
+
+pluto_comparable_valuation:
+  - "comparable valuation"
+  - "peer valuation"
+
+pluto_dupont_analysis:
+  - "dupont analysis"
+
+pluto_altman_z:
+  - "altman z score"
+
+pluto_piotroski_f:
+  - "piotroski score"
+  - "f score"
+
+pluto_beneish_m:
+  - "beneish m score"
+  - "earnings manipulation check"
+
+pluto_roic_wacc:
+  - "roic vs wacc"
+
+pluto_fcf_analysis:
+  - "free cash flow analysis"
+
+pluto_earnings_quality:
+  - "earnings quality"
+
+pluto_debt_sustainability:
+  - "debt sustainability"
+
+pluto_price_forecast:
+  - "price forecast"
+
+pluto_volatility_forecast:
+  - "volatility forecast"
+  - "garch"
+
+pluto_market_regime:
+  - "market regime"
+
+pluto_cointegration_check:
+  - "cointegration"
+
+pluto_optimize_allocation:
+  - "risk parity"
+  - "hierarchical risk parity"
+  - "black litterman"
+  - "minimum variance portfolio"
+
+pluto_efficient_frontier:
+  - "efficient frontier"
+
+pluto_tail_risk:
+  - "tail risk"
+  - "tracking error"
+
+pluto_wealth_simulation:
+  - "simulate my financial life"
+  - "financial digital twin"
+
+pluto_safe_withdrawal:
+  - "safe withdrawal rate"
+
+pluto_human_capital:
+  - "human capital"
+
+pluto_job_loss_runway:
+  - "if i lose my job"
+  - "job loss runway"
+
+pluto_prepay_or_invest:
+  - "prepay or invest"
+  - "prepay loan or invest"
+
+pluto_opportunity_cost:
+  - "opportunity cost"
+
+pluto_inflation_drag:
+  - "losing to inflation"
+  - "inflation drag"
+
+pluto_lifestyle_inflation:
+  - "lifestyle inflation"
+
+pluto_counterfactual:
+  - "what if i had invested"
+
+pluto_behaviour_check:
+  - "behavioural biases"
+  - "investing mistakes"
+
+ares_log_decision:
+  - "log a decision"
+
+ares_review_decisions:
+  - "review my decisions"
+  - "decision journal"
+
+pluto_tax_aware_sell:
+  - "sell with least tax"
+  - "tax aware selling"
+
+pluto_reverse_stress_test:
+  - "reverse stress test"
+
+pluto_recovery_time:
+  - "recovery time"
+
+pluto_sensitivity_analysis:
+  - "sensitivity analysis"
+
+data_inventory:
+  - "what data do you store about me"
+  - "what data do you keep on me"
+  - "show my data inventory"
+  - "how much data do you have on me"
+  - "where is my data stored"
+
+artemis_streak_break_reflection:
+  - "why did i break my streaks"
+  - "show my broken streaks"
+  - "note why i broke my streak"
+
+attention_inbox:
+  - "what needs my attention"
+  - "anything i need to look at"
+  - "show my hestia inbox"
+  - "hestia inbox"
+  - "what did i miss"
+
+attention_inbox_clear:
+  - "clear my hestia inbox"
+  - "mark everything as seen"
+  - "clear my attention list"
+
+undo_last:
+  - "undo that"
+  - "undo the last deletion"
+  - "undo what you just deleted"
+  - "bring it back"
+
+undo_list:
+  - "what can i undo"
+  - "show recent deletions"
+  - "what did i delete recently"
+
+daily_score:
+  - "what's my score today"
+  - "daily score"
+  - "how did i do today"
+  - "rate my day"
+
+dionysus_list_add:
+  - "add to my watchlist"
+  - "add to my reading list"
+  - "put it on my watchlist"
+  - "save this book for later"
+
+dionysus_show_list:
+  - "what's on my watchlist"
+  - "show my reading list"
+  - "pick something from my watchlist"
+  - "what have i watched this year"
+
+dionysus_finish_item:
+  - "i just finished"
+  - "finished reading"
+  - "cross it off my watchlist"
+
+orpheus_check_form:
+  - "is this a haiku"
+  - "check the rhyme scheme"
+  - "count the syllables"
+  - "does this scan"
+
+orpheus_log_words:
+  - "log my writing"
+  - "i wrote words today"
+  - "add to my word count"
+
+orpheus_writing_progress:
+  - "my writing progress"
+  - "set my writing goal"
+  - "writing streak"
+  - "how many words this week"
+
+hephaestus_price_history:
+  - "price history"
+  - "has it got cheaper"
+  - "lowest price so far"
+
+hermes_save_template:
+  - "save an email template"
+  - "save this as a template"
+  - "create an email template"
+
+hermes_list_templates:
+  - "list my email templates"
+  - "show my templates"
+
+hermes_follow_up:
+  - "remind me if they don't reply"
+  - "track a reply from"
+  - "waiting for a reply from"
+
+hermes_list_follow_ups:
+  - "who hasn't replied"
+  - "my follow-ups"
+  - "who owes me a reply"
+
+hermes_meeting_load:
+  - "how many hours of meetings this week"
+  - "meeting load"
+  - "how busy is my week"
+
+ares_decision_matrix:
+  - "decision matrix"
+  - "weigh these options with my scores"
+  - "score these options"
+
+hermes_use_template:
+  - "use my email template"
+  - "send the email template to"
+  - "fill in my email template"
+
+# --- Intents that had no example and no alias anywhere, so only a lucky LLM guess reached them (found by the
+# routing-coverage check in the cross-module round).
+pluto_optimize_portfolio:
+  - "optimize my portfolio"
+  - "optimise my portfolio"
+  - "best allocation for my holdings"
+pluto_backtest_strategy:
+  - "backtest a strategy"
+  - "backtest the moving average"
+  - "backtest sma crossover"
+pluto_forecast_spending:
+  - "forecast my spending"
+  - "predict my spending"
+  - "how much will i spend next month"
+pluto_financial_advisor_chat:
+  - "talk to my financial advisor"
+  - "financial advice chat"
+set_preference:
+  - "set my preference"
+  - "remember my preference"
+get_system_info:
+  - "what system are you running on"
+  - "system info"
+iris_analyse:
+  - "analyse this photo"
+  - "analyze this photo"
+  - "describe this photo"
+iris_correct_caption:
+  - "fix the caption of photo"
+  - "correct the caption for photo"
+
+self_check:
+  - "run a self check"
+  - "check yourself"
+  - "self diagnose"
+  - "run self diagnostics"
+
+learning_report:
+  - "what have you learned"
+  - "what have you learnt"
+  - "show learned shortcuts"
+
+hephaestus_repo_health:
+  - "repo health"
+  - "git status of my repo"
+
+hephaestus_large_files:
+  - "what's using my disk"
+  - "what is taking up my disk space"
+  - "find large files"
+
+hephaestus_dev_tool:
+  - "generate a uuid"
+  - "new uuid"
+  - "current unix time"
+
+hephaestus_machine_status:
+  - "how is my computer doing"
+  - "how's my laptop doing"
+  - "computer health"
+  - "pc status"
+  - "check my system"
+  - "cpu and memory usage"
+
+hephaestus_eng_tools:
+  - "what engineering tools do you have"
+  - "engineering tools"
+  - "engineering workshop"
+  - "what cad tools do you have"
+
+hephaestus_browser_tabs:
+  - "list my tabs"
+  - "what tabs do i have open"
+  - "organise my tabs"
+  - "organize my tabs"
+  - "close duplicate tabs"
+
+hephaestus_agent_continue:
+  - "continue the web task"
+
+hephaestus_web_tasks:
+  - "my background tasks"
+  - "show background tasks"
+  - "what did the agent do"
+
+hephaestus_connect_browser:
+  - "connect to my browser"
+  - "connect my browser"
+
+shortcut_list:
+  - "show my shortcuts"
+  - "list my shortcuts"
+  - "my shortcuts"
+
+athena_library:
+  - "what's in my library"
+  - "list my documents"
+  - "show my document library"
+
+iris_scan_text:
+  - "make the text in my photos searchable"
+  - "scan my screenshots for text"
+
+iris_resolve_places:
+  - "name the places in my photos"
+  - "where were my photos taken"
+
+athena_scan_laptop:
+  - "scan my laptop"
+  - "scan my whole laptop"
+  - "index my laptop"
+  - "scan all my drives"
+  - "stop the laptop scan"
+
+athena_scan_status:
+  - "how's the laptop scan going"
+  - "laptop scan status"
+
+athena_add_found:
+  - "add those to my library"
+  - "add those files to my library"
+
+iris_identify:
+  - "what is this object"
+  - "identify this photo"
+
+hephaestus_analyse_object:
+  - "calculate everything about it"
+  - "calc everything about this part"
+  - "analyse this part"
+
+mnemosyne_memory_web:
+  - "show my memory web"
+  - "rebuild my memory web"
+  - "open my memory web"
+
+chronos_convert_time:
+  - "convert time zones"
+
+chronos_meeting_planner:
+  - "best time for a call"
+
+chronos_date_math:
+  - "what week is it"
+  - "what week number is it"
+
+chronos_timer:
+  - "how long is left on my timer"
+  - "cancel my timer"
+  - "what timers are running"
+
+chronos_stopwatch:
+  - "start a stopwatch"
+  - "stop the stopwatch"
+  - "lap"
+
+chronos_countdown:
+  - "show my countdowns"
+  - "list my countdowns"
+
+chronos_find_free_time:
+  - "when am I free today"
+  - "when am i free tomorrow"
+
+chronos_air_quality:
+  - "what's the aqi"
+  - "how is the air today"
+  - "air quality"
+
+chronos_sun_times:
+  - "when is sunset"
+  - "when is sunrise"
+  - "what time is sunset today"
+
+metis_technical_check:
+  - "fix the units"
+
+metis_convert_spelling:
+  - "convert to british spelling"
+  - "convert to american spelling"
+
+metis_proofread_file:
+  - "how's the proofreading going"
+
+oracle_burnout_risk:
+  - "am i burning out across everything"
+
+oracle_collisions:
+  - "what will pile up"
+
+oracle_pace_forecast:
+  - "will i finish on time"
+
+oracle_weekly_foresight:
+  - "weekly foresight"
+
+oracle_calibration:
+  - "how accurate are your forecasts"

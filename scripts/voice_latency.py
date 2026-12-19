@@ -2,7 +2,7 @@
 scripts/voice_latency.py
 
 Latency measurement with a regression budget for the voice round trip
-(backlog #211): speech-to-text, NLU, dispatch and text-to-speech.
+speech-to-text, NLU, dispatch and text-to-speech.
 
     python scripts/voice_latency.py                    # measure and compare with the budget
     python scripts/voice_latency.py --runs 20
@@ -60,7 +60,15 @@ DEFAULT_PROMPTS = ("what time is it", "how are my habits going", "tell me a shor
 # ---------------------------------------------------------------------------
 
 def percentile(values: Sequence[float], pct: float) -> float:
-    """Linear-interpolated percentile; 0.0 for no data."""
+    """Linear-interpolated percentile; 0.0 for no data.
+
+    Args:
+        values (Sequence[float]): The values.
+        pct (float): The pct.
+
+    Returns:
+        float: The percentile.
+    """
     if not values:
         return 0.0
     data = sorted(values)
@@ -73,16 +81,27 @@ def percentile(values: Sequence[float], pct: float) -> float:
 
 @dataclass
 class StageStats:
+    """Stage stats record."""
     stage: str
     samples: list[float] = field(default_factory=list)
     skipped: str = ""                     # reason, when the stage couldn't run
 
     @property
     def p50(self) -> float:
+        """The p50.
+
+        Returns:
+            float: The p50.
+        """
         return percentile(self.samples, 50)
 
     @property
     def p95(self) -> float:
+        """The p95.
+
+        Returns:
+            float: The p95.
+        """
         return percentile(self.samples, 95)
 
 
@@ -90,7 +109,17 @@ def time_stage(fn: Callable[[], object], runs: int, *,
                clock: Callable[[], float] = time.perf_counter) -> list[float]:
     """Milliseconds for each of *runs* calls to *fn*. One warm-up call is made
     first and discarded: the first call after a model loads is a different
-    measurement from the ones you care about."""
+    measurement from the ones you care about.
+
+    Args:
+        fn (Callable[[], object]): Milliseconds for each of *runs* calls to *fn*.
+        runs (int): Milliseconds for each of *runs* calls to *fn*.
+        clock (Callable[[], float]): Clock function returning the current time. Defaults to
+            ``time.perf_counter``.
+
+    Returns:
+        list[float]: The result of time stage.
+    """
     fn()
     out = []
     for _ in range(runs):
@@ -106,7 +135,15 @@ def time_stage(fn: Callable[[], object], runs: int, *,
 
 def load_json_numbers(path: Path, defaults: Optional[dict] = None) -> dict[str, float]:
     """A ``{name: number}`` file. Missing, unreadable or malformed => defaults;
-    individual non-numeric or non-positive entries fall back to the default."""
+    individual non-numeric or non-positive entries fall back to the default.
+
+    Args:
+        path (Path): Filesystem path to work on.
+        defaults (Optional[dict]): The defaults.
+
+    Returns:
+        dict[str, float]: The json numbers.
+    """
     base = dict(defaults or {})
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -122,6 +159,12 @@ def load_json_numbers(path: Path, defaults: Optional[dict] = None) -> dict[str, 
 
 
 def write_json(path: Path, data: dict) -> None:
+    """Write json.
+
+    Args:
+        path (Path): Filesystem path to work on.
+        data (dict): Input data.
+    """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
@@ -135,6 +178,7 @@ def write_json(path: Path, data: dict) -> None:
 
 @dataclass
 class Verdict:
+    """Verdict record."""
     stage: str
     p95_ms: Optional[float]
     budget_ms: Optional[float]
@@ -145,6 +189,17 @@ class Verdict:
 
 def judge(stats: StageStats, budget: dict[str, float], baseline: dict[str, float],
           tolerance: float = DEFAULT_TOLERANCE) -> Verdict:
+    """Return the judge.
+
+    Args:
+        stats (StageStats): The stats.
+        budget (dict[str, float]): The budget.
+        baseline (dict[str, float]): The baseline.
+        tolerance (float): The tolerance. Defaults to ``DEFAULT_TOLERANCE``.
+
+    Returns:
+        Verdict: The judge.
+    """
     b = budget.get(stats.stage)
     base = baseline.get(stats.stage)
     if stats.skipped or not stats.samples:
@@ -160,6 +215,15 @@ def judge(stats: StageStats, budget: dict[str, float], baseline: dict[str, float
 
 
 def format_report(stats: Sequence[StageStats], verdicts: Sequence[Verdict]) -> str:
+    """Format report as text.
+
+    Args:
+        stats (Sequence[StageStats]): The stats.
+        verdicts (Sequence[Verdict]): The verdicts.
+
+    Returns:
+        str: The formatted report.
+    """
     lines = [f"{'stage':<11}{'p50 ms':>9}{'p95 ms':>9}{'budget':>9}{'baseline':>10}  status"]
     by = {s.stage: s for s in stats}
     for v in verdicts:
@@ -174,6 +238,14 @@ def format_report(stats: Sequence[StageStats], verdicts: Sequence[Verdict]) -> s
 
 
 def exit_code(verdicts: Sequence[Verdict]) -> int:
+    """Return the exit code.
+
+    Args:
+        verdicts (Sequence[Verdict]): The verdicts.
+
+    Returns:
+        int: The exit code.
+    """
     measured = [v for v in verdicts if v.status != "skipped"]
     if not measured:
         return 2
@@ -185,7 +257,17 @@ def exit_code(verdicts: Sequence[Verdict]) -> int:
 # ---------------------------------------------------------------------------
 
 def read_wav(path: str):
-    """16-bit mono PCM WAV -> float32 numpy array in [-1, 1], plus its rate."""
+    """16-bit mono PCM WAV -> float32 numpy array in [-1, 1], plus its rate.
+
+    Args:
+        path (str): Filesystem path to work on.
+
+    Returns:
+        The wav.
+
+    Raises:
+        ValueError: If ``w.getsampwidth() != 2``.
+    """
     import wave
     import numpy as np
     with wave.open(path, "rb") as w:
@@ -202,7 +284,17 @@ def read_wav(path: str):
 
 def measure_stages(hestia, prompts: Sequence[str], runs: int, wav: Optional[str] = None
                    ) -> tuple[list[StageStats], list[float]]:
-    """Time each stage on a booted Hestia; also each whole text turn."""
+    """Time each stage on a booted Hestia; also each whole text turn.
+
+    Args:
+        hestia: The hestia.
+        prompts (Sequence[str]): The prompts.
+        runs (int): The runs.
+        wav (Optional[str]): The wav. Optional.
+
+    Returns:
+        tuple[list[StageStats], list[float]]: The computed stages.
+    """
     stats = []
 
     # --- stt
@@ -221,6 +313,11 @@ def measure_stages(hestia, prompts: Sequence[str], runs: int, wav: Optional[str]
     counter = {"i": 0}
 
     def next_prompt() -> str:
+        """Helper used by ``measure_stages``: next prompt.
+
+        Returns:
+            str: The next prompt.
+        """
         counter["i"] += 1
         return cycle[counter["i"] % len(cycle)]
 
@@ -231,6 +328,11 @@ def measure_stages(hestia, prompts: Sequence[str], runs: int, wav: Optional[str]
 
     # --- dispatch (nlu result computed outside the timer)
     def dispatch_once():
+        """Dispatch once.
+
+        Returns:
+            The result of dispatch once.
+        """
         text = next_prompt()
         result = nlu.understand(text)
         t0 = time.perf_counter()
@@ -257,6 +359,14 @@ def measure_stages(hestia, prompts: Sequence[str], runs: int, wav: Optional[str]
 
 
 def main(argv: Optional[list[str]] = None) -> int:
+    """Return the main.
+
+    Args:
+        argv (Optional[list[str]]): Command-line arguments (defaults to ``sys.argv``).
+
+    Returns:
+        int: The main.
+    """
     ap = argparse.ArgumentParser(description="Voice round-trip latency against a budget.")
     ap.add_argument("--runs", type=int, default=10)
     ap.add_argument("--wav", help="16-bit PCM WAV of a spoken sentence, to time STT")

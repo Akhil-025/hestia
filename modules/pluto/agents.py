@@ -18,6 +18,7 @@ logger = get_logger(__name__)
 
 
 class AgentState(TypedDict):
+    """Agent state record."""
     ticker: str
     quant_score: float
     news_analysis: str
@@ -28,14 +29,22 @@ class AgentState(TypedDict):
 
 
 class LangGraphOrchestrator:
+    """Lang graph orchestrator."""
     def __init__(self, llm_client: LLMClient):
-        """
-        Initializes the LangGraph workflow with an LLM client.
+        """Initializes the LangGraph workflow with an LLM client.
+
+        Args:
+            llm_client (LLMClient): The llm client.
         """
         self.llm = llm_client
         self.graph = self._build_graph()
 
     def _build_graph(self):
+        """Build graph.
+
+        Returns:
+            The graph.
+        """
         workflow = StateGraph(AgentState)
 
         workflow.add_node("news_analyst", self.news_analyst)
@@ -52,7 +61,14 @@ class LangGraphOrchestrator:
         return workflow.compile()
 
     def news_analyst(self, state: AgentState) -> Dict[str, Any]:
-        """Analyze news sentiment and return only updated fields."""
+        """Analyze news sentiment and return only updated fields.
+
+        Args:
+            state (AgentState): Current state.
+
+        Returns:
+            Dict[str, Any]: The news analyst.
+        """
         ticker = state.get("ticker", "unknown")
         try:
             prompt = f"Read the latest unstructured news for {ticker} and summarize market sentiment."
@@ -65,7 +81,14 @@ class LangGraphOrchestrator:
         return {"news_analysis": analysis}
 
     def fundamental_analyst(self, state: AgentState) -> Dict[str, Any]:
-        """Analyze fundamentals and return only updated fields."""
+        """Analyze fundamentals and return only updated fields.
+
+        Args:
+            state (AgentState): Current state.
+
+        Returns:
+            Dict[str, Any]: The fundamental analyst.
+        """
         ticker = state.get("ticker", "unknown")
         try:
             prompt = f"Analyze balance sheets and company reports for {ticker}."
@@ -78,7 +101,14 @@ class LangGraphOrchestrator:
         return {"fundamental_analysis": analysis}
 
     def risk_manager(self, state: AgentState) -> Dict[str, Any]:
-        """Assess risk and return only updated fields."""
+        """Assess risk and return only updated fields.
+
+        Args:
+            state (AgentState): Current state.
+
+        Returns:
+            Dict[str, Any]: The risk manager.
+        """
         ticker = state.get("ticker", "unknown")
         try:
             prompt = f"Evaluate macroeconomic risks and asset volatility for {ticker}."
@@ -91,7 +121,14 @@ class LangGraphOrchestrator:
         return {"risk_assessment": assessment}
 
     def investment_committee(self, state: AgentState) -> Dict[str, Any]:
-        """Final decision with validation and confidence scoring."""
+        """Final decision with validation and confidence scoring.
+
+        Args:
+            state (AgentState): Current state.
+
+        Returns:
+            Dict[str, Any]: The investment committee.
+        """
         ticker = state["ticker"]
         quant_score = state["quant_score"]
         news = state.get("news_analysis", "")
@@ -141,7 +178,15 @@ class LangGraphOrchestrator:
         }
 
     def run_analysis(self, ticker: str, quant_score: float) -> str:
-        """Run the full workflow and return the final recommendation string."""
+        """Run the full workflow and return the final recommendation string.
+
+        Args:
+            ticker (str): Ticker symbol.
+            quant_score (float): The quant score.
+
+        Returns:
+            str: The result of run analysis.
+        """
         initial_state: AgentState = {
             "ticker": ticker,
             "quant_score": quant_score,

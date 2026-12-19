@@ -1,7 +1,7 @@
 """
 core/transformer_classifier.py
 
-A fine-tuned distilbert-sized intent classifier (backlog #25).
+A fine-tuned distilbert-sized intent classifier.
 
 Training happens in ``scripts/finetune_classifier.py``, never inside Hestia: a
 fine-tune takes minutes to an hour, wants a GPU (an RTX 4050 is plenty; the
@@ -50,6 +50,14 @@ class TransformerIntentClassifier:
     def __init__(self, scorer: Scorer, classes: Sequence[str],
                  thresholds: Optional[tuple[float, float]] = None,
                  stats: Optional[TrainStats] = None) -> None:
+        """Initialise the ``TransformerIntentClassifier``.
+
+        Args:
+            scorer (Scorer): Wraps a ``scorer`` (texts -> logits) and the class list that goes with it.
+            classes (Sequence[str]): The classes.
+            thresholds (Optional[tuple[float, float]]): The thresholds. Optional.
+            stats (Optional[TrainStats]): The stats. Optional.
+        """
         self._scorer = scorer
         self._classes = list(classes)
         self.thresholds = thresholds
@@ -57,17 +65,44 @@ class TransformerIntentClassifier:
 
     @property
     def trained(self) -> bool:
+        """The trained.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return self._scorer is not None and bool(self._classes)
 
     @property
     def classes(self) -> list[str]:
+        """The classes.
+
+        Returns:
+            list[str]: The classes.
+        """
         return list(self._classes)
 
     @property
     def default_thresholds(self) -> tuple[float, float]:
+        """The default thresholds.
+
+        Returns:
+            tuple[float, float]: The default thresholds.
+        """
         return self.thresholds or (DEFAULT_MIN_PROB, DEFAULT_MIN_MARGIN)
 
     def predict(self, text: str, k: int = 3) -> list[tuple[str, float]]:
+        """Predict the ``TransformerIntentClassifier``.
+
+        Args:
+            text (str): The text to work on.
+            k (int): How many items to return. Defaults to ``3``.
+
+        Returns:
+            list[tuple[str, float]]: The result of predict.
+
+        Raises:
+            ValueError: If ``logits.shape[0] != len(self._classes)``.
+        """
         if not self.trained or not (text or "").strip():
             return []
         import numpy as np
@@ -81,6 +116,16 @@ class TransformerIntentClassifier:
 
     def classify(self, text: str, min_prob: Optional[float] = None,
                  min_margin: Optional[float] = None) -> Optional[Prediction]:
+        """Classify the ``TransformerIntentClassifier``.
+
+        Args:
+            text (str): The text to work on.
+            min_prob (Optional[float]): Minimum prob. Optional.
+            min_margin (Optional[float]): Minimum margin. Optional.
+
+        Returns:
+            Optional[Prediction]: The result of classify.
+        """
         d_prob, d_margin = self.default_thresholds
         return decide(self.predict(text, k=3),
                       d_prob if min_prob is None else min_prob,
@@ -90,7 +135,20 @@ class TransformerIntentClassifier:
     def load(cls, model_dir: "str | Path", device: str = "cpu",
              scorer: Optional[Scorer] = None, **_ignored) -> "TransformerIntentClassifier":
         """Raises on a missing/odd directory or when torch/transformers are not
-        installed (the service catches and reports)."""
+        installed (the service catches and reports).
+
+        Args:
+            model_dir ('str | Path'): Path of the model folder.
+            device (str): The device. Defaults to ``'cpu'``.
+            scorer (Optional[Scorer]): The scorer. Optional.
+            **_ignored: Extra keyword arguments, passed through.
+
+        Returns:
+            'TransformerIntentClassifier': The requested value.
+
+        Raises:
+            ValueError: If ``meta.get('version') != LABELS_VERSION``.
+        """
         model_dir = Path(model_dir)
         meta = json.loads((model_dir / LABELS_FILE).read_text(encoding="utf-8"))
         if meta.get("version") != LABELS_VERSION:
@@ -106,6 +164,16 @@ class TransformerIntentClassifier:
 def write_labels(model_dir: "str | Path", classes: Sequence[str],
                  thresholds: Optional[tuple[float, float]], base_model: str,
                  stats: TrainStats, extra: Optional[dict] = None) -> None:
+    """Write labels.
+
+    Args:
+        model_dir ('str | Path'): Path of the model folder.
+        classes (Sequence[str]): The classes.
+        thresholds (Optional[tuple[float, float]]): The thresholds.
+        base_model (str): The base model.
+        stats (TrainStats): The stats.
+        extra (Optional[dict]): The extra. Optional.
+    """
     model_dir = Path(model_dir)
     model_dir.mkdir(parents=True, exist_ok=True)
     payload = {"version": LABELS_VERSION, "classes": list(classes), "base_model": base_model,
@@ -121,6 +189,17 @@ def write_labels(model_dir: "str | Path", classes: Sequence[str],
 # ---------------------------------------------------------------------------
 
 def resolve_device(requested: str = "auto") -> str:
+    """Resolve device.
+
+    Args:
+        requested (str): The requested. Defaults to ``'auto'``.
+
+    Returns:
+        str: The result of resolve device.
+
+    Raises:
+        RuntimeError: If ``requested.startswith('cuda') and (not torch.cuda.is_available())``.
+    """
     import torch
     if requested == "auto":
         return "cuda" if torch.cuda.is_available() else "cpu"
@@ -131,6 +210,16 @@ def resolve_device(requested: str = "auto") -> str:
 
 
 def load_torch_scorer(model_dir: "str | Path", device: str = "cpu", max_length: int = MAX_LENGTH) -> Scorer:
+    """Load torch scorer.
+
+    Args:
+        model_dir ('str | Path'): Path of the model folder.
+        device (str): The device. Defaults to ``'cpu'``.
+        max_length (int): Maximum length. Defaults to ``MAX_LENGTH``.
+
+    Returns:
+        Scorer: The torch scorer.
+    """
     import torch
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
     tok = AutoTokenizer.from_pretrained(str(model_dir))
@@ -138,6 +227,14 @@ def load_torch_scorer(model_dir: "str | Path", device: str = "cpu", max_length: 
     model.to(device).eval()
 
     def scorer(texts: Sequence[str]):
+        """Helper used by ``load_torch_scorer``: scorer.
+
+        Args:
+            texts (Sequence[str]): The texts.
+
+        Returns:
+            The scorer.
+        """
         with torch.no_grad():
             enc = tok(list(texts), padding=True, truncation=True, max_length=max_length,
                       return_tensors="pt").to(device)
@@ -169,6 +266,22 @@ def train_transformer(
     Returns ``{"classes", "best_val_accuracy", "epochs_run", "device", "seconds"}``.
     NOT covered by automated tests (needs torch and a model download); the first
     real run is the test, which is why the script gates what it keeps.
+
+    Args:
+        train (Sequence[Example]): The train.
+        val (Sequence[Example]): The val.
+        out_dir ('str | Path'): Path of the out folder.
+        base_model (str): The base model. Defaults to ``DEFAULT_BASE_MODEL``.
+        epochs (int): The epochs. Defaults to ``15``.
+        batch_size (int): The batch size. Defaults to ``16``.
+        lr (float): The lr. Defaults to ``5e-05``.
+        head_lr (float): The head lr. Defaults to ``0.001``.
+        device (str): The device. Defaults to ``'auto'``.
+        seed (int): Random seed. Defaults to ``0``.
+        log (Callable[[str], None]): Logger to write to. Defaults to ``print``.
+
+    Returns:
+        dict: The result of train transformer.
     """
     import numpy as np
     import torch
@@ -191,6 +304,15 @@ def train_transformer(
     loss_fn = torch.nn.CrossEntropyLoss(reduction="none")
 
     def batches(items, shuffle):
+        """Helper used by ``train_transformer``: batches.
+
+        Args:
+            items: Items to work on.
+            shuffle: The shuffle.
+
+        Yields:
+            Each item in turn.
+        """
         order = list(range(len(items)))
         if shuffle:
             random.shuffle(order)
@@ -198,11 +320,24 @@ def train_transformer(
             yield [items[i] for i in order[s:s + batch_size]]
 
     def encode(batch):
+        """Encode.
+
+        Args:
+            batch: The batch.
+
+        Returns:
+            The result of encode.
+        """
         enc = tok([e.text for e in batch], padding=True, truncation=True,
                   max_length=MAX_LENGTH, return_tensors="pt")
         return {k: v.to(device) for k, v in enc.items()}
 
     def val_accuracy():
+        """Helper used by ``train_transformer``: val accuracy.
+
+        Returns:
+            The val accuracy.
+        """
         scored = [e for e in val if e.intent in index]
         if not scored:
             return 0.0

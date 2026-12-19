@@ -1,0 +1,16 @@
+# Renamed intents: old name -> new name. Old names keep working through this map;
+# tests/test_boundaries.py checks every entry still resolves.
+apollo_habit_mood_correlation: oracle_habit_mood_correlation
+pluto_add_goal: pluto_add_target
+pluto_remove_goal: pluto_remove_target
+pluto_goal_contribute: pluto_target_contribute
+pluto_goal_plan: pluto_target_plan
+pluto_goal_probability: pluto_target_probability
+pluto_goal_status: pluto_target_status
+pluto_log_decision: ares_log_decision
+pluto_review_decisions: ares_review_decisions
+apollo_set_health_goal: apollo_set_health_target
+apollo_get_goal_progress: apollo_get_target_progress
+apollo_get_goal_pace: apollo_get_target_pace
+artemis_streak_break_note: artemis_streak_break_reflection
+hephaestus_system_status: hephaestus_machine_status

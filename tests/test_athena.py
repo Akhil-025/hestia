@@ -34,7 +34,7 @@ _ROOT = os.path.join(os.path.dirname(__file__), "..")
 sys.path.insert(0, _ROOT)
 
 _STUBS = os.path.join(os.path.dirname(__file__), "_stubs")
-sys.path.insert(0, _STUBS)  # only used if the real heavy deps aren't installed
+sys.path.append(_STUBS)  # last on the path, so it is only used if the real heavy deps aren't installed
 
 
 def _ensure_stubs():
@@ -59,6 +59,10 @@ def _ensure_stubs():
             "    @staticmethod\n"
             "    def set_device(i): pass\n"
             "cuda = _Cuda()\n"
+            "__version__ = '0.0.0-stub'\n"
+            "class Tensor:  # so isinstance(x, torch.Tensor) checks in sklearn/xgboost/lightgbm don't crash\n"
+            "    pass\n"
+            "def is_tensor(obj): return False\n"
         )
 
     with open(os.path.join(_STUBS, "fitz.py"), "w") as f:
@@ -149,7 +153,17 @@ from modules.athena.engine import AthenaEngine  # noqa: E402
 
 
 class _FakeLLM:
+    """Fake LLM used in place of the real one."""
     def generate(self, prompt, fmt=None):
+        """Generate the ``_FakeLLM``.
+
+        Args:
+            prompt: Prompt sent to the language model.
+            fmt: The fmt. Optional.
+
+        Returns:
+            The generated result.
+        """
         return (
             "This is a fake generated answer that references the provided "
             "context about the ingested test document in enough detail."
@@ -158,7 +172,14 @@ class _FakeLLM:
 
 def make_engine(tmp_dir):
     """Build an AthenaEngine backed by an isolated, empty chroma dir so
-    tests don't collide with each other or with real user data."""
+    tests don't collide with each other or with real user data.
+
+    Args:
+        tmp_dir: Path of the tmp folder.
+
+    Returns:
+        The engine.
+    """
     from modules.athena.config import AthenaConfig, set_config
     cfg = AthenaConfig(
         chroma_persist_dir=os.path.join(tmp_dir, "chroma_db"),
@@ -174,6 +195,7 @@ def make_engine(tmp_dir):
 # ---------------------------------------------------------------------------
 
 def test_ingest_stripped_and_prefixed_both_produce_a_response():
+    """Check that ingest stripped and prefixed both produce a response."""
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)
@@ -222,6 +244,7 @@ def test_ingest_actually_indexes_documents_end_to_end():
 # ---------------------------------------------------------------------------
 
 def test_status_stripped_and_prefixed_both_produce_a_response():
+    """Check that status stripped and prefixed both produce a response."""
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)
@@ -234,6 +257,7 @@ def test_status_stripped_and_prefixed_both_produce_a_response():
 
 
 def test_search_with_empty_index_reports_low_confidence_not_a_crash():
+    """Check that it search with empty index reports low confidence not a crash."""
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)

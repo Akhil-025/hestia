@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 scripts/check_weather.py - one-time live check of the Open-Meteo calls behind
-weather-triggered suggestions (#88).
+weather-triggered suggestions.
 
 The build sandbox could not reach Open-Meteo, so the rain assessment has only
 ever run against a hand-made forecast. This makes the two real requests Hestia
@@ -33,6 +33,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
 def main(argv=None) -> int:
+    """Return the main.
+
+    Args:
+        argv: Command-line arguments (defaults to ``sys.argv``).
+
+    Returns:
+        int: The main.
+    """
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--lat", type=float, default=19.0760)
     ap.add_argument("--lon", type=float, default=72.8777)

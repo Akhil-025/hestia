@@ -4,24 +4,33 @@ core/telegram_bot.py
 HestiaTelegramBot: the Telegram front-end for the same pipeline the desktop
 voice mode and the web UI use (``process_fn`` is ``Hestia.process_text``).
 
-Backlog section 18 (#191-#196)
-------------------------------
-#191  Inline buttons. A reply that is waiting on a yes/no gets Confirm /
+Features
+--------
+- Inline buttons. A reply that is waiting on a yes/no gets Confirm /
       Cancel buttons, and a fired reminder pushed to Telegram gets Snooze /
       Done buttons. Button presses are routed through the same code the typed
       equivalents use ("yes", "no", "snooze for 10 minutes").
-#192  A photo is handed to Iris, a PDF (or an image sent "as a file") to Athena.
+- A photo is handed to Iris, a PDF (or an image sent "as a file") to Athena.
       The bot only downloads the file; what to do with it is a hook
       (``ingest_photo_fn`` / ``ingest_document_fn``) wired up in main.py.
-#193  ``/help`` is generated from ``INTENT_MODULE_MAP`` (and filtered by the
+- ``/help`` is generated from ``INTENT_MODULE_MAP`` (and filtered by the
       chat's role), so it cannot drift from what Hestia can route.
-#194  Per-chat roles. ``allowed_chat_ids`` still decides *who may talk to the
+- Per-chat roles. ``allowed_chat_ids`` still decides *who may talk to the
       bot*; ``roles`` + ``role_policies`` decide *what each of them may ask for*.
       Chats with no role are "owner" (unrestricted), so existing configs behave
       exactly as before.
-#195  A typing indicator is refreshed for as long as a request is running, and
+- A typing indicator is refreshed for as long as a request is running, and
       the request runs off the event loop so the bot stays responsive.
-#196  Voice notes (OGG -> ffmpeg -> STT -> the normal pipeline).
+- Voice notes (OGG -> ffmpeg -> STT -> the normal pipeline).
+
+Live replies, voice replies and photo questions
+-----------------------------------------------
+* Live replies: the answer appears at once and fills in as Hestia writes it (one message, edited about once a
+  second), when ``stream_fn`` is given. Restricted roles and confirmations behave exactly as before.
+* Voice replies: answer a voice note with a voice note (``voice_replies: auto``), always, or never; ``/voice on|off|
+  auto`` changes it per chat. Needs TTS and ffmpeg; without them replies stay text.
+* A photo whose caption asks about it ("what is this?", "calculate everything about this part") is identified by
+  Iris and, for a part, worked out by Hephaestus (``identify_photo_fn``); other photos are filed as before.
 
 Security notes
 --------------
@@ -77,6 +86,14 @@ _DENIED = "Sorry, that isn't something you're set up to do here."
 _FOREIGN_CONFIRMATION = "That confirmation isn't yours to answer."
 
 _IMAGE_EXTS = frozenset({".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".heif"})
+# A caption that asks about the photo, rather than describing it for the library.
+_IDENTIFY_CAPTION_RE = re.compile(
+    r"\?|^\s*(?:what|which|who|identify|id\b|calc|calculate|compute|measure|analy[sz]e|estimate|how\b|tell me|explain|"
+    r"is (?:this|it)|can you)|\b(?:what is|what's|identify|calculate|calc|everything about|how (?:big|heavy|strong|much))",
+    re.I)
+_LIVE_EDIT_SECONDS = 1.0           # Telegram allows about one edit a second per chat
+_LIVE_LIMIT = 3800                 # stop editing near the 4096-character message limit; the rest follows at the end
+_VOICE_MODES = ("auto", "on", "off")
 
 # "yes"/"no" style replies, used only to decide whether a message is an
 # answer to a pending confirmation. The orchestrator makes the real decision.
@@ -92,10 +109,18 @@ _REMINDER_RE = re.compile(r"(?:^|\.\s)Reminder:\s", re.IGNORECASE)
 
 
 # ---------------------------------------------------------------------------
-# Roles (#194)
+# Roles
 # ---------------------------------------------------------------------------
 
 def _lower_set(values: Any) -> frozenset[str]:
+    """Lower set.
+
+    Args:
+        values (Any): The values.
+
+    Returns:
+        frozenset[str]: The result of lower set.
+    """
     if not values:
         return frozenset()
     if isinstance(values, str):
@@ -113,6 +138,14 @@ class RolePolicy:
 
     @classmethod
     def from_config(cls, cfg: Optional[dict]) -> "RolePolicy":
+        """Build an instance from config.
+
+        Args:
+            cfg (Optional[dict]): Configuration mapping.
+
+        Returns:
+            'RolePolicy': The from config.
+        """
         cfg = cfg or {}
         allow = _lower_set(cfg.get("allow_modules"))
         return cls(
@@ -122,18 +155,43 @@ class RolePolicy:
         )
 
     def allows_module(self, module: str) -> bool:
+        """Return whether it allows module.
+
+        Args:
+            module (str): The module to work with.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         module = (module or "").lower()
         if module in self.deny_modules:
             return False
         return self.allow_modules is None or module in self.allow_modules
 
     def allows(self, intent: str, module: Optional[str]) -> bool:
+        """Return whether it allows so.
+
+        Args:
+            intent (str): Intent name.
+            module (Optional[str]): The module to work with.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         if (intent or "").lower() in self.deny_intents:
             return False
         return module is not None and self.allows_module(module)
 
 
 def _coerce_chat_id(value: Any) -> Optional[int]:
+    """Coerce chat id.
+
+    Args:
+        value (Any): The value to work on.
+
+    Returns:
+        Optional[int]: The cleaned chat id.
+    """
     try:
         return int(value)
     except (TypeError, ValueError):
@@ -143,7 +201,14 @@ def _coerce_chat_id(value: Any) -> Optional[int]:
 def _module_for_intent(intent: str) -> Optional[str]:
     """Owning module of *intent*, or None if it isn't registered. A separate
     function so tests can replace it, and so a registry import failure turns
-    into a refusal (fail closed) rather than an exception."""
+    into a refusal (fail closed) rather than an exception.
+
+    Args:
+        intent (str): Owning module of *intent*, or None if it isn't registered.
+
+    Returns:
+        Optional[str]: The module for intent.
+    """
     try:
         from modules.hecate.intent_registry import module_for_intent
         return module_for_intent(intent)
@@ -153,19 +218,35 @@ def _module_for_intent(intent: str) -> Optional[str]:
 
 
 # ---------------------------------------------------------------------------
-# /help (#193) and message helpers
+# /help and message helpers
 # ---------------------------------------------------------------------------
 
 def _humanise(intent: str) -> str:
+    """Return the humanise.
+
+    Args:
+        intent (str): Intent name.
+
+    Returns:
+        str: The humanise.
+    """
     try:
         from modules.hecate.intent_registry import strip_module_prefix
         intent = strip_module_prefix(intent)
     except Exception:
-        pass
+        logging.getLogger(__name__).debug("ignored error in _humanise", exc_info=True)
     return intent.replace("_", " ")
 
 
 def _module_label(module: str) -> str:
+    """Return the module label.
+
+    Args:
+        module (str): The module to work with.
+
+    Returns:
+        str: The module label.
+    """
     return "General" if module == "core" else module.capitalize()
 
 
@@ -175,7 +256,18 @@ def build_help_text(
     examples_per_module: int = 6,
 ) -> str:
     """Generate /help from the intent registry. ``policy`` hides what the
-    chat's role can't use; ``module`` gives the full list for one module."""
+    chat's role can't use; ``module`` gives the full list for one module.
+
+    Args:
+        policy (Optional[RolePolicy]): ``policy`` hides what the chat's role can't use; ``module`` gives the
+            full list for one module. Optional.
+        module (Optional[str]): ``policy`` hides what the chat's role can't use; ``module`` gives the full
+            list for one module. Optional.
+        examples_per_module (int): The examples per module. Defaults to ``6``.
+
+    Returns:
+        str: The help text.
+    """
     try:
         from modules.hecate.intent_registry import INTENT_MODULE_MAP
     except Exception:
@@ -223,7 +315,15 @@ def build_help_text(
 
 
 def _split_message(text: str, limit: int = _MAX_MESSAGE_CHARS) -> list[str]:
-    """Split *text* into chunks Telegram will accept, preferring line breaks."""
+    """Split *text* into chunks Telegram will accept, preferring line breaks.
+
+    Args:
+        text (str): Split *text* into chunks Telegram will accept, preferring line breaks.
+        limit (int): Maximum number of items to return. Defaults to ``_MAX_MESSAGE_CHARS``.
+
+    Returns:
+        list[str]: The result of split message.
+    """
     if len(text) <= limit:
         return [text]
     chunks: list[str] = []
@@ -242,12 +342,26 @@ def _split_message(text: str, limit: int = _MAX_MESSAGE_CHARS) -> list[str]:
 
 
 def _safe_filename(name: Optional[str], default: str) -> str:
+    """Return the safe filename.
+
+    Args:
+        name (Optional[str]): Name to use.
+        default (str): Value to fall back to.
+
+    Returns:
+        str: The safe filename.
+    """
     base = os.path.basename((name or "").replace("\\", "/")).strip()
     base = re.sub(r"[^\w.\- ]", "_", base).strip(" .")
     return base or default
 
 
 def _safe_unlink(path: Optional[str]) -> None:
+    """Safe unlink.
+
+    Args:
+        path (Optional[str]): Filesystem path to work on.
+    """
     if not path:
         return
     try:
@@ -257,15 +371,28 @@ def _safe_unlink(path: Optional[str]) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Button layouts (#191). Plain data, so the same layout serves both the
+# Button layouts. Plain data, so the same layout serves both the
 # python-telegram-bot handlers and the raw Bot API push.
 # ---------------------------------------------------------------------------
 
 def _confirm_rows() -> list[list[tuple[str, str]]]:
+    """Confirm rows.
+
+    Returns:
+        list[list[tuple[str, str]]]: The result of confirm rows.
+    """
     return [[("✅ Confirm", f"{_CB_CONFIRM}:yes"), ("❌ Cancel", f"{_CB_CONFIRM}:no")]]
 
 
 def _reminder_rows(snooze_minutes: Iterable[int]) -> list[list[tuple[str, str]]]:
+    """Return the reminder rows.
+
+    Args:
+        snooze_minutes (Iterable[int]): The snooze minutes.
+
+    Returns:
+        list[list[tuple[str, str]]]: The reminder rows.
+    """
     row = []
     for minutes in snooze_minutes:
         label = f"⏰ {minutes}m" if minutes < 60 else (f"⏰ {minutes // 60}h" if minutes % 60 == 0 else f"⏰ {minutes}m")
@@ -275,16 +402,33 @@ def _reminder_rows(snooze_minutes: Iterable[int]) -> list[list[tuple[str, str]]]
 
 
 def _to_markup(rows: list[list[tuple[str, str]]]) -> InlineKeyboardMarkup:
+    """Convert to markup.
+
+    Args:
+        rows (list[list[tuple[str, str]]]): Database rows.
+
+    Returns:
+        InlineKeyboardMarkup: The value as markup.
+    """
     return InlineKeyboardMarkup(
         [[InlineKeyboardButton(text, callback_data=data) for text, data in row] for row in rows]
     )
 
 
 def looks_like_reminder(text: str) -> bool:
+    """Return whether it looks like reminder.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
     return bool(_REMINDER_RE.search(text or ""))
 
 
 class HestiaTelegramBot:
+    """Hestia telegram bot."""
     def __init__(
         self,
         token: str,
@@ -304,41 +448,56 @@ class HestiaTelegramBot:
         snooze_minutes: Iterable[int] = (10, 60),
         typing_interval: float = 4.0,
         max_download_bytes: int = _MAX_DOWNLOAD_BYTES,
+        tts=None,
+        stream_fn: Optional[Callable[[str], Iterable[str]]] = None,
+        identify_photo_fn: Optional[Callable[[str, str], str]] = None,
+        voice_replies: str = "auto",
+        live_replies: bool = True,
     ):
-        """
+        """Initialise the ``HestiaTelegramBot``.
+
         Args:
-          token: Telegram bot token from BotFather.
-          process_fn: Function to call with user text — returns response string (this is Hestia.process_text).
-          allowed_chat_ids: Whitelist of chat IDs. If None or empty (and no ``roles``), allow all (not recommended for production).
-          stt: Optional HestiaSTT instance for transcribing voice notes.
-          memory: Optional MnemosyneEngine instance. When provided, native
-            Telegram location shares (the paperclip → Location attachment,
-            not typed text) are persisted via set_device_location() so
-            every god can read them back through get_context().
-          roles: ``{chat_id: role_name}`` (#194). Chats listed here are
-            allowed even if missing from ``allowed_chat_ids``. A chat with no
-            entry is ``owner``.
-          role_policies: ``{role_name: {allow_modules, deny_modules,
-            deny_intents}}``. ``owner`` with no policy is unrestricted; any
-            other role without a policy can do nothing (fail closed).
-          classify_fn: ``text -> intent | [intents] | None``. Needed to
-            enforce a restricted role on free text. Every intent returned
-            (use the compound-query splitter) must be allowed.
-          pending_fn: ``() -> bool``, whether the orchestrator is waiting on
-            a yes/no. Lets Confirm/Cancel buttons appear exactly when they
-            should and lets the bot keep confirmations with their chat.
-          snooze_fn: ``minutes -> reply text``; run by the Snooze buttons.
-            Falls back to sending "snooze for N minutes" through process_fn.
-          ingest_photo_fn / ingest_document_fn: ``(local_path, filename) ->
-            reply text`` (#192). Photos go to Iris, PDFs to Athena; main.py
-            supplies them. The file is deleted after the hook returns.
-          should_push_fn: ``() -> bool``; push() is skipped when it says no
-            (e.g. while do-not-disturb is on).
-          snooze_minutes: Snooze button lengths on a reminder push.
-          typing_interval: Seconds between "typing…" refreshes (Telegram
-            clears the indicator after ~5 s).
-          max_download_bytes: Files above this aren't downloaded (the Bot
-            API refuses downloads over 20 MB anyway).
+            token: Telegram bot token from BotFather.
+            process_fn: Function to call with user text — returns response string (this is
+                Hestia.process_text).
+            allowed_chat_ids: Whitelist of chat IDs. If None or empty (and no ``roles``), allow all (not
+                recommended for production).
+            stt: Optional HestiaSTT instance for transcribing voice notes.
+            memory: Optional MnemosyneEngine instance. When provided, native
+              Telegram location shares (the paperclip → Location attachment,
+              not typed text) are persisted via set_device_location() so
+              every god can read them back through get_context().
+            roles: ``{chat_id: role_name}``. Chats listed here are
+              allowed even if missing from ``allowed_chat_ids``. A chat with no
+              entry is ``owner``.
+            role_policies: ``{role_name: {allow_modules, deny_modules,
+              deny_intents}}``. ``owner`` with no policy is unrestricted; any
+              other role without a policy can do nothing (fail closed).
+            classify_fn: ``text -> intent | [intents] | None``. Needed to
+              enforce a restricted role on free text. Every intent returned
+              (use the compound-query splitter) must be allowed.
+            pending_fn: ``() -> bool``, whether the orchestrator is waiting on
+              a yes/no. Lets Confirm/Cancel buttons appear exactly when they
+              should and lets the bot keep confirmations with their chat.
+            snooze_fn: ``minutes -> reply text``; run by the Snooze buttons.
+              Falls back to sending "snooze for N minutes" through process_fn.
+            ingest_photo_fn / ingest_document_fn: ``(local_path, filename) ->
+              reply text``. Photos go to Iris, PDFs to Athena; main.py
+              supplies them. The file is deleted after the hook returns.
+            should_push_fn: ``() -> bool``; push() is skipped when it says no
+              (e.g. while do-not-disturb is on).
+            snooze_minutes: Snooze button lengths on a reminder push.
+            typing_interval: Seconds between "typing…" refreshes (Telegram
+              clears the indicator after ~5 s).
+            max_download_bytes: Files above this aren't downloaded (the Bot
+              API refuses downloads over 20 MB anyway).
+            ingest_photo_fn (Optional[Callable[[str, str], str]]): Callback for ingest photo. Optional.
+            ingest_document_fn (Optional[Callable[[str, str], str]]): Callback for ingest document. Optional.
+            tts: The tts. Optional.
+            stream_fn (Optional[Callable[[str], Iterable[str]]]): Callback for stream. Optional.
+            identify_photo_fn (Optional[Callable[[str, str], str]]): Callback for identify photo. Optional.
+            voice_replies (str): The voice replies. Defaults to ``'auto'``.
+            live_replies (bool): If True, live replies. Defaults to ``True``.
         """
         self.token = token
         self.process_fn = process_fn
@@ -354,6 +513,12 @@ class HestiaTelegramBot:
         self.snooze_minutes = tuple(int(m) for m in snooze_minutes) or (10,)
         self.typing_interval = typing_interval
         self.max_download_bytes = max_download_bytes
+        self.tts = tts
+        self.stream_fn = stream_fn
+        self.identify_photo_fn = identify_photo_fn
+        self.voice_replies = voice_replies if voice_replies in _VOICE_MODES else "auto"
+        self.live_replies = bool(live_replies)
+        self._voice_mode: dict[int, str] = {}
 
         self.roles: dict[int, str] = {}
         for raw_id, role in (roles or {}).items():
@@ -379,6 +544,7 @@ class HestiaTelegramBot:
         self._app = ApplicationBuilder().token(token).build()
         self._app.add_handler(CommandHandler("start", self._handle_start))
         self._app.add_handler(CommandHandler("help", self._handle_help))
+        self._app.add_handler(CommandHandler("voice", self._handle_voice_mode))
         self._app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self._handle_text))
         self._app.add_handler(MessageHandler(filters.VOICE, self._handle_voice))
         self._app.add_handler(MessageHandler(filters.LOCATION, self._handle_location))
@@ -406,18 +572,40 @@ class HestiaTelegramBot:
     # ------------------------------------------------------------------
 
     def _is_allowed(self, chat_id: int) -> bool:
-        """Return True if chat_id is in the allowlist (or has a role), or if no allowlist is set."""
+        """Return True if chat_id is in the allowlist (or has a role), or if no allowlist is set.
+
+        Args:
+            chat_id (int): Telegram chat identifier.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         known = set(self.allowed_chat_ids or []) | set(self.roles)
         if not known:
             return True
         return chat_id in known
 
     def role_for(self, chat_id: int) -> str:
+        """Return the role for.
+
+        Args:
+            chat_id (int): Telegram chat identifier.
+
+        Returns:
+            str: The role for.
+        """
         return self.roles.get(chat_id, OWNER_ROLE)
 
     def _policy_for(self, chat_id: int) -> Optional[RolePolicy]:
         """None means unrestricted. An unknown non-owner role gets an
-        empty allow-list, i.e. is refused everything."""
+        empty allow-list, i.e. is refused everything.
+
+        Args:
+            chat_id (int): Telegram chat identifier.
+
+        Returns:
+            Optional[RolePolicy]: The policy for.
+        """
         role = self.role_for(chat_id)
         policy = self.role_policies.get(role)
         if policy is not None:
@@ -433,7 +621,18 @@ class HestiaTelegramBot:
 
         ``module`` is for non-text requests (a photo is Iris, a PDF is
         Athena); ``text`` is classified with ``classify_fn``. Runs in a
-        worker thread because classification can call the LLM."""
+        worker thread because classification can call the LLM.
+
+        Args:
+            chat_id (int): Telegram chat identifier.
+            text (Optional[str]): ``module`` is for non-text requests (a photo is Iris, a PDF is Athena);
+                ``text`` is classified with ``classify_fn``. Optional.
+            module (Optional[str]): ``module`` is for non-text requests (a photo is Iris, a PDF is Athena);
+                ``text`` is classified with ``classify_fn``. Optional.
+
+        Returns:
+            Optional[str]: The result of check access.
+        """
         policy = self._policy_for(chat_id)
         if policy is None:
             return None
@@ -459,6 +658,11 @@ class HestiaTelegramBot:
         return None
 
     def _pending_now(self) -> bool:
+        """Return the pending now.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         if self.pending_fn is None:
             return False
         try:
@@ -469,7 +673,14 @@ class HestiaTelegramBot:
 
     def _foreign_pending(self, chat_id: int) -> bool:
         """True if a confirmation is pending that this chat didn't trigger and
-        may not answer."""
+        may not answer.
+
+        Args:
+            chat_id (int): Telegram chat identifier.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         if not self._pending_now():
             return False
         owner = self._pending_chat_id
@@ -482,11 +693,19 @@ class HestiaTelegramBot:
         return True
 
     # ------------------------------------------------------------------
-    # Running work (#195)
+    # Running work
     # ------------------------------------------------------------------
 
     def _process_locked(self, chat_id: int, text: str) -> tuple[str, bool]:
-        """Run process_fn and report whether it left a confirmation pending."""
+        """Run process_fn and report whether it left a confirmation pending.
+
+        Args:
+            chat_id (int): Telegram chat identifier.
+            text (str): The text to work on.
+
+        Returns:
+            tuple[str, bool]: The result of process locked.
+        """
         with self._process_lock:
             before = self._pending_now()
             response = self.process_fn(text)
@@ -499,6 +718,15 @@ class HestiaTelegramBot:
             return response, created
 
     def _gate_and_process(self, chat_id: int, text: str) -> tuple[Optional[str], str, bool]:
+        """Return the gate and process.
+
+        Args:
+            chat_id (int): Telegram chat identifier.
+            text (str): The text to work on.
+
+        Returns:
+            tuple[Optional[str], str, bool]: The gate and process.
+        """
         denial = self._check_access(chat_id, text=text)
         if denial:
             return denial, "", False
@@ -508,10 +736,20 @@ class HestiaTelegramBot:
         return None, response, created
 
     async def _run_with_typing(self, chat, fn: Callable, *args):
-        """Run blocking *fn* in a worker thread, refreshing "typing…" until it returns."""
+        """Run blocking *fn* in a worker thread, refreshing "typing…" until it returns.
+
+        Args:
+            chat: The chat.
+            fn (Callable): Run blocking *fn* in a worker thread, refreshing "typing…" until it returns.
+            *args: Extra positional arguments, passed through.
+
+        Returns:
+            The result of run with typing.
+        """
         stop = asyncio.Event()
 
         async def _pulse() -> None:
+            """Helper used by ``_run_with_typing``: pulse."""
             while not stop.is_set():
                 try:
                     await chat.send_action(ChatAction.TYPING)
@@ -530,12 +768,27 @@ class HestiaTelegramBot:
             await pulse
 
     def _wants_confirm_buttons(self, text: str, created_pending: bool) -> bool:
+        """Return whether it wants confirm buttons.
+
+        Args:
+            text (str): The text to work on.
+            created_pending (bool): If True, created pending.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         if self.pending_fn is not None:
             return created_pending
         return bool(_CONFIRM_PROMPT_RE.search(text or ""))
 
     async def _reply(self, message, text: Optional[str], *, confirm: bool = False) -> None:
-        """Send *text*, split to fit Telegram, with Confirm/Cancel on the last part."""
+        """Send *text*, split to fit Telegram, with Confirm/Cancel on the last part.
+
+        Args:
+            message: Message text.
+            text (Optional[str]): Send *text*, split to fit Telegram, with Confirm/Cancel on the last part.
+            confirm (bool): If True, confirm. Defaults to ``False``.
+        """
         if not text:
             return
         markup = _to_markup(_confirm_rows()) if confirm else None
@@ -546,20 +799,240 @@ class HestiaTelegramBot:
             else:
                 await message.reply_text(chunk)
 
-    async def _answer(self, message, chat, chat_id: int, text: str) -> None:
-        """The shared text path: role check, confirmation ownership, run, reply."""
-        denial, response, created = await self._run_with_typing(chat, self._gate_and_process, chat_id, text)
+    async def _answer(self, message, chat, chat_id: int, text: str, *, spoken: bool = False) -> None:
+        """The shared text path: role check, confirmation ownership, run, reply (live when possible), and a voice
+        note back when this chat wants one.
+
+        Args:
+            message: Message text.
+            chat: The chat.
+            chat_id (int): Telegram chat identifier.
+            text (str): The text to work on.
+            spoken (bool): If True, spoken. Defaults to ``False``.
+        """
+        if self.stream_fn is not None and self.live_replies:
+            response = await self._answer_live(message, chat, chat_id, text)
+        else:
+            denial, response, created = await self._run_with_typing(chat, self._gate_and_process, chat_id, text)
+            if denial:
+                await message.reply_text(denial)
+                return
+            await self._reply(message, response, confirm=self._wants_confirm_buttons(response, created))
+        if response and self._wants_voice(chat_id, spoken):
+            await self._voice_reply(message, chat, response)
+
+    # -- live replies --------------------------------------------------
+
+    def _stream_locked(self, chat_id: int, text: str, push: Callable[[Optional[str]], None]) -> bool:
+        """Run stream_fn under the same lock and confirmation bookkeeping as _process_locked; each chunk goes to
+        *push*, then None. Returns whether a confirmation was left pending.
+
+        Args:
+            chat_id (int): Telegram chat identifier.
+            text (str): The text to work on.
+            push (Callable[[Optional[str]], None]): Run stream_fn under the same lock and confirmation
+                bookkeeping as _process_locked; each chunk goes to *push*, then None.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
+        try:
+            with self._process_lock:
+                before = self._pending_now()
+                for chunk in self.stream_fn(text):
+                    if chunk:
+                        push(chunk)
+                after = self._pending_now()
+                created = bool(after and not before)
+                if created:
+                    self._pending_chat_id = chat_id
+                elif not after:
+                    self._pending_chat_id = None
+                return created
+        finally:
+            push(None)
+
+    async def _answer_live(self, message, chat, chat_id: int, text: str) -> str:
+        """Answer live.
+
+        Args:
+            message: Message text.
+            chat: The chat.
+            chat_id (int): Telegram chat identifier.
+            text (str): The text to work on.
+
+        Returns:
+            str: The result of answer live.
+        """
+        denial = await asyncio.to_thread(self._check_access, chat_id, text)
+        if denial is None and _YES_NO_RE.match(text) and self._foreign_pending(chat_id):
+            denial = _FOREIGN_CONFIRMATION
         if denial:
             await message.reply_text(denial)
+            return ""
+        loop = asyncio.get_running_loop()
+        q: asyncio.Queue = asyncio.Queue()
+        push = lambda item: loop.call_soon_threadsafe(q.put_nowait, item)
+        worker = asyncio.ensure_future(asyncio.to_thread(self._stream_locked, chat_id, text, push))
+        stop_typing = asyncio.Event()
+
+        async def _pulse() -> None:
+            """Helper used by ``_answer_live``: pulse."""
+            while not stop_typing.is_set():
+                try:
+                    await chat.send_action(ChatAction.TYPING)
+                except Exception:
+                    logger.debug("[TelegramBot] Could not send typing indicator.", exc_info=True)
+                try:
+                    await asyncio.wait_for(stop_typing.wait(), timeout=self.typing_interval)
+                except asyncio.TimeoutError:
+                    pass
+
+        pulse = asyncio.ensure_future(_pulse())
+        full, sent, shown, last_edit = "", None, "", 0.0
+        try:
+            while True:
+                try:
+                    item = await asyncio.wait_for(q.get(), timeout=_LIVE_EDIT_SECONDS)
+                except asyncio.TimeoutError:
+                    item = ""
+                if item is None:
+                    break
+                full += item
+                now = loop.time()
+                visible = full.strip()
+                if visible and visible != shown and len(visible) <= _LIVE_LIMIT and now - last_edit >= _LIVE_EDIT_SECONDS:
+                    try:
+                        if sent is None:
+                            sent = await message.reply_text(visible + " …")
+                            stop_typing.set()
+                        else:
+                            await sent.edit_text(visible + " …")
+                        shown, last_edit = visible, now
+                    except Exception:
+                        logger.debug("[TelegramBot] live edit failed", exc_info=True)
+        finally:
+            stop_typing.set()
+            await pulse
+        try:
+            created = await worker
+        except Exception:
+            logger.error("[TelegramBot] live reply failed", exc_info=True)
+            created = False
+            full = full or "Something went wrong."
+        response = full.strip() or "Done."
+        confirm = self._wants_confirm_buttons(response, created)
+        parts = _split_message(response)
+        markup = _to_markup(_confirm_rows()) if confirm else None
+        if sent is None:
+            await self._reply(message, response, confirm=confirm)
+            return response
+        try:
+            await sent.edit_text(parts[0], reply_markup=markup if len(parts) == 1 else None)
+        except Exception:
+            logger.debug("[TelegramBot] final live edit failed", exc_info=True)
+        for i, part in enumerate(parts[1:], 1):
+            await message.reply_text(part, reply_markup=markup if i == len(parts) - 1 else None)
+        return response
+
+    # -- voice replies ---------------------------------------------------
+
+    def voice_mode(self, chat_id: int) -> str:
+        """Return the voice mode.
+
+        Args:
+            chat_id (int): Telegram chat identifier.
+
+        Returns:
+            str: The voice mode.
+        """
+        return self._voice_mode.get(chat_id, self.voice_replies)
+
+    def _wants_voice(self, chat_id: int, spoken: bool) -> bool:
+        """Return whether it wants voice.
+
+        Args:
+            chat_id (int): Telegram chat identifier.
+            spoken (bool): If True, spoken.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
+        if self.tts is None:
+            return False
+        mode = self.voice_mode(chat_id)
+        return mode == "on" or (mode == "auto" and spoken)
+
+    def _synthesize_voice_note(self, text: str) -> bytes:
+        """Synthesize voice note.
+
+        Args:
+            text (str): The text to work on.
+
+        Returns:
+            bytes: The result of synthesize voice note.
+        """
+        from core.live_voice import ogg_voice_note, speech_text
+        said = speech_text(text)
+        if len(said) > 1500:
+            cut = said.rfind(". ", 0, 1500)
+            said = said[: cut + 1 if cut > 200 else 1500] + " The rest is in the message."
+        wav = self.tts.synthesize_wav_bytes(said)
+        return ogg_voice_note(wav) if wav else b""
+
+    async def _voice_reply(self, message, chat, text: str) -> None:
+        """Voice reply.
+
+        Args:
+            message: Message text.
+            chat: The chat.
+            text (str): The text to work on.
+        """
+        try:
+            await chat.send_action(ChatAction.RECORD_VOICE)
+        except Exception:
+            logger.debug("[TelegramBot] Could not send recording indicator.", exc_info=True)
+        try:
+            ogg = await asyncio.to_thread(self._synthesize_voice_note, text)
+        except Exception:
+            logger.info("[TelegramBot] voice reply unavailable (TTS or ffmpeg)", exc_info=True)
             return
-        await self._reply(message, response, confirm=self._wants_confirm_buttons(response, created))
+        if ogg:
+            import io
+            await message.reply_voice(voice=io.BytesIO(ogg))
+
+    async def _handle_voice_mode(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """/voice on|off|auto — whether Hestia answers with voice notes in this chat.
+
+        Args:
+            update (Update): The incoming Telegram update.
+            context (ContextTypes.DEFAULT_TYPE): Conversation context (recent turns, user details and
+                similar).
+        """
+        chat_id = update.effective_chat.id
+        if not self._is_allowed(chat_id):
+            return
+        args = [a.lower() for a in (getattr(context, "args", None) or [])]
+        if args and args[0] in _VOICE_MODES:
+            self._voice_mode[chat_id] = args[0]
+        mode = self.voice_mode(chat_id)
+        what = {"on": "I'll answer everything with a voice note too.", "off": "I'll answer in text only.",
+                "auto": "I'll answer voice notes with a voice note, and text with text."}[mode]
+        extra = "" if self.tts is not None else " (Voice output isn't available on this machine right now.)"
+        await update.message.reply_text(f"Voice replies: {mode}. {what}{extra}\nChange with /voice on, /voice off or /voice auto.")
 
     # ------------------------------------------------------------------
     # Handlers
     # ------------------------------------------------------------------
 
     async def _handle_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        """Handle /start command."""
+        """Handle /start command.
+
+        Args:
+            update (Update): The incoming Telegram update.
+            context (ContextTypes.DEFAULT_TYPE): Conversation context (recent turns, user details and
+                similar).
+        """
         chat_id = update.effective_chat.id
         logger.info("[TelegramBot] /start from chat_id: %s", chat_id)
         if not self._is_allowed(chat_id):
@@ -571,7 +1044,13 @@ class HestiaTelegramBot:
         )
 
     async def _handle_help(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        """Handle /help [section] — generated from the intent registry (#193)."""
+        """Handle /help [section] — generated from the intent registry.
+
+        Args:
+            update (Update): The incoming Telegram update.
+            context (ContextTypes.DEFAULT_TYPE): Conversation context (recent turns, user details and
+                similar).
+        """
         chat_id = update.effective_chat.id
         if not self._is_allowed(chat_id):
             await update.message.reply_text("Unauthorised.")
@@ -581,7 +1060,13 @@ class HestiaTelegramBot:
         await update.message.reply_text(build_help_text(self._policy_for(chat_id), module=section))
 
     async def _handle_text(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        """Handle incoming text message — run process_fn and reply."""
+        """Handle incoming text message — run process_fn and reply.
+
+        Args:
+            update (Update): The incoming Telegram update.
+            context (ContextTypes.DEFAULT_TYPE): Conversation context (recent turns, user details and
+                similar).
+        """
         chat_id = update.effective_chat.id
         if not self._is_allowed(chat_id):
             return
@@ -599,6 +1084,11 @@ class HestiaTelegramBot:
         location updates after the first ping — update.message is None in
         that case, so reading it directly crashes every single ping. Use
         effective_message, which covers both.
+
+        Args:
+            update (Update): The incoming Telegram update.
+            context (ContextTypes.DEFAULT_TYPE): Conversation context (recent turns, user details and
+                similar).
         """
         chat_id = update.effective_chat.id
         if not self._is_allowed(chat_id):
@@ -627,15 +1117,34 @@ class HestiaTelegramBot:
             if update.message is not None:
                 await msg.reply_text("I couldn't save that location.")
 
-    # -- files (#192) -----------------------------------------------------
+    # -- files -----------------------------------------------------
 
     async def _download(self, tg_file, directory: str, filename: str) -> str:
+        """Download the ``HestiaTelegramBot``.
+
+        Args:
+            tg_file: Path of the tg.
+            directory (str): Directory to work in.
+            filename (str): Name of the file.
+
+        Returns:
+            str: The result of download.
+        """
         path = os.path.join(directory, filename)
         await tg_file.download_to_drive(path)
         return path
 
     async def _ingest(self, update: Update, *, module: str, hook, tg_file_getter, filename: str, kind: str) -> None:
-        """Download one attachment into a private temp dir, run *hook* on it, reply, clean up."""
+        """Download one attachment into a private temp dir, run *hook* on it, reply, clean up.
+
+        Args:
+            update (Update): The incoming Telegram update.
+            module (str): The module to work with.
+            hook: Download one attachment into a private temp dir, run *hook* on it, reply, clean up.
+            tg_file_getter: The tg file getter.
+            filename (str): Name of the file.
+            kind (str): Kind of item.
+        """
         chat_id = update.effective_chat.id
         message = update.effective_message
         if hook is None:
@@ -659,7 +1168,13 @@ class HestiaTelegramBot:
             shutil.rmtree(workdir, ignore_errors=True)
 
     async def _handle_photo(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        """A photo → Iris. Telegram sends several sizes; the last is the largest."""
+        """A photo → Iris. Telegram sends several sizes; the last is the largest.
+
+        Args:
+            update (Update): The incoming Telegram update.
+            context (ContextTypes.DEFAULT_TYPE): Conversation context (recent turns, user details and
+                similar).
+        """
         if not self._is_allowed(update.effective_chat.id):
             return
         message = update.effective_message
@@ -673,12 +1188,33 @@ class HestiaTelegramBot:
             return
         unique = getattr(largest, "file_unique_id", None) or "photo"
         await self._ingest(
-            update, module="iris", hook=self.ingest_photo_fn, tg_file_getter=largest.get_file,
+            update, module="iris", hook=self._photo_hook(message), tg_file_getter=largest.get_file,
             filename=_safe_filename(f"telegram_{unique}.jpg", "telegram_photo.jpg"), kind="photo",
         )
 
+    def _photo_hook(self, message):
+        """A caption that asks about the photo identifies it (Iris, then Hephaestus for a part); otherwise the photo
+        is filed in the library as before.
+
+        Args:
+            message: Message text.
+
+        Returns:
+            The photo hook.
+        """
+        caption = (getattr(message, "caption", None) or "").strip()
+        if caption and self.identify_photo_fn is not None and _IDENTIFY_CAPTION_RE.search(caption):
+            return lambda path, filename: self.identify_photo_fn(path, caption)
+        return self.ingest_photo_fn
+
     async def _handle_document(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        """A PDF → Athena; an image sent "as a file" → Iris; anything else is declined."""
+        """A PDF → Athena; an image sent "as a file" → Iris; anything else is declined.
+
+        Args:
+            update (Update): The incoming Telegram update.
+            context (ContextTypes.DEFAULT_TYPE): Conversation context (recent turns, user details and
+                similar).
+        """
         if not self._is_allowed(update.effective_chat.id):
             return
         message = update.effective_message
@@ -694,7 +1230,7 @@ class HestiaTelegramBot:
             if ext != ".pdf":
                 name += ".pdf"
         elif mime.startswith("image/") or ext in _IMAGE_EXTS:
-            module, hook, kind = "iris", self.ingest_photo_fn, "image"
+            module, hook, kind = "iris", self._photo_hook(message), "image"
         else:
             await message.reply_text("I can only file photos, images and PDFs.")
             return
@@ -707,10 +1243,18 @@ class HestiaTelegramBot:
             update, module=module, hook=hook, tg_file_getter=doc.get_file, filename=name, kind=kind,
         )
 
-    # -- voice (#196) -----------------------------------------------------
+    # -- voice -----------------------------------------------------
 
     def _transcribe_ogg(self, ogg_path: str, wav_path: str) -> str:
-        """OGG → 16 kHz mono WAV (ffmpeg) → float32 samples → STT. Blocking."""
+        """OGG → 16 kHz mono WAV (ffmpeg) → float32 samples → STT. Blocking.
+
+        Args:
+            ogg_path (str): Path of the ogg.
+            wav_path (str): Path of the wav.
+
+        Returns:
+            str: The result of transcribe ogg.
+        """
         import numpy as np
 
         subprocess.run(
@@ -723,7 +1267,13 @@ class HestiaTelegramBot:
         return self.stt._transcribe(audio)
 
     async def _handle_voice(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        """Handle voice note — download OGG, transcribe via STT if available, process as text."""
+        """Handle voice note — download OGG, transcribe via STT if available, process as text.
+
+        Args:
+            update (Update): The incoming Telegram update.
+            context (ContextTypes.DEFAULT_TYPE): Conversation context (recent turns, user details and
+                similar).
+        """
         chat_id = update.effective_chat.id
         if not self._is_allowed(chat_id):
             return
@@ -758,27 +1308,46 @@ class HestiaTelegramBot:
         text = text.strip()
         await update.message.reply_text(f"Heard: {text}")
         try:
-            await self._answer(update.message, update.effective_chat, chat_id, text)
+            await self._answer(update.message, update.effective_chat, chat_id, text, spoken=True)
         except Exception as e:
             logger.error("[TelegramBot] Voice handling error: %s", e)
             await update.message.reply_text("Something went wrong processing that voice note.")
 
-    # -- inline buttons (#191) ---------------------------------------------
+    # -- inline buttons ---------------------------------------------
 
     async def _clear_buttons(self, query) -> None:
+        """Clear buttons.
+
+        Args:
+            query: The user's query.
+        """
         try:
             await query.edit_message_reply_markup(reply_markup=None)
         except Exception:
             logger.debug("[TelegramBot] Could not clear inline buttons.", exc_info=True)
 
     def _snooze(self, minutes: int) -> str:
+        """Snooze the ``HestiaTelegramBot``.
+
+        Args:
+            minutes (int): Duration in minutes.
+
+        Returns:
+            str: The result of snooze.
+        """
         with self._process_lock:
             if self.snooze_fn is not None:
                 return self.snooze_fn(minutes)
             return self.process_fn(f"snooze for {minutes} minutes")
 
     async def _handle_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        """A tap on an inline button."""
+        """A tap on an inline button.
+
+        Args:
+            update (Update): The incoming Telegram update.
+            context (ContextTypes.DEFAULT_TYPE): Conversation context (recent turns, user details and
+                similar).
+        """
         query = update.callback_query
         if query is None:
             return
@@ -829,11 +1398,15 @@ class HestiaTelegramBot:
             await self._reply(message, response)
 
     # ------------------------------------------------------------------
-    # Proactive push (#191)
+    # Proactive push
     # ------------------------------------------------------------------
 
     def notify_chat_ids(self) -> list[int]:
-        """Chats proactive messages go to: unrestricted (owner) chats on the allowlist."""
+        """Chats proactive messages go to: unrestricted (owner) chats on the allowlist.
+
+        Returns:
+            list[int]: The result of notify chat ids.
+        """
         ids = list(dict.fromkeys(list(self.allowed_chat_ids or []) + list(self.roles)))
         return [c for c in ids if self._policy_for(c) is None]
 
@@ -841,7 +1414,17 @@ class HestiaTelegramBot:
         """Send *text* to Telegram from any thread. Uses the Bot API directly, so
         it doesn't depend on the polling event loop. A reminder gets Snooze/Done
         buttons (detected from the text unless *reminder* is given). Returns how
-        many chats it reached."""
+        many chats it reached.
+
+        Args:
+            text (str): Send *text* to Telegram from any thread.
+            chat_ids (Optional[Iterable[int]]): The chat ids. Optional.
+            reminder (Optional[bool]): A reminder gets Snooze/Done buttons (detected from the text unless
+                *reminder* is given). Optional.
+
+        Returns:
+            int: The result of push.
+        """
         if not text:
             return 0
         if self.should_push_fn is not None:
@@ -884,8 +1467,17 @@ class HestiaTelegramBot:
 
     def attach_event_bus(self, bus) -> None:
         """Mirror the assistant's proactive announcements (reminders, nudges, the
-        morning brief — everything emitted as a ``speak`` event) to Telegram."""
+        morning brief — everything emitted as a ``speak`` event) to Telegram.
+
+        Args:
+            bus: Event bus to publish to.
+        """
         def _on_speak(data) -> None:
+            """React to speak.
+
+            Args:
+                data: Input data.
+            """
             try:
                 text = (data or {}).get("text", "") if isinstance(data, dict) else str(data or "")
                 self.push(text)

@@ -1,8 +1,8 @@
 """
 scripts/eval_intents.py
 
-Confusion-matrix eval over hestia_test_prompts.md as a golden dataset
-(backlog #21).
+Confusion-matrix eval over hestia_test_prompts.md as a golden dataset.
+
 
 Why parse a markdown file instead of hand-writing a fixture
 -------------------------------------------------------------
@@ -102,8 +102,7 @@ _SECTION_RE = re.compile(r"^##\s+(\d+)\.")
 
 
 def _build_unprefixed_lookup() -> dict[str, str]:
-    """
-    Map an intent's bare, module-prefix-stripped form back to its one
+    """Map an intent's bare, module-prefix-stripped form back to its one
     registered (prefixed) name — e.g. "rewrite_style" -> "orpheus_rewrite_style".
 
     hestia_test_prompts.md's "→ `intent_name`" annotations were written in
@@ -119,6 +118,9 @@ def _build_unprefixed_lookup() -> dict[str, str]:
     deliberately left unresolved — falling through to "no match found" is
     safer than guessing which module's version a hand-written annotation
     meant.
+
+    Returns:
+        dict[str, str]: The unprefixed lookup.
     """
     grouped: dict[str, list[str]] = {}
     for intent in ALL_INTENTS:
@@ -131,7 +133,14 @@ _UNPREFIXED_LOOKUP = _build_unprefixed_lookup()
 
 def _resolve_intent(name: str) -> str:
     """Resolve a bare intent name to its registered form; pass through
-    already-registered or unresolvable names unchanged."""
+    already-registered or unresolvable names unchanged.
+
+    Args:
+        name (str): Name to use.
+
+    Returns:
+        str: The result of resolve intent.
+    """
     if name in ALL_INTENTS:
         return name
     return _UNPREFIXED_LOOKUP.get(name, name)
@@ -139,6 +148,7 @@ def _resolve_intent(name: str) -> str:
 
 @dataclass
 class EvalCase:
+    """Eval case record."""
     prompt: str
     kind: str                       # "module" | "intent" | "manual"
     section: int
@@ -149,6 +159,7 @@ class EvalCase:
 
 @dataclass
 class CaseResult:
+    """Case result record."""
     case: EvalCase
     intent: str
     module: str
@@ -158,25 +169,45 @@ class CaseResult:
 
 @dataclass
 class EvalReport:
+    """Eval report record."""
     results: list[CaseResult] = field(default_factory=list)
 
     @property
     def scored(self) -> list[CaseResult]:
+        """The scored.
+
+        Returns:
+            list[CaseResult]: The scored.
+        """
         return [r for r in self.results if r.passed is not None]
 
     @property
     def manual(self) -> list[CaseResult]:
+        """The manual.
+
+        Returns:
+            list[CaseResult]: The manual.
+        """
         return [r for r in self.results if r.passed is None]
 
     @property
     def accuracy(self) -> float:
+        """The accuracy.
+
+        Returns:
+            float: The accuracy.
+        """
         scored = self.scored
         if not scored:
             return 1.0
         return sum(1 for r in scored if r.passed) / len(scored)
 
     def confusion(self) -> dict[str, dict[str, int]]:
-        """{expected: {actual: count}} over intent-level cases only."""
+        """{expected: {actual: count}} over intent-level cases only.
+
+        Returns:
+            dict[str, dict[str, int]]: The confusion.
+        """
         matrix: dict[str, dict[str, int]] = {}
         for r in self.results:
             if r.case.kind != "intent":
@@ -186,6 +217,11 @@ class EvalReport:
         return matrix
 
     def format(self) -> str:
+        """Format the value as text.
+
+        Returns:
+            str: The formatted text.
+        """
         lines = [
             f"Scored: {len(self.scored)}  Accuracy: {self.accuracy:.1%}  "
             f"Manual/unscored: {len(self.manual)}",
@@ -217,12 +253,17 @@ class EvalReport:
 # ---------------------------------------------------------------------------
 
 def parse_golden_dataset(path: str | Path = _DEFAULT_DATASET) -> list[EvalCase]:
-    """
-    Parse hestia_test_prompts.md into EvalCase objects.
+    """Parse hestia_test_prompts.md into EvalCase objects.
 
     Deterministic and needs no network/LLM access — see
     tests/test_eval_parser.py for the tests that exercise this function
     directly against the real file, in CI, every run.
+
+    Args:
+        path (str | Path): Filesystem path to work on. Defaults to ``_DEFAULT_DATASET``.
+
+    Returns:
+        list[EvalCase]: The parsed golden dataset.
     """
     text = Path(path).read_text(encoding="utf-8")
     lines = text.splitlines()
@@ -294,11 +335,19 @@ def parse_golden_dataset(path: str | Path = _DEFAULT_DATASET) -> list[EvalCase]:
 # ---------------------------------------------------------------------------
 
 def run_eval(nlu, hecate, cases: list[EvalCase], active_modules: list[str]) -> EvalReport:
-    """
-    Classify every case through the real NLU + Hecate and score it.
+    """Classify every case through the real NLU + Hecate and score it.
 
     `nlu` and `hecate` are duck-typed (HestiaNLU / HecateEngine instances)
     so this can be driven by a fake in tests without booting Ollama.
+
+    Args:
+        nlu: The nlu.
+        hecate: The hecate.
+        cases (list[EvalCase]): The cases.
+        active_modules (list[str]): The active modules.
+
+    Returns:
+        EvalReport: The result of run eval.
     """
     report = EvalReport()
     for case in cases:
@@ -340,6 +389,14 @@ def run_eval(nlu, hecate, cases: list[EvalCase], active_modules: list[str]) -> E
 # ---------------------------------------------------------------------------
 
 def _main(argv: Optional[list[str]] = None) -> int:
+    """Return the main.
+
+    Args:
+        argv (Optional[list[str]]): Command-line arguments (defaults to ``sys.argv``).
+
+    Returns:
+        int: The main.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", default=str(_DEFAULT_DATASET))
     parser.add_argument("--threshold", type=float, default=0.70)

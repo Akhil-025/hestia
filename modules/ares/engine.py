@@ -9,6 +9,7 @@ from core.ollama_client import generate
 from core.free_apis import FreeAPIError, sec_company_search as _fa_sec_company_search
 from . import simulate as _sim
 from .db import AresDB
+from .journal import JOURNAL_INTENTS, JournalMixin
 
 log = logging.getLogger(__name__)
 
@@ -142,6 +143,29 @@ Identify 4-6 distinct, non-overlapping failure causes. This is a hypothetical
 exercise, so plausible invented failure *causes* are expected and fine —
 but ground them in KNOWN CONTEXT where it's relevant instead of ignoring it.
 No preamble. JSON only."""
+
+_RED_TEAM_PROMPT = """You are Ares, playing the red team against this plan or belief: {topic}
+Your job is to find where it is weakest, not to be balanced. A premortem imagines how it failed; you instead
+attack the reasoning as it stands today.
+
+KNOWN CONTEXT (may be empty):
+{grounding}
+
+Respond with ONLY valid JSON in this exact structure:
+{{
+  "strongest_objection": "the single best argument against it, stated as a sharp critic would",
+  "assumptions": [
+    {{
+      "assumption": "something it quietly relies on",
+      "why_shaky": "why it might not hold",
+      "cheap_test": "a quick, cheap way to check it before committing"
+    }}
+  ],
+  "what_would_change_my_mind": "the evidence that should make the user drop or change the plan",
+  "verdict": "Proceed | Proceed after testing | Rethink"
+}}
+
+List 3-5 assumptions, most dangerous first. No preamble. JSON only."""
 
 _COMPETITIVE_PROMPT = """You are Ares, a competitive strategy assistant.
 Analyse the competitive landscape for: {topic}
@@ -297,9 +321,133 @@ _NUM_WORDS = {
 _UNIT_DAYS = {"day": 1, "week": 7, "fortnight": 14, "month": 30, "year": 365}
 
 
-class AresEngine(BaseModule):
+# ---------------------------------------------------------------------------
+# LLM output normalisation
+# The prompts ask for lists and objects, but local models regularly answer with a plain string where a list was
+# asked for ("steps": "Write the spec, then build it"), a bare name where an object was asked for, or "3 days" for a
+# number. The formatters then crashed (AttributeError / ValueError, surfacing as the orchestrator's generic error)
+# or printed a bullet per character. Every parsed reply is normalised to the shape its formatter expects.
+# ---------------------------------------------------------------------------
+
+# intent -> fields that must be lists of strings
+_LIST_FIELDS: dict[str, tuple[str, ...]] = {
+    "strategic_plan": ("steps", "risks"),
+    "swot_analysis": ("strengths", "weaknesses", "opportunities", "threats"),
+    "decision_support": ("key_factors",),
+    "contingency_plan": ("trigger_conditions", "fallback_steps", "resources_to_preposition"),
+    "war_room_briefing": ("priorities", "open_risks"),
+    "career_ranking": ("data_to_verify",),
+}
+# intent -> {field: (key a bare string becomes, nested list-of-string fields)}
+_RECORD_FIELDS: dict[str, dict[str, tuple[str, tuple[str, ...]]]] = {
+    "analyse_risk": {"risks": ("risk", ())},
+    "decision_support": {"options_analysis": ("option", ("pros", "cons"))},
+    "premortem_analysis": {"failure_causes": ("cause", ())},
+    "competitive_analysis": {"competitors": ("name", ("strengths", "vulnerabilities"))},
+}
+
+
+def _as_str_list(value) -> list:
+    """A list of non-empty strings: a list stays a list (items stringified), a string becomes one item per line or
+    ';' (or a single item), a dict becomes its values. Commas are not split on: they occur inside sentences.
+
+    Args:
+        value: The value to work on.
+
+    Returns:
+        list: The as str list.
+    """
+    if value is None or value == "":
+        return []
+    if isinstance(value, (list, tuple, set)):
+        items = list(value)
+    elif isinstance(value, dict):
+        items = list(value.values())
+    elif isinstance(value, str):
+        items = [p for p in re.split(r"\n+|;\s*", value)]
+    else:
+        items = [value]
+    out = []
+    for it in items:
+        if it is None:
+            continue
+        if isinstance(it, dict):
+            it = ", ".join(str(v) for v in it.values() if v not in (None, ""))
+        text = re.sub(r"^\s*(?:[-*\u2022]|\d+[.)])\s*", "", str(it)).strip()
+        if text:
+            out.append(text)
+    return out
+
+
+def _as_records(value, name_key: str, nested: tuple) -> list:
+    """Return the as records.
+
+    Args:
+        value: The value to work on.
+        name_key (str): The name key.
+        nested (tuple): The nested.
+
+    Returns:
+        list: The as records.
+    """
+    items = value if isinstance(value, list) else ([] if value in (None, "") else
+                                                   [value] if isinstance(value, dict) else _as_str_list(value))
+    out = []
+    for it in items:
+        rec = dict(it) if isinstance(it, dict) else {name_key: str(it).strip()}
+        for k in nested:
+            if k in rec:
+                rec[k] = _as_str_list(rec[k])
+        out.append(rec)
+    return out
+
+
+def _as_days(value, default: int = 3) -> int:
+    """Return the as days.
+
+    Args:
+        value: The value to work on.
+        default (int): Value to fall back to. Defaults to ``3``.
+
+    Returns:
+        int: The as days.
+    """
+    m = re.search(r"\d+", str(value if value is not None else ""))
+    return max(1, min(365, int(m.group()))) if m else default
+
+
+def _normalise_llm_fields(intent: str, parsed: dict) -> dict:
+    """Normalise llm fields.
+
+    Args:
+        intent (str): Intent name.
+        parsed (dict): The parsed.
+
+    Returns:
+        dict: The cleaned llm fields.
+    """
+    for key in _LIST_FIELDS.get(intent, ()):
+        if key in parsed:
+            parsed[key] = _as_str_list(parsed[key])
+    for key, (name_key, nested) in _RECORD_FIELDS.get(intent, {}).items():
+        if key in parsed:
+            parsed[key] = _as_records(parsed[key], name_key, nested)
+    if intent == "strategic_plan" and "first_milestone" in parsed:
+        ms = parsed["first_milestone"]
+        if not isinstance(ms, dict):
+            ms = {"description": str(ms).strip()} if ms not in (None, "") else {}
+        if ms:
+            ms["due_days"] = _as_days(ms.get("due_days"))
+        parsed["first_milestone"] = ms
+    return parsed
+
+
+class AresEngine(JournalMixin, BaseModule):
+    """Ares engine."""
     name = "ares"
     _INTENTS = {
+        # A weighted decision matrix scored by the user (modules/ares/matrix.py); no LLM.
+        "decision_matrix",
         "analyse_risk",
         "strategic_plan",
         "swot_analysis",
@@ -308,7 +456,6 @@ class AresEngine(BaseModule):
         "competitive_analysis",
         "contingency_plan",
         "war_room_briefing",
-        # Backlog #153-#157
         "career_ranking",
         "schedule_review",
         "record_outcome",
@@ -318,6 +465,11 @@ class AresEngine(BaseModule):
         "list_playbooks",
         "run_playbook",
         "delete_playbook",
+        # Attack a plan's reasoning: strongest objection, shaky assumptions and cheap tests.
+        "red_team",
+        # The hand-logged decision journal, money decisions included (modules/ares/journal.py).
+        "log_decision",
+        "review_decisions",
     }
 
     # Low temperature for these calls: every prompt above asks for
@@ -338,10 +490,20 @@ class AresEngine(BaseModule):
         db_path: str | None = None,
         auto_review_days: int | None = None,
     ):
-        self._memory = memory
+        """Initialise the ``AresEngine``.
+
+        Args:
+            memory: Unused; kept so older callers still work. Ares reads facts, goals and notes through the
+                Query Port, asks Chronos for reminders through plan steps, and reports what it learns as
+                ``fact.observed`` events. Optional.
+            ollama_cfg (dict): Ollama settings (``model``, ``host``, ``port``). Optional.
+            llm: Language-model client. Optional.
+            db_path (str | None): Path of the SQLite database file. Optional.
+            auto_review_days (int | None): The auto review days. Optional.
+        """
         self._ollama = ollama_cfg or {}
         self._llm_instance = llm  # HestiaLLM | None — preferred path
-        # Decisions/outcomes/playbooks (#154, #155, #157). Opened lazily so
+        # Decisions/outcomes/playbooks. Opened lazily so
         # merely constructing the engine never touches disk. With no
         # db_path the store is in-memory and lasts for the process only;
         # main.py passes a real path.
@@ -354,9 +516,27 @@ class AresEngine(BaseModule):
         )
 
     def can_handle(self, intent: str) -> bool:
+        """Return whether this module handles *intent*.
+
+        Args:
+            intent (str): Intent name.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return intent in self._INTENTS
 
     def handle(self, intent: str, entities: dict, context: dict) -> dict:
+        """Handle the ``AresEngine``.
+
+        Args:
+            intent (str): Intent name.
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if intent == "strategic_plan":
             return self._strategic_plan(entities, context)
         if intent == "analyse_risk":
@@ -379,10 +559,18 @@ class AresEngine(BaseModule):
             return self._schedule_review(entities, context)
         if intent == "record_outcome":
             return self._record_outcome(entities, context)
+        if intent == "red_team":
+            return self._red_team(entities, context)
+        if intent == "log_decision":
+            return self._log_decision(entities)
+        if intent == "review_decisions":
+            return self._review_decisions(entities)
         if intent == "outcome_stats":
             return self._outcome_stats(entities, context)
         if intent == "simulate_outcomes":
             return self._simulate_outcomes(entities, context)
+        if intent == "decision_matrix":
+            return self._decision_matrix(entities)
         if intent == "save_playbook":
             return self._save_playbook(entities, context)
         if intent == "list_playbooks":
@@ -392,17 +580,48 @@ class AresEngine(BaseModule):
         if intent == "delete_playbook":
             return self._delete_playbook(entities, context)
         return {
-            "response": f"{intent.replace('_', ' ').title()} is coming soon.",
+            "response": f"Ares doesn't handle '{intent.replace('_', ' ')}'.",
             "data": {},
             "confidence": 0.0,
         }
 
+    def inbox_items(self) -> list[dict]:
+        """Tracked decisions whose review date has passed and that have no recorded outcome yet.
+        Read-only.
+
+        Returns:
+            list[dict]: The inbox items.
+        """
+        try:
+            rows = self._db.due_reviews(datetime.now(timezone.utc).isoformat())
+        except Exception:
+            log.debug("inbox: Ares reviews unavailable", exc_info=True)
+            return []
+        return [{"key": f"review:{r['id']}", "kind": "decision",
+                 "title": f"How did '{r['topic']}' turn out?",
+                 "detail": f"decision #{r['id']} from {str(r.get('created_at') or '')[:10]}; "
+                           f"say \"record outcome for decision {r['id']}\"",
+                 "priority": 0} for r in rows[:10]]
+
     def get_context(self) -> dict:
+        """Return the context.
+
+        Returns:
+            dict: The context.
+        """
         return {}
 
     # ── helpers ──────────────────────────────────────────────────────────────
 
     def _ollama_call(self, prompt: str) -> str:
+        """Return the ollama call.
+
+        Args:
+            prompt (str): Prompt sent to the language model.
+
+        Returns:
+            str: The ollama call.
+        """
         if self._llm_instance is not None:
             return self._llm_instance.generate(prompt, fmt="json", options=self._ANALYSIS_OPTIONS)
         return generate(
@@ -415,6 +634,15 @@ class AresEngine(BaseModule):
         )
 
     def _parse(self, raw: str, intent: str) -> dict | None:
+        """Parse the ``AresEngine``.
+
+        Args:
+            raw (str): The raw.
+            intent (str): Intent name.
+
+        Returns:
+            dict | None: The parsed value.
+        """
         try:
             parsed = json.loads(raw)
         except Exception:
@@ -431,17 +659,29 @@ class AresEngine(BaseModule):
                 "Ares: expected a JSON object for %s, got %s", intent, type(parsed).__name__
             )
             return None
-        return parsed
+        return _normalise_llm_fields(intent, parsed)
 
     def _persist(self, key: str, value: str) -> None:
-        if self._memory:
-            safe_key = f"ares_{key[:40].replace(' ', '_').lower()}"
-            self._memory.learn(safe_key, value)
+        """Persist the ``AresEngine``.
+
+        Args:
+            key (str): Lookup key.
+            value (str): The value to work on.
+        """
+        safe_key = f"ares_{key[:40].replace(' ', '_').lower()}"
+        self.events.publish("fact.observed", {"key": safe_key, "value": str(value)[:2000]})
 
     @staticmethod
     def _as_text(value) -> str:
         """Coerce an entity value to a plain string (the NLU can emit a list,
-        e.g. topic=['gaps']; downstream code calls .lower() on it)."""
+        e.g. topic=['gaps']; downstream code calls .lower() on it).
+
+        Args:
+            value: The value to work on.
+
+        Returns:
+            str: The as text.
+        """
         if value is None:
             return ""
         if isinstance(value, (list, tuple, set)):
@@ -451,6 +691,14 @@ class AresEngine(BaseModule):
         return str(value).strip()
 
     def _topic(self, entities: dict) -> str:
+        """Return the topic.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            str: The topic.
+        """
         return (
             self._as_text(entities.get("topic"))
             or self._as_text(entities.get("raw_query"))
@@ -459,14 +707,52 @@ class AresEngine(BaseModule):
 
     @staticmethod
     def _note_text(row: dict) -> str:
+        """Note text.
+
+        Args:
+            row (dict): Database row.
+
+        Returns:
+            str: The result of note text.
+        """
         resp = (row.get("response") or "").strip()
         if _NOTE_PREFIX_RE.match(resp):
             return _NOTE_PREFIX_RE.sub('', resp).strip()
         return (row.get("query") or "").strip()
 
-    def _grounding(self, context: dict | None = None) -> str:
+    _PERSONAL_TRAIT_RE = re.compile(
+        r"allerg|vegetarian|vegan|favou?rite|colou?r\b|coffee|\btea\b|\bdiet\b|\bfood\b|cuisine", re.I)
+    _PERSONAL_TOPIC_RE = re.compile(
+        r"allerg|vegetarian|vegan|diet|food|meal|cook|restaurant|health|gift|party|dinner|colou?r", re.I)
+
+    def _keep_relevant(self, text: str, topic: str) -> str:
+        """Drop duplicate lines, and personal-trait facts (allergies, diet, favourite
+        colour, coffee) unless the topic is about that sort of thing, so a peanut
+        allergy never shows up as a job-switch weakness.
+
+        Args:
+            text (str): The text to work on.
+            topic (str): The topic.
+
+        Returns:
+            str: The result of keep relevant.
         """
-        Assemble whatever real, verifiable context Mnemosyne has about the
+        drop_traits = not self._PERSONAL_TOPIC_RE.search(topic or "")
+        seen, kept = set(), []
+        for line in text.splitlines():
+            key = line.strip()
+            if key and key in seen and not key.endswith(":"):
+                continue
+            if drop_traits and self._PERSONAL_TRAIT_RE.search(line):
+                continue
+            seen.add(key)
+            kept.append(line)
+        while kept and kept[-1].rstrip().endswith(":"):
+            kept.pop()  # drop a section header whose lines were all filtered out
+        return "\n".join(kept)
+
+    def _grounding(self, context: dict | None = None, topic: str | None = None) -> str:
+        """Assemble whatever real, verifiable context Mnemosyne has about the
         user — known facts, active goals, recent notes — into a compact
         block every prompt above injects as KNOWN CONTEXT.
 
@@ -477,8 +763,15 @@ class AresEngine(BaseModule):
         on each prompt gives it an explicit, honest fallback ("give sound
         general strategic reasoning instead") rather than fabricating
         specifics to satisfy "be specific to the topic".
+
+        Args:
+            context (dict | None): Conversation context (recent turns, user details and similar). Optional.
+            topic (str | None): The topic. Optional.
+
+        Returns:
+            str: The grounding.
         """
-        # A saved playbook's standing criteria (#157) arrive via context so
+        # A saved playbook's standing criteria arrive via context so
         # every analysis prompt picks them up through this one block.
         focus = ((context or {}).get("_ares_focus") or "").strip()
         focus_part = (
@@ -486,33 +779,21 @@ class AresEngine(BaseModule):
             "playbook; address each one explicitly):\n" + focus
         ) if focus else ""
 
-        if not self._memory:
-            return focus_part
-
         parts: list[str] = []
 
-        try:
-            facts = self._memory.get_top_facts_for_context(limit=8)
-            if facts:
-                parts.append("Known facts about the user:\n" + facts)
-        except Exception:
-            log.warning("Ares: get_top_facts_for_context failed.", exc_info=True)
+        facts = self.queries.ask("mnemosyne", "context_facts", {"limit": 8}, default="")
+        if facts:
+            parts.append("Known facts about the user:\n" + facts)
 
-        try:
-            goals = self._memory.db.get_goals(status="active")
-            if goals:
-                lines = "\n".join(f"- {g['text']}" for g in goals[:8])
+        goals = self.queries.ask("artemis", "active_goals", {}, default=[]) or []
+        if goals:
+            lines = "\n".join(f"- {g['name']}" for g in goals[:8] if isinstance(g, dict) and g.get("name"))
+            if lines:
                 parts.append("Active goals:\n" + lines)
-        except Exception:
-            log.warning("Ares: get_goals failed.", exc_info=True)
 
-        try:
-            notes = self._memory.db.get_by_intent("take_note", 8)
-            if notes:
-                lines = "\n".join(f"- {self._note_text(n)}" for n in notes)
-                parts.append("Recent notes:\n" + lines)
-        except Exception:
-            log.warning("Ares: get_by_intent(take_note) failed.", exc_info=True)
+        notes = self.queries.ask("mnemosyne", "recent_notes", {"limit": 8}, default=[]) or []
+        if notes:
+            parts.append("Recent notes:\n" + "\n".join(f"- {n}" for n in notes))
 
         # Ares' own past analyses are persisted as facts (see _persist()),
         # so anything already covered by the block above will naturally
@@ -530,6 +811,15 @@ class AresEngine(BaseModule):
     # ── strategic_plan ───────────────────────────────────────────────────────
 
     def _strategic_plan(self, entities: dict, context: dict) -> dict:
+        """Handle the ``strategic_plan`` request.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         topic = self._topic(entities)
         raw   = self._ollama_call(_PLAN_PROMPT.format(topic=topic, grounding=self._grounding(context) or "(none)"))
         plan  = self._parse(raw, "strategic_plan")
@@ -548,15 +838,22 @@ class AresEngine(BaseModule):
             response += "\n\n" + review_note
 
         milestone = plan.get("first_milestone", {})
-        if milestone.get("description") and self._memory:
-            due_days = int(milestone.get("due_days", 3))
-            due_dt   = (datetime.now(timezone.utc) + timedelta(days=due_days)).isoformat()
-            self._memory.add_reminder(milestone["description"], due_dt)
+        if milestone.get("description"):
+            self._schedule_reminder(milestone["description"], int(milestone.get("due_days", 3)))
 
         return {"response": response, "data": plan, "confidence": 0.9}
 
     @staticmethod
     def _format_plan(topic: str, plan: dict) -> str:
+        """Format plan as text.
+
+        Args:
+            topic (str): The topic.
+            plan (dict): The plan.
+
+        Returns:
+            str: The formatted plan.
+        """
         lines = [f"Strategic Plan: {topic.title()}", ""]
 
         if plan.get("goal"):
@@ -590,6 +887,15 @@ class AresEngine(BaseModule):
     # ── analyse_risk ─────────────────────────────────────────────────────────
 
     def _analyse_risk(self, entities: dict, context: dict) -> dict:
+        """Handle the ``analyse_risk`` request.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         topic  = self._topic(entities)
         raw    = self._ollama_call(_RISK_PROMPT.format(topic=topic, grounding=self._grounding(context) or "(none)"))
         result = self._parse(raw, "analyse_risk")
@@ -605,6 +911,15 @@ class AresEngine(BaseModule):
 
     @staticmethod
     def _format_risk(topic: str, result: dict) -> str:
+        """Format risk as text.
+
+        Args:
+            topic (str): The topic.
+            result (dict): Result to inspect.
+
+        Returns:
+            str: The formatted risk.
+        """
         lines = [f"Risk Analysis: {topic.title()}", ""]
 
         for r in result.get("risks", []):
@@ -619,8 +934,19 @@ class AresEngine(BaseModule):
     # ── swot_analysis ────────────────────────────────────────────────────────
 
     def _swot_analysis(self, entities: dict, context: dict) -> dict:
+        """Handle the ``swot_analysis`` request.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         topic  = self._topic(entities)
-        raw    = self._ollama_call(_SWOT_PROMPT.format(topic=topic, grounding=self._grounding(context) or "(none)"))
+        grounding = self._grounding(context)
+        grounding = self._keep_relevant(grounding, topic) if grounding else ""
+        raw    = self._ollama_call(_SWOT_PROMPT.format(topic=topic, grounding=grounding or "(none)"))
         result = self._parse(raw, "swot_analysis")
 
         if not result:
@@ -634,8 +960,35 @@ class AresEngine(BaseModule):
 
     @staticmethod
     def _format_swot(topic: str, result: dict) -> str:
+        """Format swot as text.
+
+        Args:
+            topic (str): The topic.
+            result (dict): Result to inspect.
+
+        Returns:
+            str: The formatted swot.
+        """
         def col(items: list, width: int = 36) -> list:
-            return [f"  • {i}"[:width].ljust(width) for i in items]
+            """Helper used by ``_format_swot``: col.
+
+            Args:
+                items (list): Items to work on.
+                width (int): Width in pixels. Defaults to ``36``.
+
+            Returns:
+                list: The col.
+            """
+            import textwrap
+            out: list = []
+            for i in items:
+                if not str(i).strip():
+                    out.append("")
+                    continue
+                wrapped = textwrap.wrap(str(i), width - 4) or [""]
+                out.append("  • " + wrapped[0])
+                out.extend("    " + w for w in wrapped[1:])
+            return [x[:width].ljust(width) for x in out]
 
         # Work on copies — result's lists are the same objects returned to
         # the caller as `data`, so padding them in place (to equalise
@@ -658,12 +1011,14 @@ class AresEngine(BaseModule):
         lines = [f"SWOT Analysis: {topic.title()}", "", sep]
         lines.append("|" + "STRENGTHS".center(W) + "|" + "WEAKNESSES".center(W) + "|")
         lines.append(sep)
-        for a, b in zip(col(s, W), col(w, W)):
+        from itertools import zip_longest
+        _pad = " " * W
+        for a, b in zip_longest(col(s, W), col(w, W), fillvalue=_pad):
             lines.append(f"|{a}|{b}|")
         lines.append(sep)
         lines.append("|" + "OPPORTUNITIES".center(W) + "|" + "THREATS".center(W) + "|")
         lines.append(sep)
-        for a, b in zip(col(o, W), col(t, W)):
+        for a, b in zip_longest(col(o, W), col(t, W), fillvalue=_pad):
             lines.append(f"|{a}|{b}|")
         lines.append(sep)
 
@@ -672,6 +1027,15 @@ class AresEngine(BaseModule):
     # ── decision_support ─────────────────────────────────────────────────────
 
     def _decision_support(self, entities: dict, context: dict) -> dict:
+        """Handle the ``decision_support`` request.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         topic   = self._topic(entities)
         options = self._extract_options(entities)
 
@@ -707,14 +1071,22 @@ class AresEngine(BaseModule):
         if review_note:
             response += "\n\n" + review_note
 
-        if result.get("next_step") and self._memory:
-            due_dt = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
-            self._memory.add_reminder(result["next_step"], due_dt)
+        if result.get("next_step"):
+            self._schedule_reminder(result["next_step"], 1)
 
         return {"response": response, "data": result, "confidence": 0.9}
 
     @staticmethod
     def _format_decision(topic: str, result: dict) -> str:
+        """Format decision as text.
+
+        Args:
+            topic (str): The topic.
+            result (dict): Result to inspect.
+
+        Returns:
+            str: The formatted decision.
+        """
         lines = [f"Decision Support: {topic.title()}", ""]
 
         if result.get("recommendation"):
@@ -747,6 +1119,15 @@ class AresEngine(BaseModule):
     # ── premortem_analysis ───────────────────────────────────────────────────
 
     def _premortem_analysis(self, entities: dict, context: dict) -> dict:
+        """Handle the ``premortem_analysis`` request.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         topic  = self._topic(entities)
         raw    = self._ollama_call(_PREMORTEM_PROMPT.format(topic=topic, grounding=self._grounding(context) or "(none)"))
         result = self._parse(raw, "premortem_analysis")
@@ -760,8 +1141,54 @@ class AresEngine(BaseModule):
 
         return {"response": response, "data": result, "confidence": 0.9}
 
+    def _red_team(self, entities: dict, context: dict) -> dict:
+        """Argue against a plan or belief: its strongest objection, its shaky assumptions, and cheap tests.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        topic = self._topic(entities)
+        raw = self._ollama_call(_RED_TEAM_PROMPT.format(topic=topic, grounding=self._grounding(context) or "(none)"))
+        result = self._parse(raw, "red_team")
+        if not result:
+            return {"response": raw or "I had trouble red-teaming that.", "data": {}, "confidence": 0.3}
+        lines = [f"Red team: {topic}", ""]
+        if result.get("strongest_objection"):
+            lines += ["STRONGEST OBJECTION", f"  {result['strongest_objection']}", ""]
+        if result.get("assumptions"):
+            lines.append("SHAKY ASSUMPTIONS")
+            for a in result["assumptions"]:
+                if not isinstance(a, dict):
+                    continue
+                lines.append(f"  • {a.get('assumption', '')}")
+                if a.get("why_shaky"):
+                    lines.append(f"      Why shaky  : {a['why_shaky']}")
+                if a.get("cheap_test"):
+                    lines.append(f"      Cheap test : {a['cheap_test']}")
+            lines.append("")
+        if result.get("what_would_change_my_mind"):
+            lines += ["WHAT SHOULD CHANGE YOUR MIND", f"  {result['what_would_change_my_mind']}", ""]
+        if result.get("verdict"):
+            lines.append(f"Verdict: {result['verdict']}")
+        response = "\n".join(lines).strip()
+        self._persist(f"red_team_{topic}", response)
+        return {"response": response, "data": result, "confidence": 0.85}
+
     @staticmethod
     def _format_premortem(topic: str, result: dict) -> str:
+        """Format premortem as text.
+
+        Args:
+            topic (str): The topic.
+            result (dict): Result to inspect.
+
+        Returns:
+            str: The formatted premortem.
+        """
         lines = [f"Premortem: {topic.title()}", ""]
 
         if result.get("scenario"):
@@ -788,6 +1215,15 @@ class AresEngine(BaseModule):
     # ── competitive_analysis ─────────────────────────────────────────────────
 
     def _competitive_analysis(self, entities: dict, context: dict) -> dict:
+        """Handle the ``competitive_analysis`` request.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         topic       = self._topic(entities)
         competitors = entities.get("competitors", "")
         competitors_line = (
@@ -832,6 +1268,15 @@ class AresEngine(BaseModule):
 
     @staticmethod
     def _format_competitive(topic: str, result: dict) -> str:
+        """Format competitive as text.
+
+        Args:
+            topic (str): The topic.
+            result (dict): Result to inspect.
+
+        Returns:
+            str: The formatted competitive.
+        """
         lines = [f"Competitive Analysis: {topic.title()}", ""]
 
         if result.get("position_summary"):
@@ -862,6 +1307,15 @@ class AresEngine(BaseModule):
     # ── contingency_plan ─────────────────────────────────────────────────────
 
     def _contingency_plan(self, entities: dict, context: dict) -> dict:
+        """Handle the ``contingency_plan`` request.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         topic   = self._topic(entities)
         trigger = entities.get("trigger", "")
         trigger_line = (
@@ -884,6 +1338,15 @@ class AresEngine(BaseModule):
 
     @staticmethod
     def _format_contingency(topic: str, result: dict) -> str:
+        """Format contingency as text.
+
+        Args:
+            topic (str): The topic.
+            result (dict): Result to inspect.
+
+        Returns:
+            str: The formatted contingency.
+        """
         lines = [f"Contingency Plan: {topic.title()}", ""]
 
         if result.get("primary_assumption"):
@@ -920,6 +1383,15 @@ class AresEngine(BaseModule):
     # page every time the topic comes up again.
 
     def _war_room_briefing(self, entities: dict, context: dict) -> dict:
+        """Handle the ``war_room_briefing`` request.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         topic = self._topic(entities)
 
         # Two sources of grounding, combined:
@@ -934,11 +1406,7 @@ class AresEngine(BaseModule):
         #     lookup every other Ares prompt now uses, which doesn't
         #     depend on the topic string being a good search query.
         semantic_context = ""
-        if self._memory:
-            try:
-                semantic_context = self._memory.remember(topic, n=6)
-            except Exception:
-                log.warning("Ares: memory recall failed for war_room_briefing on %r", topic)
+        semantic_context = self.queries.ask("mnemosyne", "recall", {"query": topic, "n": 6}, default="") or ""
 
         structured_context = self._grounding(context)
 
@@ -968,6 +1436,16 @@ class AresEngine(BaseModule):
 
     @staticmethod
     def _format_war_room(topic: str, result: dict, had_prior_context: bool) -> str:
+        """Format war room as text.
+
+        Args:
+            topic (str): The topic.
+            result (dict): Result to inspect.
+            had_prior_context (bool): If True, had prior context.
+
+        Returns:
+            str: The formatted war room.
+        """
         source_note = "drawing on prior analysis" if had_prior_context else "no prior analysis on record"
         lines = [f"War Room Briefing: {topic.title()} ({source_note})", ""]
 
@@ -995,7 +1473,7 @@ class AresEngine(BaseModule):
         return "\n".join(lines).strip()
 
     # ═════════════════════════════════════════════════════════════════════════
-    # Backlog #153-#157: career ranking, review reminders, outcome tracking,
+    # Career ranking, review reminders, outcome tracking,
     # Monte Carlo, playbooks.
     # ═════════════════════════════════════════════════════════════════════════
 
@@ -1003,16 +1481,26 @@ class AresEngine(BaseModule):
 
     @property
     def _db(self) -> AresDB:
+        """The db.
+
+        Returns:
+            AresDB: The db.
+        """
         if self._db_instance is None:
             self._db_instance = AresDB(self._db_path)
         return self._db_instance
 
     @staticmethod
     def _extract_options(entities: dict) -> str:
-        """
-        Options as a comma-separated string: the `options` entity if present,
+        """Options as a comma-separated string: the `options` entity if present,
         else a best-effort "or"/comma split of the raw query. Shared by
         decision_support and career_ranking.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            str: The parsed options.
         """
         options = entities.get("options", "")
         if isinstance(options, (list, tuple)):
@@ -1031,7 +1519,14 @@ class AresEngine(BaseModule):
 
     @staticmethod
     def _top_score(options_analysis) -> float | None:
-        """Highest numeric 0-10 score among decision_support's options."""
+        """Highest numeric 0-10 score among decision_support's options.
+
+        Args:
+            options_analysis: The options analysis.
+
+        Returns:
+            float | None: The top score.
+        """
         best = None
         for opt in options_analysis or []:
             try:
@@ -1044,7 +1539,14 @@ class AresEngine(BaseModule):
 
     @staticmethod
     def _parse_delay_days(text: str) -> int | None:
-        """'in 2 weeks', 'three months', 'tomorrow', 'next week' -> days (1-730)."""
+        """'in 2 weeks', 'three months', 'tomorrow', 'next week' -> days (1-730).
+
+        Args:
+            text (str): The text to work on.
+
+        Returns:
+            int | None: The parsed delay days.
+        """
         t = (text or "").lower()
         m = re.search(
             r"\b(\d+|" + "|".join(_NUM_WORDS) + r")\s+(day|week|fortnight|month|year)s?\b", t
@@ -1060,16 +1562,56 @@ class AresEngine(BaseModule):
         return None
 
     def _schedule_reminder(self, text: str, days: int) -> str | None:
-        """Add a Mnemosyne reminder `days` from now. Returns the ISO due time, or None."""
-        if not self._memory:
-            return None
+        """Add a Mnemosyne reminder `days` from now. Returns the ISO due time, or None.
+
+        Args:
+            text (str): The text to work on.
+            days (int): Number of days.
+
+        Returns:
+            str | None: The result of schedule reminder.
+        """
         due = datetime.now(timezone.utc) + timedelta(days=days)
-        try:
-            self._memory.add_reminder(text, due.isoformat())
-        except Exception:
-            log.warning("Ares: add_reminder failed.", exc_info=True)
+        res = self.actions.request("set_reminder", {"task": text, "due": due.isoformat()},
+                                   label=f"remind you: {text[:60]}")
+        if not res or res.get("proposed"):
             return None
         return due.isoformat()
+
+    def _decision_matrix(self, entities: dict) -> dict:
+        """Rank options by the user's own weighted scores and say what would change the answer. The decision is
+        logged like a plan, so "how did it turn out" can be recorded later.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        from . import matrix as mx
+        raw = str(entities.get("raw_query") or "")
+        hint = entities.get("options")
+        if isinstance(hint, str):
+            hint = [h.strip() for h in re.split(r",|\bor\b|\bvs\.?\b|\band\b", hint) if h.strip()]
+        try:
+            m = mx.from_entities(entities) or mx.parse_text(str(entities.get("text") or raw),
+                                                          hint if isinstance(hint, list) else None)
+            result = mx.analyse(m)
+        except mx.MatrixInputError as exc:
+            return {"response": f"{exc} Give each criterion its scores (0-10) and an optional weight, e.g. "
+                                "\"salary: A 8, B 6 (weight 3); growth: A 5, B 9 (weight 2)\".",
+                    "data": {}, "confidence": 0.5}
+        response = result.summary()
+        topic = self._as_text(entities.get("topic")) or " vs ".join(m.options)
+        decision_id, review_note = self._record_decision(
+            "decision", topic, response, options=m.options,
+            predicted_confidence=None)
+        if review_note:
+            response += "\n\n" + review_note
+        return {"response": response,
+                "data": {"ranking": result.ranking, "weights": m.weights, "scores": m.scores,
+                         "flips": [f.__dict__ for f in result.flips], "decision_id": decision_id},
+                "confidence": 0.95}
 
     def _record_decision(
         self,
@@ -1079,11 +1621,20 @@ class AresEngine(BaseModule):
         options=None,
         predicted_confidence: float | None = None,
     ) -> tuple[int | None, str]:
-        """
-        Remember an analysis so it can be revisited and given an outcome.
+        """Remember an analysis so it can be revisited and given an outcome.
         Returns (decision_id, note); note is non-empty only when a review
         reminder was auto-scheduled. Never raises: tracking is a bonus and
         must not break the analysis itself.
+
+        Args:
+            kind (str): Kind of item.
+            topic (str): The topic.
+            summary (str): The summary.
+            options: Settings. Optional.
+            predicted_confidence (float | None): The predicted confidence. Optional.
+
+        Returns:
+            tuple[int | None, str]: The result of record decision.
         """
         try:
             if isinstance(options, str):
@@ -1094,6 +1645,7 @@ class AresEngine(BaseModule):
         except Exception:
             log.warning("Ares: could not record decision for %r.", topic, exc_info=True)
             return None, ""
+        self.events.publish("decision_made", {"id": int(decision_id), "topic": str(topic)[:300], "kind": kind})
 
         note = ""
         if self._auto_review_days:
@@ -1110,10 +1662,12 @@ class AresEngine(BaseModule):
         return decision_id, note
 
     def _calibration(self) -> dict | None:
-        """
-        Compare past predicted confidence with how things actually turned out
+        """Compare past predicted confidence with how things actually turned out
         (success 1, mixed 0.5, failure 0). None until there are enough
         resolved decisions to say anything.
+
+        Returns:
+            dict | None: The calibration.
         """
         try:
             rows = self._db.resolved_with_confidence()
@@ -1137,11 +1691,29 @@ class AresEngine(BaseModule):
 
     @staticmethod
     def _calibrated(raw: float, cal: dict) -> float:
+        """Return the calibrated.
+
+        Args:
+            raw (float): The raw.
+            cal (dict): The cal.
+
+        Returns:
+            float: The calibrated.
+        """
         adjusted = raw + (cal["actual_rate"] - cal["mean_predicted"]) * cal["weight"]
         return max(0.05, min(0.95, adjusted))
 
     def _with_track_record(self, response: str, data: dict, raw_conf: float | None) -> str:
-        """Append a calibrated-confidence note once enough outcomes exist (#155)."""
+        """Append a calibrated-confidence note once enough outcomes exist.
+
+        Args:
+            response (str): Response to inspect.
+            data (dict): Input data.
+            raw_conf (float | None): The raw conf.
+
+        Returns:
+            str: The with track record.
+        """
         if raw_conf is None:
             return response
         cal = self._calibration()
@@ -1161,7 +1733,7 @@ class AresEngine(BaseModule):
             f"(based on {cal['n']} past outcomes; {trend})"
         )
 
-    # ── career_ranking (#153) ────────────────────────────────────────────────
+    # ── career_ranking ────────────────────────────────────────────────
     # Same toolkit as decision_support, but with a scoped prompt and weighted
     # criteria. The model only scores each option per criterion; the weighted
     # total and the ranking are computed here, because small local models are
@@ -1169,7 +1741,14 @@ class AresEngine(BaseModule):
 
     @staticmethod
     def _parse_criteria(raw) -> dict[str, int]:
-        """'salary:5, location, growth:4' (or a list) -> {name: weight 1-5}."""
+        """'salary:5, location, growth:4' (or a list) -> {name: weight 1-5}.
+
+        Args:
+            raw: The raw.
+
+        Returns:
+            dict[str, int]: The parsed criteria.
+        """
         if not raw:
             return {}
         items = raw if isinstance(raw, (list, tuple)) else re.split(r"[;,\n]", str(raw))
@@ -1188,7 +1767,15 @@ class AresEngine(BaseModule):
 
     @staticmethod
     def _match_scores(raw_scores, criteria: dict[str, int]) -> dict[str, float]:
-        """Map whatever keys the model used back onto the requested criteria."""
+        """Map whatever keys the model used back onto the requested criteria.
+
+        Args:
+            raw_scores: The raw scores.
+            criteria (dict[str, int]): The criteria.
+
+        Returns:
+            dict[str, float]: The result of match scores.
+        """
         if not isinstance(raw_scores, dict):
             return {}
         by_lower = {c.lower(): c for c in criteria}
@@ -1213,6 +1800,15 @@ class AresEngine(BaseModule):
         return out
 
     def _career_ranking(self, entities: dict, context: dict) -> dict:
+        """Handle the ``career_ranking`` request.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         topic = self._topic(entities)
         options = self._extract_options(entities)
 
@@ -1251,6 +1847,14 @@ class AresEngine(BaseModule):
                     "data": {}, "confidence": 0.3}
 
         def _strs(v) -> list[str]:
+            """Helper used by ``_career_ranking``: strs.
+
+            Args:
+                v: The v.
+
+            Returns:
+                list[str]: The strs.
+            """
             return [str(x) for x in v][:3] if isinstance(v, list) else []
 
         ranked = []
@@ -1297,13 +1901,22 @@ class AresEngine(BaseModule):
         if review_note:
             response += "\n\n" + review_note
 
-        if data["next_step"] and self._memory:
+        if data["next_step"]:
             self._schedule_reminder(data["next_step"], 1)
 
         return {"response": response, "data": data, "confidence": 0.9}
 
     @staticmethod
     def _format_career(topic: str, data: dict) -> str:
+        """Format career as text.
+
+        Args:
+            topic (str): The topic.
+            data (dict): Input data.
+
+        Returns:
+            str: The formatted career.
+        """
         scope = " (GATE mode)" if data.get("gate_mode") else ""
         lines = [f"Career Ranking: {topic.title()}{scope}", ""]
 
@@ -1333,9 +1946,18 @@ class AresEngine(BaseModule):
 
         return "\n".join(lines).strip()
 
-    # ── schedule_review (#154) ───────────────────────────────────────────────
+    # ── schedule_review ───────────────────────────────────────────────
 
     def _schedule_review(self, entities: dict, context: dict) -> dict:
+        """Handle the ``schedule_review`` request.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         topic = (entities.get("topic") or "").strip()
         when_text = f"{entities.get('when', '')} {entities.get('raw_query', '')}"
         days = self._parse_delay_days(when_text) or 14
@@ -1354,12 +1976,9 @@ class AresEngine(BaseModule):
         # may be asking about something decided outside Ares.
         kind = row["kind"] if row and row["kind"] in ("plan", "decision", "career") else "decision"
 
-        if not self._memory:
-            return {"response": "Reminders aren't available right now, so I can't schedule a review.",
-                    "data": {}, "confidence": 0.3}
         due = self._schedule_reminder(f"Revisit your {kind} on '{label}': how did it turn out?", days)
         if not due:
-            return {"response": "I couldn't schedule that reminder. Please try again.",
+            return {"response": "Reminders aren't available right now, so I couldn't schedule a review.",
                     "data": {}, "confidence": 0.3}
 
         if row:
@@ -1375,10 +1994,18 @@ class AresEngine(BaseModule):
             "confidence": 0.9,
         }
 
-    # ── record_outcome / outcome_stats (#155) ────────────────────────────────
+    # ── record_outcome / outcome_stats ────────────────────────────────
 
     @staticmethod
     def _parse_outcome(text: str) -> str | None:
+        """Parse outcome.
+
+        Args:
+            text (str): The text to work on.
+
+        Returns:
+            str | None: The parsed outcome.
+        """
         t = (text or "").lower()
         if re.search(r"\b(mixed|partly|partially|so-so|half|kind of|sort of|okay-ish|meh)\b", t):
             return "mixed"
@@ -1395,6 +2022,15 @@ class AresEngine(BaseModule):
         return None
 
     def _record_outcome(self, entities: dict, context: dict) -> dict:
+        """Handle the ``record_outcome`` request.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         topic = (entities.get("topic") or "").strip()
         note = (entities.get("note") or entities.get("raw_query") or "").strip()
         outcome = self._parse_outcome(str(entities.get("outcome") or "")) \
@@ -1440,6 +2076,15 @@ class AresEngine(BaseModule):
         }
 
     def _outcome_stats(self, entities: dict, context: dict) -> dict:
+        """Handle the ``outcome_stats`` request.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         counts = self._db.outcome_counts()
         total = sum(counts.values())
         if total == 0:
@@ -1496,9 +2141,18 @@ class AresEngine(BaseModule):
                 "data": {"counts": counts, "calibration": cal, "due_reviews": len(due)},
                 "confidence": 0.9}
 
-    # ── simulate_outcomes (#156) ─────────────────────────────────────────────
+    # ── simulate_outcomes ─────────────────────────────────────────────
 
     def _simulate_outcomes(self, entities: dict, context: dict) -> dict:
+        """Handle the ``simulate_outcomes`` request.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         topic = (entities.get("topic") or "this decision").strip()
         raw_query = entities.get("raw_query") or ""
 
@@ -1550,11 +2204,18 @@ class AresEngine(BaseModule):
         self._persist(f"simulation_{topic}", response)
         return {"response": response, "data": result, "confidence": 0.95}
 
-    # ── playbooks (#157) ─────────────────────────────────────────────────────
+    # ── playbooks ─────────────────────────────────────────────────────
 
     @staticmethod
     def _detect_analysis(text: str) -> str | None:
-        """Internal intent named in *text*, by earliest keyword match."""
+        """Internal intent named in *text*, by earliest keyword match.
+
+        Args:
+            text (str): Internal intent named in *text*, by earliest keyword match.
+
+        Returns:
+            str | None: The result of detect analysis.
+        """
         t = (text or "").lower().replace("_", " ")
         best, best_pos = None, None
         for intent, words in _PLAYBOOK_ANALYSES:
@@ -1568,6 +2229,14 @@ class AresEngine(BaseModule):
 
     @staticmethod
     def _playbook_name_from_text(raw: str) -> str:
+        """Return the playbook name from text.
+
+        Args:
+            raw (str): The raw.
+
+        Returns:
+            str: The playbook name from text.
+        """
         m = re.search(
             r"(?:called|named|name it|titled)\s+[\"'“‘]?(.+?)[\"'”’]?"
             r"(?=\s+(?:that|which|to|with|for|and|runs?|using)\b|[,.;:]|$)",
@@ -1582,6 +2251,15 @@ class AresEngine(BaseModule):
         return m.group(1).strip() if m else ""
 
     def _save_playbook(self, entities: dict, context: dict) -> dict:
+        """Handle the ``save_playbook`` request.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         raw = entities.get("raw_query") or ""
         name = (entities.get("name") or entities.get("playbook") or "").strip() \
             or self._playbook_name_from_text(raw)
@@ -1636,6 +2314,15 @@ class AresEngine(BaseModule):
         }
 
     def _list_playbooks(self, entities: dict, context: dict) -> dict:
+        """Handle the ``list_playbooks`` request.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         books = self._db.list_playbooks()
         if not books:
             return {
@@ -1657,7 +2344,14 @@ class AresEngine(BaseModule):
         return {"response": "\n".join(lines), "data": {"playbooks": books}, "confidence": 0.9}
 
     def _lookup_playbook(self, entities: dict) -> tuple[dict | None, str]:
-        """(playbook, original_text_searched). Exact name first, then name-in-sentence."""
+        """(playbook, original_text_searched). Exact name first, then name-in-sentence.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            tuple[dict | None, str]: The playbook.
+        """
         name = (entities.get("name") or entities.get("playbook") or "").strip()
         raw = entities.get("raw_query") or ""
         pb = self._db.get_playbook(name) if name else None
@@ -1668,6 +2362,15 @@ class AresEngine(BaseModule):
         return pb, (name or raw)
 
     def _run_playbook(self, entities: dict, context: dict) -> dict:
+        """Handle the ``run_playbook`` request.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         pb, searched = self._lookup_playbook(entities)
         if pb is None:
             names = [b["name"] for b in self._db.list_playbooks()]
@@ -1708,6 +2411,15 @@ class AresEngine(BaseModule):
         return result
 
     def _delete_playbook(self, entities: dict, context: dict) -> dict:
+        """Handle the ``delete_playbook`` request.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         pb, searched = self._lookup_playbook(entities)
         if pb is None:
             return {"response": f"I couldn't find a playbook called '{searched}'." if searched

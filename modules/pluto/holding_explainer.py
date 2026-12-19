@@ -2,8 +2,8 @@
 modules/pluto/holding_explainer.py
 
 "Explain this holding": one stock or asset, what you own of it, how its price
-has behaved, what the news is saying, and what the public filings show
-(backlog #140).
+has behaved, what the news is saying, and what the public filings show.
+
 
 It gathers four things, each independently, so a failure in one never hides the
 others (the reply names what it couldn't get):
@@ -59,11 +59,28 @@ _REVENUE_TAGS = ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTa
 
 
 def _err(response: str) -> dict:
+    """Return the err.
+
+    Args:
+        response (str): Response to inspect.
+
+    Returns:
+        dict: Response dict with the reply text under ``response``.
+    """
     return {"response": response, "data": {}, "confidence": 0.0}
 
 
 def clean_text(text: Any, limit: int = HEADLINE_MAX) -> str:
-    """Strip control characters, collapse whitespace, cut to ``limit``."""
+    """Strip control characters, collapse whitespace, cut to ``limit``.
+
+    Args:
+        text (Any): The text to work on.
+        limit (int): Strip control characters, collapse whitespace, cut to ``limit``. Defaults to
+            ``HEADLINE_MAX``.
+
+    Returns:
+        str: The cleaned text.
+    """
     s = _CONTROL.sub(" ", str(text or ""))
     s = re.sub(r"\s+", " ", s).strip()
     return s[:limit]
@@ -74,7 +91,14 @@ def clean_text(text: Any, limit: int = HEADLINE_MAX) -> str:
 # ---------------------------------------------------------------------------
 
 def price_stats(series: PriceSeries) -> dict:
-    """Behaviour of a close-price series. Pure arithmetic over ``series.closes``."""
+    """Behaviour of a close-price series. Pure arithmetic over ``series.closes``.
+
+    Args:
+        series (PriceSeries): The series.
+
+    Returns:
+        dict: The price stats.
+    """
     closes = series.closes
     rets = series.daily_returns()
     peak, max_dd = closes[0], 0.0
@@ -107,6 +131,13 @@ def fetch_news(symbol: str, limit: int = NEWS_LIMIT) -> list[dict]:
 
     Returns [] on any failure (and records throttling in the monitor); the
     caller reports the gap. Each item: title, publisher, published (ISO date or None), link (https only).
+
+    Args:
+        symbol (str): Recent headlines for ``symbol`` from Yahoo's public search endpoint.
+        limit (int): Maximum number of items to return. Defaults to ``NEWS_LIMIT``.
+
+    Returns:
+        list[dict]: The news.
     """
     if MONITOR.cooldown_remaining(NEWS_SOURCE) > 0:
         return []
@@ -139,7 +170,16 @@ def fetch_news(symbol: str, limit: int = NEWS_LIMIT) -> list[dict]:
 
 
 def _latest_annual(facts: dict, tags: list[str], unit: str = "USD") -> Optional[dict]:
-    """Latest fiscal-year value (from a 10-K) for the first tag that has one."""
+    """Latest fiscal-year value (from a 10-K) for the first tag that has one.
+
+    Args:
+        facts (dict): The facts.
+        tags (list[str]): Tags to attach.
+        unit (str): The unit. Defaults to ``'USD'``.
+
+    Returns:
+        Optional[dict]: The latest annual.
+    """
     gaap = (facts.get("facts") or {}).get("us-gaap") or {}
     for tag in tags:
         entries = ((gaap.get(tag) or {}).get("units") or {}).get(unit) or []
@@ -155,6 +195,15 @@ def _latest_annual(facts: dict, tags: list[str], unit: str = "USD") -> Optional[
 
 
 def _days_between(earlier: str, later: str) -> int:
+    """Return the days between.
+
+    Args:
+        earlier (str): The earlier.
+        later (str): The later.
+
+    Returns:
+        int: The days between.
+    """
     try:
         return (datetime.strptime(later, "%Y-%m-%d") - datetime.strptime(earlier, "%Y-%m-%d")).days
     except ValueError:
@@ -162,7 +211,14 @@ def _days_between(earlier: str, later: str) -> int:
 
 
 def summarise_sec_facts(facts: dict) -> Optional[dict]:
-    """Headline fundamentals from an EDGAR company-facts payload; None if nothing usable."""
+    """Headline fundamentals from an EDGAR company-facts payload; None if nothing usable.
+
+    Args:
+        facts (dict): The facts.
+
+    Returns:
+        Optional[dict]: The text.
+    """
     revenue = _latest_annual(facts, _REVENUE_TAGS)
     income = _latest_annual(facts, ["NetIncomeLoss"])
     assets = _latest_annual(facts, ["Assets"])
@@ -190,14 +246,29 @@ YAHOO_SOURCE = "yahoo_summary"
 
 
 def _raw(block: Any, key: str) -> Optional[float]:
-    """Yahoo wraps numbers as {"raw": 0.12, "fmt": "12%"}; return the raw float or None."""
+    """Yahoo wraps numbers as {"raw": 0.12, "fmt": "12%"}; return the raw float or None.
+
+    Args:
+        block (Any): The block.
+        key (str): Lookup key.
+
+    Returns:
+        Optional[float]: The raw.
+    """
     v = (block or {}).get(key)
     v = v.get("raw") if isinstance(v, dict) else v
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
 
 
 def summarise_yahoo_summary(payload: dict) -> Optional[dict]:
-    """Headline ratios from a quoteSummary payload; None if nothing usable."""
+    """Headline ratios from a quoteSummary payload; None if nothing usable.
+
+    Args:
+        payload (dict): Request or event payload.
+
+    Returns:
+        Optional[dict]: The text.
+    """
     try:
         result = ((payload.get("quoteSummary") or {}).get("result") or [None])[0] or {}
     except (AttributeError, IndexError, TypeError):
@@ -224,6 +295,12 @@ def yahoo_fundamentals(symbol: str) -> Optional[dict]:
 
     Needs a session cookie and a crumb token first. Returns None on any failure
     or while the source is in a rate-limit cooldown.
+
+    Args:
+        symbol (str): Ticker symbol.
+
+    Returns:
+        Optional[dict]: The yahoo fundamentals.
     """
     if MONITOR.cooldown_remaining(YAHOO_SOURCE) > 0:
         return None
@@ -258,14 +335,29 @@ def yahoo_fundamentals(symbol: str) -> Optional[dict]:
 
 
 def default_fundamentals(symbol: str, name: str) -> Optional[dict]:
-    """Yahoo for Indian-listed symbols, SEC for the rest."""
+    """Yahoo for Indian-listed symbols, SEC for the rest.
+
+    Args:
+        symbol (str): Ticker symbol.
+        name (str): Name to use.
+
+    Returns:
+        Optional[dict]: The result of default fundamentals.
+    """
     if symbol.endswith((".NS", ".BO")):
         return yahoo_fundamentals(symbol)
     return sec_fundamentals(name)
 
 
 def sec_fundamentals(name: str) -> Optional[dict]:
-    """Fundamentals for a US-listed company by name, via core.free_apis. None if not found."""
+    """Fundamentals for a US-listed company by name, via core.free_apis. None if not found.
+
+    Args:
+        name (str): Name to use.
+
+    Returns:
+        Optional[dict]: The sec fundamentals.
+    """
     from core.free_apis import sec_company_facts, sec_company_search
     matches = sec_company_search(name)
     if not matches:
@@ -282,6 +374,7 @@ def sec_fundamentals(name: str) -> Optional[dict]:
 # ---------------------------------------------------------------------------
 
 class HoldingExplainer:
+    """Holding explainer."""
     def __init__(
         self,
         db: Any = None,
@@ -293,6 +386,20 @@ class HoldingExplainer:
         score_fn: Optional[Callable[[str], Optional[dict]]] = None,
         llm: Any = None,
     ):
+        """Initialise the ``HoldingExplainer``.
+
+        Args:
+            db (Any): Database handle. Optional.
+            currency (str): Currency code. Defaults to ``'₹'``.
+            price_fn (Optional[Callable[[str, str], Optional[float]]]): Callback for price. Optional.
+            history_fn (Callable[..., PriceSeries]): Callback for history. Defaults to
+                ``fetch_price_history``.
+            news_fn (Callable[[str], list]): Callback for news. Defaults to ``fetch_news``.
+            fundamentals_fn (Callable[[str, str], Optional[dict]]): Callback for fundamentals. Defaults to
+                ``default_fundamentals``.
+            score_fn (Optional[Callable[[str], Optional[dict]]]): Callback for score. Optional.
+            llm (Any): Language-model client. Optional.
+        """
         self.db = db
         self.currency = currency
         self.price_fn = price_fn
@@ -305,6 +412,14 @@ class HoldingExplainer:
     # ---- sections -------------------------------------------------------
 
     def _position(self, name: str) -> Optional[dict]:
+        """Return the position.
+
+        Args:
+            name (str): Name to use.
+
+        Returns:
+            Optional[dict]: The position.
+        """
         if self.db is None:
             return None
         wanted, wanted_sym = name.strip().lower(), normalise_ticker(name)
@@ -337,6 +452,14 @@ class HoldingExplainer:
         return pos
 
     def explain(self, entities: dict) -> dict:
+        """Explain the ``HoldingExplainer``.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         raw = entities.get("name") or entities.get("ticker") or entities.get("company") \
             or entities.get("holding") or entities.get("raw_query") or ""
         name = clean_text(raw, 60)
@@ -444,9 +567,26 @@ class HoldingExplainer:
     # ---- text -----------------------------------------------------------
 
     def _fmt(self, amount: float) -> str:
+        """Format the value as text.
+
+        Args:
+            amount (float): Amount of money.
+
+        Returns:
+            str: The formatted text.
+        """
         return f"{self.currency}{amount:,.2f}"
 
     def _position_text(self, name: str, pos: Optional[dict]) -> str:
+        """Return the position text.
+
+        Args:
+            name (str): Name to use.
+            pos (Optional[dict]): The pos.
+
+        Returns:
+            str: The position text.
+        """
         if not pos:
             return f"{name}: not one of your tracked holdings, so this is about the asset itself."
         lines = [f"Your position in {pos['name']} ({pos['type']}):"]
@@ -464,6 +604,14 @@ class HoldingExplainer:
 
     @staticmethod
     def _price_text(s: dict) -> str:
+        """Return the price text.
+
+        Args:
+            s (dict): The s.
+
+        Returns:
+            str: The price text.
+        """
         lines = [f"Price behaviour, {s['start_date']} to {s['end_date']} ({s['ticker']}):"]
         if s["change_period_pct"] is not None:
             lines.append(f"  Change over the period {s['change_period_pct']:+.1f}%"
@@ -478,6 +626,14 @@ class HoldingExplainer:
 
     @staticmethod
     def _news_text(news: list[dict]) -> str:
+        """Return the news text.
+
+        Args:
+            news (list[dict]): The news.
+
+        Returns:
+            str: The news text.
+        """
         lines = ["Recent headlines:"]
         for n in news:
             tail = " - ".join(x for x in (n.get("publisher"), n.get("published")) if x)
@@ -485,10 +641,26 @@ class HoldingExplainer:
         return "\n".join(lines)
 
     def _fundamentals_text(self, f: dict) -> str:
+        """Return the fundamentals text.
+
+        Args:
+            f (dict): Open file handle.
+
+        Returns:
+            str: The fundamentals text.
+        """
         if f.get("source") == "yahoo":
             return self._yahoo_fundamentals_text(f)
 
         def big(v: Optional[float]) -> str:
+            """Helper used by ``_fundamentals_text``: big.
+
+            Args:
+                v (Optional[float]): The v.
+
+            Returns:
+                str: The big.
+            """
             if v is None:
                 return "n/a"
             for unit, div in (("trillion", 1e12), ("billion", 1e9), ("million", 1e6)):
@@ -506,6 +678,14 @@ class HoldingExplainer:
         return "\n".join(lines)
 
     def _yahoo_fundamentals_text(self, f: dict) -> str:
+        """Return the yahoo fundamentals text.
+
+        Args:
+            f (dict): Open file handle.
+
+        Returns:
+            str: The yahoo fundamentals text.
+        """
         c = self.currency
         parts = []
         if f.get("market_cap") is not None:
@@ -532,6 +712,14 @@ class HoldingExplainer:
 
     @staticmethod
     def _score_text(q: dict) -> str:
+        """Score text.
+
+        Args:
+            q (dict): The search query.
+
+        Returns:
+            str: The computed text.
+        """
         text = f"Indicator score {q['score']:.2f} (0 bearish, 1 bullish; method: {q['method'].replace('_', ' ')})"
         comps = (q.get("breakdown") or {}).get("components") or []
         if comps and q.get("method") == "technical_heuristic":
@@ -540,6 +728,15 @@ class HoldingExplainer:
         return text + ". Ask 'explain the quant score for ...' for the full breakdown."
 
     def _summarise(self, name: str, facts: str) -> Optional[str]:
+        """Summarise the ``HoldingExplainer``.
+
+        Args:
+            name (str): Name to use.
+            facts (str): The facts.
+
+        Returns:
+            Optional[str]: The text.
+        """
         if self.llm is None:
             return None
         prompt = (
@@ -555,5 +752,13 @@ class HoldingExplainer:
         except Exception as e:
             logger.warning("explain_holding: summary generation failed: %s", e)
             return None
-        text = clean_text(out if isinstance(out, str) else "", 700)
+        text = clean_text(out if isinstance(out, str) else "", 2000)
+        if len(text) > 900:
+            cut = text[:900]
+            end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+            if end > 200:
+                text = cut[:end + 1]
+            else:
+                # Hard cap: never longer than 900 characters, "…" included, even when there is no space to cut at.
+                text = (cut.rsplit(" ", 1)[0] if " " in cut else cut[:899]) + "…"
         return text or None

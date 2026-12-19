@@ -37,6 +37,14 @@ from core.free_apis import (
 
 
 def _ok_response(json_body):
+    """Return the ok response.
+
+    Args:
+        json_body: The json body.
+
+    Returns:
+        The ok response.
+    """
     resp = MagicMock()
     resp.raise_for_status.return_value = None
     resp.json.return_value = json_body
@@ -48,6 +56,7 @@ def _ok_response(json_body):
 # ---------------------------------------------------------------------------
 
 def test_convert_currency_same_currency_short_circuits_without_a_request():
+    """Check that it convert currency same currency short circuits without a request."""
     with patch("core.free_apis.requests.get") as mock_get:
         result = convert_currency(100, "usd", "USD")
 
@@ -56,6 +65,7 @@ def test_convert_currency_same_currency_short_circuits_without_a_request():
 
 
 def test_convert_currency_returns_converted_amount():
+    """Check that it convert currency returns converted amount."""
     with patch(
         "core.free_apis.requests.get",
         return_value=_ok_response({"rates": {"EUR": 91.5}}),
@@ -66,6 +76,7 @@ def test_convert_currency_returns_converted_amount():
 
 
 def test_convert_currency_uppercases_and_strips_codes():
+    """Check that it convert currency uppercases and strips codes."""
     with patch(
         "core.free_apis.requests.get",
         return_value=_ok_response({"rates": {"EUR": 91.5}}),
@@ -78,6 +89,7 @@ def test_convert_currency_uppercases_and_strips_codes():
 
 
 def test_convert_currency_raises_free_api_error_when_rate_missing():
+    """Check that it convert currency raises free api error when rate missing."""
     with patch(
         "core.free_apis.requests.get",
         return_value=_ok_response({"rates": {}}),
@@ -87,6 +99,7 @@ def test_convert_currency_raises_free_api_error_when_rate_missing():
 
 
 def test_fx_rate_delegates_to_convert_currency_with_amount_one():
+    """Check that fx rate delegates to convert currency with amount one."""
     with patch(
         "core.free_apis.requests.get",
         return_value=_ok_response({"rates": {"EUR": 0.915}}),
@@ -102,6 +115,7 @@ def test_fx_rate_delegates_to_convert_currency_with_amount_one():
 # ---------------------------------------------------------------------------
 
 def test_network_error_is_translated_to_free_api_error():
+    """Check that network error is translated to free api error."""
     with patch(
         "core.free_apis.requests.get",
         side_effect=requests.ConnectionError("refused"),
@@ -111,6 +125,7 @@ def test_network_error_is_translated_to_free_api_error():
 
 
 def test_non_json_response_is_translated_to_free_api_error():
+    """Check that non json response is translated to free api error."""
     resp = MagicMock()
     resp.raise_for_status.return_value = None
     resp.json.side_effect = ValueError("not json")
@@ -120,6 +135,7 @@ def test_non_json_response_is_translated_to_free_api_error():
 
 
 def test_http_error_status_is_translated_to_free_api_error():
+    """Check that http error status is translated to free api error."""
     resp = MagicMock()
     resp.raise_for_status.side_effect = requests.HTTPError("404")
     with patch("core.free_apis.requests.get", return_value=resp):
@@ -132,6 +148,7 @@ def test_http_error_status_is_translated_to_free_api_error():
 # ---------------------------------------------------------------------------
 
 def test_sec_company_facts_pads_cik_to_ten_digits():
+    """Check that sec company facts pads cik to ten digits."""
     with patch(
         "core.free_apis.requests.get", return_value=_ok_response({})
     ) as mock_get:
@@ -142,6 +159,7 @@ def test_sec_company_facts_pads_cik_to_ten_digits():
 
 
 def test_sec_company_facts_strips_leading_zeros_before_repadding():
+    """Check that sec company facts strips leading zeros before repadding."""
     with patch(
         "core.free_apis.requests.get", return_value=_ok_response({})
     ) as mock_get:
@@ -152,6 +170,7 @@ def test_sec_company_facts_strips_leading_zeros_before_repadding():
 
 
 def test_sec_company_facts_sends_required_user_agent_header():
+    """Check that sec company facts sends required user agent header."""
     with patch(
         "core.free_apis.requests.get", return_value=_ok_response({})
     ) as mock_get:
@@ -166,6 +185,7 @@ def test_sec_company_facts_sends_required_user_agent_header():
 # ---------------------------------------------------------------------------
 
 def test_fred_series_latest_returns_none_without_api_key():
+    """Check that fred series latest returns none without api key."""
     with patch.dict(os.environ, {}, clear=False):
         os.environ.pop("FRED_API_KEY", None)
         with patch("core.free_apis.requests.get") as mock_get:
@@ -176,6 +196,7 @@ def test_fred_series_latest_returns_none_without_api_key():
 
 
 def test_fred_series_latest_returns_latest_value_with_api_key():
+    """Check that fred series latest returns latest value with api key."""
     with patch.dict(os.environ, {"FRED_API_KEY": "test-key"}):
         with patch(
             "core.free_apis.requests.get",
@@ -189,6 +210,7 @@ def test_fred_series_latest_returns_latest_value_with_api_key():
 
 
 def test_fred_series_latest_returns_none_when_no_observations():
+    """Check that fred series latest returns none when no observations."""
     with patch.dict(os.environ, {"FRED_API_KEY": "test-key"}):
         with patch(
             "core.free_apis.requests.get",
@@ -204,6 +226,7 @@ def test_fred_series_latest_returns_none_when_no_observations():
 # ---------------------------------------------------------------------------
 
 def test_food_lookup_simplifies_product_records():
+    """Check that food lookup simplifies product records."""
     raw = {
         "products": [
             {
@@ -232,6 +255,7 @@ def test_food_lookup_simplifies_product_records():
 
 
 def test_food_lookup_falls_back_to_generic_name_and_handles_missing_nutriments():
+    """Check that food lookup falls back to generic name and handles missing nutriments."""
     raw = {"products": [{"generic_name": "Mystery Snack"}]}
     with patch("core.free_apis.requests.get", return_value=_ok_response(raw)):
         results = food_lookup("snack")
@@ -245,6 +269,7 @@ def test_food_lookup_falls_back_to_generic_name_and_handles_missing_nutriments()
 # ---------------------------------------------------------------------------
 
 def test_is_public_holiday_returns_local_name_on_match():
+    """Check that it is public holiday returns local name on match."""
     holidays = [{"date": "2026-01-26", "localName": "Republic Day", "name": "Republic Day"}]
     with patch("core.free_apis.requests.get", return_value=_ok_response(holidays)):
         result = is_public_holiday("2026-01-26", "IN")
@@ -253,6 +278,7 @@ def test_is_public_holiday_returns_local_name_on_match():
 
 
 def test_is_public_holiday_returns_none_when_no_match():
+    """Check that it is public holiday returns none when no match."""
     holidays = [{"date": "2026-01-01", "localName": "New Year's Day"}]
     with patch("core.free_apis.requests.get", return_value=_ok_response(holidays)):
         result = is_public_holiday("2026-03-15", "IN")
@@ -261,6 +287,7 @@ def test_is_public_holiday_returns_none_when_no_match():
 
 
 def test_is_public_holiday_returns_none_on_api_failure_instead_of_raising():
+    """Check that it is public holiday returns none on api failure instead of raising."""
     with patch(
         "core.free_apis.requests.get",
         side_effect=requests.ConnectionError("down"),
@@ -275,6 +302,7 @@ def test_is_public_holiday_returns_none_on_api_failure_instead_of_raising():
 # ---------------------------------------------------------------------------
 
 def test_suggest_activity_uses_remote_result_when_available():
+    """Check that suggest activity uses remote result when available."""
     with patch(
         "core.free_apis.requests.get",
         return_value=_ok_response({"activity": "Go for a walk", "type": "recreational"}),
@@ -285,6 +313,7 @@ def test_suggest_activity_uses_remote_result_when_available():
 
 
 def test_suggest_activity_falls_back_to_static_list_on_failure():
+    """Check that suggest activity falls back to static list on failure."""
     with patch(
         "core.free_apis.requests.get",
         side_effect=requests.ConnectionError("down"),
@@ -299,6 +328,7 @@ def test_suggest_activity_falls_back_to_static_list_on_failure():
 # ---------------------------------------------------------------------------
 
 def test_country_info_extracts_expected_fields():
+    """Check that country info extracts expected fields."""
     raw = [{
         "name": {"common": "Japan"},
         "capital": ["Tokyo"],
@@ -321,6 +351,7 @@ def test_country_info_extracts_expected_fields():
 
 
 def test_country_info_returns_none_for_empty_result():
+    """Check that country info returns none for empty result."""
     with patch("core.free_apis.requests.get", return_value=_ok_response([])):
         result = country_info("Nowhereland")
 

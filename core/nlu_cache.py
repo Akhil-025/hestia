@@ -1,7 +1,7 @@
 """
 core/nlu_cache.py
 
-Short-TTL cache for NLU classification results (backlog #28).
+Short-TTL cache for NLU classification results.
 
 Why
 ---
@@ -52,11 +52,16 @@ _NON_CACHEABLE_MARKERS = (
 
 
 def _fingerprint_context(context: Optional[Iterable[Any]]) -> str:
-    """
-    Stable short hash of the context passed to the NLU.
+    """Stable short hash of the context passed to the NLU.
 
     Uses a hash rather than the raw context so the key stays small and no
     conversation text is held in a second place in memory.
+
+    Args:
+        context (Optional[Iterable[Any]]): Conversation context (recent turns, user details and similar).
+
+    Returns:
+        str: The fingerprint context.
     """
     if not context:
         return "none"
@@ -75,6 +80,12 @@ class NLUCache:
         ttl_seconds: float = _DEFAULT_TTL_SECONDS,
         max_entries: int = _DEFAULT_MAX_ENTRIES,
     ) -> None:
+        """Initialise the ``NLUCache``.
+
+        Args:
+            ttl_seconds (float): The ttl seconds. Defaults to ``_DEFAULT_TTL_SECONDS``.
+            max_entries (int): Maximum entries. Defaults to ``_DEFAULT_MAX_ENTRIES``.
+        """
         self.ttl = float(ttl_seconds)
         self.max_entries = int(max_entries)
         self._store: "OrderedDict[str, tuple[float, dict[str, Any]]]" = OrderedDict()
@@ -86,13 +97,41 @@ class NLUCache:
 
     @staticmethod
     def make_key(text: str, context: Optional[Iterable[Any]] = None) -> str:
+        """Build a key.
+
+        Args:
+            text (str): The text to work on.
+            context (Optional[Iterable[Any]]): Conversation context (recent turns, user details and similar).
+                Optional.
+
+        Returns:
+            str: The key.
+        """
         normalised = " ".join((text or "").lower().split())
         return f"{normalised}|{_fingerprint_context(context)}"
 
     # -- api ------------------------------------------------------------
 
+    def clear(self) -> None:
+        """Drop every cached answer (after the alias layer changes, a cached result may be stale)."""
+        lock = getattr(self, "_lock", None)
+        if lock is not None:
+            with lock:
+                self._store.clear()
+        else:
+            self._store.clear()
+
     def get(self, text: str, context: Optional[Iterable[Any]] = None) -> Optional[dict[str, Any]]:
-        """Return a cached result for *text*, or None on miss/expiry."""
+        """Return a cached result for *text*, or None on miss/expiry.
+
+        Args:
+            text (str): Return a cached result for *text*, or None on miss/expiry.
+            context (Optional[Iterable[Any]]): Conversation context (recent turns, user details and similar).
+                Optional.
+
+        Returns:
+            Optional[dict[str, Any]]: The requested value.
+        """
         if self.ttl <= 0:
             return None
         key = self.make_key(text, context)
@@ -120,8 +159,16 @@ class NLUCache:
         result: dict[str, Any],
         context: Optional[Iterable[Any]] = None,
     ) -> bool:
-        """
-        Store *result* unless it represents a failure. Returns True if stored.
+        """Store *result* unless it represents a failure. Returns True if stored.
+
+        Args:
+            text (str): The text to work on.
+            result (dict[str, Any]): Store *result* unless it represents a failure.
+            context (Optional[Iterable[Any]]): Conversation context (recent turns, user details and similar).
+                Optional.
+
+        Returns:
+            bool: True if so, otherwise False.
         """
         if self.ttl <= 0 or not isinstance(result, dict):
             return False
@@ -138,7 +185,14 @@ class NLUCache:
 
     @staticmethod
     def is_cacheable(result: dict[str, Any]) -> bool:
-        """False for the NLU's error/fallback shapes (see module docstring)."""
+        """False for the NLU's error/fallback shapes (see module docstring).
+
+        Args:
+            result (dict[str, Any]): Result to inspect.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         intent = result.get("intent")
         if not isinstance(intent, str) or not intent:
             return False
@@ -159,6 +213,11 @@ class NLUCache:
             self._store.clear()
 
     def stats(self) -> dict[str, Any]:
+        """Return the stats.
+
+        Returns:
+            dict[str, Any]: The stats.
+        """
         with self._lock:
             size = len(self._store)
         total = self.hits + self.misses

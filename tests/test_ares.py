@@ -31,6 +31,7 @@ These tests use a FakeLLM that records the prompt it was called with, so
 we can assert grounding is actually being threaded through — not just
 that the final formatted response looks reasonable.
 """
+from tests.port_fakes import memory_ports
 import os
 import sys
 
@@ -44,47 +45,112 @@ from modules.ares.engine import AresEngine
 # ---------------------------------------------------------------------------
 
 class FakeDB:
+    """Fake DB used in place of the real one."""
     def __init__(self):
+        """Initialise the instance."""
         self.goals = []
         self.notes = []
 
     def get_goals(self, status="active"):
+        """Return the goals.
+
+        Args:
+            status (str): Status value. Defaults to ``'active'``.
+
+        Returns:
+            The goals.
+        """
         return [g for g in self.goals if g["status"] == status]
 
     def get_by_intent(self, intent, limit):
+        """Return the by intent.
+
+        Args:
+            intent: Intent name.
+            limit: Maximum number of items to return.
+
+        Returns:
+            The by intent.
+        """
         return self.notes[:limit] if intent == "take_note" else []
 
 
 class FakeMemory:
     """Stand-in for MnemosyneEngine — only the surface Ares actually calls."""
     def __init__(self):
+        """Initialise the instance."""
         self.db = FakeDB()
         self.facts_context = ""     # what get_top_facts_for_context() returns
         self.remember_result = ""   # what remember() returns
         self.learned = {}
 
     def get_top_facts_for_context(self, limit=8):
+        """Return the top facts for context.
+
+        Args:
+            limit (int): Maximum number of items to return. Defaults to ``8``.
+
+        Returns:
+            The top facts for context.
+        """
         return self.facts_context
 
     def remember(self, query, n=6):
+        """Remember the ``FakeMemory``.
+
+        Args:
+            query: The user's query.
+            n (int): How many items to return. Defaults to ``6``.
+
+        Returns:
+            The result of remember.
+        """
         return self.remember_result
 
     def learn(self, key, value, source="user"):
+        """Learn the ``FakeMemory``.
+
+        Args:
+            key: Lookup key.
+            value: The value to work on.
+            source (str): Where the data came from. Defaults to ``'user'``.
+        """
         self.learned[key] = value
 
     def add_reminder(self, text, due_time):
+        """Add reminder.
+
+        Args:
+            text: The text to work on.
+            due_time: The due time.
+        """
         pass
 
 
 class FakeLLM:
     """Records the last prompt/options it was called with; returns canned JSON."""
     def __init__(self, json_response: str):
+        """Initialise the instance.
+
+        Args:
+            json_response (str): The json response.
+        """
         self.json_response = json_response
         self.last_prompt = None
         self.last_options = None
         self.call_count = 0
 
     def generate(self, prompt: str, fmt: str = None, options: dict = None) -> str:
+        """Generate the ``FakeLLM``.
+
+        Args:
+            prompt (str): Prompt sent to the language model.
+            fmt (str): The fmt. Optional.
+            options (dict): Settings. Optional.
+
+        Returns:
+            str: The generated result.
+        """
         self.last_prompt = prompt
         self.last_options = options
         self.call_count += 1
@@ -92,8 +158,18 @@ class FakeLLM:
 
 
 def make_engine(memory=None, json_response='{"strengths": ["a"], "weaknesses": [], "opportunities": [], "threats": []}'):
+    """Build a engine.
+
+    Args:
+        memory: Memory engine to use. Optional.
+        json_response (str): The json response.
+
+    Returns:
+        The engine.
+    """
     llm = FakeLLM(json_response)
     engine = AresEngine(memory=memory or FakeMemory(), ollama_cfg={}, llm=llm)
+    memory_ports(engine, memory or FakeMemory())
     return engine, llm
 
 
@@ -102,6 +178,7 @@ def make_engine(memory=None, json_response='{"strengths": ["a"], "weaknesses": [
 # ---------------------------------------------------------------------------
 
 def test_swot_prompt_includes_known_facts():
+    """Check that swot prompt includes known facts."""
     mem = FakeMemory()
     mem.facts_context = "- user_name: Akhil\n- employer: Acme Corp"
     engine, llm = make_engine(mem)
@@ -113,6 +190,7 @@ def test_swot_prompt_includes_known_facts():
 
 
 def test_swot_prompt_includes_active_goals():
+    """Check that swot prompt includes active goals."""
     mem = FakeMemory()
     mem.db.goals = [{"text": "finish the Hestia project by September", "status": "active"}]
     engine, llm = make_engine(mem)
@@ -123,6 +201,7 @@ def test_swot_prompt_includes_active_goals():
 
 
 def test_swot_prompt_includes_recent_notes():
+    """Check that swot prompt includes recent notes."""
     mem = FakeMemory()
     mem.db.notes = [{"query": "note", "response": "Note saved: buy new headphones"}]
     engine, llm = make_engine(mem)
@@ -133,6 +212,7 @@ def test_swot_prompt_includes_recent_notes():
 
 
 def test_grounding_block_is_none_placeholder_when_memory_is_empty():
+    """Check that grounding block is none placeholder when memory is empty."""
     engine, llm = make_engine(FakeMemory())
 
     engine.handle("swot_analysis", {"topic": "switching jobs"}, {})
@@ -141,8 +221,9 @@ def test_grounding_block_is_none_placeholder_when_memory_is_empty():
 
 
 def test_grounding_survives_no_memory_at_all():
-    # AresEngine(memory=None) must not crash — several call sites construct
-    # it without memory (e.g. tests, or a degraded boot).
+    """AresEngine(memory=None) must not crash — several call sites construct it without memory (e.g.
+    tests, or a degraded boot).
+    """
     llm = FakeLLM('{"strengths": [], "weaknesses": [], "opportunities": [], "threats": []}')
     engine = AresEngine(memory=None, ollama_cfg={}, llm=llm)
 
@@ -157,6 +238,7 @@ def test_grounding_survives_no_memory_at_all():
 # ---------------------------------------------------------------------------
 
 def test_analysis_calls_request_low_temperature():
+    """Check that analysis calls request low temperature."""
     engine, llm = make_engine()
     engine.handle("swot_analysis", {"topic": "switching jobs"}, {})
     assert llm.last_options == {"temperature": 0.2}
@@ -167,6 +249,7 @@ def test_analysis_calls_request_low_temperature():
 # ---------------------------------------------------------------------------
 
 def test_decision_support_prompt_instructs_against_inventing_options():
+    """Check that decision support prompt instructs against inventing options."""
     engine, llm = make_engine(
         json_response='{"recommendation": "A", "options_analysis": [], "key_factors": [], "next_step": ""}'
     )
@@ -176,6 +259,7 @@ def test_decision_support_prompt_instructs_against_inventing_options():
 
 
 def test_decision_support_without_options_asks_instead_of_calling_llm():
+    """Check that decision support without options asks instead of calling llm."""
     engine, llm = make_engine()
     result = engine.handle("decision_support", {"topic": "which job to take"}, {})
     assert llm.call_count == 0
@@ -187,11 +271,11 @@ def test_decision_support_without_options_asks_instead_of_calling_llm():
 # ---------------------------------------------------------------------------
 
 def test_war_room_briefing_with_no_context_does_not_fabricate_a_situation():
-    # This is the exact reported bug: topic = a raw command sentence,
-    # nothing in memory, and the model previously invented a full
-    # "battlefield" scenario anyway. The prompt must now explicitly forbid
-    # that, and the handler must reflect the lack of grounding in a lower
-    # confidence rather than reporting 0.9 for a fabricated briefing.
+    """This is the exact reported bug: topic = a raw command sentence, nothing in memory, and the model
+    previously invented a full "battlefield" scenario anyway. The prompt must now explicitly forbid
+    that, and the handler must reflect the lack of grounding in a lower confidence rather than
+    reporting 0.9 for a fabricated briefing.
+    """
     engine, llm = make_engine(
         FakeMemory(),
         json_response=(
@@ -214,6 +298,7 @@ def test_war_room_briefing_with_no_context_does_not_fabricate_a_situation():
 
 
 def test_war_room_briefing_combines_structured_and_semantic_context():
+    """Check that war room briefing combines structured and semantic context."""
     mem = FakeMemory()
     mem.facts_context = "- employer: Acme Corp"
     mem.remember_result = "Regarding switching jobs: you were leaning towards Offer B."
@@ -235,6 +320,7 @@ def test_war_room_briefing_combines_structured_and_semantic_context():
 
 
 def test_war_room_briefing_uses_recent_intents_from_orchestrator_context():
+    """Check that war room briefing uses recent intents from orchestrator context."""
     engine, llm = make_engine(
         FakeMemory(),
         json_response='{"situation": "x", "priorities": [], "open_risks": [], "recommended_next_move": "y", "confidence": "Low"}',
@@ -252,6 +338,7 @@ def test_war_room_briefing_uses_recent_intents_from_orchestrator_context():
 # ---------------------------------------------------------------------------
 
 def test_swot_analysis_still_formats_a_table():
+    """Check that swot analysis still formats a table."""
     engine, llm = make_engine(
         FakeMemory(),
         json_response=(
@@ -266,6 +353,7 @@ def test_swot_analysis_still_formats_a_table():
 
 
 def test_unparseable_response_falls_back_gracefully():
+    """Check that unparseable response falls back gracefully."""
     engine, llm = make_engine(FakeMemory(), json_response="not valid json")
     result = engine.handle("swot_analysis", {"topic": "switching jobs"}, {})
     assert result["confidence"] == 0.3

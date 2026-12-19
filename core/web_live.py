@@ -1,5 +1,5 @@
 """
-core/web_live.py - live updates for the web UI (backlog #187, feeds #182).
+core/web_live.py - live updates for the web UI (feeds ).
 
 What this is
 ------------
@@ -10,7 +10,7 @@ that have the dashboard open receive them over one long-lived HTTP response
 
 Why Server-Sent Events and not a WebSocket
 ------------------------------------------
-The backlog item says "WebSocket". The web UI is served by waitress, which
+A WebSocket was the obvious choice. The web UI is served by waitress, which
 cannot upgrade a connection to a WebSocket, and everything the page needs is
 one-way (server -> browser): browsers send their messages through the normal
 ``POST /api/chat`` routes. SSE does exactly that job over plain HTTP, works
@@ -52,6 +52,11 @@ _REMINDER_RE = re.compile(r"\b(reminder|you missed)\b", re.IGNORECASE)
 
 
 def _now_iso() -> str:
+    """Return the now iso.
+
+    Returns:
+        str: The now iso.
+    """
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
@@ -61,6 +66,12 @@ def module_for(intent: str) -> str:
     Read from the intent registry so the feed uses the same names as ``/help``
     and the routing log. Imported lazily: the registry package pulls in the
     routing engine, which a test or a stripped-down install may not have.
+
+    Args:
+        intent (str): Which module owns *intent* (``"core"`` when unknown).
+
+    Returns:
+        str: The module for.
     """
     intent = (intent or "").strip()
     if not intent:
@@ -84,6 +95,13 @@ class Subscription:
     """One browser's view of the hub. Always ``close()`` it (use try/finally)."""
 
     def __init__(self, hub: "LiveHub", backlog: list[dict], queue_size: int) -> None:
+        """Initialise the ``Subscription``.
+
+        Args:
+            hub ('LiveHub'): The hub.
+            backlog (list[dict]): The backlog.
+            queue_size (int): The queue size.
+        """
         self._hub = hub
         self._q: "queue.Queue[dict]" = queue.Queue(maxsize=queue_size)
         self._dropped = False
@@ -93,6 +111,11 @@ class Subscription:
 
     # called by the hub, under its lock
     def _offer(self, ev: dict) -> None:
+        """Offer the ``Subscription``.
+
+        Args:
+            ev (dict): The ev.
+        """
         try:
             self._q.put_nowait(ev)
         except queue.Full:
@@ -109,7 +132,14 @@ class Subscription:
                 pass
 
     def get(self, timeout: float) -> Optional[dict]:
-        """Next event, or None if nothing arrived within *timeout* seconds."""
+        """Next event, or None if nothing arrived within *timeout* seconds.
+
+        Args:
+            timeout (float): Next event, or None if nothing arrived within *timeout* seconds.
+
+        Returns:
+            Optional[dict]: The requested value.
+        """
         if self._dropped:
             self._dropped = False
             return {"id": None, "type": "resync", "ts": _now_iso()}
@@ -119,18 +149,27 @@ class Subscription:
             return None
 
     def close(self) -> None:
+        """Close the ``Subscription``."""
         if not self._closed:
             self._closed = True
             self._hub._unsubscribe(self)
 
 
 class LiveHub:
+    """Live hub."""
     def __init__(
         self,
         max_events: int = 200,
         max_subscribers: int = 6,
         queue_size: int = 100,
     ) -> None:
+        """Initialise the ``LiveHub``.
+
+        Args:
+            max_events (int): Maximum events. Defaults to ``200``.
+            max_subscribers (int): Maximum subscribers. Defaults to ``6``.
+            queue_size (int): The queue size. Defaults to ``100``.
+        """
         self._events: Deque[dict] = collections.deque(maxlen=max(10, int(max_events)))
         self._subs: list[Subscription] = []
         self._lock = threading.Lock()
@@ -152,6 +191,12 @@ class LiveHub:
         synchronously in the thread that handled the query, so the handler
         below can read the tag back. That lets the Chat tab show messages that
         came from the voice loop or Telegram without echoing its own.
+
+        Args:
+            name (str): Name to use.
+
+        Yields:
+            None: Each item in turn.
         """
         previous = getattr(self._origin, "name", None)
         self._origin.name = name
@@ -161,12 +206,25 @@ class LiveHub:
             self._origin.name = previous
 
     def current_origin(self) -> str:
+        """Return the current origin.
+
+        Returns:
+            str: The current origin.
+        """
         return getattr(self._origin, "name", None) or "other"
 
     # -- publishing -----------------------------------------------------
 
     def publish(self, type_: str, **payload: Any) -> dict:
-        """Record an event and hand it to every open stream. Never raises."""
+        """Record an event and hand it to every open stream. Never raises.
+
+        Args:
+            type_ (str): The type.
+            **payload (Any): Extra keyword arguments, passed through.
+
+        Returns:
+            dict: The result of publish.
+        """
         with self._lock:
             ev = {"id": self._next_id, "type": type_, "ts": _now_iso(), **payload}
             self._next_id += 1
@@ -176,7 +234,15 @@ class LiveHub:
         return ev
 
     def recent(self, limit: int = 50, types: Optional[tuple[str, ...]] = None) -> list[dict]:
-        """Newest-last copies of the remembered events."""
+        """Newest-last copies of the remembered events.
+
+        Args:
+            limit (int): Maximum number of items to return. Defaults to ``50``.
+            types (Optional[tuple[str, ...]]): The types. Optional.
+
+        Returns:
+            list[dict]: The recent.
+        """
         with self._lock:
             items = [dict(e) for e in self._events if not types or e["type"] in types]
         return items[-limit:] if limit > 0 else items
@@ -187,6 +253,12 @@ class LiveHub:
         """Open a stream. *last_id* replays events newer than it (reconnects).
 
         Returns None when the connection cap is reached.
+
+        Args:
+            last_id (Any): *last_id* replays events newer than it (reconnects). Optional.
+
+        Returns:
+            Optional[Subscription]: The result of subscribe.
         """
         try:
             after = int(last_id) if last_id not in (None, "") else None
@@ -201,12 +273,22 @@ class LiveHub:
             return sub
 
     def _unsubscribe(self, sub: Subscription) -> None:
+        """Unsubscribe the ``LiveHub``.
+
+        Args:
+            sub (Subscription): The sub.
+        """
         with self._lock:
             if sub in self._subs:
                 self._subs.remove(sub)
 
     @property
     def subscriber_count(self) -> int:
+        """The subscriber count.
+
+        Returns:
+            int: The subscriber count.
+        """
         with self._lock:
             return len(self._subs)
 
@@ -214,6 +296,14 @@ class LiveHub:
 
     @staticmethod
     def sse(ev: dict) -> str:
+        """Return the sse.
+
+        Args:
+            ev (dict): The ev.
+
+        Returns:
+            str: The sse.
+        """
         data = json.dumps(ev, ensure_ascii=False, default=str)
         head = f"id: {ev['id']}\n" if ev.get("id") is not None else ""
         return f"{head}event: {ev['type']}\ndata: {data}\n\n"
@@ -229,6 +319,14 @@ class LiveHub:
         A comment line every *heartbeat* seconds keeps proxies from closing an
         idle connection and is also how a vanished client is noticed (the
         write fails, the generator is closed, ``finally`` frees the slot).
+
+        Args:
+            sub (Subscription): The sub.
+            heartbeat (float): The heartbeat. Defaults to ``15.0``.
+            should_stop (Optional[Callable[[], bool]]): The should stop. Optional.
+
+        Yields:
+            str: Each item in turn.
         """
         try:
             yield "retry: 3000\n\n"
@@ -247,12 +345,20 @@ class LiveHub:
 
         Idempotent. Handlers swallow every exception: ``emit_sync`` raises if a
         listener does, and a broken live feed must never fail a user's query.
+
+        Args:
+            bus (Any): Event bus to publish to.
         """
         if self._bus is not None:
             return
         self._bus = bus
 
         def on_interaction(data: Any) -> None:
+            """React to interaction.
+
+            Args:
+                data (Any): Input data.
+            """
             try:
                 data = data or {}
                 intent = str(data.get("intent") or "chat")
@@ -268,6 +374,11 @@ class LiveHub:
                 logger.debug("live hub: interaction handler failed", exc_info=True)
 
         def on_speak(data: Any) -> None:
+            """React to speak.
+
+            Args:
+                data (Any): Input data.
+            """
             try:
                 data = data or {}
                 text = str(data.get("text") or "").strip()
@@ -286,12 +397,13 @@ class LiveHub:
             self._handlers.append((name, fn))
 
     def detach_bus(self) -> None:
+        """Detach bus."""
         if self._bus is None:
             return
         for name, fn in self._handlers:
             try:
                 self._bus.off(name, fn)
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("ignored error in detach_bus", exc_info=True)
         self._handlers.clear()
         self._bus = None

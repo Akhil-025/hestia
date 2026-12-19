@@ -3,9 +3,9 @@ artemis/extras.py
 
 Pure logic for the Artemis features that sit beside habits and goals:
 
-- focus sessions / Pomodoro (#122)
-- badges (#127)
-- typical completion time for smart nudges (#129)
+- focus sessions / Pomodoro
+- badges
+- typical completion time for smart nudges
 
 Everything works on the tracker's plain-dict state, so it is testable without
 a file, a clock or an LLM; ArtemisTracker adds the lock and persistence.
@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 from statistics import median
 from typing import Any, Optional
 
-# --- focus sessions (#122) -------------------------------------------------
+# --- focus sessions -------------------------------------------------
 
 DEFAULT_FOCUS_MINUTES = 25
 DEFAULT_BREAK_MINUTES = 5
@@ -25,10 +25,26 @@ SESSIONS_CAP = 1000          # oldest sessions are dropped first
 
 
 def _iso(dt: datetime) -> str:
+    """Return the iso.
+
+    Args:
+        dt (datetime): The dt.
+
+    Returns:
+        str: The iso.
+    """
     return dt.isoformat(timespec="seconds")
 
 
 def _parse(value: str) -> Optional[datetime]:
+    """Parse.
+
+    Args:
+        value (str): The value to work on.
+
+    Returns:
+        Optional[datetime]: The parsed value.
+    """
     try:
         return datetime.fromisoformat(value)
     except (TypeError, ValueError):
@@ -36,16 +52,32 @@ def _parse(value: str) -> Optional[datetime]:
 
 
 def focus_start(focus: dict, now: datetime, minutes: int, task: str = "") -> dict:
-    """Start a session in *focus* (mutated). Returns the active session."""
+    """Start a session in *focus* (mutated). Returns the active session.
+
+    Args:
+        focus (dict): Start a session in *focus* (mutated).
+        now (datetime): Current time (injectable for tests).
+        minutes (int): Duration in minutes.
+        task (str): The task. Defaults to ``''``.
+
+    Returns:
+        dict: The focus start.
+    """
     active = {"start": _iso(now), "planned": int(minutes), "task": task.strip()[:120]}
     focus["active"] = active
     return active
 
 
 def focus_finish(focus: dict, now: datetime) -> Optional[dict]:
-    """
-    Close the active session and log it. Minutes are what actually elapsed, capped at the
+    """Close the active session and log it. Minutes are what actually elapsed, capped at the
     planned length (walking away does not earn extra minutes). None when nothing was running.
+
+    Args:
+        focus (dict): The focus.
+        now (datetime): Current time (injectable for tests).
+
+    Returns:
+        Optional[dict]: The focus finish.
     """
     active = focus.get("active")
     if not active:
@@ -66,7 +98,15 @@ def focus_finish(focus: dict, now: datetime) -> Optional[dict]:
 
 
 def focus_remaining(active: dict, now: datetime) -> Optional[float]:
-    """Minutes left in *active* (negative once over); None if its start can't be read."""
+    """Minutes left in *active* (negative once over); None if its start can't be read.
+
+    Args:
+        active (dict): Minutes left in *active* (negative once over); None if its start can't be read.
+        now (datetime): Current time (injectable for tests).
+
+    Returns:
+        Optional[float]: The focus remaining.
+    """
     start = _parse(active.get("start", ""))
     if start is None:
         return None
@@ -74,7 +114,17 @@ def focus_remaining(active: dict, now: datetime) -> Optional[float]:
 
 
 def focus_stats(focus: dict, now: datetime, days: int = 7) -> dict[str, Any]:
-    """Minutes and sessions over the last *days* calendar days (today included), plus all-time."""
+    """Minutes and sessions over the last *days* calendar days (today included), plus all-time.
+
+    Args:
+        focus (dict): The focus.
+        now (datetime): Current time (injectable for tests).
+        days (int): Minutes and sessions over the last *days* calendar days (today included), plus all-time.
+            Defaults to ``7``.
+
+    Returns:
+        dict[str, Any]: The focus stats.
+    """
     cutoff = (now - timedelta(days=days - 1)).date().isoformat()
     window = [s for s in focus.get("sessions", []) if str(s.get("start", ""))[:10] >= cutoff]
     all_min = sum(int(s.get("minutes", 0)) for s in focus.get("sessions", []))
@@ -89,7 +139,7 @@ def focus_stats(focus: dict, now: datetime, days: int = 7) -> dict[str, Any]:
     }
 
 
-# --- badges (#127) ---------------------------------------------------------
+# --- badges ---------------------------------------------------------
 
 # id -> (label, description). Thresholds live in evaluate_badges().
 BADGES: dict[str, tuple[str, str]] = {
@@ -108,7 +158,16 @@ BADGES: dict[str, tuple[str, str]] = {
 
 
 def evaluate_badges(habits: dict, goals: dict, focus: dict) -> set[str]:
-    """Badge ids currently earned. *habits*/*goals* are Habit/Goal objects keyed by name."""
+    """Badge ids currently earned. *habits*/*goals* are Habit/Goal objects keyed by name.
+
+    Args:
+        habits (dict): *habits*/*goals* are Habit/Goal objects keyed by name.
+        goals (dict): *habits*/*goals* are Habit/Goal objects keyed by name.
+        focus (dict): The focus.
+
+    Returns:
+        set[str]: The result of evaluate badges.
+    """
     best = max((h.best_streak for h in habits.values()), default=0)
     done = sum(h.total_completions for h in habits.values())
     goals_done = sum(1 for g in goals.values() if g.status == "completed")
@@ -125,18 +184,33 @@ def evaluate_badges(habits: dict, goals: dict, focus: dict) -> set[str]:
     return earned
 
 
-# --- smart nudges (#129) ---------------------------------------------------
+# --- smart nudges ---------------------------------------------------
 
 MIN_NUDGE_SAMPLES = 5
 TIMES_CAP = 30               # completion times remembered per habit
 
 
 def typical_minute(times: list[int]) -> Optional[int]:
-    """Median minute-of-day a habit is usually logged, or None with too few samples."""
+    """Median minute-of-day a habit is usually logged, or None with too few samples.
+
+    Args:
+        times (list[int]): The times.
+
+    Returns:
+        Optional[int]: The typical minute.
+    """
     vals = [int(t) for t in times if isinstance(t, (int, float)) and 0 <= t < 1440]
     return int(median(vals)) if len(vals) >= MIN_NUDGE_SAMPLES else None
 
 
 def fmt_minute(minute: int) -> str:
+    """Format minute as text.
+
+    Args:
+        minute (int): The minute.
+
+    Returns:
+        str: The formatted minute.
+    """
     h, m = divmod(int(minute), 60)
     return f"{h % 12 or 12}:{m:02d} {'am' if h < 12 else 'pm'}"

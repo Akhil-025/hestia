@@ -20,6 +20,11 @@ from core.ollama_manager import OllamaManager
 
 
 def make_manager() -> OllamaManager:
+    """Build a manager.
+
+    Returns:
+        OllamaManager: The manager.
+    """
     return OllamaManager(host="127.0.0.1", port=11434)
 
 
@@ -28,6 +33,7 @@ def make_manager() -> OllamaManager:
 # ---------------------------------------------------------------------------
 
 def test_is_running_true_on_200():
+    """Check that it is running true on 200."""
     mgr = make_manager()
     mock_response = MagicMock(status_code=200)
     with patch("core.ollama_manager.requests.get", return_value=mock_response):
@@ -35,6 +41,7 @@ def test_is_running_true_on_200():
 
 
 def test_is_running_false_on_non_200():
+    """Check that it is running false on non 200."""
     mgr = make_manager()
     mock_response = MagicMock(status_code=500)
     with patch("core.ollama_manager.requests.get", return_value=mock_response):
@@ -42,6 +49,7 @@ def test_is_running_false_on_non_200():
 
 
 def test_is_running_false_on_connection_error():
+    """Check that it is running false on connection error."""
     mgr = make_manager()
     with patch(
         "core.ollama_manager.requests.get",
@@ -51,6 +59,7 @@ def test_is_running_false_on_connection_error():
 
 
 def test_is_running_false_on_timeout():
+    """Check that it is running false on timeout."""
     mgr = make_manager()
     with patch(
         "core.ollama_manager.requests.get",
@@ -60,8 +69,9 @@ def test_is_running_false_on_timeout():
 
 
 def test_is_running_does_not_swallow_keyboard_interrupt():
-    # The bare `except:` this was narrowed from used to also catch
-    # KeyboardInterrupt/SystemExit; requests.RequestException must not.
+    """The bare `except:` this was narrowed from used to also catch KeyboardInterrupt/SystemExit;
+    requests.RequestException must not.
+    """
     mgr = make_manager()
     with patch("core.ollama_manager.requests.get", side_effect=KeyboardInterrupt):
         try:
@@ -73,6 +83,7 @@ def test_is_running_does_not_swallow_keyboard_interrupt():
 
 
 def test_base_url_is_built_from_host_and_port():
+    """Check that base url is built from host and port."""
     mgr = OllamaManager(host="192.168.1.5", port=1234)
     assert mgr.base_url == "http://192.168.1.5:1234"
 
@@ -82,6 +93,7 @@ def test_base_url_is_built_from_host_and_port():
 # ---------------------------------------------------------------------------
 
 def test_ensure_running_returns_true_immediately_if_already_running():
+    """Check that ensure running returns true immediately if already running."""
     mgr = make_manager()
     with patch.object(mgr, "is_running", return_value=True), \
          patch("core.ollama_manager.subprocess.Popen") as mock_popen:
@@ -90,6 +102,7 @@ def test_ensure_running_returns_true_immediately_if_already_running():
 
 
 def test_ensure_running_starts_process_when_not_running():
+    """Check that ensure running starts process when not running."""
     mgr = make_manager()
     # First call (initial check) False, then True once "started".
     with patch.object(mgr, "is_running", side_effect=[False, True]), \
@@ -104,6 +117,7 @@ def test_ensure_running_starts_process_when_not_running():
 
 
 def test_ensure_running_returns_false_if_popen_raises():
+    """Check that ensure running returns false if popen raises."""
     mgr = make_manager()
     with patch.object(mgr, "is_running", return_value=False), \
          patch("core.ollama_manager.subprocess.Popen", side_effect=OSError("not found")):
@@ -111,6 +125,7 @@ def test_ensure_running_returns_false_if_popen_raises():
 
 
 def test_ensure_running_returns_false_if_never_comes_up():
+    """Check that ensure running returns false if never comes up."""
     mgr = make_manager()
     with patch.object(mgr, "is_running", return_value=False), \
          patch("core.ollama_manager.subprocess.Popen"), \

@@ -1,27 +1,26 @@
 """
 modules/mnemosyne/extensions.py
 
-The user-facing half of the remaining Mnemosyne backlog items, kept out of
+The user-facing half of the extended Mnemosyne features, kept out of
 engine.py (already ~1200 lines) as a mixin that ``MnemosyneEngine`` inherits:
 
-  #31/#32  knowledge graph          graph_connections  (+ /api/mnemosyne/graph)
-  #33      spaced repetition        add_study_fact, review_study
-  #34/#35  quizzes & weak-spot map  start_quiz, answer_quiz, quiz_performance
-  #39      Obsidian vault sync      obsidian_sync
-  #43      episodic clustering      recall_episode
-  #47      arXiv monitoring         watch_papers
-  #36      stale-fact review        review_stale_facts
-  #44      memory export            export_memory      (+ /api/mnemosyne/export)
-  #45      fact importance          set_fact_importance
-  #48      dated recall             recall_on_date
-  #49      memory dashboard         get_memory_stats   (+ /api/mnemosyne/dashboard)
+  - knowledge graph          graph_connections  (+ /api/mnemosyne/graph)
+  - spaced repetition        add_study_fact, review_study
+  - quizzes & weak-spot map  start_quiz, answer_quiz, quiz_performance
+  - Obsidian vault sync      obsidian_sync
+  - episodic clustering      recall_episode
+  - stale-fact review        review_stale_facts
+  - memory export            export_memory      (+ /api/mnemosyne/export)
+  - fact importance          set_fact_importance
+  - dated recall             recall_on_date
+  - memory dashboard         get_memory_stats   (+ /api/mnemosyne/dashboard)
 
 Every component is constructed defensively: if one fails to open, Mnemosyne
 still starts and that feature answers with a plain "unavailable" message,
 rather than a broken memory module taking Hestia's core down with it.
 
 Multi-turn flows (quiz questions, review cards) reuse the orchestrator's
-existing slot-fill mechanism (backlog #29): a handler that wants the user's
+existing slot-fill mechanism: a handler that wants the user's
 next reply returns ``needs_clarification`` + ``missing_slot="answer"``, and
 the orchestrator feeds the reply back to the same intent as
 ``entities["answer"]``. Session state lives on the engine (single user).
@@ -39,11 +38,13 @@ EXTENSION_INTENTS: frozenset[str] = frozenset({
     "start_quiz", "answer_quiz", "quiz_performance",
     "add_study_fact", "review_study",
     "graph_connections", "recall_episode",
-    "obsidian_sync", "watch_papers",
-    # Memory management (#36, #44, #45, #48, #49): engine methods that had
+    "obsidian_sync",
+    # Memory management: engine methods that had
     # tests but no user path.
     "export_memory", "recall_on_date", "get_memory_stats",
     "set_fact_importance", "review_stale_facts",
+    # The memory web (view, rebuild, size)
+    "memory_web",
 })
 
 _END_WORDS = frozenset({"quit", "exit", "end", "end quiz", "stop quiz", "finish", "done", "end review"})
@@ -55,15 +56,41 @@ _GRAPH_AUTO_SKIP_PREFIXES = (
 
 
 def _ok(response: str, data: Optional[dict] = None, confidence: float = 0.9) -> dict:
+    """Return the ok.
+
+    Args:
+        response (str): Response to inspect.
+        data (Optional[dict]): Input data. Optional.
+        confidence (float): The confidence. Defaults to ``0.9``.
+
+    Returns:
+        dict: Response dict with the reply text under ``response``.
+    """
     return {"response": response, "data": data or {}, "confidence": confidence}
 
 
 def _miss(response: str) -> dict:
+    """Return the miss.
+
+    Args:
+        response (str): Response to inspect.
+
+    Returns:
+        dict: Response dict with the reply text under ``response``.
+    """
     return {"response": response, "data": {}, "confidence": 0.0}
 
 
 def _ask(question: str, slot_entities: dict) -> dict:
-    """Hold the conversation for one more reply (orchestrator slot-fill, #29)."""
+    """Hold the conversation for one more reply (orchestrator slot-fill).
+
+    Args:
+        question (str): The user's question.
+        slot_entities (dict): The slot entities.
+
+    Returns:
+        dict: Response dict with the reply text under ``response``.
+    """
     return {
         "response": question,
         "data": {"needs_clarification": True, "missing_slot": "answer",
@@ -73,16 +100,41 @@ def _ask(question: str, slot_entities: dict) -> dict:
 
 
 def _readable(key: str) -> str:
+    """Return the readable.
+
+    Args:
+        key (str): Lookup key.
+
+    Returns:
+        str: The readable.
+    """
     return (key or "").replace("_", " ").strip()
 
 
 def _n(count: int, singular: str, plural: Optional[str] = None) -> str:
-    """'1 fact' / '3 facts' (or an explicit plural, e.g. 'summaries')."""
+    """'1 fact' / '3 facts' (or an explicit plural, e.g. 'summaries').
+
+    Args:
+        count (int): The count.
+        singular (str): The singular.
+        plural (Optional[str]): The plural. Optional.
+
+    Returns:
+        str: The n.
+    """
     count = int(count or 0)
     return f"{count} {singular if count == 1 else (plural or singular + 's')}"
 
 
 def _human_bytes(n: float) -> str:
+    """Return the human bytes.
+
+    Args:
+        n (float): How many items to return.
+
+    Returns:
+        str: The human bytes.
+    """
     n = float(n or 0)
     for unit in ("bytes", "KB", "MB", "GB"):
         if n < 1024 or unit == "GB":
@@ -92,7 +144,14 @@ def _human_bytes(n: float) -> str:
 
 
 def _ago(ts) -> str:
-    """'3 days ago' / '5 weeks ago' / '8 months ago' for a stored timestamp."""
+    """'3 days ago' / '5 weeks ago' / '8 months ago' for a stored timestamp.
+
+    Args:
+        ts: The ts.
+
+    Returns:
+        str: The ago.
+    """
     try:
         d = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
     except ValueError:
@@ -108,6 +167,15 @@ def _ago(ts) -> str:
 
 
 def _text(entities: dict, *names: str) -> str:
+    """Return the text.
+
+    Args:
+        entities (dict): Entities the NLU extracted for this request.
+        *names (str): Extra positional arguments, passed through.
+
+    Returns:
+        str: The text.
+    """
     for n in names:
         v = entities.get(n)
         if isinstance(v, str) and v.strip():
@@ -122,7 +190,9 @@ _TOPIC_PATTERNS: dict[str, re.Pattern] = {
     "quiz": re.compile(
         r"(?:quiz me|test me|start a quiz|give me (?:\d+ )?questions?)\s+(?:on|about)\s+(?P<t>.+)", re.I),
     "graph": re.compile(
-        r"(?:what(?:'s|s| is)?\s+(?:connects?|connected)\s+to|connections?\s+(?:of|for))\s+(?P<t>.+)", re.I),
+        r"(?:what(?:'s|s| is)?\s+(?:connects?|connected|related|linked)\s+to|connections?\s+(?:of|for|to)|"
+        r"(?:what|everything)\s+(?:do\s+you\s+)?associate(?:d)?\s+with|what\s+comes\s+to\s+mind\s+(?:when\s+i\s+say|"
+        r"about|for|with)|everything\s+(?:connected|related|linked)\s+to)\s+(?P<t>.+)", re.I),
     "graph_pair": re.compile(
         r"how\s+(?:is|are)\s+(?P<a>.+?)\s+(?:connected|related|linked)\s+to\s+(?P<b>.+)", re.I),
     "papers": re.compile(
@@ -135,6 +205,16 @@ _COUNT_RE = re.compile(r"(?:give me|ask me)?\s*(\d+)\s+questions?", re.I)
 
 
 def _arg_from_raw(kind: str, raw: str, group: str = "t") -> str:
+    """Return the arg from raw.
+
+    Args:
+        kind (str): Kind of item.
+        raw (str): The raw.
+        group (str): The group. Defaults to ``'t'``.
+
+    Returns:
+        str: The arg from raw.
+    """
     m = _TOPIC_PATTERNS[kind].search(raw or "")
     return m.group(group).strip(" .?!,\"'") if m else ""
 
@@ -147,13 +227,13 @@ class MnemosyneExtensionsMixin:
     # ------------------------------------------------------------------
 
     def _init_extensions(self) -> None:
+        """Initialise extensions."""
         self._ext_cfg: dict = {}
         self._quiz_session: Optional[dict] = None
         self._study_session: Optional[dict] = None
-        self._athena: Any = None
         self._job_last: dict[str, float] = {}
         self.knowledge_graph = self.study_store = self.episode_store = None
-        self.quiz_engine = self.obsidian = self.paper_monitor = None
+        self.quiz_engine = self.obsidian = None
 
         db_path = self.config.db_path
         for attr, factory in (
@@ -168,13 +248,15 @@ class MnemosyneExtensionsMixin:
                 logger.exception("Mnemosyne: could not start %s; feature disabled.", attr)
 
     def configure_extensions(self, cfg: Optional[dict]) -> None:
-        """
-        Apply the ``mnemosyne:`` block of laptop_config.yaml. Recognised
+        """Apply the ``mnemosyne:`` block of laptop_config.yaml. Recognised
         keys (all optional; everything risky is off by default)::
 
             obsidian: {enabled, vault_path, subfolder, writeback}
             papers:   {enabled, max_new_per_query, lookback_days, docs_dir}
             episodes: {use_embeddings}
+
+        Args:
+            cfg (Optional[dict]): Configuration mapping.
         """
         self._ext_cfg = dict(cfg or {})
         ob = self._ext_cfg.get("obsidian") or {}
@@ -190,82 +272,163 @@ class MnemosyneExtensionsMixin:
             except Exception:
                 logger.exception("Mnemosyne: Obsidian sync could not start; disabled.")
                 self.obsidian = None
-        self._configure_papers()
-
-    def _configure_papers(self) -> None:
-        pc = self._ext_cfg.get("papers") or {}
-        if not pc.get("enabled"):
-            self.paper_monitor = None
-            return
-        try:
-            from .paper_monitor import ArxivSource, PaperMonitor
-            sources = self._paper_sources(pc, ArxivSource)
-            self.paper_monitor = PaperMonitor(
-                self.config.db_path, self._papers_dir(), llm=self.hestia_llm,
-                max_new_per_query=int(pc.get("max_new_per_query", 5)),
-                lookback_days=int(pc.get("lookback_days", 14)),
-                sources=sources,
-            )
-        except Exception:
-            logger.exception("Mnemosyne: paper monitor could not start; disabled.")
-            self.paper_monitor = None
-
-    @staticmethod
-    def _paper_sources(pc: dict, arxiv_cls) -> list:
-        """Sources named in ``papers.sources`` (default arXiv only).
-
-        IEEE is added only when asked for AND ``IEEE_API_KEY`` is set; a missing
-        key is a warning, not an error, so arXiv monitoring keeps working. An
-        unknown source name is ignored with a warning.
-        """
-        import os
-        wanted = pc.get("sources") or ["arxiv"]
-        if isinstance(wanted, str):
-            wanted = [wanted]
-        out: list = []
-        for name in (str(w).strip().lower() for w in wanted):
-            if name == "arxiv":
-                out.append(arxiv_cls())
-            elif name == "ieee":
-                key = os.environ.get("IEEE_API_KEY", "").strip()
-                if not key:
-                    logger.warning("papers.sources lists ieee but IEEE_API_KEY is not set; IEEE skipped.")
-                    continue
-                from .ieee_source import DEFAULT_DAILY_LIMIT, IeeeSource
-                limit = int((pc.get("ieee") or {}).get("daily_limit", DEFAULT_DAILY_LIMIT))
-                out.append(IeeeSource(key, daily_limit=limit))
-            else:
-                logger.warning("papers.sources: unknown source %r ignored.", name)
-        return out or [arxiv_cls()]
-
-    def _paper_source_label(self) -> str:
-        """"arXiv", or "arXiv and IEEE" - how the intent names what it watches."""
-        names = {"arxiv": "arXiv", "ieee": "IEEE"}
-        pm = self.paper_monitor
-        labels = [names.get(s.name, s.name) for s in (pm.sources if pm else [])] or ["arXiv"]
-        return " and ".join(labels)
-
-    def _papers_dir(self) -> str:
-        explicit = (self._ext_cfg.get("papers") or {}).get("docs_dir")
-        if explicit:
-            return str(explicit)
-        try:   # default: a subfolder of Athena's documents, so its ingest picks them up
-            from pathlib import Path
-            from modules.athena.config import get_config as athena_config
-            return str(Path(athena_config().data_dir) / "arxiv")
-        except Exception:
-            from pathlib import Path
-            return str(Path(self.config.db_path).parent / "papers")
 
     def attach_athena(self, athena: Any) -> None:
-        """Quiz source material and paper ingestion both go through Athena."""
-        self._athena = athena
+        """Kept so older wiring still runs; it does nothing.
+
+        Quiz passages now come from Athena through the Query Port (``passages``), and paper discovery is
+        Athena's own job, so Mnemosyne no longer keeps a reference to Athena.
+
+        Args:
+            athena (Any): Ignored.
+        """
+
+    def attach_iris(self, iris: Any) -> None:
+        """Kept so older wiring still runs; it does nothing.
+
+        Photos reach the memory web through Iris's ``media_index`` query, so Mnemosyne no longer keeps a
+        reference to Iris.
+
+        Args:
+            iris (Any): Ignored.
+        """
+
+    # ==================================================================
+    # Memory web
+    # ==================================================================
+
+    _WEB_SYNC_EVERY_S = 120.0
+
+    @property
+    def memory_web(self):
+        """The memory web.
+
+        Returns:
+            The memory web.
+        """
+        web = getattr(self, "_memory_web", None)
+        if web is None and not getattr(self, "_memory_web_failed", False):
+            try:
+                from pathlib import Path
+                from .memory_web import MemoryWeb
+                path = getattr(self, "_memory_web_path", None) or str(Path(self.config.db_path).with_name("memory_web.db"))
+                web = self._memory_web = MemoryWeb(path)
+            except Exception:
+                logger.exception("Mnemosyne: memory web unavailable")
+                self._memory_web_failed = True
+        return web
+
+    def sync_memory_web(self, force: bool = False) -> dict:
+        """Add new or changed memories to the web; at most every two minutes unless *force*.
+
+        Args:
+            force (bool): Add new or changed memories to the web; at most every two minutes unless *force*.
+                Defaults to ``False``.
+
+        Returns:
+            dict: The result of sync memory web.
+        """
+        import time as _time
+        web = self.memory_web
+        if web is None:
+            return {}
+        last = getattr(self, "_web_synced_at", 0.0)
+        if not force and _time.monotonic() - last < self._WEB_SYNC_EVERY_S:
+            return {}
+        self._web_synced_at = _time.monotonic()
+        from .memory_web import sync_from
+        try:
+            return sync_from(web, self.db,
+                             documents=self.queries.ask("athena", "library_documents", {}, default=None),
+                             photos=self.queries.ask("iris", "media_index", {"limit": 3000}, default=None),
+                             readable=_readable)
+        except Exception:
+            logger.exception("memory web sync failed")
+            return {}
+
+    def web_recall(self, query: str, n: int = 4) -> list:
+        """Return the web recall.
+
+        Args:
+            query (str): The user's query.
+            n (int): How many items to return. Defaults to ``4``.
+
+        Returns:
+            list: The web recall.
+        """
+        web = self.memory_web
+        if web is None or not query:
+            return []
+        self.sync_memory_web()
+        try:
+            return web.recall(query, n=n)
+        except Exception:
+            logger.debug("memory web recall failed", exc_info=True)
+            return []
+
+    def memory_web_html(self, focus: str | None = None, max_nodes: int = 220) -> str:
+        """Return the memory web html.
+
+        Args:
+            focus (str | None): The focus. Optional.
+            max_nodes (int): Maximum nodes. Defaults to ``220``.
+
+        Returns:
+            str: The memory web html.
+        """
+        from .memory_web import render_html
+        self.sync_memory_web()
+        web = self.memory_web
+        return render_html(web.graph(max_nodes=max_nodes, focus=focus) if web is not None else {"nodes": [], "links": []})
+
+    def _memory_web_intent(self, entities: dict, raw: str) -> dict:
+        """Return the memory web intent.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            raw (str): The raw.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        web = self.memory_web
+        if web is None:
+            return _miss("The memory web isn't available right now.")
+        low = (raw or "").lower()
+        if any(w in low for w in ("rebuild", "refresh", "update", "sync")):
+            done = self.sync_memory_web(force=True)
+            st = web.stats()
+            added = ", ".join(f"{v} {k}" for k, v in done.items() if v) or "nothing new"
+            return _ok(f"Memory web updated ({added}): {st['nodes']:,} nodes, {st['links']:,} links.", data=st)
+        focus = _text(entities, "topic", "entity", "subject")
+        if not focus:
+            m = re.search(r"\b(?:around|about|for|of)\s+(?:my\s+)?(.+?)[?.!]*$", raw or "", re.I)
+            focus = m.group(1).strip() if m and not re.search(r"\bmemory web\b", m.group(1), re.I) else None
+        from pathlib import Path
+        html = self.memory_web_html(focus)
+        out = Path(self.config.db_path).with_name("memory_web.html")
+        out.write_text(html, encoding="utf-8")
+        st = web.stats()
+        kinds = ", ".join(f"{v:,} {k}s" for k, v in sorted(st["by_kind"].items(), key=lambda kv: -kv[1]))
+        return _ok(f"Your memory web{' around ' + focus if focus else ''}: {kinds}; {st['links']:,} links. "
+                   f"Open {out.resolve()} (or /api/mnemosyne/web/view in the web UI). Click a node to read it, "
+                   "type in the box to light up a topic.", data={**st, "file": str(out)})
 
     # ------------------------------------------------------------------
     # Dispatch
     # ------------------------------------------------------------------
 
     def _dispatch_extension(self, intent: str, entities: dict, context: dict) -> Optional[dict]:
+        """Handle the ``dispatch_extension`` request.
+
+        Args:
+            intent (str): Intent name.
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            Optional[dict]: Response dict with the reply text under ``response``.
+        """
         raw = entities.get("raw_query") or context.get("raw_query") or ""
         if intent in ("start_quiz", "answer_quiz"):
             if entities.get("answer") is not None or intent == "answer_quiz":
@@ -280,13 +443,13 @@ class MnemosyneExtensionsMixin:
                 return self._study_answer(entities)
             return self._study_start()
         if intent == "graph_connections":
-            return self._graph_query(entities, raw)
+            return self._connections(entities, raw)
+        if intent == "memory_web":
+            return self._memory_web_intent(entities, raw)
         if intent == "recall_episode":
             return self._episode_recall(entities, raw)
         if intent == "obsidian_sync":
             return self._obsidian_sync_intent()
-        if intent == "watch_papers":
-            return self._papers_intent(entities, raw)
         if intent == "export_memory":
             return self._export_intent(entities, raw)
         if intent == "recall_on_date":
@@ -300,19 +463,22 @@ class MnemosyneExtensionsMixin:
         return None
 
     # ==================================================================
-    # Quizzes (#34, #35)
+    # Quizzes
     # ==================================================================
 
     def _quiz_sources(self, subject: str) -> list[str]:
-        """Source text for a quiz: Athena documents first, then Obsidian notes, then facts."""
+        """Source text for a quiz: Athena documents first, then Obsidian notes, then facts.
+
+        Args:
+            subject (str): Subject line.
+
+        Returns:
+            list[str]: The quiz sources.
+        """
         texts: list[str] = []
-        rag = getattr(self._athena, "rag", None)
-        if rag is not None and subject:
-            try:
-                res = rag.search(subject, n_results=6)
-                texts += [d for d in getattr(res, "documents", []) if d][:6]
-            except Exception:
-                logger.exception("Quiz: Athena search failed for %r; continuing.", subject)
+        if subject:
+            texts += [t for t in (self.queries.ask("athena", "passages", {"query": subject, "n": 6}, default=[]) or [])
+                      if isinstance(t, str) and t][:6]
         if self.vector_store is not None and subject and len(texts) < 6:
             try:
                 for r in self.vector_store.search(
@@ -334,6 +500,15 @@ class MnemosyneExtensionsMixin:
         return texts
 
     def _quiz_start(self, entities: dict, raw: str) -> dict:
+        """Return the quiz start.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            raw (str): The raw.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if self.quiz_engine is None:
             return _miss("Quizzes aren't available right now.")
         subject = _text(entities, "subject", "topic") or _arg_from_raw("quiz", raw) or "general"
@@ -360,12 +535,21 @@ class MnemosyneExtensionsMixin:
         self._quiz_session = {
             "subject": subject, "questions": questions, "index": 0, "correct": 0,
         }
-        from core.quiz_engine import format_question
+        from modules.mnemosyne.quiz_engine import format_question
         intro = f"Quiz on {subject}: {len(questions)} question(s). Say A, B, C or D — or 'skip', or 'quit'.\n"
         return _ask(intro + format_question(questions[0], 1, len(questions)), {"_quiz": True})
 
     def _quiz_answer(self, entities: dict, raw: str) -> dict:
-        from core.quiz_engine import format_question, is_skip, parse_choice
+        """Return the quiz answer.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            raw (str): The raw.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        from modules.mnemosyne.quiz_engine import format_question, is_skip, parse_choice
         session = self._quiz_session
         if session is None or self.quiz_engine is None:
             return _ok("There's no quiz in progress. Say 'quiz me on' a topic to start one.", confidence=0.5)
@@ -410,10 +594,27 @@ class MnemosyneExtensionsMixin:
 
     @staticmethod
     def _answer_label(q: dict) -> str:
+        """Answer label.
+
+        Args:
+            q (dict): The search query.
+
+        Returns:
+            str: The result of answer label.
+        """
         ci = q["correct_index"]
         return f"{'ABCD'[ci]}) {q['choices'][ci]}"
 
     def _quiz_summary(self, session: dict, answered: int) -> str:
+        """Return the quiz summary.
+
+        Args:
+            session (dict): Session object to use.
+            answered (int): The answered.
+
+        Returns:
+            str: The quiz summary.
+        """
         if answered <= 0:
             return "No questions answered."
         pct = round(100 * session["correct"] / answered)
@@ -427,6 +628,11 @@ class MnemosyneExtensionsMixin:
         return text
 
     def _quiz_performance(self) -> dict:
+        """Return the quiz performance.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if self.quiz_engine is None:
             return _miss("Quiz tracking isn't available right now.")
         try:
@@ -453,10 +659,19 @@ class MnemosyneExtensionsMixin:
         return _ok(head + "By subject — " + "; ".join(lines) + ".", data={"subjects": stats})
 
     # ==================================================================
-    # Spaced repetition (#33)
+    # Spaced repetition
     # ==================================================================
 
     def _study_add(self, entities: dict, raw: str) -> dict:
+        """Return the study add.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            raw (str): The raw.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if self.study_store is None:
             return _miss("Study mode isn't available right now.")
         key = _text(entities, "key")
@@ -499,6 +714,11 @@ class MnemosyneExtensionsMixin:
         return _ok(". ".join(parts) + ".", data={"added": added}, confidence=0.9)
 
     def _study_start(self) -> dict:
+        """Return the study start.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if self.study_store is None:
             return _miss("Study mode isn't available right now.")
         due = self.study_store.due_cards(limit=_MAX_REVIEW_BATCH)
@@ -516,6 +736,14 @@ class MnemosyneExtensionsMixin:
         return self._study_next_prompt(prefix=f"{len(queue)} card(s) due. Say 'skip' if you don't know one.\n")
 
     def _study_next_prompt(self, prefix: str = "") -> dict:
+        """Return the study next prompt.
+
+        Args:
+            prefix (str): The prefix. Defaults to ``''``.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         s = self._study_session
         while s and s["i"] < len(s["queue"]):
             key = s["queue"][s["i"]]
@@ -527,8 +755,15 @@ class MnemosyneExtensionsMixin:
         return self._study_finish(prefix)
 
     def _study_finish(self, prefix: str = "") -> dict:
-        # `prefix` carries the feedback for the card just answered — dropping
-        # it would hide the correct answer to the final card from the user.
+        """`prefix` carries the feedback for the card just answered — dropping it would hide the correct
+        answer to the final card from the user.
+
+        Args:
+            prefix (str): The prefix. Defaults to ``''``.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         s, self._study_session = self._study_session, None
         if not s or not s["done"]:
             return _ok(prefix + "Review finished.", confidence=0.7)
@@ -536,6 +771,14 @@ class MnemosyneExtensionsMixin:
                    data={"recalled": s["recalled"], "done": s["done"]})
 
     def _study_answer(self, entities: dict) -> dict:
+        """Return the study answer.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         from .spaced_repetition import grade_recall
         s = self._study_session
         if not s:
@@ -560,7 +803,14 @@ class MnemosyneExtensionsMixin:
         return self._study_next_prompt(prefix=feedback + "\n\n")
 
     def get_study_brief(self, today: Optional[date] = None) -> str:
-        """One line for the morning brief, or "" when nothing is due."""
+        """One line for the morning brief, or "" when nothing is due.
+
+        Args:
+            today (Optional[date]): Today's date (injectable for tests). Optional.
+
+        Returns:
+            str: The study brief.
+        """
         if self.study_store is None:
             return ""
         try:
@@ -574,11 +824,16 @@ class MnemosyneExtensionsMixin:
         return f"You have {n} study card{'s' if n != 1 else ''} due today. Say 'review my study cards' when you're ready."
 
     # ==================================================================
-    # Knowledge graph (#31, #32)
+    # Knowledge graph
     # ==================================================================
 
     def _graph_learn_fact(self, key: str, value: str) -> None:
-        """Inline extraction when a fact is learned. Never raises."""
+        """Inline extraction when a fact is learned. Never raises.
+
+        Args:
+            key (str): Lookup key.
+            value (str): The value to work on.
+        """
         if self.knowledge_graph is None or key.startswith(_GRAPH_AUTO_SKIP_PREFIXES):
             return
         try:
@@ -591,6 +846,11 @@ class MnemosyneExtensionsMixin:
             logger.exception("Knowledge graph update failed for fact %r; continuing.", key)
 
     def _graph_forget_fact(self, key: str) -> None:
+        """Graph forget fact.
+
+        Args:
+            key (str): Lookup key.
+        """
         try:
             if self.knowledge_graph is not None:
                 self.knowledge_graph.remove_source(f"fact:{key}")
@@ -600,12 +860,18 @@ class MnemosyneExtensionsMixin:
             logger.exception("Cleanup after forgetting %r failed; continuing.", key)
 
     def rebuild_knowledge_graph(self, use_llm: bool = False) -> dict:
-        """
-        (Re)extract the graph from every fact and conversation summary.
+        """(Re)extract the graph from every fact and conversation summary.
         Incremental by content hash, so running it twice costs nothing the
         second time. ``use_llm`` asks the local model for richer
         subject/relation/object triples for summaries (slow); otherwise the
         rule-based extractor is used.
+
+        Args:
+            use_llm (bool): ``use_llm`` asks the local model for richer subject/relation/object triples for
+                summaries (slow); otherwise the rule-based extractor is used. Defaults to ``False``.
+
+        Returns:
+            dict: The result of rebuild knowledge graph.
         """
         kg = self.knowledge_graph
         if kg is None:
@@ -639,7 +905,90 @@ class MnemosyneExtensionsMixin:
             done["summaries"] += 1
         return done
 
+    def _connections(self, entities: dict, raw: str) -> dict:
+        """The entity graph's typed relations ("Priya is your sister") first, then what the memory web associates.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            raw (str): The raw.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        graph = self._graph_query(entities, raw)
+        found = (graph.get("confidence") or 0) >= 0.8 and ((graph.get("data") or {}).get("connections") or
+                                                           (graph.get("data") or {}).get("path"))
+        try:
+            web = self._web_connections(entities, raw)
+        except Exception:
+            logger.debug("memory web connections failed", exc_info=True)
+            web = None
+        if web is None:
+            return graph
+        if not found:
+            return web
+        extra = web["response"]
+        if (graph.get("data") or {}).get("path"):
+            return graph
+        return _ok(graph["response"] + "\n\nIn your memory web: " + extra,
+                   data={**(graph.get("data") or {}), "web": web.get("data")}, confidence=graph.get("confidence", 0.9))
+
+    def _web_connections(self, entities: dict, raw: str) -> Optional[dict]:
+        """'what's connected to my thesis' / 'how is Nafion related to my thesis', answered from the memory web.
+        None hands over to the older entity graph (rebuild requests, or nothing known in the web).
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            raw (str): The raw.
+
+        Returns:
+            Optional[dict]: Response dict with the reply text under ``response``.
+        """
+        if any(w in (raw or "").lower() for w in ("rebuild", "refresh the graph", "update the graph")):
+            return None
+        web = self.memory_web
+        if web is None:
+            return None
+        self.sync_memory_web()
+        from .memory_web import describe
+        subject = _text(entities, "entity", "subject", "topic", "from")
+        target = _text(entities, "to", "target", "other")
+        if not subject:
+            pair = _TOPIC_PATTERNS["graph_pair"].search(raw or "")
+            if pair:
+                subject, target = pair.group("a").strip(), pair.group("b").strip(" .?!")
+            else:
+                subject = _arg_from_raw("graph", raw)
+        if not subject:
+            return None
+        subject = re.sub(r"^(?:my|the|our)\s+", "", subject.strip(" ?.!"), flags=re.I)
+        if target:
+            target = re.sub(r"^(?:my|the|our)\s+", "", target.strip(" ?.!"), flags=re.I)
+            chain = web.path(subject, target)
+            if not chain:
+                return None
+            return _ok(f"{subject} and {target} connect like this: " + " -> ".join(chain) + ".",
+                       data={"path": chain}, confidence=0.85)
+        concepts, memories = web.associations(subject)
+        if not concepts and not memories:
+            return None
+        parts = []
+        if concepts:
+            parts.append(f"{subject} is most connected to: " + ", ".join(c for c, _ in concepts) + ".")
+        if memories:
+            parts.append("Memories that tie them together:\n" + describe(memories))
+        return _ok("\n".join(parts), data={"concepts": [c for c, _ in concepts], "memories": [m.ref for m in memories]})
+
     def _graph_query(self, entities: dict, raw: str) -> dict:
+        """Return the graph query.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            raw (str): The raw.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         kg = self.knowledge_graph
         if kg is None:
             return _miss("The knowledge graph isn't available right now.")
@@ -679,16 +1028,28 @@ class MnemosyneExtensionsMixin:
         return _ok(describe_connections(a, neighbours), data={"entity": a["name"], "connections": neighbours})
 
     def get_graph_data(self, max_nodes: int = 150) -> dict:
+        """Return the graph data.
+
+        Args:
+            max_nodes (int): Maximum nodes. Defaults to ``150``.
+
+        Returns:
+            dict: The graph data.
+        """
         if self.knowledge_graph is None:
             return {"nodes": [], "links": []}
         return self.knowledge_graph.graph_data(max_nodes=max_nodes)
 
     # ==================================================================
-    # Episodes (#43)
+    # Episodes
     # ==================================================================
 
     def cluster_episodes(self) -> dict:
-        """Incrementally cluster interactions logged since the last run."""
+        """Incrementally cluster interactions logged since the last run.
+
+        Returns:
+            dict: The result of cluster episodes.
+        """
         if self.episode_store is None:
             return {"processed": 0}
         embed_fn = None
@@ -697,6 +1058,15 @@ class MnemosyneExtensionsMixin:
         return self.episode_store.cluster_new(embed_fn=embed_fn)
 
     def _episode_recall(self, entities: dict, raw: str) -> dict:
+        """Return the episode recall.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            raw (str): The raw.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if self.episode_store is None:
             return _miss("Episode recall isn't available right now.")
         try:
@@ -727,10 +1097,15 @@ class MnemosyneExtensionsMixin:
         return _ok("Recent topics: " + "; ".join(lines) + ".", data={"episodes": recent})
 
     # ==================================================================
-    # Obsidian (#39)
+    # Obsidian
     # ==================================================================
 
     def _vector_add_chunks(self, items: list[dict]) -> None:
+        """Vector add chunks.
+
+        Args:
+            items (list[dict]): Items to work on.
+        """
         if self.vector_store is None:
             return
         for it in items:
@@ -740,6 +1115,11 @@ class MnemosyneExtensionsMixin:
                 logger.exception("Obsidian: vector add failed for %s", it["id"])
 
     def _vector_delete_chunks(self, ids: list[str]) -> None:
+        """Vector delete chunks.
+
+        Args:
+            ids (list[str]): The ids.
+        """
         if self.vector_store is None:
             return
         for i in ids:
@@ -749,6 +1129,11 @@ class MnemosyneExtensionsMixin:
                 logger.debug("Obsidian: vector delete failed for %s", i, exc_info=True)
 
     def sync_obsidian(self) -> Optional[dict]:
+        """Sync obsidian.
+
+        Returns:
+            Optional[dict]: The result of sync obsidian.
+        """
         if self.obsidian is None:
             return None
         return self.obsidian.sync(
@@ -758,6 +1143,11 @@ class MnemosyneExtensionsMixin:
         )
 
     def _obsidian_sync_intent(self) -> dict:
+        """Return the obsidian sync intent.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if self.obsidian is None:
             return _ok("Obsidian sync is off. Set mnemosyne.obsidian.enabled and vault_path in "
                        "laptop_config.yaml to turn it on.", confidence=0.5)
@@ -774,7 +1164,17 @@ class MnemosyneExtensionsMixin:
         return _ok(msg, data=stats)
 
     def write_obsidian_note(self, title: str, body: str, tags=None, links=None) -> Optional[str]:
-        """Write a NEW note into the vault's Hestia folder. None if write-back is off."""
+        """Write a NEW note into the vault's Hestia folder. None if write-back is off.
+
+        Args:
+            title (str): Title text.
+            body (str): Body text.
+            tags: Tags to attach. Optional.
+            links: The links. Optional.
+
+        Returns:
+            Optional[str]: The result of write obsidian note.
+        """
         ob = self._ext_cfg.get("obsidian") or {}
         if self.obsidian is None or not ob.get("writeback"):
             return None
@@ -785,7 +1185,15 @@ class MnemosyneExtensionsMixin:
             return None
 
     def _recall_notes(self, query: str, n: int) -> list[dict]:
-        """Vault notes for remember(); empty unless Obsidian sync is on."""
+        """Vault notes for remember(); empty unless Obsidian sync is on.
+
+        Args:
+            query (str): The user's query.
+            n (int): How many items to return.
+
+        Returns:
+            list[dict]: The result of recall notes.
+        """
         if self.obsidian is None or self.vector_store is None:
             return []
         try:
@@ -795,91 +1203,23 @@ class MnemosyneExtensionsMixin:
             return []
 
     # ==================================================================
-    # Papers (#47)
+    # Papers
     # ==================================================================
 
-    def _papers_intent(self, entities: dict, raw: str) -> dict:
-        pm = self.paper_monitor
-        if pm is None:
-            return _ok("Paper monitoring is off. Set mnemosyne.papers.enabled in laptop_config.yaml "
-                       "to turn it on.", confidence=0.5)
-        low = (raw or "").lower()
-        action = _text(entities, "action").lower()
-        topic = _text(entities, "topic", "subject")
-        if not topic and not action:
-            topic = _arg_from_raw("papers", raw)
-        if not action:
-            if any(w in low for w in ("stop watching", "unwatch", "stop following", "remove")):
-                action = "remove"
-            elif any(w in low for w in ("check", "any new", "new papers", "look for new", "fetch")):
-                action = "check"
-            elif any(w in low for w in ("list", "what am i watching", "which topics", "my interests")):
-                action = "list"
-            else:
-                action = "add" if topic else "list"
-
-        if action == "list":
-            items = pm.list_interests()
-            if not items:
-                return _ok("You're not watching any research topics yet. Say 'watch arXiv for' a topic.", confidence=0.6)
-            return _ok("Watching: " + "; ".join(i["query"] for i in items) + ".", data={"interests": items})
-        if action == "add":
-            if not topic:
-                return _ok("Which research topic should I watch?", confidence=0.3)
-            added = pm.add_interest(topic)
-            return _ok(f"Now watching {self._paper_source_label()} for {topic}." if added
-                       else f"I'm already watching {topic}.")
-        if action == "remove":
-            if not topic:
-                return _ok("Which topic should I stop watching?", confidence=0.3)
-            return _ok(f"Stopped watching {topic}." if pm.remove_interest(topic)
-                       else f"I wasn't watching {topic}.")
-
-        result = self.check_papers()
-        new = result.get("new", [])
-        quota = result.get("quota_skipped") or []
-        note = (f" The daily limit for {' and '.join(q.upper() if q == 'ieee' else q for q in quota)} "
-                f"is used up, so I'll try that again tomorrow.") if quota else ""
-        if result.get("errors") and not new:
-            return _ok(f"I couldn't reach {self._paper_source_label()} just now. I'll try again later.{note}",
-                       confidence=0.3)
-        if not new:
-            return _ok(f"No new papers matching your topics.{note}", data={"new": 0})
-        titles = "; ".join(p.title for p in new[:5]) + ("…" if len(new) > 5 else "")
-        return _ok(f"{len(new)} new paper(s), added to your documents: {titles}.{note}",
-                   data={"new": [p.paper_id for p in new]})
-
-    def check_papers(self) -> dict:
-        """Fetch new papers, then let Athena index them. Never raises."""
-        if self.paper_monitor is None:
-            return {"new": [], "errors": 0}
-        try:
-            result = self.paper_monitor.check()
-        except Exception:
-            logger.exception("Paper check failed.")
-            return {"new": [], "errors": 1}
-        new = result.get("new", [])
-        if new:
-            if self._athena is not None and hasattr(self._athena, "_ingest"):
-                try:
-                    self._athena._ingest()
-                except Exception:
-                    logger.exception("Athena ingest after paper check failed; files will be picked up next ingest.")
-            try:
-                from .paper_monitor import digest_markdown
-                self.write_obsidian_note(
-                    f"New papers {datetime.now():%Y-%m-%d}", digest_markdown(new), tags=["papers"] + [s.name for s in self.paper_monitor.sources],
-                )
-            except Exception:
-                logger.exception("Paper digest write-back failed; continuing.")
-        return result
-
     # ==================================================================
-    # Memory management intents (#36, #44, #45, #48, #49)
+    # Memory management intents
     # ==================================================================
 
     def _export_intent(self, entities: dict, raw: str) -> dict:
-        """#44 - write a timestamped backup file and say where it is."""
+        """#44 - write a timestamped backup file and say where it is.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            raw (str): The raw.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         low = (raw or "").lower()
         fmt = _text(entities, "format").lower()
         if fmt not in ("json", "markdown", "md"):
@@ -894,7 +1234,15 @@ class MnemosyneExtensionsMixin:
             f"and {_n(info['goals'], 'goal')} to {info['path']}.", data=info)
 
     def _dated_recall_intent(self, entities: dict, raw: str) -> dict:
-        """#48 - "what did I say last Tuesday": a calendar lookup, not semantic search."""
+        """#48 - "what did I say last Tuesday": a calendar lookup, not semantic search.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            raw (str): The raw.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         from .dates import resolve_range
 
         rng = None
@@ -913,7 +1261,11 @@ class MnemosyneExtensionsMixin:
         return _ok(f"{rng.label[:1].upper() + rng.label[1:]}: {text}", data=data)
 
     def _memory_stats_intent(self) -> dict:
-        """#49 - the size/cost dashboard in one sentence."""
+        """#49 - the size/cost dashboard in one sentence.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         d = self.get_memory_dashboard()
         parts = (
             f"I'm holding {_n(d.get('facts', 0), 'fact')}, "
@@ -928,7 +1280,7 @@ class MnemosyneExtensionsMixin:
             parts += f" and there are {_n(d['embedding_count'], 'embedding')}"
         return _ok(parts + ".", data=d)
 
-    # -- importance (#45) ----------------------------------------------
+    # -- importance ----------------------------------------------
 
     _IMPORTANCE_LEVELS: list = [(re.compile(p, re.I), v) for p, v in [
         (r"\b(?:critical|crucial|essential|vital|top priority|extremely important|most important|never forget)\b", 1.0),
@@ -944,6 +1296,15 @@ class MnemosyneExtensionsMixin:
         "remember keep in mind for".split())
 
     def _importance_value(self, entities: dict, raw: str) -> Optional[float]:
+        """Return the importance value.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            raw (str): The raw.
+
+        Returns:
+            Optional[float]: The importance value.
+        """
         v = entities.get("importance")
         if isinstance(v, (int, float)) and not isinstance(v, bool):
             return max(0.0, min(1.0, float(v) / 10.0 if v > 1 else float(v)))
@@ -962,6 +1323,15 @@ class MnemosyneExtensionsMixin:
         return None
 
     def _importance_key_text(self, entities: dict, raw: str) -> str:
+        """Return the importance key text.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            raw (str): The raw.
+
+        Returns:
+            str: The importance key text.
+        """
         explicit = _text(entities, "key", "fact", "topic", "answer")
         if explicit:
             return explicit
@@ -971,7 +1341,14 @@ class MnemosyneExtensionsMixin:
         return " ".join(w for w in re.findall(r"[a-z0-9']+", low) if w not in self._IMPORTANCE_FILLER)
 
     def _resolve_fact_key(self, text: str) -> tuple:
-        """(key, []) for one clear match, (None, candidates) if ambiguous, (None, []) if none."""
+        """(key, []) for one clear match, (None, candidates) if ambiguous, (None, []) if none.
+
+        Args:
+            text (str): The text to work on.
+
+        Returns:
+            tuple: The result of resolve fact key.
+        """
         import difflib
 
         norm = "_".join((text or "").lower().replace("_", " ").split())
@@ -989,7 +1366,15 @@ class MnemosyneExtensionsMixin:
         return (close[0], []) if len(close) == 1 else (None, close)
 
     def _importance_intent(self, entities: dict, raw: str) -> dict:
-        """#45 - explicit emphasis: "mark my allergy as very important"."""
+        """#45 - explicit emphasis: "mark my allergy as very important".
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            raw (str): The raw.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         base = {k: v for k, v in entities.items() if k != "answer"}
         level = self._importance_value(entities, raw)
         if level is None:
@@ -1012,10 +1397,18 @@ class MnemosyneExtensionsMixin:
         return _ok(f"Marked your {_readable(key)} as {label}.{tail}",
                    data={"key": key, "importance": level})
 
-    # -- stale facts (#36) ---------------------------------------------
+    # -- stale facts ---------------------------------------------
 
     def _stale_intent(self, entities: dict, raw: str) -> dict:
-        """#36 - list facts the decay job flagged, or keep them."""
+        """#36 - list facts the decay job flagged, or keep them.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            raw (str): The raw.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         import difflib
 
         low = (raw or "").lower()
@@ -1067,7 +1460,11 @@ class MnemosyneExtensionsMixin:
             "name to remove it.", data={"stale": [f["key"] for f in flagged]})
 
     def get_stale_brief(self) -> str:
-        """One spoken line for the morning brief, or "" when nothing is flagged."""
+        """One spoken line for the morning brief, or "" when nothing is flagged.
+
+        Returns:
+            str: The stale brief.
+        """
         try:
             n = self.db.count_stale_facts()
         except Exception:
@@ -1083,18 +1480,32 @@ class MnemosyneExtensionsMixin:
     # ==================================================================
 
     def run_background_jobs(self, now: Optional[float] = None) -> dict:
-        """
-        Cadenced upkeep, safe to call on every heartbeat tick: clustering
+        """Cadenced upkeep, safe to call on every heartbeat tick: clustering
         runs at most hourly, Obsidian sync every 30 minutes, the paper
         check once per 24h (persisted across restarts via each interest's
         ``last_checked``). Each job is isolated — one failing never blocks
         the others. Returns which jobs ran.
+
+        Args:
+            now (Optional[float]): Current time (injectable for tests). Optional.
+
+        Returns:
+            dict: The result of run background jobs.
         """
         import time
         now = time.time() if now is None else now
         ran: dict[str, Any] = {}
 
         def due(name: str, every: float) -> bool:
+            """Helper used by ``run_background_jobs``: due.
+
+            Args:
+                name (str): Name to use.
+                every (float): The every.
+
+            Returns:
+                bool: True if so, otherwise False.
+            """
             if now - self._job_last.get(name, 0.0) >= every:
                 self._job_last[name] = now
                 return True
@@ -1110,19 +1521,14 @@ class MnemosyneExtensionsMixin:
                 ran["obsidian"] = self.sync_obsidian()
             except Exception:
                 logger.exception("Background Obsidian sync failed.")
-        if self.paper_monitor is not None and self._papers_due(now):
-            try:
-                ran["papers"] = len(self.check_papers().get("new", []))
-            except Exception:
-                logger.exception("Background paper check failed.")
-        # #36: flag facts nobody has referenced for months. Flags only - never
+        # Flag facts nobody has referenced for months. Flags only - never
         # deletes; the morning brief and review_stale_facts tell the person.
         if due("decay", 24 * 3600):
             try:
                 ran["decay"] = len(self.run_decay_check())
             except Exception:
                 logger.exception("Background decay check failed.")
-        # #40: the weekly / monthly digest.
+        # The weekly / monthly digest.
         for period in ("weekly", "monthly"):
             if self._digest_job_ready(period, now):
                 try:
@@ -1132,11 +1538,17 @@ class MnemosyneExtensionsMixin:
         return ran
 
     def _digest_job_ready(self, period: str, now_ts: float) -> bool:
-        """
-        Try the *period* digest this tick? Yes when one is owed (persisted -
+        """Try the *period* digest this tick? Yes when one is owed (persisted -
         see digest_due) AND it is off-peak (local 0-6am) or already a day
         overdue, so a laptop never on at 3am still gets its digest. Attempts
         are six hours apart so a failing LLM isn't retried every tick.
+
+        Args:
+            period (str): Try the *period* digest this tick?
+            now_ts (float): The now ts.
+
+        Returns:
+            bool: True if so, otherwise False.
         """
         key = f"digest_{period}"
         if now_ts - self._job_last.get(key, 0.0) < 6 * 3600:
@@ -1154,39 +1566,56 @@ class MnemosyneExtensionsMixin:
         self._job_last[key] = now_ts
         return True
 
-    def _papers_due(self, now_ts: float) -> bool:
-        interests = self.paper_monitor.list_interests()
-        if not interests:
-            return False
-        stamps = [i["last_checked"] for i in interests if i.get("last_checked")]
-        if len(stamps) < len(interests):
-            return True                      # an interest that was never checked
-        try:
-            oldest = min(datetime.fromisoformat(s) for s in stamps)
-        except ValueError:
-            return True
-        if oldest.tzinfo is None:
-            oldest = oldest.replace(tzinfo=timezone.utc)
-        return now_ts - oldest.timestamp() >= 24 * 3600
-
-
 # -- lazy factories (kept as functions so the imports stay local) ---------
 
 def _kg(path):
+    """Return the kg.
+
+    Args:
+        path: Filesystem path to work on.
+
+    Returns:
+        The kg.
+    """
     from .knowledge_graph import KnowledgeGraph
     return KnowledgeGraph(path)
 
 
 def _study(path):
+    """Return the study.
+
+    Args:
+        path: Filesystem path to work on.
+
+    Returns:
+        The study.
+    """
     from .spaced_repetition import StudyStore
     return StudyStore(path)
 
 
 def _episodes(path):
+    """Return the episodes.
+
+    Args:
+        path: Filesystem path to work on.
+
+    Returns:
+        The episodes.
+    """
     from .episodes import EpisodeStore
     return EpisodeStore(path)
 
 
 def _quiz(llm, path):
-    from core.quiz_engine import QuizEngine
+    """Return the quiz.
+
+    Args:
+        llm: Language-model client.
+        path: Filesystem path to work on.
+
+    Returns:
+        The quiz.
+    """
+    from modules.mnemosyne.quiz_engine import QuizEngine
     return QuizEngine(llm, path)

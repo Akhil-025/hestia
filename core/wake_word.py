@@ -1,22 +1,49 @@
 # core/wake_word.py
 
+import logging
 import os
 import queue
 import time
 import json
 import sys
 from difflib import SequenceMatcher
-import sounddevice as sd
-import vosk
+# Voice libraries are optional (text mode works without them): import them if they are there, and say clearly
+# what is missing only when this voice component is actually built. sounddevice raises OSError, not
+# ImportError, when the PortAudio library itself is missing.
+_VOICE_IMPORT_ERRORS: list[str] = []
+try:
+    import sounddevice as sd
+except (ImportError, OSError) as _exc:  # noqa: BLE001
+    sd = None  # type: ignore[assignment]
+    _VOICE_IMPORT_ERRORS.append(f"sounddevice: {_exc}")
+try:
+    import vosk
+except (ImportError, OSError) as _exc:  # noqa: BLE001
+    vosk = None  # type: ignore[assignment]
+    _VOICE_IMPORT_ERRORS.append(f"vosk: {_exc}")
+
+
+def _require_voice_libraries(component: str) -> None:
+    """Require voice libraries.
+
+    Args:
+        component (str): The component.
+
+    Raises:
+        RuntimeError: If ``_VOICE_IMPORT_ERRORS``.
+    """
+    if _VOICE_IMPORT_ERRORS:
+        raise RuntimeError(f"{component} needs the optional voice libraries; missing: "
+                           + "; ".join(_VOICE_IMPORT_ERRORS) + " (pip install -r requirements.txt)")
+
 from core.event_bus import bus
 
 
 # ---------------------------------------------------------------------------
-# Sensitivity presets (backlog #176)
+# Sensitivity presets
 # ---------------------------------------------------------------------------
 # Vosk gives text, not a confidence "threshold" knob, so sensitivity is built
 # from three levers applied to each recognised utterance:
-#
 #   fuzzy_threshold      — accept near-miss spellings of a wake word (how
 #                          speech recognisers actually mis-hear "hestia") when
 #                          every word's similarity ratio is at least this.
@@ -28,7 +55,6 @@ from core.event_bus import bus
 #   max_utterance_tokens — ignore utterances longer than this many words, so
 #                          TV/podcast chatter that happens to contain "hestia"
 #                          mid-sentence doesn't trigger (None = no limit).
-#
 #   quiet  — quiet room: be generous, catch soft/mis-heard wake words.
 #   normal — the original behaviour: exact match, anywhere in the utterance.
 #   noisy  — noisy room: be strict, fewer false wakes from background audio.
@@ -46,7 +72,14 @@ _FUZZY_MIN_WORD_LEN = 5
 
 
 def normalise_sensitivity(name) -> str:
-    """Map a user-supplied level to a preset name; unknown -> "normal"."""
+    """Map a user-supplied level to a preset name; unknown -> "normal".
+
+    Args:
+        name: Name to use.
+
+    Returns:
+        str: The cleaned sensitivity.
+    """
     key = str(name or "").strip().lower()
     key = _SENSITIVITY_ALIASES.get(key, key)
     return key if key in SENSITIVITY_PRESETS else DEFAULT_SENSITIVITY
@@ -60,7 +93,14 @@ class WakeWordDetector:
         """Initialize Vosk model, recognizer, audio queue, and event bus.
 
         sensitivity: "quiet", "normal" or "noisy" (see SENSITIVITY_PRESETS).
+
+        Args:
+            model_path (str): Path of the model. Defaults to ``'models/vosk-model-small-en-us-0.15'``.
+            wake_words (list): The wake words. Optional.
+            sensitivity (str): "quiet", "normal" or "noisy" (see SENSITIVITY_PRESETS). Defaults to
+                ``DEFAULT_SENSITIVITY``.
         """
+        _require_voice_libraries("WakeWordDetector")
         if wake_words is None:
             wake_words = [
                 "hestia",
@@ -100,7 +140,14 @@ class WakeWordDetector:
 
     def set_sensitivity(self, level: str) -> str:
         """Switch sensitivity preset at runtime ("I'm in a noisy room").
-        Returns the preset name actually applied."""
+        Returns the preset name actually applied.
+
+        Args:
+            level (str): Level to use.
+
+        Returns:
+            str: The result of set sensitivity.
+        """
         self.sensitivity = normalise_sensitivity(level)
         preset = SENSITIVITY_PRESETS[self.sensitivity]
         self._fuzzy_threshold = preset["fuzzy_threshold"]
@@ -111,12 +158,21 @@ class WakeWordDetector:
         try:
             self.recognizer.SetWords(self._min_word_conf > 0)
         except Exception:
-            pass
+            logging.getLogger(__name__).debug("ignored error in set_sensitivity", exc_info=True)
         return self.sensitivity
 
     def _match_window(self, text_tokens: list, res: dict):
         """Return the start index of the first wake-word window in
-        *text_tokens* that passes this preset's rules, or None."""
+        *text_tokens* that passes this preset's rules, or None.
+
+        Args:
+            text_tokens (list): Return the start index of the first wake-word window in *text_tokens* that
+                passes this preset's rules, or None.
+            res (dict): The res.
+
+        Returns:
+            The result of match window.
+        """
         if self._max_tokens is not None and len(text_tokens) > self._max_tokens:
             return None
 
@@ -147,7 +203,17 @@ class WakeWordDetector:
     def _confidence_ok(self, res: dict, start: int, n: int, total: int) -> bool:
         """Apply the min_word_conf rule. If Vosk gave no per-word results
         (or they don't line up with the text), there is nothing to gate on,
-        so the match stands."""
+        so the match stands.
+
+        Args:
+            res (dict): The res.
+            start (int): Start of the range.
+            n (int): How many items to return.
+            total (int): The total.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         if self._min_word_conf <= 0:
             return True
         words = res.get("result") if isinstance(res, dict) else None
@@ -158,7 +224,14 @@ class WakeWordDetector:
         return not confs or min(confs) >= self._min_word_conf
 
     def _audio_callback(self, indata, frames, time_, status):
-        """Callback for sounddevice to push audio bytes into the queue."""
+        """Callback for sounddevice to push audio bytes into the queue.
+
+        Args:
+            indata: The indata.
+            frames: The frames.
+            time_: The time.
+            status: Status value.
+        """
         self.q.put(bytes(indata))
 
     def flush_audio_queue(self) -> None:
@@ -170,7 +243,14 @@ class WakeWordDetector:
                 break
 
     def listen_for_wake_word(self, timeout: float = None) -> bool:
-        """Listen for wake word until timeout, emit event on detection, return bool."""
+        """Listen for wake word until timeout, emit event on detection, return bool.
+
+        Args:
+            timeout (float): Timeout in seconds. Optional.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         self.flush_audio_queue()
         start_time = time.time()
 

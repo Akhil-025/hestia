@@ -1,7 +1,7 @@
 """
 core/circuit_breaker.py
 
-Per-module circuit breakers (backlog #7).
+Per-module circuit breakers.
 
 Why
 ---
@@ -52,6 +52,7 @@ _DEFAULT_COOLDOWN_SECONDS = 60.0
 
 
 class CircuitState(Enum):
+    """Possible circuit state values."""
     CLOSED = "closed"
     OPEN = "open"
     HALF_OPEN = "half_open"
@@ -59,6 +60,7 @@ class CircuitState(Enum):
 
 @dataclass
 class _ModuleBreaker:
+    """Module breaker record."""
     state: CircuitState = CircuitState.CLOSED
     consecutive_failures: int = 0
     opened_at: float = 0.0
@@ -73,6 +75,12 @@ class CircuitBreakerOpen(Exception):
     """
 
     def __init__(self, module: str, retry_after: float) -> None:
+        """Initialise the ``CircuitBreakerOpen``.
+
+        Args:
+            module (str): The module to work with.
+            retry_after (float): The retry after.
+        """
         self.module = module
         self.retry_after = round(max(retry_after, 0.0), 1)
         super().__init__(
@@ -92,12 +100,26 @@ class CircuitBreakerRegistry:
         failure_threshold: int = _DEFAULT_FAILURE_THRESHOLD,
         cooldown_seconds: float = _DEFAULT_COOLDOWN_SECONDS,
     ) -> None:
+        """Initialise the ``CircuitBreakerRegistry``.
+
+        Args:
+            failure_threshold (int): The failure threshold. Defaults to ``_DEFAULT_FAILURE_THRESHOLD``.
+            cooldown_seconds (float): The cooldown seconds. Defaults to ``_DEFAULT_COOLDOWN_SECONDS``.
+        """
         self.failure_threshold = int(failure_threshold)
         self.cooldown_seconds = float(cooldown_seconds)
         self._breakers: dict[str, _ModuleBreaker] = {}
         self._lock = threading.Lock()
 
     def _get(self, module: str) -> _ModuleBreaker:
+        """Return the value.
+
+        Args:
+            module (str): The module to work with.
+
+        Returns:
+            _ModuleBreaker: The requested value.
+        """
         breaker = self._breakers.get(module)
         if breaker is None:
             breaker = _ModuleBreaker()
@@ -105,13 +127,18 @@ class CircuitBreakerRegistry:
         return breaker
 
     def before_call(self, module: str) -> None:
-        """
-        Call immediately before invoking *module*'s handler.
+        """Call immediately before invoking *module*'s handler.
 
         Raises :class:`CircuitBreakerOpen` if the call should be skipped.
         Transitions OPEN -> HALF_OPEN once the cooldown has elapsed,
         letting exactly one probe call through (the caller must report its
         outcome via :meth:`record_success`/:meth:`record_failure`).
+
+        Args:
+            module (str): Call immediately before invoking *module*'s handler.
+
+        Raises:
+            CircuitBreakerOpen: If ``elapsed < self.cooldown_seconds``.
         """
         with self._lock:
             breaker = self._get(module)
@@ -130,7 +157,11 @@ class CircuitBreakerRegistry:
                 )
 
     def record_success(self, module: str) -> None:
-        """Call after a successful handle() — resets and closes the breaker."""
+        """Call after a successful handle() — resets and closes the breaker.
+
+        Args:
+            module (str): The module to work with.
+        """
         with self._lock:
             breaker = self._get(module)
             if breaker.state != CircuitState.CLOSED:
@@ -139,13 +170,15 @@ class CircuitBreakerRegistry:
             breaker.consecutive_failures = 0
 
     def record_failure(self, module: str) -> None:
-        """
-        Call after a failed handle() (an exception, per
+        """Call after a failed handle() (an exception, per
         `_dispatch_primary`'s existing except clause).
 
         A failure during HALF_OPEN reopens immediately — the probe
         failed, so there's no reason to let more real queries through
         before the cooldown runs again.
+
+        Args:
+            module (str): The module to work with.
         """
         with self._lock:
             breaker = self._get(module)
@@ -163,6 +196,12 @@ class CircuitBreakerRegistry:
                 self._trip(module, breaker)
 
     def _trip(self, module: str, breaker: _ModuleBreaker) -> None:
+        """Trip.
+
+        Args:
+            module (str): The module to work with.
+            breaker (_ModuleBreaker): The breaker.
+        """
         breaker.state = CircuitState.OPEN
         breaker.opened_at = time.monotonic()
         breaker.total_trips += 1
@@ -173,11 +212,23 @@ class CircuitBreakerRegistry:
         )
 
     def state_of(self, module: str) -> CircuitState:
+        """Return the state of.
+
+        Args:
+            module (str): The module to work with.
+
+        Returns:
+            CircuitState: The state of.
+        """
         with self._lock:
             return self._get(module).state
 
     def reset(self, module: Optional[str] = None) -> None:
-        """Force-close one breaker, or every breaker if *module* is None."""
+        """Force-close one breaker, or every breaker if *module* is None.
+
+        Args:
+            module (Optional[str]): Force-close one breaker, or every breaker if *module* is None.
+        """
         with self._lock:
             if module is None:
                 self._breakers.clear()
@@ -185,10 +236,12 @@ class CircuitBreakerRegistry:
                 self._breakers.pop(module, None)
 
     def snapshot(self) -> dict[str, dict]:
-        """
-        Per-module state for diagnostics (surfaced via
+        """Per-module state for diagnostics (surfaced via
         Diagnostics.module_status() as an extra field, and readable from
         modules_status).
+
+        Returns:
+            dict[str, dict]: The result of snapshot.
         """
         with self._lock:
             return {

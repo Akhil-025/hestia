@@ -44,7 +44,7 @@ def filter_hits(
     max_distance: Optional[float] = None,
     relative_margin: Optional[float] = None,
 ) -> "list[tuple[int, float]]":
-    """Drop poor semantic matches (backlog #71).
+    """Drop poor semantic matches.
 
     A nearest-neighbour search always returns *something*: ask for "submarine"
     in a library with no submarines and you still get the ten photos least
@@ -57,6 +57,15 @@ def filter_hits(
 
     *hits* must be ascending by distance, as ImageVectorIndex.query returns
     them. Order is preserved.
+
+    Args:
+        hits ('list[tuple[int, float]]'): *hits* must be ascending by distance, as ImageVectorIndex.query
+            returns them.
+        max_distance (Optional[float]): Maximum distance. Optional.
+        relative_margin (Optional[float]): The relative margin. Optional.
+
+    Returns:
+        'list[tuple[int, float]]': The result of filter hits.
     """
     out = list(hits)
     if max_distance is not None:
@@ -77,16 +86,30 @@ class ClipEmbedder:
     """
 
     def __init__(self, model_name: str = _CLIP_MODEL_NAME):
+        """Initialise the ``ClipEmbedder``.
+
+        Args:
+            model_name (str): The model name. Defaults to ``_CLIP_MODEL_NAME``.
+        """
         self._model_name = model_name
         self._model = None
         self._load_failed = False
 
     @property
     def available(self) -> bool:
-        """True once a working model is loaded; does not itself trigger a load."""
+        """True once a working model is loaded; does not itself trigger a load.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return self._model is not None
 
     def _ensure_loaded(self) -> bool:
+        """Ensure loaded.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         if self._model is not None:
             return True
         if self._load_failed:
@@ -119,6 +142,14 @@ class ClipEmbedder:
             return False
 
     def embed_image(self, path: "str | Path") -> Optional[list[float]]:
+        """Embed image.
+
+        Args:
+            path ('str | Path'): Filesystem path to work on.
+
+        Returns:
+            Optional[list[float]]: The result of embed image.
+        """
         if not self._ensure_loaded():
             return None
         try:
@@ -133,6 +164,14 @@ class ClipEmbedder:
             return None
 
     def embed_text(self, text: str) -> Optional[list[float]]:
+        """Embed text.
+
+        Args:
+            text (str): The text to work on.
+
+        Returns:
+            Optional[list[float]]: The result of embed text.
+        """
         if not text or not text.strip():
             return None
         if not self._ensure_loaded():
@@ -149,6 +188,11 @@ class ImageVectorIndex:
     """Persistent Chroma-backed store of one CLIP embedding per Iris file_id."""
 
     def __init__(self, chroma_dir: "str | Path"):
+        """Initialise the ``ImageVectorIndex``.
+
+        Args:
+            chroma_dir ('str | Path'): Path of the chroma folder.
+        """
         self._chroma_dir = str(chroma_dir)
         self._client = None
         self._collection = None
@@ -156,9 +200,19 @@ class ImageVectorIndex:
 
     @property
     def available(self) -> bool:
+        """The available.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return self._ensure_client()
 
     def _ensure_client(self) -> bool:
+        """Ensure client.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         if self._collection is not None:
             return True
         if self._init_failed:
@@ -175,6 +229,15 @@ class ImageVectorIndex:
             return False
 
     def upsert(self, file_id: int, embedding: list[float]) -> bool:
+        """Upsert the ``ImageVectorIndex``.
+
+        Args:
+            file_id (int): Identifier of the file.
+            embedding (list[float]): Embedding vector.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         if not self._ensure_client():
             return False
         try:
@@ -189,7 +252,15 @@ class ImageVectorIndex:
             return False
 
     def query(self, embedding: list[float], top_k: int = 10) -> list[tuple[int, float]]:
-        """Return [(file_id, distance), ...] nearest neighbours, ascending distance."""
+        """Return [(file_id, distance), ...] nearest neighbours, ascending distance.
+
+        Args:
+            embedding (list[float]): Embedding vector.
+            top_k (int): How many top-ranked items to return. Defaults to ``10``.
+
+        Returns:
+            list[tuple[int, float]]: The requested value.
+        """
         if not self._ensure_client():
             return []
         try:
@@ -214,11 +285,13 @@ class ImageVectorIndex:
         return out
 
     def get_all_embeddings(self) -> list[tuple[int, list[float]]]:
-        """
-        Every (file_id, embedding) pair currently stored — used by album
-        auto-organization (backlog #79) to cluster the whole library.
+        """Every (file_id, embedding) pair currently stored — used by album
+        auto-organization to cluster the whole library.
         Chroma's collection.get() with no query returns everything, so
         this is a full scan; fine for a personal photo library's size.
+
+        Returns:
+            list[tuple[int, list[float]]]: The all embeddings.
         """
         if not self._ensure_client():
             return []
@@ -244,7 +317,11 @@ class ImageVectorIndex:
         return out
 
     def indexed_ids(self) -> set:
-        """The file_ids that already have an embedding (backlog #71 re-index)."""
+        """The file_ids that already have an embedding ( re-index).
+
+        Returns:
+            set: The indexed ids.
+        """
         if not self._ensure_client():
             return set()
         try:
@@ -264,7 +341,14 @@ class ImageVectorIndex:
         return ids
 
     def get_embedding(self, file_id: int) -> Optional[list]:
-        """The stored embedding for one file, or None (backlog #71 find-similar)."""
+        """The stored embedding for one file, or None ( find-similar).
+
+        Args:
+            file_id (int): Identifier of the file.
+
+        Returns:
+            Optional[list]: The embedding.
+        """
         if not self._ensure_client():
             return None
         try:
@@ -279,6 +363,11 @@ class ImageVectorIndex:
         return [float(x) for x in embeddings[0]]
 
     def delete(self, file_id: int) -> None:
+        """Delete the ``ImageVectorIndex``.
+
+        Args:
+            file_id (int): Identifier of the file.
+        """
         if not self._ensure_client():
             return
         try:

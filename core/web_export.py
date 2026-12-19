@@ -1,5 +1,5 @@
 """
-core/web_export.py - per-module data export for the web UI (backlog #190).
+core/web_export.py - per-module data export for the web UI.
 
 ``GET /api/export/<module>/<dataset>?format=csv|json`` downloads one table of
 one module. The catalog below says which datasets exist; each getter is
@@ -28,6 +28,14 @@ _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
 
 def _facts(ui) -> list[dict]:
+    """Return the facts.
+
+    Args:
+        ui: The ui.
+
+    Returns:
+        list[dict]: The facts.
+    """
     out: list[dict] = []
     offset = 0
     while len(out) < _ROW_CAP:
@@ -40,6 +48,15 @@ def _facts(ui) -> list[dict]:
 
 
 def _flatten_goal(name: str, g: Any) -> dict:
+    """Flatten goal.
+
+    Args:
+        name (str): Name to use.
+        g (Any): The g.
+
+    Returns:
+        dict: The result of flatten goal.
+    """
     d = g.to_dict()
     d["name"] = name
     d["milestones"] = json.dumps(d.get("milestones") or [], ensure_ascii=False)
@@ -47,6 +64,14 @@ def _flatten_goal(name: str, g: Any) -> dict:
 
 
 def _habit_rows(ui) -> list[dict]:
+    """Return the habit rows.
+
+    Args:
+        ui: The ui.
+
+    Returns:
+        list[dict]: The habit rows.
+    """
     rows = []
     for name, h in ui.artemis.tracker.get_habits().items():
         d = h.to_dict()
@@ -59,6 +84,14 @@ def _habit_rows(ui) -> list[dict]:
 
 
 def _habit_completions(ui) -> list[dict]:
+    """Return the habit completions.
+
+    Args:
+        ui: The ui.
+
+    Returns:
+        list[dict]: The habit completions.
+    """
     rows = []
     for name, info in sorted(ui.artemis.tracker.habit_history().items()):
         for day in info["dates"]:
@@ -67,11 +100,27 @@ def _habit_completions(ui) -> list[dict]:
 
 
 def _iris_files(ui) -> list[dict]:
+    """Return the iris files.
+
+    Args:
+        ui: The ui.
+
+    Returns:
+        list[dict]: The iris files.
+    """
     rows = ui.iris.db.get_all_files(limit=_ROW_CAP)
     return [{k: v for k, v in r.items() if k not in ("embedding",)} for r in rows]
 
 
 def _apollo(getter: str) -> Callable[[Any], list[dict]]:
+    """Return the apollo.
+
+    Args:
+        getter (str): The getter.
+
+    Returns:
+        Callable[[Any], list[dict]]: The apollo.
+    """
     return lambda ui: getattr(ui.apollo.db, getter)(_ALL_DAYS)
 
 
@@ -86,15 +135,13 @@ CATALOG: dict[str, dict[str, Any]] = {
                         lambda ui: ui.memory.db.get_recent_interactions(_ROW_CAP)),
             "summaries": ("Summaries",
                           lambda ui: ui.memory.db.get_recent_summaries(n=_ROW_CAP)),
-            "goals": ("Goals", lambda ui: ui.memory.db.get_goals(status="active")
-                      + ui.memory.db.get_goals(status="completed")),
         },
     },
     "chronos": {
-        "label": "Reminders", "needs": "memory",
+        "label": "Reminders", "needs": "chronos",
         "datasets": {
             "reminders": ("Reminders (all statuses)",
-                          lambda ui: ui.memory.db.list_reminders(status=None)),
+                          lambda ui: ui.chronos.export_reminders()),
         },
     },
     "artemis": {
@@ -125,6 +172,14 @@ CATALOG: dict[str, dict[str, Any]] = {
                          lambda ui: ui.pluto.pf_manager.db.get_expenses(_ROW_CAP)),
             "investments": ("Investments",
                             lambda ui: ui.pluto.pf_manager.db.get_investments()),
+            "loans": ("Loans",
+                      lambda ui: ui.pluto.pf_manager.db.get_loans()),
+            "goals": ("Savings goals",
+                      lambda ui: ui.pluto.pf_manager.db.get_goals()),
+            "bills": ("Bills",
+                      lambda ui: ui.pluto.pf_manager.db.get_bills()),
+            "ious": ("IOU balances",
+                     lambda ui: ui.pluto.pf_manager.db.get_iou_totals()),
         },
     },
     "athena": {
@@ -142,7 +197,14 @@ CATALOG: dict[str, dict[str, Any]] = {
 
 
 def available(ui) -> list[dict]:
-    """The catalog restricted to modules this install actually has."""
+    """The catalog restricted to modules this install actually has.
+
+    Args:
+        ui: The ui.
+
+    Returns:
+        list[dict]: The available.
+    """
     out = []
     for mod, spec in CATALOG.items():
         if getattr(ui, spec["needs"], None) is None:
@@ -155,7 +217,16 @@ def available(ui) -> list[dict]:
 
 
 def get_rows(ui, module: str, dataset: str) -> Optional[list[dict]]:
-    """Rows for one dataset, or None if the module/dataset is unknown or off."""
+    """Rows for one dataset, or None if the module/dataset is unknown or off.
+
+    Args:
+        ui: The ui.
+        module (str): The module to work with.
+        dataset (str): The dataset.
+
+    Returns:
+        Optional[list[dict]]: The rows.
+    """
     spec = CATALOG.get(module)
     if spec is None or getattr(ui, spec["needs"], None) is None:
         return None
@@ -167,6 +238,14 @@ def get_rows(ui, module: str, dataset: str) -> Optional[list[dict]]:
 
 
 def _cell(value: Any) -> Any:
+    """Return the cell.
+
+    Args:
+        value (Any): The value to work on.
+
+    Returns:
+        Any: The cell.
+    """
     if value is None:
         return ""
     if isinstance(value, bool):
@@ -182,7 +261,14 @@ def _cell(value: Any) -> Any:
 
 
 def to_csv(rows: list[dict]) -> str:
-    """UTF-8 CSV with a BOM (so Excel reads accents) and a stable column order."""
+    """UTF-8 CSV with a BOM (so Excel reads accents) and a stable column order.
+
+    Args:
+        rows (list[dict]): Database rows.
+
+    Returns:
+        str: The value as csv.
+    """
     columns: list[str] = []
     for r in rows:
         for k in r:
@@ -197,6 +283,16 @@ def to_csv(rows: list[dict]) -> str:
 
 
 def to_json(module: str, dataset: str, rows: list[dict]) -> str:
+    """Convert to json.
+
+    Args:
+        module (str): The module to work with.
+        dataset (str): The dataset.
+        rows (list[dict]): Database rows.
+
+    Returns:
+        str: The value as json.
+    """
     return json.dumps(
         {"module": module, "dataset": dataset, "count": len(rows),
          "exported_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),

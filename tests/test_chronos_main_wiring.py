@@ -1,8 +1,8 @@
 # tests/test_chronos_main_wiring.py
 """
 Tests that main.py hands Chronos its configuration and sibling modules, starts
-and stops its scheduler, and stops the heartbeat firing reminders twice
-(backlog #81-#89).
+and stops its scheduler, and stops the heartbeat firing reminders twice.
+
 
 Every engine except ChronosEngine is replaced with a BaseModule-shaped mock, so
 this needs no Ollama, hardware or optional dependencies.
@@ -27,10 +27,18 @@ _OTHER_ENGINES = (
 
 
 def _module_mock(name):
+    """Return the module mock.
+
+    Args:
+        name: Name to use.
+
+    Returns:
+        The module mock.
+    """
     m = MagicMock(spec=BaseModule)
     m.name = name
     m.can_handle.return_value = False
-    # Orpheus/Metis are cross-wired by main.py (backlog #164, #270); a
+    # Orpheus/Metis are cross-wired by main.py; a
     # spec=BaseModule mock doesn't know those extra hooks.
     for hook in ("attach_metis", "attach_orpheus", "attach_web_search"):
         setattr(m, hook, MagicMock())
@@ -38,10 +46,36 @@ def _module_mock(name):
 
 
 def _build(chronos_cfg, google_agent=None):
+    """Build.
+
+    Args:
+        chronos_cfg: Chronos settings.
+        google_agent: The google agent. Optional.
+
+    Returns:
+        The result.
+    """
     made = {}
 
     def factory(cls_name):
+        """Stand-in for ``factory`` used by ``_build``.
+
+        Args:
+            cls_name: The cls name.
+
+        Returns:
+            The factory.
+        """
         def _f(*a, **k):
+            """Stand-in for ``_f`` used by ``factory``.
+
+            Args:
+                *a: Extra positional arguments, passed through.
+                **k: Extra keyword arguments, passed through.
+
+            Returns:
+                The f.
+            """
             made[cls_name] = _module_mock(cls_name.replace("Engine", "").lower())
             return made[cls_name]
         return _f
@@ -62,6 +96,7 @@ def _build(chronos_cfg, google_agent=None):
 
 
 def test_chronos_receives_its_config():
+    """Test chronos receives its config."""
     (_, _, _, _, chronos), _ = _build({
         "timezone": "Asia/Tokyo", "skip_public_holidays": True, "holiday_country": "JP",
         "default_snooze_minutes": 5, "proactive_weather": True,
@@ -71,28 +106,38 @@ def test_chronos_receives_its_config():
 
 
 def test_chronos_defaults_when_options_are_missing():
+    """Check that chronos defaults when options are missing."""
     (_, _, _, _, chronos), _ = _build({})
     assert chronos._proactive_weather is False
     assert getattr(chronos._tz, "key", None) == "Asia/Kolkata"
 
 
-def test_chronos_is_handed_artemis_and_dionysus():
+def test_chronos_holds_no_sibling_modules():
+    """Chronos reads goals and calendar through query-backed sources and keeps no other module."""
+    from modules.chronos.sources import CalendarSource, GoalsSource
     (_, _, _, artemis, chronos), made = _build({})
-    assert chronos._artemis is artemis is made["ArtemisEngine"]
-    assert chronos._dionysus is made["DionysusEngine"]
+    assert isinstance(chronos._artemis, GoalsSource) and isinstance(chronos._hermes, CalendarSource)
+    held = [v for v in vars(chronos).values() if v is artemis or v is made["DionysusEngine"]]
+    assert not held
 
 
-def test_chronos_is_handed_hermes_when_google_is_configured():
-    (_, _, _, _, chronos), made = _build({}, google_agent=MagicMock())
-    assert chronos._hermes is made["HermesEngine"]
-
-
-def test_chronos_has_no_hermes_without_google():
+def test_chronos_keeps_its_own_store():
+    """Reminders live in Chronos's own database, not Mnemosyne's."""
+    from modules.chronos.store import ChronosStore
     (_, _, _, _, chronos), _ = _build({})
-    assert chronos._hermes is None
+    assert isinstance(chronos._store, ChronosStore) and chronos.extended
+
+
+def test_chronos_calendar_comes_from_hermes_query():
+    """The agenda's calendar source asks Hermes's upcoming_events query."""
+    from tests.port_fakes import DictQueries
+    (_, _, _, _, chronos), _ = _build({}, google_agent=MagicMock())
+    chronos.queries = DictQueries({("hermes", "upcoming_events"): lambda p: [{"title": "Standup"}]})
+    assert chronos._hermes.handle("list_events", {"days": 2}, {})["data"]["events"] == [{"title": "Standup"}]
 
 
 def test_chronos_is_registered_with_the_orchestrator():
+    """Check that chronos is registered with the orchestrator."""
     (orch, _, _, _, chronos), _ = _build({})
     assert "chronos" in orch.registered_modules
 
@@ -100,6 +145,7 @@ def test_chronos_is_registered_with_the_orchestrator():
 # -- shutdown ----------------------------------------------------------------
 
 def test_shutdown_stops_the_chronos_scheduler():
+    """Check that shutdown stops the chronos scheduler."""
     h = object.__new__(main.Hestia)
     for attr in ("barge_in", "heartbeat", "chronos"):
         setattr(h, attr, MagicMock())
@@ -111,6 +157,7 @@ def test_shutdown_stops_the_chronos_scheduler():
 
 
 def test_shutdown_survives_a_scheduler_that_raises():
+    """Check that shutdown survives a scheduler that raises."""
     h = object.__new__(main.Hestia)
     for attr in ("barge_in", "heartbeat", "chronos"):
         setattr(h, attr, MagicMock())

@@ -1,11 +1,11 @@
-"""Secrets rotation checklist with expiry warnings (backlog #199).
+"""Secrets rotation checklist with expiry warnings.
 
     python scripts/rotate_secrets.py                  # status table (same as `status`)
     python scripts/rotate_secrets.py status --strict  # exit 1 if anything is due/overdue
     python scripts/rotate_secrets.py checklist telegram   # how to rotate one secret
     python scripts/rotate_secrets.py record telegram      # "I rotated it today"
     python scripts/rotate_secrets.py record telegram --date 2026-09-01
-    python scripts/rotate_secrets.py make-data-key        # new key for #198 (printed once)
+    python scripts/rotate_secrets.py make-data-key        # new key (printed once)
     python scripts/rotate_secrets.py reencrypt            # encrypt old rows / move to the newest key
 
 It only ever shows whether a secret is *set* and how old it is. Values are never
@@ -35,6 +35,7 @@ WARN_DAYS = 14  # "expiring soon" window
 
 @dataclass(frozen=True)
 class SecretSpec:
+    """Secret spec record."""
     name: str
     env: tuple            # environment variables that hold it (any one set = "set")
     max_age_days: int     # rotate at least this often
@@ -102,6 +103,14 @@ BY_NAME = {s.name: s for s in SECRETS}
 # ── state ────────────────────────────────────────────────────────────────────
 
 def load_state(path: Path = STATE_PATH) -> Dict[str, str]:
+    """Load state.
+
+    Args:
+        path (Path): Filesystem path to work on. Defaults to ``STATE_PATH``.
+
+    Returns:
+        Dict[str, str]: The state.
+    """
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         return {k: str(v) for k, v in data.get("rotated", {}).items()}
@@ -110,6 +119,12 @@ def load_state(path: Path = STATE_PATH) -> Dict[str, str]:
 
 
 def save_state(state: Dict[str, str], path: Path = STATE_PATH) -> None:
+    """Save state.
+
+    Args:
+        state (Dict[str, str]): Current state.
+        path (Path): Filesystem path to work on. Defaults to ``STATE_PATH``.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps({"rotated": state}, indent=2) + "\n", encoding="utf-8")
@@ -117,7 +132,15 @@ def save_state(state: Dict[str, str], path: Path = STATE_PATH) -> None:
 
 
 def _load_dotenv_into(env: Dict[str, str], path: Path) -> Dict[str, str]:
-    """Merge simple KEY=VALUE lines of a .env file under the real environment."""
+    """Merge simple KEY=VALUE lines of a .env file under the real environment.
+
+    Args:
+        env (Dict[str, str]): The env.
+        path (Path): Filesystem path to work on.
+
+    Returns:
+        Dict[str, str]: The dotenv into.
+    """
     merged: Dict[str, str] = {}
     try:
         for raw in path.read_text(encoding="utf-8").splitlines():
@@ -136,6 +159,7 @@ def _load_dotenv_into(env: Dict[str, str], path: Path) -> Dict[str, str]:
 
 @dataclass
 class Row:
+    """Row record."""
     name: str
     status: str          # not set | ok | due soon | overdue | unknown age | info
     detail: str
@@ -144,6 +168,14 @@ class Row:
 
 
 def _parse_date(text: str) -> Optional[date]:
+    """Parse date.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        Optional[date]: The parsed date.
+    """
     try:
         return date.fromisoformat(text[:10])
     except (TypeError, ValueError):
@@ -152,6 +184,17 @@ def _parse_date(text: str) -> Optional[date]:
 
 def evaluate(env: Dict[str, str], state: Dict[str, str], today: date,
              specs: List[SecretSpec] = SECRETS) -> List[Row]:
+    """Evaluate.
+
+    Args:
+        env (Dict[str, str]): The env.
+        state (Dict[str, str]): Current state.
+        today (date): Today's date (injectable for tests).
+        specs (List[SecretSpec]): The specs. Defaults to ``SECRETS``.
+
+    Returns:
+        List[Row]: The result of evaluate.
+    """
     rows: List[Row] = []
     for spec in specs:
         is_set = any((env.get(v) or "").strip() for v in spec.env)
@@ -181,7 +224,15 @@ def evaluate(env: Dict[str, str], state: Dict[str, str], today: date,
 
 
 def google_token_row(path: Path, now: datetime) -> Optional[Row]:
-    """Google OAuth token: a refresh token that is missing or an access-token expiry far in the past."""
+    """Google OAuth token: a refresh token that is missing or an access-token expiry far in the past.
+
+    Args:
+        path (Path): Filesystem path to work on.
+        now (datetime): Current time (injectable for tests).
+
+    Returns:
+        Optional[Row]: The google token row.
+    """
     if not path.is_file():
         return None
     try:
@@ -214,6 +265,14 @@ def google_token_row(path: Path, now: datetime) -> Optional[Row]:
 
 
 def render(rows: List[Row]) -> str:
+    """Render.
+
+    Args:
+        rows (List[Row]): Database rows.
+
+    Returns:
+        str: The result.
+    """
     width = max(len(r.name) for r in rows)
     out = [f"{'secret':<{width}}  {'status':<11}  detail", "-" * (width + 40)]
     for r in rows:
@@ -229,6 +288,17 @@ def render(rows: List[Row]) -> str:
 # ── commands ─────────────────────────────────────────────────────────────────
 
 def cmd_status(args, env, today, state) -> int:
+    """Return the cmd status.
+
+    Args:
+        args: Parsed command-line arguments.
+        env: The env.
+        today: Today's date (injectable for tests).
+        state: Current state.
+
+    Returns:
+        int: The cmd status.
+    """
     rows = evaluate(env, state, today)
     g = google_token_row(Path(args.google_token), datetime.now(timezone.utc))
     if g:
@@ -238,6 +308,15 @@ def cmd_status(args, env, today, state) -> int:
 
 
 def cmd_checklist(args, **_) -> int:
+    """Return the cmd checklist.
+
+    Args:
+        args: Parsed command-line arguments.
+        **_: Extra keyword arguments, passed through.
+
+    Returns:
+        int: The cmd checklist.
+    """
     spec = BY_NAME.get(args.name)
     if not spec:
         print(f"Unknown secret '{args.name}'. Known: {', '.join(BY_NAME)}", file=sys.stderr)
@@ -251,6 +330,18 @@ def cmd_checklist(args, **_) -> int:
 
 
 def cmd_record(args, today, state, state_path, **_) -> int:
+    """Return the cmd record.
+
+    Args:
+        args: Parsed command-line arguments.
+        today: Today's date (injectable for tests).
+        state: Current state.
+        state_path: Path of the state.
+        **_: Extra keyword arguments, passed through.
+
+    Returns:
+        int: The cmd record.
+    """
     spec = BY_NAME.get(args.name)
     if not spec:
         print(f"Unknown secret '{args.name}'. Known: {', '.join(BY_NAME)}", file=sys.stderr)
@@ -266,6 +357,14 @@ def cmd_record(args, today, state, state_path, **_) -> int:
 
 
 def cmd_make_data_key(**_) -> int:
+    """Return the cmd make data key.
+
+    Args:
+        **_: Extra keyword arguments, passed through.
+
+    Returns:
+        int: The cmd make data key.
+    """
     from cryptography.fernet import Fernet  # cryptography is already a dependency
     print(Fernet.generate_key().decode())
     print("\nPut that in .env as HESTIA_DATA_KEY (or in a 600-permission file named by "
@@ -275,7 +374,16 @@ def cmd_make_data_key(**_) -> int:
 
 
 def cmd_reencrypt(args, env, **_) -> int:
-    """Encrypt existing plain rows, or move old-key rows to the primary key (#198)."""
+    """Encrypt existing plain rows, or move old-key rows to the primary key.
+
+    Args:
+        args: Parsed command-line arguments.
+        env: The env.
+        **_: Extra keyword arguments, passed through.
+
+    Returns:
+        int: The cmd reencrypt.
+    """
     import shutil
     import sqlite3
     sys.path.insert(0, str(ROOT))
@@ -313,6 +421,11 @@ def cmd_reencrypt(args, env, **_) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Build parser.
+
+    Returns:
+        argparse.ArgumentParser: The parser.
+    """
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--state", default=str(STATE_PATH), help="rotation dates file")
     ap.add_argument("--env-file", default=str(ROOT / ".env"))
@@ -333,6 +446,15 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[List[str]] = None, today: Optional[date] = None) -> int:
+    """Return the main.
+
+    Args:
+        argv (Optional[List[str]]): Command-line arguments (defaults to ``sys.argv``).
+        today (Optional[date]): Today's date (injectable for tests). Optional.
+
+    Returns:
+        int: The main.
+    """
     args = build_parser().parse_args(argv)
     cmd = args.cmd or "status"
     if cmd == "status" and not hasattr(args, "strict"):

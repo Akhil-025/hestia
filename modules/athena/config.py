@@ -20,8 +20,9 @@ _PROJECT_ROOT = _MODULE_DIR.parent.parent
 
 @dataclass
 class AthenaConfig:
-    # ── Storage ──────────────────────────────────────────────────────────────
-    # ChromaDB lives inside Hestia's data folder, not Athena's old location.
+    """── Storage ────────────────────────────────────────────────────────────── ChromaDB lives inside
+    Hestia's data folder, not Athena's old location.
+    """
     chroma_persist_dir: str = str(_PROJECT_ROOT / "data" / "athena" / "chroma_db")
     data_dir: str           = str(_PROJECT_ROOT / "data" / "athena" / "documents")
     cache_dir: str          = str(_PROJECT_ROOT / "data" / "athena" / "cache")
@@ -36,7 +37,7 @@ class AthenaConfig:
     chunk_size: int    = 1000
     chunk_overlap: int = 200
 
-    # backlog #62: a dense academic PDF and a one-page markdown note
+    # A dense academic PDF and a one-page markdown note
     # shouldn't chunk the same way. Keyed by file extension (lowercase,
     # with the leading dot); values are (chunk_size, chunk_overlap) in
     # characters. An extension not listed here falls back to the plain
@@ -53,12 +54,12 @@ class AthenaConfig:
     })
 
     # ── OCR ──────────────────────────────────────────────────────────────────
-    # backlog #68: detect each scanned document's language and OCR with the
+    # Detect each scanned document's language and OCR with the
     # matching installed Tesseract pack (falls back to English). Set False to
-    # always use English, the pre-#68 behaviour.
+    # always use English, the earlier behaviour.
     ocr_auto_language: bool = True
 
-    # ── PDF structure (backlog #58, #59) ─────────────────────────────────────
+    # ── PDF structure ─────────────────────────────────────
     # Index tables as labelled-row chunks and figure captions as their own
     # chunks. Turning either off skips that extraction on the next ingest.
     extract_tables: bool = True
@@ -70,21 +71,39 @@ class AthenaConfig:
     max_chunks_local: int       = 5
     max_chunks_cloud: int       = 3
     enable_bm25: bool           = True
+
+    # Local answers are written from up to answer_max_sources passages (answer_max_chars in total, whole
+    # sentences, same-page chunks merged) with an 8k-token context, and every cited sentence is checked against its
+    # passage. False restores the old short prompt.
+    grounded_answers: bool  = True
+    answer_max_chars: int   = 9000
+    answer_max_sources: int = 8
     semantic_weight: float      = 0.7   # 0.0 = pure BM25, 1.0 = pure semantic
 
     def __post_init__(self) -> None:
-        # Ensure all directories exist at startup
+        """Ensure all directories exist at startup."""
         for attr in ("chroma_persist_dir", "data_dir", "cache_dir"):
             Path(getattr(self, attr)).mkdir(parents=True, exist_ok=True)
 
 
 # ── Paths helper (used by llm_cache.py) ──────────────────────────────────────
 class _Paths:
+    """Paths."""
     def __init__(self, cfg: AthenaConfig) -> None:
+        """Initialise the ``_Paths``.
+
+        Args:
+            cfg (AthenaConfig): Configuration mapping.
+        """
         self._cfg = cfg
 
     @property
     def CACHE_DIR(self) -> Path:
+        """The CACHE DIR.
+
+        Returns:
+            Path: The CACHE DIR.
+        """
         return Path(get_config().cache_dir)
 
 
@@ -93,7 +112,11 @@ _config: AthenaConfig | None = None
 
 
 def get_config() -> AthenaConfig:
-    """Return the module-level AthenaConfig singleton."""
+    """Return the module-level AthenaConfig singleton.
+
+    Returns:
+        AthenaConfig: The config.
+    """
     global _config
     if _config is None:
         _config = AthenaConfig()
@@ -101,7 +124,11 @@ def get_config() -> AthenaConfig:
 
 
 def set_config(cfg: AthenaConfig) -> None:
-    """Replace the singleton (useful for testing or custom paths)."""
+    """Replace the singleton (useful for testing or custom paths).
+
+    Args:
+        cfg (AthenaConfig): Configuration mapping.
+    """
     global _config
     _config = cfg
 

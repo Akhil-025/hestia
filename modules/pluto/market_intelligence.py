@@ -27,6 +27,7 @@ logger = get_logger(__name__)
 
 
 class MarketIntelligenceManager:
+    """Market intelligence manager."""
     def __init__(
         self,
         config: PlutoConfig,
@@ -35,6 +36,15 @@ class MarketIntelligenceManager:
         llm_client: Optional[LLMClient] = None,
         metrics: Optional[MetricsCollector] = None,
     ):
+        """Initialise the ``MarketIntelligenceManager``.
+
+        Args:
+            config (PlutoConfig): Configuration mapping.
+            db_manager (Optional[DatabaseManager]): The db manager. Optional.
+            kimi_client (Optional[Any]): The kimi client. Optional.
+            llm_client (Optional[LLMClient]): The llm client. Optional.
+            metrics (Optional[MetricsCollector]): The metrics. Optional.
+        """
         self.config = config
         self.db_manager = db_manager or DatabaseManager(config)
         self.metrics = metrics or MetricsCollector()
@@ -58,7 +68,11 @@ class MarketIntelligenceManager:
 
     @property
     def orchestrator(self) -> Any:
-        """The LangGraph agent workflow, created lazily on first access."""
+        """The LangGraph agent workflow, created lazily on first access.
+
+        Returns:
+            Any: The orchestrator.
+        """
         if self._orchestrator is None:
             from .agents import LangGraphOrchestrator
             self._orchestrator = LangGraphOrchestrator(self.llm_client)
@@ -66,6 +80,11 @@ class MarketIntelligenceManager:
 
     @orchestrator.setter
     def orchestrator(self, value: Any) -> None:
+        """Set the orchestrator.
+
+        Args:
+            value (Any): The value to work on.
+        """
         self._orchestrator = value
 
     def _get_model(self) -> Optional[xgb.Booster]:
@@ -78,6 +97,9 @@ class MarketIntelligenceManager:
         to the documented technical-indicator heuristic rather than
         quietly calling ``.predict()`` on a model that was never fit to
         any data.
+
+        Returns:
+            Optional[xgb.Booster]: The model.
         """
         if not self._model_loaded:
             self._model_loaded = True
@@ -108,7 +130,15 @@ class MarketIntelligenceManager:
 
     @retry(max_retries=2, exceptions=(Exception,), delay=0.5)
     def fetch_market_data(self, ticker: str, days_back: int = 30) -> pl.DataFrame:
-        """Fetch market data using parameterized query."""
+        """Fetch market data using parameterized query.
+
+        Args:
+            ticker (str): Ticker symbol.
+            days_back (int): The days back. Defaults to ``30``.
+
+        Returns:
+            pl.DataFrame: The market data.
+        """
         # psycopg2 uses "%s" placeholders (not asyncpg-style "$1"/"$2"), and a
         # bind parameter can't be substituted *inside* a quoted string literal
         # like INTERVAL '$2 days' — the driver would send it as a literal
@@ -129,18 +159,53 @@ class MarketIntelligenceManager:
             ORDER BY bucket DESC
             LIMIT 1000
         """
-        with self.db_manager.get_pg_connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute(query, (ticker, days_back))
-                data = cur.fetchall()
-                columns = [desc[0] for desc in cur.description]
-            import polars as pl
-            df = pl.DataFrame(data, schema=columns)
-        return df
+        try:
+            with self.db_manager.get_pg_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(query, (ticker, days_back))
+                    data = cur.fetchall()
+                    columns = [desc[0] for desc in cur.description]
+                import polars as pl
+                df = pl.DataFrame(data, schema=columns)
+            if not df.is_empty():
+                return df
+            logger.info("No rows in Postgres for %s; using Yahoo Finance instead.", ticker)
+        except Exception as exc:
+            logger.warning("Postgres unavailable for %s (%s); using Yahoo Finance instead.",
+                           ticker, type(exc).__name__)
+        return self._fetch_market_data_yahoo(ticker)
+
+    def _fetch_market_data_yahoo(self, ticker: str) -> pl.DataFrame:
+        """Build the same frame shape from Yahoo daily closes (no database needed).
+
+        Yahoo's chart helper here only returns closes, so open_price is the
+        previous close, high/low equal close, and volume is 0. The quant
+        heuristic only uses close, daily return, SMA and RSI, so scores are
+        unaffected by those placeholders.
+
+        Args:
+            ticker (str): Ticker symbol.
+
+        Returns:
+            pl.DataFrame: The market data yahoo.
+        """
+        import polars as pl
+        from .market_data import fetch_price_history
+        series = fetch_price_history(ticker, "6mo")
+        closes = series.closes
+        if len(closes) < 2:
+            return pl.DataFrame(schema={"bucket": pl.Utf8, "open_price": pl.Float64,
+                                        "close_price": pl.Float64, "high": pl.Float64,
+                                        "low": pl.Float64, "volume": pl.Float64})
+        opens = [closes[0]] + closes[:-1]
+        # Newest first, matching the SQL's ORDER BY bucket DESC.
+        return pl.DataFrame({
+            "bucket": series.dates, "open_price": opens, "close_price": closes,
+            "high": closes, "low": closes, "volume": [0.0] * len(closes),
+        }).reverse()
 
     def generate_quant_score(self, df: pl.DataFrame) -> Dict[str, Any]:
-        """
-        Score an asset on a 0-1 scale from its recent price/volume history.
+        """Score an asset on a 0-1 scale from its recent price/volume history.
 
         Uses a trained XGBoost model when one is configured (see
         ``PlutoConfig.stock_model_path``). Otherwise falls back to
@@ -154,6 +219,9 @@ class MarketIntelligenceManager:
         anything that renders this to the user) can and should say
         which kind of score they're looking at.
 
+        Args:
+            df (pl.DataFrame): Input data frame.
+
         Returns:
             {
                 "score": float in [0, 1],
@@ -163,7 +231,7 @@ class MarketIntelligenceManager:
                     engineering), not whether the reading is bullish or
                     bearish.
                 "breakdown": dict | None — how the number was built (see
-                    modules/pluto/explain.py); None for "no_data". Backlog #145.
+                    modules/pluto/explain.py); None for "no_data".
             }
         """
         if df.is_empty():
@@ -232,7 +300,17 @@ class MarketIntelligenceManager:
     def _ml_breakdown(model: Any, dmatrix: Any, row: Any, columns: list) -> Optional[Dict[str, Any]]:
         """Per-feature contributions for the row the score came from (row 0, the
         same row ``generate_quant_score`` reads). Best-effort: returns None if the
-        model can't produce contributions, so a score is never lost to this."""
+        model can't produce contributions, so a score is never lost to this.
+
+        Args:
+            model (Any): Name of the model to use.
+            dmatrix (Any): The dmatrix.
+            row (Any): Database row.
+            columns (list): The columns.
+
+        Returns:
+            Optional[Dict[str, Any]]: The ml breakdown.
+        """
         try:
             contribs = model.predict(dmatrix, pred_contribs=True)[0]
             values = row
@@ -265,6 +343,13 @@ class MarketIntelligenceManager:
         single 0-1 score where 0.5 is neutral. This is a plain technical
         heuristic, not a statistical or ML prediction, and is labelled as
         such in the returned "method" field on purpose.
+
+        Args:
+            features (pl.DataFrame): The features.
+            reliability (float): The reliability.
+
+        Returns:
+            Dict[str, Any]: The technical heuristic score.
         """
         latest = features.row(-1, named=True)
 
@@ -295,7 +380,7 @@ class MarketIntelligenceManager:
         )
         score = max(0.0, min(1.0, 0.5 + 0.5 * composite))
 
-        # Raw values for the breakdown (#145): shown as percentages so a reader
+        # Raw values for the breakdown: shown as percentages so a reader
         # sees "+1.2%/day", not a bare 0.012.
         momentum_pct = (momentum or 0.0) * 100 if recent_returns.len() else None
         trend_pct = ((close - sma) / sma * 100) if sma else None
@@ -306,15 +391,51 @@ class MarketIntelligenceManager:
         return {"score": score, "method": "technical_heuristic",
                 "reliability": reliability, "breakdown": breakdown}
 
-    def analyze_asset(self, ticker: str, force_refresh: bool = False) -> dict:
+    def _cache_get(self, key):
+        """Redis is an optional cache: a miss or outage must never fail the analysis.
+
+        Args:
+            key: Lookup key.
+
+        Returns:
+            The result of cache get.
         """
-        Main pipeline: check cache, then fetch data, ML, agent, and cache result.
+        try:
+            return self.redis.get(key) if self.redis is not None else None
+        except Exception as exc:
+            if not getattr(self, "_cache_warned", False):
+                logger.warning("Redis cache unavailable (%s); continuing without cache.", exc)
+                self._cache_warned = True
+            return None
+
+    def _cache_set(self, key, value):
+        """Cache set.
+
+        Args:
+            key: Lookup key.
+            value: The value to work on.
+        """
+        try:
+            if self.redis is not None:
+                self.redis.set(key, value, ex=self.config.redis_cache_ttl)
+        except Exception:
+            logger.debug("Redis cache write skipped.", exc_info=True)
+
+    def analyze_asset(self, ticker: str, force_refresh: bool = False) -> dict:
+        """Main pipeline: check cache, then fetch data, ML, agent, and cache result.
+
+        Args:
+            ticker (str): Ticker symbol.
+            force_refresh (bool): If True, force refresh. Defaults to ``False``.
+
+        Returns:
+            dict: The result of analyze asset.
         """
         ticker = ticker.upper().strip()
         cache_key = f"analysis:{ticker}"
 
         if not force_refresh:
-            cached = self.redis.get(cache_key)
+            cached = self._cache_get(cache_key)
             if cached:
                 logger.info("Returning cached analysis for %s", ticker)
                 return json.loads(cached)
@@ -354,7 +475,7 @@ class MarketIntelligenceManager:
         }
 
         # 4. Cache in Redis (5 minutes TTL)
-        self.redis.set(cache_key, json.dumps(result), ex=self.config.redis_cache_ttl)
+        self._cache_set(cache_key, json.dumps(result))
 
         # 5. Store in Qdrant for future similarity search (best-effort —
         # see _store_in_qdrant; a Qdrant/embedding failure here never fails
@@ -365,11 +486,17 @@ class MarketIntelligenceManager:
         return result
 
     def explain_quant_score(self, ticker: str) -> dict:
-        """Score ``ticker`` and explain the number (backlog #145).
+        """Score ``ticker`` and explain the number.
 
         Cheap compared with analyze_asset(): one market-data query and the
         scoring step, no LLM agents, no caching, nothing written to Qdrant.
         Returns the engine's usual ``{response, data, confidence}`` shape.
+
+        Args:
+            ticker (str): Score ``ticker`` and explain the number.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         ticker = ticker.upper().strip()
         df = self.fetch_market_data(ticker)
@@ -387,7 +514,11 @@ class MarketIntelligenceManager:
         """Lazily load the sentence-transformer used to embed analysis text.
         Loaded on first real use rather than in __init__, so constructing a
         MarketIntelligenceManager (including in tests) never triggers a
-        model download by itself."""
+        model download by itself.
+
+        Returns:
+            The embedder.
+        """
         if self._embedder is None:
             from core.shared_models import get_sentence_transformer
             self._embedder = get_sentence_transformer(self.config.embedding_model)
@@ -395,7 +526,11 @@ class MarketIntelligenceManager:
         return self._embedder
 
     def _ensure_qdrant_collection(self, vector_size: int) -> None:
-        """Create the configured Qdrant collection if it doesn't exist yet."""
+        """Create the configured Qdrant collection if it doesn't exist yet.
+
+        Args:
+            vector_size (int): The vector size.
+        """
         from qdrant_client.models import Distance, VectorParams
 
         collection = self.config.qdrant_collection
@@ -423,7 +558,12 @@ class MarketIntelligenceManager:
         find_similar_analyses). Best-effort: any failure here (Qdrant
         unreachable, embedding model unavailable, etc.) is logged and
         swallowed — this is optional enrichment, not the primary analysis
-        result, so it should never take down analyze_asset()."""
+        result, so it should never take down analyze_asset().
+
+        Args:
+            ticker (str): Ticker symbol.
+            result (dict): Result to inspect.
+        """
         try:
             import uuid
             from qdrant_client.models import PointStruct
@@ -472,7 +612,15 @@ class MarketIntelligenceManager:
         momentum") surfaces past tickers whose explanation reads similarly,
         regardless of exact wording. Returns [] (with a warning logged)
         rather than raising if Qdrant or the embedding model isn't
-        reachable, matching _store_in_qdrant's best-effort behaviour."""
+        reachable, matching _store_in_qdrant's best-effort behaviour.
+
+        Args:
+            query (str): The user's query.
+            top_k (int): How many top-ranked items to return. Defaults to ``5``.
+
+        Returns:
+            list[dict]: The similar analyses.
+        """
         try:
             embedder = self._get_embedder()
             vector = embedder.encode(query, normalize_embeddings=True).tolist()

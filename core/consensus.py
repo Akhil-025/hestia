@@ -1,5 +1,5 @@
 """
-core/consensus.py  (backlog #159: tension surfacing)
+core/consensus.py  (tension surfacing)
 
 Sometimes two of Hestia's own modules would advise opposite things: Apollo's
 data says "rest" (short sleep, low mood) while Artemis says "push" (a habit
@@ -45,6 +45,16 @@ class ConsensusEngine:
         rest_threshold: float = REST_THRESHOLD,
         push_threshold: float = PUSH_THRESHOLD,
     ) -> None:
+        """Initialise the ``ConsensusEngine``.
+
+        Args:
+            apollo (Optional[Any]): The Apollo health engine. Optional.
+            artemis (Optional[Any]): The Artemis habit engine. Optional.
+            intents (Optional[Iterable[str]]): The intents. Optional.
+            enabled (bool): If True, enabled. Defaults to ``True``.
+            rest_threshold (float): The rest threshold. Defaults to ``REST_THRESHOLD``.
+            push_threshold (float): The push threshold. Defaults to ``PUSH_THRESHOLD``.
+        """
         self.apollo = apollo
         self.artemis = artemis
         self.intents = frozenset(intents) if intents else DEFAULT_INTENTS
@@ -57,6 +67,14 @@ class ConsensusEngine:
     # ------------------------------------------------------------------
 
     def rest_signals(self, now: Optional[datetime] = None) -> list[dict[str, Any]]:
+        """Return the rest signals.
+
+        Args:
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            list[dict[str, Any]]: The rest signals.
+        """
         if self.apollo is None or not hasattr(self.apollo, "rest_signals"):
             return []
         try:
@@ -66,6 +84,14 @@ class ConsensusEngine:
             return []
 
     def push_signals(self, now: Optional[datetime] = None) -> list[dict[str, Any]]:
+        """Push signals.
+
+        Args:
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            list[dict[str, Any]]: The result of push signals.
+        """
         tracker = getattr(self.artemis, "tracker", None)
         if tracker is None:
             return []
@@ -96,7 +122,7 @@ class ConsensusEngine:
                     "reason": f"{count} goal(s) are due soon and behind",
                 })
         except Exception:
-            pass  # goals are a secondary signal; habits alone are enough
+            logging.getLogger(__name__).debug("ignored error in push_signals", exc_info=True)
         return out
 
     # ------------------------------------------------------------------
@@ -104,6 +130,14 @@ class ConsensusEngine:
     # ------------------------------------------------------------------
 
     def evaluate(self, signals: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
+        """Evaluate the ``ConsensusEngine``.
+
+        Args:
+            signals (list[dict[str, Any]]): The signals.
+
+        Returns:
+            Optional[dict[str, Any]]: The result of evaluate.
+        """
         rest = [s for s in signals if s["direction"] == "rest"]
         push = [s for s in signals if s["direction"] == "push"]
         rest_w = sum(s["weight"] for s in rest)
@@ -114,6 +148,14 @@ class ConsensusEngine:
 
     @staticmethod
     def describe(tension: dict[str, Any]) -> str:
+        """Describe the ``ConsensusEngine``.
+
+        Args:
+            tension (dict[str, Any]): The tension.
+
+        Returns:
+            str: The text.
+        """
         rest = "; ".join(s["reason"] for s in tension["rest"])
         push = "; ".join(s["reason"] for s in tension["push"])
         rw, pw = tension["rest_weight"], tension["push_weight"]
@@ -131,7 +173,16 @@ class ConsensusEngine:
 
     def note_for(self, intent: str, now: Optional[datetime] = None) -> Optional[str]:
         """The disagreement note for *intent*, or None (disabled, not
-        whitelisted, or no genuine conflict)."""
+        whitelisted, or no genuine conflict).
+
+        Args:
+            intent (str): The disagreement note for *intent*, or None (disabled, not whitelisted, or no
+                genuine conflict).
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            Optional[str]: The result of note for.
+        """
         if not self.enabled or intent not in self.intents:
             return None
         try:
@@ -143,7 +194,16 @@ class ConsensusEngine:
 
     def annotate(self, intent: str, text: str, now: Optional[datetime] = None) -> str:
         """Append the note to *text* when there is one. Never alters *text*
-        itself, and never raises."""
+        itself, and never raises.
+
+        Args:
+            intent (str): Intent name.
+            text (str): Append the note to *text* when there is one.
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            str: The result of annotate.
+        """
         note = self.note_for(intent, now)
         if not note or note in text:
             return text

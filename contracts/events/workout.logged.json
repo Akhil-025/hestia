@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type_name": "workout.logged",
+  "owner": "apollo",
+  "topic": "apollo.workout_logged",
+  "schema_version": 1,
+  "sensitivity": "private",
+  "description": "A workout was recorded.",
+  "payload": {
+    "type": "object",
+    "required": [
+      "type"
+    ],
+    "properties": {
+      "type": {
+        "type": "string"
+      },
+      "minutes": {
+        "type": "number"
+      }
+    }
+  }
+}

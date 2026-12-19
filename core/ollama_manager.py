@@ -10,12 +10,24 @@ logger = logging.getLogger(__name__)
 
 
 class OllamaManager:
+    """Ollama manager."""
     def __init__(self, host="127.0.0.1", port=11434):
+        """Initialise the ``OllamaManager``.
+
+        Args:
+            host (str): Host name or address. Defaults to ``'127.0.0.1'``.
+            port (int): TCP port. Defaults to ``11434``.
+        """
         self.host = host
         self.port = port
         self.base_url = f"http://{host}:{port}"
 
     def is_running(self) -> bool:
+        """Return whether running.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         try:
             r = requests.get(self.base_url, timeout=3)
             return r.status_code == 200
@@ -30,7 +42,15 @@ class OllamaManager:
             return False
 
     def ensure_running(self, retries=5, delay=2) -> bool:
-        # Step 1: Check if already running
+        """Step 1: Check if already running.
+
+        Args:
+            retries (int): The retries. Defaults to ``5``.
+            delay (int): The delay. Defaults to ``2``.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         if self.is_running():
             logger.info("Ollama is running at %s.", self.base_url)
             return True

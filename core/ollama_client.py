@@ -21,8 +21,7 @@ logger = logging.getLogger("hestia.llm_latency")
 
 def generate(prompt, model="mistral", host="127.0.0.1", port=11434,
              fmt=None, timeout=60, options=None, keep_alive=None):
-    """
-    Call Ollama's /api/generate and return the response text (or "" on
+    """Call Ollama's /api/generate and return the response text (or "" on
     failure — see the note in modules/hestia/orchestrator.py and item #4
     of the review for why that's a separate, not-yet-fixed problem).
 
@@ -38,6 +37,19 @@ def generate(prompt, model="mistral", host="127.0.0.1", port=11434,
     smaller/faster model (see config/laptop_config.yaml's new `nlu.model`)
     is worth it, or whether the bottleneck is actually somewhere else
     entirely (e.g. a single slow ReAct step, not classification).
+
+    Args:
+        prompt: Prompt sent to the language model.
+        model (str): Name of the model to use. Defaults to ``'mistral'``.
+        host (str): Host name or address. Defaults to ``'127.0.0.1'``.
+        port (int): TCP port. Defaults to ``11434``.
+        fmt: The fmt. Optional.
+        timeout (int): Timeout in seconds. Defaults to ``60``.
+        options: Settings. Optional.
+        keep_alive: Whether to keep alive. Optional.
+
+    Returns:
+        The generated result.
     """
     body = {"model": model, "prompt": prompt, "stream": False}
     if fmt:
@@ -82,8 +94,7 @@ def generate(prompt, model="mistral", host="127.0.0.1", port=11434,
 
 def generate_stream(prompt, model="mistral", host="127.0.0.1", port=11434,
                      timeout=60, options=None):
-    """
-    Stream tokens from Ollama's /api/generate as they're produced, instead
+    """Stream tokens from Ollama's /api/generate as they're produced, instead
     of blocking until the whole response is ready like generate() does.
 
     Ollama's streaming response is one JSON object per line, each shaped
@@ -106,6 +117,17 @@ def generate_stream(prompt, model="mistral", host="127.0.0.1", port=11434,
     logs a warning to the same "hestia.llm_latency" logger and simply
     stops yielding — callers get whatever text arrived before the
     failure (possibly nothing), never an exception.
+
+    Args:
+        prompt: Prompt sent to the language model.
+        model (str): Name of the model to use. Defaults to ``'mistral'``.
+        host (str): Host name or address. Defaults to ``'127.0.0.1'``.
+        port (int): TCP port. Defaults to ``11434``.
+        timeout (int): Timeout in seconds. Defaults to ``60``.
+        options: Settings. Optional.
+
+    Yields:
+        Each item in turn.
     """
     body = {"model": model, "prompt": prompt, "stream": True}
     if options:

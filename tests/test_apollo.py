@@ -24,10 +24,23 @@ from modules.apollo.engine import ApolloEngine, _compute_streak
 class FakeLLM:
     """Deterministic stand-in for HestiaLLM; never touches the network."""
     def generate(self, prompt: str) -> str:
+        """Generate the ``FakeLLM``.
+
+        Args:
+            prompt (str): Prompt sent to the language model.
+
+        Returns:
+            str: The generated result.
+        """
         return "Looking solid — keep it up."
 
 
 def make_engine() -> ApolloEngine:
+    """Build a engine.
+
+    Returns:
+        ApolloEngine: The engine.
+    """
     tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
     tmp.close()
     return ApolloEngine(db_path=Path(tmp.name), llm=FakeLLM())
@@ -38,6 +51,7 @@ def make_engine() -> ApolloEngine:
 # ---------------------------------------------------------------------------
 
 def test_log_weight_kg():
+    """Check that it log weight kg."""
     e = make_engine()
     result = e.handle("log_weight", {"weight": "72.5", "unit": "kg"}, {})
     assert result["confidence"] > 0
@@ -46,6 +60,7 @@ def test_log_weight_kg():
 
 
 def test_log_weight_lb_converts_to_kg_for_storage():
+    """Check that it log weight lb converts to kg for storage."""
     e = make_engine()
     result = e.handle("log_weight", {"weight": "154", "unit": "lb"}, {})
     # 154 lb ≈ 69.85 kg
@@ -54,18 +69,21 @@ def test_log_weight_lb_converts_to_kg_for_storage():
 
 
 def test_log_weight_out_of_range_asks_for_clarification():
+    """Check that it log weight out of range asks for clarification."""
     e = make_engine()
     result = e.handle("log_weight", {"weight": "5", "unit": "kg"}, {})
     assert result["data"].get("needs_clarification") is True
 
 
 def test_weight_query_without_data_asks_to_log():
+    """Check that weight query without data asks to log."""
     e = make_engine()
     result = e.handle("log_weight", {"raw_query": "what's my weight trend?"}, {})
     assert result["data"].get("needs_clarification") is True
 
 
 def test_weight_trend_reported_after_multiple_logs():
+    """Check that weight trend reported after multiple logs."""
     e = make_engine()
     e.handle("log_weight", {"weight": "80", "unit": "kg"}, {})
     e.handle("log_weight", {"weight": "78", "unit": "kg"}, {})
@@ -78,6 +96,7 @@ def test_weight_trend_reported_after_multiple_logs():
 # ---------------------------------------------------------------------------
 
 def test_log_water_ml():
+    """Check that it log water ml."""
     e = make_engine()
     result = e.handle("log_water", {"amount": "500"}, {})
     assert result["data"]["amount_ml"] == 500
@@ -85,12 +104,14 @@ def test_log_water_ml():
 
 
 def test_log_water_glasses_converted_to_ml():
+    """Check that it log water glasses converted to ml."""
     e = make_engine()
     result = e.handle("log_water", {"glasses": "2"}, {})
     assert result["data"]["amount_ml"] == 500  # 2 * 250ml
 
 
 def test_water_totals_accumulate_same_day():
+    """Check that water totals accumulate same day."""
     e = make_engine()
     e.handle("log_water", {"amount": "300"}, {})
     result = e.handle("log_water", {"amount": "400"}, {})
@@ -98,12 +119,14 @@ def test_water_totals_accumulate_same_day():
 
 
 def test_water_query_with_no_logs_today():
+    """Check that water query with no logs today."""
     e = make_engine()
     result = e.handle("log_water", {"raw_query": "how much water have I had today?"}, {})
     assert result["data"]["total_today_ml"] == 0
 
 
 def test_log_water_out_of_range_asks_for_clarification():
+    """Check that it log water out of range asks for clarification."""
     e = make_engine()
     result = e.handle("log_water", {"amount": "99999"}, {})
     assert result["data"].get("needs_clarification") is True
@@ -114,6 +137,7 @@ def test_log_water_out_of_range_asks_for_clarification():
 # ---------------------------------------------------------------------------
 
 def test_set_health_goal_workout_frequency():
+    """Check that it set health goal workout frequency."""
     e = make_engine()
     result = e.handle("set_health_goal", {"goal_type": "workouts", "target": "4"}, {})
     assert result["data"]["goal_type"] == "workout_frequency"
@@ -121,18 +145,21 @@ def test_set_health_goal_workout_frequency():
 
 
 def test_set_health_goal_unknown_type_asks_for_clarification():
+    """Check that it set health goal unknown type asks for clarification."""
     e = make_engine()
     result = e.handle("set_health_goal", {"goal_type": "flexibility", "target": "4"}, {})
     assert result["data"].get("needs_clarification") is True
 
 
 def test_goal_progress_with_no_goals():
+    """Check that goal progress with no goals."""
     e = make_engine()
     result = e.handle("get_goal_progress", {}, {})
     assert result["data"]["goals"] == []
 
 
 def test_goal_progress_reports_workout_percentage():
+    """Check that goal progress reports workout percentage."""
     e = make_engine()
     e.handle("set_health_goal", {"goal_type": "workout_frequency", "target": "4"}, {})
     e.handle("log_workout", {"type": "run", "duration": "30"}, {})
@@ -144,6 +171,7 @@ def test_goal_progress_reports_workout_percentage():
 
 
 def test_water_goal_progress_shown_on_log():
+    """Check that water goal progress shown on log."""
     e = make_engine()
     e.handle("set_health_goal", {"goal_type": "water", "target": "2000"}, {})
     result = e.handle("log_water", {"amount": "1000"}, {})
@@ -155,10 +183,12 @@ def test_water_goal_progress_shown_on_log():
 # ---------------------------------------------------------------------------
 
 def test_compute_streak_empty():
+    """Test compute streak empty."""
     assert _compute_streak([]) == 0
 
 
 def test_compute_streak_consecutive_days():
+    """Test compute streak consecutive days."""
     from datetime import date, timedelta
     today = date.today()
     dates = [(today - timedelta(days=i)).isoformat() for i in range(3)]
@@ -166,6 +196,7 @@ def test_compute_streak_consecutive_days():
 
 
 def test_compute_streak_broken_by_gap():
+    """Check that compute streak broken by gap."""
     from datetime import date, timedelta
     today = date.today()
     # today and yesterday logged, then a gap before day 3 -> streak of 2
@@ -178,6 +209,7 @@ def test_compute_streak_broken_by_gap():
 
 
 def test_compute_streak_still_counts_if_today_not_yet_logged():
+    """Check that compute streak still counts if today not yet logged."""
     from datetime import date, timedelta
     today = date.today()
     # Yesterday and the day before logged, nothing today yet -> streak of 2,
@@ -190,6 +222,7 @@ def test_compute_streak_still_counts_if_today_not_yet_logged():
 
 
 def test_workout_log_reports_streak_in_data():
+    """Check that workout log reports streak in data."""
     e = make_engine()
     result = e.handle("log_workout", {"type": "run", "duration": "20"}, {})
     assert result["data"]["streak"] == 1

@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 scripts/finetune_classifier.py - fine-tune a distilbert-sized intent classifier,
-and keep it only if it earns its place (backlog #25).
+and keep it only if it earns its place.
 
     python scripts/finetune_classifier.py                       # distilbert-base-uncased, GPU if there is one
     python scripts/finetune_classifier.py --augment --epochs 20
@@ -52,7 +52,16 @@ def split_train_val(examples, frac: float = VAL_FRACTION, seed: int = 0):
     """``(train, val)``. Validation holds only real (non-augmented) examples of
     intents that keep at least two other examples in training, and every
     augmented variant of a validation example is dropped from training, so
-    validation never sees a near-copy of what it is judging."""
+    validation never sees a near-copy of what it is judging.
+
+    Args:
+        examples: The examples.
+        frac (float): The frac. Defaults to ``VAL_FRACTION``.
+        seed (int): Random seed. Defaults to ``0``.
+
+    Returns:
+        The result of split train val.
+    """
     from core.classifier_backends import AUGMENT_SOURCE, _group
     by_intent: dict[str, set] = {}
     for e in examples:
@@ -67,6 +76,11 @@ def split_train_val(examples, frac: float = VAL_FRACTION, seed: int = 0):
 
 
 def check_dependencies() -> Optional[str]:
+    """Check dependencies.
+
+    Returns:
+        Optional[str]: The result of check dependencies.
+    """
     missing = []
     for mod in ("torch", "transformers"):
         try:
@@ -94,7 +108,30 @@ def run_finetune(
     cases=None,
 ) -> int:
     """The whole pipeline. ``train_fn`` / ``scorer_fn`` / ``examples`` / ``cases``
-    exist so tests can run it without torch; the real ones are the defaults."""
+    exist so tests can run it without torch; the real ones are the defaults.
+
+    Args:
+        base_model (str): The base model.
+        epochs (int): The epochs.
+        batch_size (int): The batch size.
+        device (str): The device.
+        out_dir (Path): Path of the out folder.
+        augment (bool): If True, augment.
+        promote (bool): If True, promote.
+        report_path (Path): Path of the report. Defaults to ``REPORT_PATH``.
+        out (Callable[[str], None]): Where to write the output. Defaults to ``print``.
+        train_fn: ``train_fn`` / ``scorer_fn`` / ``examples`` / ``cases`` exist so tests can run it without
+            torch; the real ones are the defaults.
+        scorer_fn: ``train_fn`` / ``scorer_fn`` / ``examples`` / ``cases`` exist so tests can run it without
+            torch; the real ones are the defaults.
+        examples: ``train_fn`` / ``scorer_fn`` / ``examples`` / ``cases`` exist so tests can run it without
+            torch; the real ones are the defaults.
+        cases: ``train_fn`` / ``scorer_fn`` / ``examples`` / ``cases`` exist so tests can run it without
+            torch; the real ones are the defaults.
+
+    Returns:
+        int: The result of run finetune.
+    """
     from core.classifier_backends import choose_thresholds
     from core.classifier_data import collect_examples, evaluate_on_golden, gate_decision, wilson_interval
     from core.intent_classifier import ClassifierService, TrainStats
@@ -183,6 +220,15 @@ def run_finetune(
 
 
 def main(argv: Optional[list[str]] = None, **injected) -> int:
+    """Return the main.
+
+    Args:
+        argv (Optional[list[str]]): Command-line arguments (defaults to ``sys.argv``).
+        **injected: Extra keyword arguments, passed through.
+
+    Returns:
+        int: The main.
+    """
     ap = argparse.ArgumentParser(description="Fine-tune a small transformer intent classifier (gated).")
     ap.add_argument("--base", default="distilbert-base-uncased")
     ap.add_argument("--epochs", type=int, default=15)

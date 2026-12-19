@@ -46,8 +46,10 @@ _ROOT = os.path.join(os.path.dirname(__file__), "..")
 sys.path.insert(0, _ROOT)
 
 _STUBS = os.path.join(os.path.dirname(__file__), "_stubs")
-sys.path.insert(0, _STUBS)  # only used if the real heavy deps aren't installed
+sys.path.append(_STUBS)  # last on the path, so it is only used if the real heavy deps aren't installed
 
+
+from conftest import requires_real_chromadb  # noqa: E402
 
 def _ensure_stubs():
     """Install minimal stand-ins for chromadb/sentence_transformers/torch
@@ -70,6 +72,10 @@ def _ensure_stubs():
             "    @staticmethod\n"
             "    def set_device(i): pass\n"
             "cuda = _Cuda()\n"
+            "__version__ = '0.0.0-stub'\n"
+            "class Tensor:  # so isinstance(x, torch.Tensor) checks in sklearn/xgboost/lightgbm don't crash\n"
+            "    pass\n"
+            "def is_tensor(obj): return False\n"
         )
 
     st_dir = os.path.join(_STUBS, "sentence_transformers")
@@ -173,12 +179,30 @@ class _FakeLLM:
     wraps the answer in prose, same as observed in practice."""
 
     def generate(self, prompt, fmt=None):
+        """Generate the ``_FakeLLM``.
+
+        Args:
+            prompt: Prompt sent to the language model.
+            fmt: The fmt. Optional.
+
+        Returns:
+            The generated result.
+        """
         if fmt == "json":
             return '{"summary": "User discussed cooking and travel plans in useful detail.", "topic": "lifestyle"}'
         return 'Sure! Here is a summary: {"summary": "..."}'
 
 
 def make_engine(tmp_dir, summarise_every_n=5):
+    """Build a engine.
+
+    Args:
+        tmp_dir: Path of the tmp folder.
+        summarise_every_n (int): The summarise every n. Defaults to ``5``.
+
+    Returns:
+        The engine.
+    """
     cfg = MnemosyneConfig(
         db_path=os.path.join(tmp_dir, "m.db"),
         chroma_dir=os.path.join(tmp_dir, "chroma_db"),
@@ -193,6 +217,7 @@ def make_engine(tmp_dir, summarise_every_n=5):
 # ---------------------------------------------------------------------------
 
 def test_get_user_info_with_none_key_falls_through_gracefully():
+    """Check that it get user info with none key falls through gracefully."""
     tmp = tempfile.mkdtemp()
     try:
         engine, _ = make_engine(tmp)
@@ -204,6 +229,7 @@ def test_get_user_info_with_none_key_falls_through_gracefully():
 
 
 def test_learn_fact_with_none_key_and_value_does_not_crash():
+    """Check that learn fact with none key and value does not crash."""
     tmp = tempfile.mkdtemp()
     try:
         engine, _ = make_engine(tmp)
@@ -215,6 +241,7 @@ def test_learn_fact_with_none_key_and_value_does_not_crash():
 
 
 def test_forget_fact_with_none_key_does_not_crash():
+    """Check that it forget fact with none key does not crash."""
     tmp = tempfile.mkdtemp()
     try:
         engine, _ = make_engine(tmp)
@@ -227,7 +254,6 @@ def test_forget_fact_with_none_key_does_not_crash():
 
 # ---------------------------------------------------------------------------
 # forget_fact: confirmation gating
-#
 # Forgetting a fact is irreversible and "forget fact" is exactly the kind
 # of short phrase STT gets wrong, so the first call must preview what would
 # be forgotten and ask for confirmation instead of deleting it immediately
@@ -237,6 +263,7 @@ def test_forget_fact_with_none_key_does_not_crash():
 # ---------------------------------------------------------------------------
 
 def test_forget_fact_unknown_key_reports_nothing_to_forget_without_asking():
+    """Check that it forget fact unknown key reports nothing to forget without asking."""
     tmp = tempfile.mkdtemp()
     try:
         engine, _ = make_engine(tmp)
@@ -248,6 +275,7 @@ def test_forget_fact_unknown_key_reports_nothing_to_forget_without_asking():
 
 
 def test_forget_fact_first_call_asks_for_confirmation_and_forgets_nothing():
+    """Check that it forget fact first call asks for confirmation and forgets nothing."""
     tmp = tempfile.mkdtemp()
     try:
         engine, _ = make_engine(tmp)
@@ -266,6 +294,7 @@ def test_forget_fact_first_call_asks_for_confirmation_and_forgets_nothing():
 
 
 def test_forget_fact_confirmed_call_actually_forgets():
+    """Check that it forget fact confirmed call actually forgets."""
     tmp = tempfile.mkdtemp()
     try:
         engine, _ = make_engine(tmp)
@@ -282,12 +311,13 @@ def test_forget_fact_confirmed_call_actually_forgets():
 
 
 def test_get_user_info_with_real_key_still_works():
+    """Check that it get user info with real key still works."""
     tmp = tempfile.mkdtemp()
     try:
         engine, _ = make_engine(tmp)
         engine.learn("user_name", "Alex")
         r = engine.handle("get_user_info", {"key": "user_name"}, {})
-        # backlog #50: responses now carry a provenance clause ("(mentioned
+        # Responses now carry a provenance clause ("(mentioned
         # today)") — check the core content rather than the exact string.
         assert r["response"].startswith("Your name is Alex.")
         assert r["confidence"] == 0.95
@@ -300,6 +330,7 @@ def test_get_user_info_with_real_key_still_works():
 # ---------------------------------------------------------------------------
 
 def test_summarisation_succeeds_with_realistic_llm_output():
+    """Check that summarisation succeeds with realistic llm output."""
     tmp = tempfile.mkdtemp()
     try:
         engine, cfg = make_engine(tmp, summarise_every_n=5)
@@ -317,7 +348,9 @@ def test_summarisation_succeeds_with_realistic_llm_output():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+@requires_real_chromadb
 def test_learn_and_recall_end_to_end():
+    """Check that learn and recall end to end."""
     tmp = tempfile.mkdtemp()
     try:
         engine, _ = make_engine(tmp)

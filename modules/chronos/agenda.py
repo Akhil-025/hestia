@@ -3,9 +3,9 @@ modules/chronos/agenda.py
 
 Pure helpers behind two Chronos features that combine several sources:
 
-  #86  "What's on my plate today": one timeline merging Chronos reminders,
+  - "What's on my plate today": one timeline merging Chronos reminders,
        Hermes calendar events and Artemis goals that are due.
-  #88  Weather-triggered suggestions: spot outdoor plans in that timeline
+  - Weather-triggered suggestions: spot outdoor plans in that timeline
        and check them against an hourly forecast.
 
 Nothing here performs I/O of its own. Sources are passed in (a
@@ -32,11 +32,12 @@ _HEADS_UP_DAYS = 7
 
 
 # ---------------------------------------------------------------------------
-# Agenda (#86)
+# Agenda
 # ---------------------------------------------------------------------------
 
 @dataclass
 class AgendaItem:
+    """Agenda item record."""
     when: Optional[datetime]        # aware; None = no particular time
     source: str                     # "reminder" | "calendar" | "goal"
     text: str
@@ -47,7 +48,11 @@ class AgendaItem:
     end: Optional[datetime] = None
 
     def sort_key(self) -> tuple:
-        # Untimed items first (they're "today, any time"), then by clock.
+        """Untimed items first (they're "today, any time"), then by clock.
+
+        Returns:
+            tuple: The result of sort key.
+        """
         return (
             0 if self.when is None else 1,
             self.when.timestamp() if self.when is not None else 0.0,
@@ -56,6 +61,11 @@ class AgendaItem:
         )
 
     def to_dict(self) -> dict[str, Any]:
+        """Convert to dict.
+
+        Returns:
+            dict[str, Any]: The value as dict.
+        """
         return {
             "when": self.when.isoformat() if self.when else None,
             "end": self.end.isoformat() if self.end else None,
@@ -70,6 +80,7 @@ class AgendaItem:
 
 @dataclass
 class Agenda:
+    """Agenda record."""
     day: date
     items: list[AgendaItem] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
@@ -77,6 +88,15 @@ class Agenda:
 
 
 def _day_bounds(day: date, tz: Any) -> tuple[datetime, datetime]:
+    """Return the day bounds.
+
+    Args:
+        day (date): The day to use.
+        tz (Any): Time zone to use.
+
+    Returns:
+        tuple[datetime, datetime]: The day bounds.
+    """
     start = datetime.combine(day, dtime.min).replace(tzinfo=tz)
     return start, start + timedelta(days=1)
 
@@ -85,7 +105,17 @@ def reminder_items(
     service: ReminderService, day: date, tz: Any, now: datetime,
 ) -> tuple[list[AgendaItem], int]:
     """Pending Chronos reminders that fall on *day* (every occurrence of a
-    recurring one). Returns ``(items, skipped_for_holiday)``."""
+    recurring one). Returns ``(items, skipped_for_holiday)``.
+
+    Args:
+        service (ReminderService): The service.
+        day (date): Pending Chronos reminders that fall on *day* (every occurrence of a recurring one).
+        tz (Any): Time zone to use.
+        now (datetime): Current time (injectable for tests).
+
+    Returns:
+        tuple[list[AgendaItem], int]: The reminder items.
+    """
     start, end = _day_bounds(day, tz)
     # "Overdue" only means something for *today*: a reminder still pending from
     # an earlier moment. On any other day an earlier occurrence is simply a
@@ -133,7 +163,17 @@ def reminder_items(
 
 
 def _parse_event_time(value: Any, tz: Any) -> tuple[Optional[datetime], bool]:
-    """-> (aware datetime or None, is_all_day)."""
+    """Parse event time.
+
+    Gives (aware datetime or None, is_all_day).
+
+    Args:
+        value (Any): The value to work on.
+        tz (Any): Time zone to use.
+
+    Returns:
+        tuple[Optional[datetime], bool]: The parsed event time.
+    """
     if not value:
         return None, False
     text = str(value).strip()
@@ -153,7 +193,17 @@ def calendar_items(
     hermes: Any, day: date, tz: Any, today: date,
 ) -> tuple[list[AgendaItem], Optional[str]]:
     """Calendar events on *day* via a Hermes-shaped module. Returns
-    ``(items, note)``; *note* explains why the calendar contributed nothing."""
+    ``(items, note)``; *note* explains why the calendar contributed nothing.
+
+    Args:
+        hermes (Any): The Hermes email and calendar engine.
+        day (date): Calendar events on *day* via a Hermes-shaped module.
+        tz (Any): Time zone to use.
+        today (date): Today's date (injectable for tests).
+
+    Returns:
+        tuple[list[AgendaItem], Optional[str]]: The calendar items.
+    """
     if hermes is None:
         return [], None
     days = max(1, min(14, (day - today).days + 1))
@@ -182,7 +232,16 @@ def calendar_items(
 
 def goal_items(artemis: Any, day: date) -> list[AgendaItem]:
     """Active Artemis goals due on/before *day* (overdue ones flagged) plus
-    a heads-up for goals due within a week that are under half done."""
+    a heads-up for goals due within a week that are under half done.
+
+    Args:
+        artemis (Any): The Artemis habit engine.
+        day (date): Active Artemis goals due on/before *day* (overdue ones flagged) plus a heads-up for goals
+            due within a week that are under half done.
+
+    Returns:
+        list[AgendaItem]: The goal items.
+    """
     tracker = getattr(artemis, "tracker", None)
     if tracker is None:
         return []
@@ -219,9 +278,24 @@ def build_agenda(
     *,
     hermes: Any = None,
     artemis: Any = None,
+    blocks: Any = None,
 ) -> Agenda:
     """Merge every available source for *day*. *service* may be ``None``
-    (no memory module): calendar events and goals still work."""
+    (no memory module): calendar events and goals still work.
+
+    Args:
+        service (Optional[ReminderService]): *service* may be ``None`` (no memory module): calendar events and
+            goals still work.
+        day (date): Merge every available source for *day*.
+        tz (Any): Time zone to use.
+        now (datetime): Current time (injectable for tests).
+        hermes (Any): The Hermes email and calendar engine. Optional.
+        artemis (Any): The Artemis habit engine. Optional.
+        blocks (Any): Chronos's time blocks (modules/chronos/blocks.py). Optional.
+
+    Returns:
+        Agenda: The agenda.
+    """
     agenda = Agenda(day=day, holiday=service.holiday_label(day) if service else None)
     if service is not None:
         items, skipped = reminder_items(service, day, tz, now)
@@ -235,11 +309,25 @@ def build_agenda(
     if note:
         agenda.notes.append(note)
     agenda.items.extend(goal_items(artemis, day))
+    if blocks is not None:
+        try:
+            agenda.items.extend(blocks.agenda_items(day, tz))
+        except Exception:                         # a broken block table must not hide the rest of the day
+            logging.getLogger(__name__).debug("time blocks unavailable for the agenda", exc_info=True)
     agenda.items.sort(key=AgendaItem.sort_key)
     return agenda
 
 
 def day_label(day: date, today: date) -> str:
+    """Return the day label.
+
+    Args:
+        day (date): The day to use.
+        today (date): Today's date (injectable for tests).
+
+    Returns:
+        str: The day label.
+    """
     delta = (day - today).days
     if delta == 0:
         return "today"
@@ -251,6 +339,17 @@ def day_label(day: date, today: date) -> str:
 
 
 def format_agenda(agenda: Agenda, today: date, tz: Any, *, spoken_limit: int = 8) -> str:
+    """Format agenda as text.
+
+    Args:
+        agenda (Agenda): The agenda.
+        today (date): Today's date (injectable for tests).
+        tz (Any): Time zone to use.
+        spoken_limit (int): The spoken limit. Defaults to ``8``.
+
+    Returns:
+        str: The formatted agenda.
+    """
     label = day_label(agenda.day, today)
     parts: list[str] = []
     if agenda.holiday:
@@ -274,6 +373,15 @@ def format_agenda(agenda: Agenda, today: date, tz: Any, *, spoken_limit: int = 8
 
 
 def _format_item(item: AgendaItem, tz: Any) -> str:
+    """Format item as text.
+
+    Args:
+        item (AgendaItem): The item to work on.
+        tz (Any): Time zone to use.
+
+    Returns:
+        str: The formatted item.
+    """
     if item.when is not None and not item.all_day:
         clock = item.when.astimezone(tz).strftime("%I:%M %p").lstrip("0")
         head = f"At {clock}, {item.text}"
@@ -288,7 +396,7 @@ def _format_item(item: AgendaItem, tz: Any) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Weather-triggered suggestions (#88)
+# Weather-triggered suggestions
 # ---------------------------------------------------------------------------
 
 _OUTDOOR_RE = re.compile(
@@ -315,17 +423,31 @@ _DEFAULT_ACTIVITY_HOURS = 2
 
 
 def is_outdoor(text: str) -> bool:
+    """Return whether outdoor.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
     return bool(_OUTDOOR_RE.search(text or ""))
 
 
 @dataclass
 class WeatherConcern:
+    """Weather concern record."""
     item: AgendaItem
     probability: int
     condition: str
     window: str
 
     def to_dict(self) -> dict[str, Any]:
+        """Convert to dict.
+
+        Returns:
+            dict[str, Any]: The value as dict.
+        """
         return {
             "item": self.item.to_dict(), "probability": self.probability,
             "condition": self.condition, "window": self.window,
@@ -334,7 +456,15 @@ class WeatherConcern:
 
 def _hourly_slots(forecast: dict[str, Any], tz: Any) -> list[tuple[datetime, int, int]]:
     """Forecast dict (Open-Meteo hourly, requested in the user's timezone)
-    -> [(aware hour start, precipitation probability %, weather code)]."""
+    -> [(aware hour start, precipitation probability %, weather code)].
+
+    Args:
+        forecast (dict[str, Any]): The forecast.
+        tz (Any): Time zone to use.
+
+    Returns:
+        list[tuple[datetime, int, int]]: The hourly slots.
+    """
     times = forecast.get("time") or []
     probs = forecast.get("precipitation_probability") or []
     # Open-Meteo is moving from "weathercode" to "weather_code"; accept both so
@@ -356,7 +486,17 @@ def _hourly_slots(forecast: dict[str, Any], tz: Any) -> list[tuple[datetime, int
 
 def rain_outlook(forecast: dict[str, Any], day: date, tz: Any) -> Optional[tuple[int, str]]:
     """Peak rain probability between 08:00 and 20:00 on *day* and the hour it
-    happens, or ``None`` when the forecast doesn't cover that day."""
+    happens, or ``None`` when the forecast doesn't cover that day.
+
+    Args:
+        forecast (dict[str, Any]): The forecast.
+        day (date): Peak rain probability between 08:00 and 20:00 on *day* and the hour it happens, or
+            ``None`` when the forecast doesn't cover that day.
+        tz (Any): Time zone to use.
+
+    Returns:
+        Optional[tuple[int, str]]: The rain outlook.
+    """
     best: Optional[tuple[int, datetime]] = None
     for start, prob, code in _hourly_slots(forecast, tz):
         local = start.astimezone(tz)
@@ -371,7 +511,16 @@ def rain_outlook(forecast: dict[str, Any], day: date, tz: Any) -> Optional[tuple
 
 
 def assess_item(item: AgendaItem, forecast: dict[str, Any], tz: Any) -> Optional[WeatherConcern]:
-    """Return a concern if rain/snow/storm is likely while *item* takes place."""
+    """Return a concern if rain/snow/storm is likely while *item* takes place.
+
+    Args:
+        item (AgendaItem): Return a concern if rain/snow/storm is likely while *item* takes place.
+        forecast (dict[str, Any]): The forecast.
+        tz (Any): Time zone to use.
+
+    Returns:
+        Optional[WeatherConcern]: The assess item.
+    """
     slots = _hourly_slots(forecast, tz)
     if not slots:
         return None
@@ -397,6 +546,16 @@ def assess_item(item: AgendaItem, forecast: dict[str, Any], tz: Any) -> Optional
 
 
 def assess_agenda(items: list[AgendaItem], forecast: dict[str, Any], tz: Any) -> list[WeatherConcern]:
+    """Return the assess agenda.
+
+    Args:
+        items (list[AgendaItem]): Items to work on.
+        forecast (dict[str, Any]): The forecast.
+        tz (Any): Time zone to use.
+
+    Returns:
+        list[WeatherConcern]: The assess agenda.
+    """
     concerns = []
     for item in items:
         if item.source == "goal" or not is_outdoor(item.text):
@@ -408,6 +567,15 @@ def assess_agenda(items: list[AgendaItem], forecast: dict[str, Any], tz: Any) ->
 
 
 def format_concerns(concerns: list[WeatherConcern], tz: Any) -> str:
+    """Format concerns as text.
+
+    Args:
+        concerns (list[WeatherConcern]): The concerns.
+        tz (Any): Time zone to use.
+
+    Returns:
+        str: The formatted concerns.
+    """
     lines = []
     for c in concerns[:3]:
         when = ""
@@ -420,20 +588,17 @@ def format_concerns(concerns: list[WeatherConcern], tz: Any) -> str:
     return " ".join(lines)
 
 # ---------------------------------------------------------------------------
-# What actually needs attention this week (#163)
+# What actually needs attention this week
 # ---------------------------------------------------------------------------
-#
 # "What's on my plate" (above) lists everything for one day. This answers a
 # different question: of everything coming up in the next week, which few
 # things actually need *attention*, and why those? It reads the same three
 # sources (Chronos reminders, Hermes calendar, Artemis goals/habits) and ranks
 # them with plain, inspectable rules rather than a model.
-#
 # The "critical path" part is the calendar. A goal due Friday that is 30% done
 # is a different problem when Wednesday and Thursday are full of meetings than
 # when they're empty, so each goal is also scored by how many *open* days
 # remain before it is due.
-#
 # Rules (higher score = more pressing):
 #   goal overdue ................ 100 + days overdue (capped at 30 extra)
 #   goal due in the window ...... 50 + 30 x (1 - progress) + 2 x days closer, +10 if only 0-2 open
@@ -456,6 +621,7 @@ _DEADLINE_RE = re.compile(
 
 @dataclass
 class FocusItem:
+    """Focus item record."""
     score: float
     source: str                     # "goal" | "reminder" | "calendar" | "habit"
     text: str
@@ -464,6 +630,11 @@ class FocusItem:
     open_days: Optional[int] = None
 
     def to_dict(self) -> dict[str, Any]:
+        """Convert to dict.
+
+        Returns:
+            dict[str, Any]: The value as dict.
+        """
         return {
             "score": round(self.score, 1), "source": self.source, "text": self.text,
             "why": self.why, "due": self.due.isoformat() if self.due else None,
@@ -473,6 +644,7 @@ class FocusItem:
 
 @dataclass
 class WeekFocus:
+    """Week focus record."""
     start: date
     days: int
     items: list[FocusItem] = field(default_factory=list)
@@ -483,7 +655,17 @@ class WeekFocus:
 def _events_in_window(
     hermes: Any, tz: Any, today: date, days: int,
 ) -> tuple[list[tuple[datetime, Optional[datetime], bool, str]], Optional[str]]:
-    """Calendar events across the window as ``(start, end, all_day, title)``."""
+    """Calendar events across the window as ``(start, end, all_day, title)``.
+
+    Args:
+        hermes (Any): The Hermes email and calendar engine.
+        tz (Any): Time zone to use.
+        today (date): Today's date (injectable for tests).
+        days (int): Number of days.
+
+    Returns:
+        The events in window.
+    """
     if hermes is None:
         return [], None
     try:
@@ -506,7 +688,16 @@ def _events_in_window(
 
 def _busy_days(events: list, today: date, window_end: date) -> set[date]:
     """Days in [today, window_end] too full to count as open: an all-day
-    event, or timed events adding up to _BUSY_DAY_HOURS or more."""
+    event, or timed events adding up to _BUSY_DAY_HOURS or more.
+
+    Args:
+        events (list): Events to work on.
+        today (date): Today's date (injectable for tests).
+        window_end (date): The window end.
+
+    Returns:
+        set[date]: The busy days.
+    """
     hours: dict[date, float] = {}
     busy: set[date] = set()
     for start, end, all_day, _title in events:
@@ -533,7 +724,20 @@ def build_week_focus(
     limit: int = _FOCUS_LIMIT,
 ) -> WeekFocus:
     """Rank what needs attention over the next *days* days. Any source that is
-    missing or fails just contributes a note; the rest still answer."""
+    missing or fails just contributes a note; the rest still answer.
+
+    Args:
+        service (Optional[ReminderService]): The service.
+        tz (Any): Time zone to use.
+        now (datetime): Current time (injectable for tests).
+        hermes (Any): The Hermes email and calendar engine. Optional.
+        artemis (Any): The Artemis habit engine. Optional.
+        days (int): Rank what needs attention over the next *days* days. Defaults to ``_FOCUS_WINDOW_DAYS``.
+        limit (int): Maximum number of items to return. Defaults to ``_FOCUS_LIMIT``.
+
+    Returns:
+        WeekFocus: The week focus.
+    """
     days = max(1, min(14, int(days)))
     today = now.astimezone(tz).date()
     window_end = today + timedelta(days=days - 1)
@@ -637,6 +841,14 @@ def build_week_focus(
 
 
 def format_week_focus(focus: WeekFocus) -> str:
+    """Format week focus as text.
+
+    Args:
+        focus (WeekFocus): The focus.
+
+    Returns:
+        str: The formatted week focus.
+    """
     if not focus.items:
         text = (f"Nothing looks pressing over the next {focus.days} days: no overdue goals or "
                 "reminders, no deadlines on your calendar, and no streaks about to break.")

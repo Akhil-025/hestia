@@ -86,12 +86,16 @@ Here is the user's spending by category:
 
 Total spent: {total}
 
+Pre-computed figures (use these exactly, do not do your own arithmetic):
+{facts}
+
 Give specific, actionable advice on:
 1. Which category to cut first and how
-2. A simple weekly budget target
+2. The weekly budget target above
 3. One habit change that will have the biggest impact
 
-Keep it under 150 words. Be direct and practical."""
+Mention ONLY the categories listed above; do not invent others (no Netflix,
+Transportation, etc.). Keep it under 120 words. Be direct and practical."""
 
 _REPORT_PROMPT = """\
 You are Pluto, a personal finance guru.
@@ -114,11 +118,17 @@ Under 200 words. Practical and specific."""
 
 @dataclass(frozen=True)
 class LivePriceResult:
+    """Live price result record."""
     price: Optional[float]
     error: str = ""
 
     @property
     def available(self) -> bool:
+        """The available.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return self.price is not None
 
 
@@ -131,12 +141,11 @@ class LivePriceFetchError(PlutoError):
 
 
 class LivePriceThrottled(LivePriceFetchError):
-    """The price source answered HTTP 429. Not retried (backlog #144)."""
+    """The price source answered HTTP 429. Not retried."""
 
 
 # ---------------------------------------------------------------------------
 # Module-level response helpers
-#
 # These are the canonical implementations. `engine.py` imports `_err`
 # directly (it needs to build error responses before a PersonalFinanceManager
 # instance exists), so it must be a plain module-level function rather than
@@ -144,10 +153,49 @@ class LivePriceThrottled(LivePriceFetchError):
 # ---------------------------------------------------------------------------
 
 def _ok(response: str, data: Optional[dict] = None, confidence: float = 0.9) -> dict:
+    """Return the ok.
+
+    Args:
+        response (str): Response to inspect.
+        data (Optional[dict]): Input data. Optional.
+        confidence (float): The confidence. Defaults to ``0.9``.
+
+    Returns:
+        dict: Response dict with the reply text under ``response``.
+    """
     return {"response": response, "data": data or {}, "confidence": confidence}
 
 
+def _friendly_price_error(error: str) -> str:
+    """A short, speakable reason for a failed price lookup. The full error (URLs, proxy and socket details) is
+    already in the log; reading it aloud in voice mode helps nobody.
+
+    Args:
+        error (str): The error.
+
+    Returns:
+        str: The friendly price error.
+    """
+    text = str(error or "")
+    low = text.lower()
+    if "429" in low or "throttl" in low or "rate limit" in low:
+        return "the price service is rate-limiting requests; try again in a minute"
+    if any(k in low for k in ("connection", "timed out", "timeout", "proxy", "resolve", "unreachable", "ssl")):
+        return "the price service couldn't be reached"
+    if "not found" in low or "no price" in low or "unknown" in low:
+        return "no price found for that name"
+    return text if len(text) <= 80 else "the price lookup failed"
+
+
 def _err(response: str) -> dict:
+    """Return the err.
+
+    Args:
+        response (str): Response to inspect.
+
+    Returns:
+        dict: Response dict with the reply text under ``response``.
+    """
     return {"response": response, "data": {}, "confidence": 0.0}
 
 
@@ -156,6 +204,7 @@ def _err(response: str) -> dict:
 # ---------------------------------------------------------------------------
 
 class PersonalFinanceManager:
+    """Personal finance manager."""
     def __init__(
         self,
         config: PlutoConfig,
@@ -163,6 +212,14 @@ class PersonalFinanceManager:
         llm_client: Optional[LLMClient] = None,
         metrics: Optional[MetricsCollector] = None,
     ):
+        """Initialise the ``PersonalFinanceManager``.
+
+        Args:
+            config (PlutoConfig): Configuration mapping.
+            db_manager (Optional[DatabaseManager]): The db manager. Optional.
+            llm_client (Optional[LLMClient]): The llm client. Optional.
+            metrics (Optional[MetricsCollector]): The metrics. Optional.
+        """
         self.config = config
         self.db_manager = db_manager or DatabaseManager(config)
         self.llm_client = llm_client or LLMClient(config)
@@ -185,6 +242,11 @@ class PersonalFinanceManager:
         logger.info("PersonalFinanceManager ready (db=%s)", resolved_path)
 
     def get_context(self) -> dict:
+        """Return the context.
+
+        Returns:
+            dict: The context.
+        """
         try:
             totals = self.db.get_totals_by_category()
             grand = self.db.get_grand_total()
@@ -198,6 +260,14 @@ class PersonalFinanceManager:
             return {}
 
     def log_expense(self, entities: dict) -> dict:
+        """Log expense.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         raw_amount = entities.get("amount")
         description: str = (
             entities.get("description") or entities.get("category") or entities.get("raw_query") or "expense"
@@ -242,6 +312,11 @@ class PersonalFinanceManager:
         )
 
     def budget_summary(self) -> dict:
+        """Return the budget summary.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         try:
             totals = self.db.get_totals_by_category()
             grand = self.db.get_grand_total()
@@ -253,9 +328,10 @@ class PersonalFinanceManager:
             return self._ok("No expenses logged yet. Start by telling me what you spent.", confidence=0.9)
 
         breakdown = self._breakdown_text(totals, grand)
+        facts = self._advice_facts(totals, grand)
         try:
             advice = self.llm_client.generate(
-                _ADVICE_PROMPT.format(breakdown=breakdown, total=self._fmt(grand)),
+                _ADVICE_PROMPT.format(breakdown=breakdown, total=self._fmt(grand), facts=facts),
                 output_format=OutputFormat.TEXT,
             ).strip()
         except Exception as e:
@@ -271,6 +347,14 @@ class PersonalFinanceManager:
         return self._ok(response, data={"totals": totals, "grand_total": grand}, confidence=0.95)
 
     def track_investment(self, entities: dict) -> dict:
+        """Track investment.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         name: str = (
             entities.get("type") or entities.get("name") or entities.get("raw_query") or ""
         ).strip()
@@ -321,6 +405,11 @@ class PersonalFinanceManager:
         )
 
     def spending_report(self) -> dict:
+        """Return the spending report.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         try:
             totals = self.db.get_totals_by_category()
             grand = self.db.get_grand_total()
@@ -355,13 +444,18 @@ class PersonalFinanceManager:
         )
 
     def convert_currency(self, entities: dict) -> dict:
-        """
-        Convert an amount between currencies via Frankfurter (ECB rates,
+        """Convert an amount between currencies via Frankfurter (ECB rates,
         free, no key, no rate limit). New intent: `convert_currency`.
 
         Expected entities: amount, from_currency (or 'from'), to_currency
         (or 'to'); to_currency defaults to the module's configured
         currency symbol's ISO code when not supplied and inferable.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         amount = parse_amount(entities.get("amount"))
         if amount is None:
@@ -392,8 +486,7 @@ class PersonalFinanceManager:
         )
 
     def company_lookup(self, entities: dict) -> dict:
-        """
-        Lightweight macro/company context using two free, keyless-ish
+        """Lightweight macro/company context using two free, keyless-ish
         sources: SEC EDGAR (company lookup, always free) and FRED
         (macro series, needs an optional FRED_API_KEY — degrades to
         "unavailable" rather than erroring when absent).
@@ -403,6 +496,12 @@ class PersonalFinanceManager:
         (a separate Postgres/Redis/XGBoost quant pipeline via
         `analyze_asset`) — this is a much lighter, free-data-only path for
         "what does the public record say about X" questions.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         company = (entities.get("company") or entities.get("name") or entities.get("raw_query") or "").strip()
         lines: list[str] = []
@@ -437,13 +536,29 @@ class PersonalFinanceManager:
     # ------------------------------------------------------------------
 
     def _sanitize_input(self, text: str) -> str:
-        """Sanitize user input to prevent prompt injection and control characters."""
+        """Sanitize user input to prevent prompt injection and control characters.
+
+        Args:
+            text (str): The text to work on.
+
+        Returns:
+            str: The cleaned input.
+        """
         # Remove non-printable characters except newline and tab
         text = ''.join(ch for ch in text if 32 <= ord(ch) <= 126 or ch in '\n\r\t')
         # Limit length
         return text[:500].strip()
 
     def _infer_category(self, description: str, amount: float) -> str:
+        """Infer category.
+
+        Args:
+            description (str): The description.
+            amount (float): Amount of money.
+
+        Returns:
+            str: The result of infer category.
+        """
         lower = description.lower()
         for category, keywords in _CATEGORY_KEYWORDS.items():
             if any(kw in lower for kw in keywords):
@@ -462,9 +577,49 @@ class PersonalFinanceManager:
             return "Other"
 
     def _fmt(self, amount: float) -> str:
+        """Format the value as text.
+
+        Args:
+            amount (float): Amount of money.
+
+        Returns:
+            str: The formatted text.
+        """
         return f"{self.config.currency}{amount:,.2f}"
 
+    def _advice_facts(self, totals: list[dict], grand: float) -> str:
+        """Deterministic targets. Weekly figures assume the logged total spans
+        about a month (4.33 weeks); a 20% cut is suggested on the top category.
+
+        Args:
+            totals (list[dict]): The totals.
+            grand (float): The grand.
+
+        Returns:
+            str: The advice facts.
+        """
+        top = max(totals, key=lambda t: t["total"])
+        weeks = 30 / 7
+        lines = [f"- Biggest category: {top['category']} ({self._fmt(top['total'])}, "
+                 f"{(top['total'] / grand * 100 if grand else 0):.0f}% of spending)",
+                 f"- Suggested 20% cut on {top['category']}: save about {self._fmt(top['total'] * 0.2)} in total",
+                 f"- Weekly target after the cut (whole budget): "
+                 f"{self._fmt((grand - top['total'] * 0.2) / weeks)} per week"]
+        for t in totals:
+            cut = 0.8 if t is top else 1.0
+            lines.append(f"- Weekly target for {t['category']}: {self._fmt(t['total'] * cut / weeks)}")
+        return "\n".join(lines)
+
     def _breakdown_text(self, totals: list[dict], grand: float) -> str:
+        """Return the breakdown text.
+
+        Args:
+            totals (list[dict]): The totals.
+            grand (float): The grand.
+
+        Returns:
+            str: The breakdown text.
+        """
         lines: list[str] = []
         for t in totals:
             pct = (t["total"] / grand * 100) if grand else 0.0
@@ -475,13 +630,33 @@ class PersonalFinanceManager:
            give_up_on=(LivePriceThrottled,),
            on_retry=lambda n, exc, wait: MONITOR.record_retry("live_price"))
     def _fetch_live_price(self, name: str, asset_type: str) -> LivePriceResult:
-        """Fetch live price with retries."""
+        """Fetch live price with retries.
+
+        Args:
+            name (str): Name to use.
+            asset_type (str): The asset type.
+
+        Returns:
+            LivePriceResult: The live price.
+        """
         if asset_type == "crypto":
             return self._fetch_crypto_price(name)
         else:
             return self._fetch_yahoo_price(name)
 
     def _fetch_crypto_price(self, name: str) -> LivePriceResult:
+        """Fetch crypto price.
+
+        Args:
+            name (str): Name to use.
+
+        Returns:
+            LivePriceResult: The crypto price.
+
+        Raises:
+            LivePriceFetchError: If ``slug not in data``.
+            LivePriceThrottled: If ``MONITOR.note_http('coingecko', getattr(response, 'status_code', Non...``.
+        """
         slug = _CRYPTO_SLUG_MAP.get(name.lower(), name.lower().replace(" ", "-"))
         url = f"https://api.coingecko.com/api/v3/simple/price?ids={slug}&vs_currencies=inr"
         try:
@@ -503,6 +678,18 @@ class PersonalFinanceManager:
         return LivePriceResult(price=price)
 
     def _fetch_yahoo_price(self, name: str) -> LivePriceResult:
+        """Fetch yahoo price.
+
+        Args:
+            name (str): Name to use.
+
+        Returns:
+            LivePriceResult: The yahoo price.
+
+        Raises:
+            LivePriceFetchError: If ``price is None``.
+            LivePriceThrottled: If ``MONITOR.note_http('yahoo_quote', getattr(response, 'status_code', N...``.
+        """
         import re
         ticker = name.upper()
         ticker = re.sub(r'\b(INDUSTRIES|LIMITED|LTD|INC|CORP)\b', '', ticker, flags=re.I)
@@ -535,6 +722,14 @@ class PersonalFinanceManager:
 
     @staticmethod
     def _classify_asset(name: str) -> str:
+        """Classify asset.
+
+        Args:
+            name (str): Name to use.
+
+        Returns:
+            str: The result of classify asset.
+        """
         lower = name.lower()
         if any(k in lower for k in _CRYPTO_KEYWORDS):
             return "crypto"
@@ -543,6 +738,18 @@ class PersonalFinanceManager:
         return "stock"
 
     def _build_investment_lines(self, name: str, asset_type: str, quantity: float, buy_price: float, live: LivePriceResult) -> list[str]:
+        """Build investment lines.
+
+        Args:
+            name (str): Name to use.
+            asset_type (str): The asset type.
+            quantity (float): Quantity.
+            buy_price (float): The buy price.
+            live (LivePriceResult): The live.
+
+        Returns:
+            list[str]: The investment lines.
+        """
         c = self.config.currency
         lines = [f"Investment tracked: {name} ({asset_type})"]
         if quantity:
@@ -560,7 +767,7 @@ class PersonalFinanceManager:
                 sign = "+" if pnl >= 0 else ""
                 lines.append(f"  P&L       : {sign}{c}{pnl:,.2f}")
         else:
-            lines.append(f"  Live price: unavailable ({live.error})")
+            lines.append(f"  Live price: unavailable ({_friendly_price_error(live.error)})")
         return lines
 
     # ------------------------------------------------------------------

@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """
-scripts/classifier_bench.py - measure the intent classifier backends (backlog #25).
+scripts/classifier_bench.py - measure the intent classifier backends.
 
 Trains each backend in memory (it never touches your live model files), scores
 it on the held-out golden prompts (``hestia_test_prompts.md``, removed from
@@ -36,7 +36,20 @@ BASELINE_PATH = Path("data") / "classifier_baseline.json"
 
 def run_one(backend: str, augment: bool, *, embedder=None, embedding_model: Optional[str] = None,
             device: str = "cpu", cases=None, examples=None) -> dict:
-    """Train *backend* in a temp dir and score it on the golden prompts."""
+    """Train *backend* in a temp dir and score it on the golden prompts.
+
+    Args:
+        backend (str): Train *backend* in a temp dir and score it on the golden prompts.
+        augment (bool): If True, augment.
+        embedder: The embedder. Optional.
+        embedding_model (Optional[str]): The embedding model. Optional.
+        device (str): The device. Defaults to ``'cpu'``.
+        cases: The cases. Optional.
+        examples: The examples. Optional.
+
+    Returns:
+        dict: The result of run one.
+    """
     from core.classifier_data import collect_examples, evaluate_on_golden, wilson_interval
     from core.intent_classifier import ClassifierService
     from modules.hecate.intent_registry import ALL_INTENTS
@@ -62,6 +75,14 @@ def run_one(backend: str, augment: bool, *, embedder=None, embedding_model: Opti
 
 
 def format_row(r: dict) -> str:
+    """Format row as text.
+
+    Args:
+        r (dict): The r.
+
+    Returns:
+        str: The formatted row.
+    """
     tag = f"{r['backend']:<10} {'aug' if r['augment'] else '   '}"
     if "error" in r:
         return f"{tag}  FAILED: {r['error']}"
@@ -75,6 +96,19 @@ def format_row(r: dict) -> str:
 def run_bench(backends: list[str], augment_modes: list[bool], *, embedder=None,
               embedding_model: Optional[str] = None, device: str = "cpu",
               out: Callable[[str], None] = print) -> list[dict]:
+    """Run bench.
+
+    Args:
+        backends (list[str]): The backends.
+        augment_modes (list[bool]): The augment modes.
+        embedder: The embedder. Optional.
+        embedding_model (Optional[str]): The embedding model. Optional.
+        device (str): The device. Defaults to ``'cpu'``.
+        out (Callable[[str], None]): Where to write the output. Defaults to ``print``.
+
+    Returns:
+        list[dict]: The result of run bench.
+    """
     rows = []
     for backend in backends:
         for aug in augment_modes:
@@ -85,6 +119,12 @@ def run_bench(backends: list[str], augment_modes: list[bool], *, embedder=None,
 
 
 def save_baseline(row: dict, path: Path = BASELINE_PATH) -> None:
+    """Save baseline.
+
+    Args:
+        row (dict): Database row.
+        path (Path): Filesystem path to work on. Defaults to ``BASELINE_PATH``.
+    """
     keep = {k: row[k] for k in ("backend", "augment", "examples", "classes", "cases", "answered",
                                 "right", "coverage", "precision", "precision_ci", "thresholds")}
     keep["recorded"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -95,6 +135,17 @@ def save_baseline(row: dict, path: Path = BASELINE_PATH) -> None:
 
 def main(argv: Optional[list[str]] = None, out: Callable[[str], None] = print,
          embedder=None, baseline_path: Path = BASELINE_PATH) -> int:
+    """Return the main.
+
+    Args:
+        argv (Optional[list[str]]): Command-line arguments (defaults to ``sys.argv``).
+        out (Callable[[str], None]): Where to write the output. Defaults to ``print``.
+        embedder: The embedder. Optional.
+        baseline_path (Path): Path of the baseline. Defaults to ``BASELINE_PATH``.
+
+    Returns:
+        int: The main.
+    """
     ap = argparse.ArgumentParser(description="Score intent classifier backends on the held-out golden prompts.")
     ap.add_argument("--backends", default="tfidf", help="comma list of: tfidf, embedding, ensemble")
     ap.add_argument("--augment", choices=("off", "on", "both"), default="off")

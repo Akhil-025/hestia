@@ -1,7 +1,7 @@
 """
 modules/dionysus/group.py
 
-Group / friends outing coordination (backlog #148).
+Group / friends outing coordination.
 
 Hestia is single-user, so there are no friend accounts. You tell it what your
 friends said ("Asha is free sat evening, sun afternoon; likes thai, bowling;
@@ -43,7 +43,14 @@ MAX_TEXT = 300
 
 
 def parse_availability(text: object) -> frozenset:
-    """Slots named in ``text`` as a frozenset of (day, part). Never raises."""
+    """Slots named in ``text`` as a frozenset of (day, part). Never raises.
+
+    Args:
+        text (object): Slots named in ``text`` as a frozenset of (day, part).
+
+    Returns:
+        frozenset: The parsed availability.
+    """
     if not isinstance(text, str):
         return frozenset()
     slots: set = set()
@@ -73,11 +80,26 @@ def parse_availability(text: object) -> frozenset:
 
 
 def format_slot(slot: tuple) -> str:
+    """Format slot as text.
+
+    Args:
+        slot (tuple): The slot.
+
+    Returns:
+        str: The formatted slot.
+    """
     return f"{slot[0].capitalize()} {slot[1]}"
 
 
 def parse_list(text: object) -> list[str]:
-    """Comma / 'and' separated words, lower-cased, de-duplicated, order kept."""
+    """Comma / 'and' separated words, lower-cased, de-duplicated, order kept.
+
+    Args:
+        text (object): The text to work on.
+
+    Returns:
+        list[str]: The parsed list.
+    """
     if not isinstance(text, str):
         return []
     out: list[str] = []
@@ -92,6 +114,13 @@ def overlap(people: dict) -> dict:
     """Work out slots, shared likes and things to avoid.
 
     ``people``: name -> {"slots": set, "likes": list, "dislikes": list, "budget": float|None}.
+
+    Args:
+        people (dict): ``people``: name -> {"slots": set, "likes": list, "dislikes": list, "budget":
+            float|None}.
+
+    Returns:
+        dict: The overlap.
     """
     known = {n: p for n, p in people.items() if p.get("slots")}
     unreadable = sorted(n for n, p in people.items() if not p.get("slots"))
@@ -124,6 +153,17 @@ def overlap(people: dict) -> dict:
 
 
 def render_plan(group: str, people: dict, result: dict, currency: str = "\u20b9") -> str:
+    """Render plan.
+
+    Args:
+        group (str): The group.
+        people (dict): The people.
+        result (dict): Result to inspect.
+        currency (str): Currency code. Defaults to ``'₹'``.
+
+    Returns:
+        str: The plan.
+    """
     n = len(people)
     lines = [f"Group '{group}': {n} {'person' if n == 1 else 'people'} ({', '.join(sorted(people))})."]
     if result["unreadable"]:

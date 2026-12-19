@@ -1,7 +1,7 @@
 """
 modules/pluto/alerts.py
 
-Price-movement and news alerts (backlog #132).
+Price-movement and news alerts.
 
 Opt-in: nothing is fetched until the user sets a threshold with
 ``set_price_alert`` (so a heartbeat tick never makes surprise network calls).
@@ -50,15 +50,34 @@ _OFF = {"off", "stop", "disable", "none", "clear"}
 
 
 def _name_ok(raw: Any) -> Optional[str]:
+    """Name ok.
+
+    Args:
+        raw (Any): The raw.
+
+    Returns:
+        Optional[str]: The result of name ok.
+    """
     text = re.sub(r"[^A-Za-z0-9&.\-_ ]", "", str(raw or "")).strip()[:30]
     return text or None
 
 
 class PriceAlerts:
+    """Price alerts."""
     def __init__(self, db: Any, history_fn: Callable = fetch_price_history,
                  news_fn: Optional[Callable[[str], list]] = None,
                  now_fn: Callable[[], datetime] = datetime.now,
                  clock: Callable[[], float] = time.monotonic):
+        """Initialise the ``PriceAlerts``.
+
+        Args:
+            db (Any): Database handle.
+            history_fn (Callable): Callback for history. Defaults to ``fetch_price_history``.
+            news_fn (Optional[Callable[[str], list]]): Callback for news. Optional.
+            now_fn (Callable[[], datetime]): Callback for now. Defaults to ``datetime.now``.
+            clock (Callable[[], float]): Clock function returning the current time. Defaults to
+                ``time.monotonic``.
+        """
         self.db, self._history, self._news = db, history_fn, news_fn
         self._now, self._clock = now_fn, clock
         self._last_check: Optional[float] = None
@@ -66,6 +85,11 @@ class PriceAlerts:
     # -- settings ----------------------------------------------------------------
 
     def _threshold(self) -> Optional[float]:
+        """Return the threshold.
+
+        Returns:
+            Optional[float]: The threshold.
+        """
         raw = self.db.get_setting(THRESHOLD_KEY)
         try:
             v = float(raw) if raw is not None else None
@@ -74,6 +98,11 @@ class PriceAlerts:
         return v if v and v > 0 else None
 
     def _watch(self) -> list[str]:
+        """Watch the ``PriceAlerts``.
+
+        Returns:
+            list[str]: The result of watch.
+        """
         try:
             data = json.loads(self.db.get_setting(WATCH_KEY) or "[]")
         except ValueError:
@@ -81,7 +110,14 @@ class PriceAlerts:
         return [str(x) for x in data][:MAX_WATCH] if isinstance(data, list) else []
 
     def configure(self, entities: dict) -> dict:
-        """Set or show the alert: threshold, watch/unwatch a ticker, news on/off."""
+        """Set or show the alert: threshold, watch/unwatch a ticker, news on/off.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         changed = []
         raw_thr = entities.get("threshold")
         if raw_thr not in (None, ""):
@@ -118,6 +154,14 @@ class PriceAlerts:
                                                    "news": self.db.get_setting(NEWS_KEY) != "off"})
 
     def _status(self, changed: list) -> str:
+        """Return the status.
+
+        Args:
+            changed (list): The changed.
+
+        Returns:
+            str: The status.
+        """
         thr = self._threshold()
         head = ("Updated: " + ", ".join(changed) + ". ") if changed else ""
         if thr is None:
@@ -131,6 +175,11 @@ class PriceAlerts:
     # -- names to look at ------------------------------------------------------------
 
     def _names(self) -> list[str]:
+        """Return the names.
+
+        Returns:
+            list[str]: The names.
+        """
         seen, out = set(), []
         held = [r["name"] for r in self.db.get_investments() if (r.get("type") or "stock") == "stock"]
         for n in [*held, *self._watch()]:
@@ -143,6 +192,11 @@ class PriceAlerts:
     # -- heartbeat ---------------------------------------------------------------------
 
     def check(self) -> Optional[str]:
+        """Check the ``PriceAlerts``.
+
+        Returns:
+            Optional[str]: The result of check.
+        """
         thr = self._threshold()
         if thr is None:
             return None
@@ -184,6 +238,15 @@ class PriceAlerts:
         return "Heads up: " + "; ".join(t for _, t in items) + "."
 
     def _news_items(self, names: list[str], now: datetime) -> list[tuple[str, str]]:
+        """Return the news items.
+
+        Args:
+            names (list[str]): The names.
+            now (datetime): Current time (injectable for tests).
+
+        Returns:
+            list[tuple[str, str]]: The news items.
+        """
         out = []
         for sym in names:
             try:
@@ -210,4 +273,14 @@ class PriceAlerts:
 
 
 def _reply(text: str, confidence: float = 0.9, data: Optional[dict] = None) -> dict:
+    """Reply.
+
+    Args:
+        text (str): The text to work on.
+        confidence (float): The confidence. Defaults to ``0.9``.
+        data (Optional[dict]): Input data. Optional.
+
+    Returns:
+        dict: Response dict with the reply text under ``response``.
+    """
     return {"response": text, "data": data or {}, "confidence": confidence}

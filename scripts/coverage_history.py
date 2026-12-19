@@ -1,7 +1,7 @@
 """
 scripts/coverage_history.py
 
-Coverage reporting for ``run_tests.py --coverage`` (backlog #207).
+Coverage reporting for ``run_tests.py --coverage``.
 
 Two jobs:
 
@@ -19,7 +19,7 @@ parameter for the same reason.
 What the number means: *line* coverage of ``core/``, ``modules/`` and
 ``main.py`` while the test suite runs. It says which lines never executed, not
 whether the tests assert anything useful about the ones that did; that is what
-``scripts/mutation_check.py`` (#214) is for.
+``scripts/mutation_check.py`` is for.
 """
 from __future__ import annotations
 
@@ -39,6 +39,7 @@ REGRESSION_POINTS = 1.0
 
 @dataclass(frozen=True)
 class Summary:
+    """Summary record."""
     percent: float
     statements: int
     covered: int
@@ -51,6 +52,13 @@ def summarise(per_file: dict[str, tuple[int, int]], worst_n: int = 5) -> Summary
 
     Files with no statements (empty ``__init__.py``) are left out of the file
     count and the ranking: they can't be covered or uncovered.
+
+    Args:
+        per_file (dict[str, tuple[int, int]]): ``per_file`` maps path -> ``(statements, missing)``.
+        worst_n (int): The worst n. Defaults to ``5``.
+
+    Returns:
+        Summary: The text.
     """
     rows = {f: (s, m) for f, (s, m) in per_file.items() if s > 0}
     statements = sum(s for s, _ in rows.values())
@@ -69,7 +77,14 @@ def summarise(per_file: dict[str, tuple[int, int]], worst_n: int = 5) -> Summary
 # ---------------------------------------------------------------------------
 
 def read_history(path: str) -> list[dict[str, str]]:
-    """All recorded rows, oldest first. A missing or unreadable file is empty."""
+    """All recorded rows, oldest first. A missing or unreadable file is empty.
+
+    Args:
+        path (str): Filesystem path to work on.
+
+    Returns:
+        list[dict[str, str]]: The history.
+    """
     try:
         with open(path, newline="", encoding="utf-8") as fh:
             return [r for r in csv.DictReader(fh) if r.get("percent")]
@@ -79,7 +94,15 @@ def read_history(path: str) -> list[dict[str, str]]:
 
 def append_history(path: str, summary: Summary, *, commit: str = "", tests_ok: bool = True,
                    when: Optional[datetime] = None) -> None:
-    """Add one row, writing the header first if the file is new."""
+    """Add one row, writing the header first if the file is new.
+
+    Args:
+        path (str): Filesystem path to work on.
+        summary (Summary): The summary.
+        commit (str): The commit. Defaults to ``''``.
+        tests_ok (bool): If True, tests ok. Defaults to ``True``.
+        when (Optional[datetime]): When it should happen. Optional.
+    """
     new = not os.path.exists(path) or os.path.getsize(path) == 0
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     stamp = (when or datetime.now(timezone.utc)).strftime("%Y-%m-%d %H:%M")
@@ -92,6 +115,14 @@ def append_history(path: str, summary: Summary, *, commit: str = "", tests_ok: b
 
 
 def previous_percent(history: list[dict[str, str]]) -> Optional[float]:
+    """Return the previous percent.
+
+    Args:
+        history (list[dict[str, str]]): Conversation or value history.
+
+    Returns:
+        Optional[float]: The previous percent.
+    """
     for row in reversed(history):
         try:
             return float(row["percent"])
@@ -101,7 +132,15 @@ def previous_percent(history: list[dict[str, str]]) -> Optional[float]:
 
 
 def describe_change(previous: Optional[float], now: float) -> str:
-    """One line comparing this run with the last recorded one."""
+    """One line comparing this run with the last recorded one.
+
+    Args:
+        previous (Optional[float]): The previous.
+        now (float): Current time (injectable for tests).
+
+    Returns:
+        str: The text.
+    """
     if previous is None:
         return "First recorded run, nothing to compare with yet."
     delta = round(now - previous, 2)
@@ -115,6 +154,15 @@ def describe_change(previous: Optional[float], now: float) -> str:
 
 
 def format_report(summary: Summary, change: str) -> str:
+    """Format report as text.
+
+    Args:
+        summary (Summary): The summary.
+        change (str): The change.
+
+    Returns:
+        str: The formatted report.
+    """
     lines = [
         "",
         f"Coverage: {summary.percent:.2f}%  ({summary.covered:,} of {summary.statements:,} "
@@ -128,7 +176,14 @@ def format_report(summary: Summary, change: str) -> str:
 
 
 def git_commit(root: str) -> str:
-    """Short hash of HEAD, or ``""`` outside a git checkout."""
+    """Short hash of HEAD, or ``""`` outside a git checkout.
+
+    Args:
+        root (str): Root directory to start from.
+
+    Returns:
+        str: The git commit.
+    """
     try:
         out = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=root,
                              capture_output=True, text=True, timeout=5)
@@ -147,6 +202,12 @@ def split_cov_args(argv: list[str]) -> tuple[dict[str, Any], list[str]]:
     ``--coverage``            measure and report
     ``--no-record``           don't append to the history file
     ``--cov-fail-under N``    exit non-zero when coverage is below N percent
+
+    Args:
+        argv (list[str]): Pull this script's flags out of *argv*; everything else is for pytest.
+
+    Returns:
+        tuple[dict[str, Any], list[str]]: The result of split cov args.
     """
     opts: dict[str, Any] = {"coverage": False, "record": True, "fail_under": None}
     rest: list[str] = []
@@ -172,7 +233,15 @@ def split_cov_args(argv: list[str]) -> tuple[dict[str, Any], list[str]]:
 
 def iter_source_files(root: str, sources: Iterable[str] = DEFAULT_SOURCES) -> list[str]:
     """Every ``.py`` file under the measured sources, so a module no test ever
-    imports counts as 0% instead of silently not existing."""
+    imports counts as 0% instead of silently not existing.
+
+    Args:
+        root (str): Root directory to start from.
+        sources (Iterable[str]): The sources. Defaults to ``DEFAULT_SOURCES``.
+
+    Returns:
+        list[str]: The iter source files.
+    """
     found: list[str] = []
     for src in sources:
         path = os.path.join(root, src)
@@ -185,6 +254,16 @@ def iter_source_files(root: str, sources: Iterable[str] = DEFAULT_SOURCES) -> li
 
 
 def collect_per_file(cov: Any, files: Iterable[str], root: str) -> dict[str, tuple[int, int]]:
+    """Collect per file.
+
+    Args:
+        cov (Any): The cov.
+        files (Iterable[str]): The files.
+        root (str): Root directory to start from.
+
+    Returns:
+        dict[str, tuple[int, int]]: The per file.
+    """
     out: dict[str, tuple[int, int]] = {}
     for f in files:
         try:
@@ -206,7 +285,21 @@ def run_with_coverage(
     fail_under: Optional[float] = None,
     printer: Callable[[str], None] = print,
 ) -> int:
-    """Run the suite under coverage, print a report, optionally record it."""
+    """Run the suite under coverage, print a report, optionally record it.
+
+    Args:
+        pytest_args (list[str]): The pytest args.
+        pytest_main (Callable[[list[str]], int]): The pytest main.
+        coverage_module (Any): The coverage module.
+        root (str): Root directory to start from.
+        history_path (str): Path of the history.
+        record (bool): The record to work on. Defaults to ``True``.
+        fail_under (Optional[float]): The fail under. Optional.
+        printer (Callable[[str], None]): The printer. Defaults to ``print``.
+
+    Returns:
+        int: The result of run with coverage.
+    """
     cov = coverage_module.Coverage(
         source=[os.path.join(root, s) for s in DEFAULT_SOURCES if os.path.exists(os.path.join(root, s))],
         omit=list(DEFAULT_OMIT),

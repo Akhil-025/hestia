@@ -1,7 +1,7 @@
 """
 core/language_detect.py
 
-Script detection to support multi-language input (backlog #27), starting
+Script detection to support multi-language input, starting
 with Hindi/Hinglish.
 
 What this does and doesn't do
@@ -29,7 +29,7 @@ Where this is used
    the same as any other input — the actual multi-language SUPPORT is in
    the model itself plus the explicit instructions and Hinglish few-shot
    examples added to `config/nlu_prompt.txt`, and the Hinglish phrase
-   aliases added to `config/intent_aliases.yaml` (backlog #22's
+   aliases added to `config/intent_aliases.yaml` (the
    mechanism, reused rather than reinvented for this). This module's
    role is purely to make that support OBSERVABLE, not to implement
    translation or classification itself.
@@ -45,8 +45,7 @@ _LATIN_LETTER_RE = re.compile(r"[A-Za-z]")
 
 
 def detect_script(text: str) -> str:
-    """
-    Classify *text* as "devanagari", "latin", "mixed", or "other".
+    """Classify *text* as "devanagari", "latin", "mixed", or "other".
 
     - "devanagari": has Devanagari characters, no Latin letters.
     - "latin": has Latin letters, no Devanagari — this is also what
@@ -58,6 +57,12 @@ def detect_script(text: str) -> str:
       "mujhe 7 baje remind karo about the meeting").
     - "other": neither — numbers only, punctuation only, empty, or a
       script this function doesn't specifically recognise.
+
+    Args:
+        text (str): Classify *text* as "devanagari", "latin", "mixed", or "other".
+
+    Returns:
+        str: The result of detect script.
     """
     if not text:
         return "other"

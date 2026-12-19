@@ -1,6 +1,9 @@
 # api.py
 
+import hmac
 import logging
+import threading
+from collections import OrderedDict
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Optional
@@ -17,7 +20,6 @@ logger = logging.getLogger(__name__)
 
 # Every route is declared on this router and included by create_app()
 # below, NOT on a module-level `app` object.
-#
 # This was a real bug, found while adding /health/modules: the routes used
 # to be declared with `@app.get(...)` decorators against the module-level
 # `app = create_app()` instance, while main.py's start_sync_api() serves a
@@ -27,7 +29,6 @@ logger = logging.getLogger(__name__)
 # all — just the empty FastAPI shell and its /docs page. Anything calling
 # the sync API got a 404 and there was nothing in the logs to explain why,
 # because the code plainly *looked* like it declared those routes.
-#
 # An APIRouter fixes it structurally: routes belong to the router, and
 # every app built by create_app() gets them.
 router = APIRouter()
@@ -38,6 +39,7 @@ router = APIRouter()
 # ---------------------------------------------------------------------------
 
 class Interaction(BaseModel):
+    """Interaction."""
     query: str = Field(..., min_length=1, max_length=4096)
     response: str = Field(..., min_length=1, max_length=32768)
     intent: str = Field(..., min_length=1, max_length=256)
@@ -46,28 +48,40 @@ class Interaction(BaseModel):
     @field_validator("query", "response", "intent", mode="before")
     @classmethod
     def strip_whitespace(cls, v: str) -> str:
+        """Strip whitespace.
+
+        Args:
+            v (str): The v.
+
+        Returns:
+            str: The cleaned whitespace.
+        """
         if isinstance(v, str):
             return v.strip()
         return v
 
 
 class PushRequest(BaseModel):
+    """Push request."""
     interactions: list[Interaction] = Field(..., max_length=1000)
 
 
 class PullResponse(BaseModel):
+    """Pull response."""
     interactions: list[dict]
     timestamp: str
     count: int
 
 
 class PushResponse(BaseModel):
+    """Push response."""
     status: str
     merged: int
     skipped: int
 
 
 class HealthResponse(BaseModel):
+    """Health response."""
     status: str
     device: str
     timestamp: str
@@ -86,7 +100,7 @@ class ModuleHealth(BaseModel):
 
 class ModulesHealthResponse(BaseModel):
     """
-    Aggregate health for the web UI to poll (backlog #19).
+    Aggregate health for the web UI to poll.
 
     `status` is the rolled-up verdict across every module:
       ok        every module reports ready, or exposes no probe
@@ -103,12 +117,35 @@ class ModulesHealthResponse(BaseModel):
     nlu_cache: Optional[dict] = None
 
 
+class StatusCheck(BaseModel):
+    """Status check."""
+    name: str
+    state: str
+    detail: str
+
+
+class StatusResponse(BaseModel):
+    """Status response."""
+    status: str
+    device: str
+    timestamp: str
+    checks: list[StatusCheck]
+
+
 # ---------------------------------------------------------------------------
 # Lifespan
 # ---------------------------------------------------------------------------
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """Lifespan.
+
+    Args:
+        app (FastAPI): The application object.
+
+    Yields:
+        Each item in turn.
+    """
     logger.info("API starting up")
     yield
     logger.info("API shutting down")
@@ -124,9 +161,9 @@ def create_app(
     cors_origins: Optional[list[str]] = None,
     diagnostics: Optional[object] = None,
     nlu: Optional[object] = None,
+    rate_limit_per_minute: Optional[int] = 120,
 ) -> FastAPI:
-    """
-    api_key: optional shared secret required (via X-API-Key header or
+    """api_key: optional shared secret required (via X-API-Key header or
         ?api_key= query param) on every /sync/* request. If unset, /sync/*
         is unauthenticated — the caller (main.py's start_sync_api) is
         responsible for only allowing that when the server is bound to
@@ -142,6 +179,31 @@ def create_app(
         should be calling, so it defaults to none (no wildcard) rather
         than the previous allow_origins=["*"], which let any web page in
         any tab make authenticated-looking requests to it.
+    rate_limit_per_minute: requests allowed per client address per minute,
+        as a token bucket so short bursts are fine. 0 or None
+        turns it off. Over the limit the API answers 429 with Retry-After.
+
+    Args:
+        device_name (str): The device name. Defaults to ``'laptop'``.
+        api_key (Optional[str]): Optional shared secret required (via X-API-Key header or ?api_key= query
+            param) on every /sync/* request. If unset, /sync/* is unauthenticated — the caller (main.py's
+            start_sync_api) is responsible for only allowing that when the server is bound to loopback, the
+            same contract web_ui.py enforces for /api/*.
+        cors_origins (Optional[list[str]]): Browser origins allowed to call this API cross-origin. This is a
+            device-to-device sync endpoint, not something a web page should be calling, so it defaults to none
+            (no wildcard) rather than the previous allow_origins=["*"], which let any web page in any tab make
+            authenticated-looking requests to it.
+        diagnostics (Optional[object]): Optional core.observability.Diagnostics instance. When supplied,
+            /health/modules reports every registered module's state; without it that endpoint returns
+            status="unknown" rather than failing, so the sync API still starts on a stripped-down process.
+        nlu (Optional[object]): Optional HestiaNLU instance, used only to surface classification cache
+            counters on /health/modules.
+        rate_limit_per_minute (Optional[int]): Requests allowed per client address per minute, as a token
+            bucket so short bursts are fine. 0 or None turns it off. Over the limit the API answers 429 with
+            Retry-After. Defaults to ``120``.
+
+    Returns:
+        FastAPI: The app.
     """
     application = FastAPI(
         title="Memory Sync API",
@@ -162,6 +224,7 @@ def create_app(
     application.state.api_key = api_key
     application.state.diagnostics = diagnostics
     application.state.nlu = nlu
+    application.state.rate_limiter = RateLimiter(rate_limit_per_minute) if rate_limit_per_minute else None
     application.include_router(router)
     _install_middleware(application)
     return application
@@ -174,6 +237,17 @@ def create_app(
 # ---------------------------------------------------------------------------
 
 def get_memory(request: Request):
+    """Return the memory.
+
+    Args:
+        request (Request): The incoming request.
+
+    Returns:
+        The memory.
+
+    Raises:
+        HTTPException: If ``memory is None``.
+    """
     memory = getattr(request.app.state, "memory", None)
     if memory is None:
         raise HTTPException(status_code=503, detail="Memory store not initialised")
@@ -188,14 +262,76 @@ def require_api_key(
     """Guard for /sync/* routes. No-op if the app wasn't given an api_key
     (unauthenticated single-device/loopback use); otherwise requires an
     exact match via header or query param.
+
+    Args:
+        request (Request): The incoming request.
+        x_api_key (Optional[str]): The x api key. Defaults to ``Header(default=None, alias='X-API-Key')``.
+        api_key (Optional[str]): The api key. Defaults to ``Query(default=None)``.
+
+    Raises:
+        HTTPException: If ``not supplied or not hmac.compare_digest(str(supplied).encode('utf-8...``.
     """
     configured = getattr(request.app.state, "api_key", None)
     if not configured:
         return None
     supplied = x_api_key or api_key
-    if supplied != configured:
+    # Constant-time comparison: `!=` returns as soon as one character differs, which leaks how much of a guess was right.
+    if not supplied or not hmac.compare_digest(str(supplied).encode("utf-8"), str(configured).encode("utf-8")):
         raise HTTPException(status_code=401, detail="Unauthorized")
     return None
+
+
+# ---------------------------------------------------------------------------
+# Rate limiting
+# ---------------------------------------------------------------------------
+
+class RateLimiter:
+    """Per-client token bucket: *per_minute* requests a minute on average, bursts up to the same number.
+
+    In memory and per process, which is right for a single-user sync API; it is a guard against a runaway client or
+    a scan if the API is ever exposed beyond localhost, not a substitute for the API key. Remembers at most
+    *max_clients* addresses (least recently seen are forgotten first).
+    """
+
+    def __init__(self, per_minute: int, max_clients: int = 1024, clock=time.monotonic) -> None:
+        """Initialise the ``RateLimiter``.
+
+        Args:
+            per_minute (int): Per-client token bucket: *per_minute* requests a minute on average, bursts up to
+                the same number.
+            max_clients (int): Remembers at most *max_clients* addresses (least recently seen are forgotten
+                first). Defaults to ``1024``.
+            clock: Clock function returning the current time. Defaults to ``time.monotonic``.
+        """
+        self.capacity = float(max(1, int(per_minute)))
+        self.rate = self.capacity / 60.0
+        self.max_clients = max_clients
+        self._clock = clock
+        self._buckets: "OrderedDict[str, tuple[float, float]]" = OrderedDict()
+        self._lock = threading.Lock()
+
+    def check(self, client: str) -> float:
+        """0.0 if the request may go ahead (and uses a token), else seconds until one is available.
+
+        Args:
+            client (str): Test or API client.
+
+        Returns:
+            float: The result of check.
+        """
+        now = self._clock()
+        with self._lock:
+            tokens, last = self._buckets.pop(client, (self.capacity, now))
+            tokens = min(self.capacity, tokens + (now - last) * self.rate)
+            wait = 0.0
+            if tokens >= 1.0:
+                tokens -= 1.0
+            else:
+                wait = (1.0 - tokens) / self.rate
+            self._buckets[client] = (tokens, now)
+            while len(self._buckets) > self.max_clients:
+                self._buckets.popitem(last=False)
+            return wait
 
 
 # ---------------------------------------------------------------------------
@@ -203,16 +339,48 @@ def require_api_key(
 # ---------------------------------------------------------------------------
 
 def _install_middleware(application: FastAPI) -> None:
-    """
-    Attach request logging and the catch-all exception handler.
+    """Attach request logging and the catch-all exception handler.
 
     Same bug as the routes above: these were registered on the module-level
     `app`, so the instance main.py actually serves had neither. Called from
     create_app() so every instance gets both.
+
+    Args:
+        application (FastAPI): The application.
     """
 
     @application.middleware("http")
+    async def rate_limit(request: Request, call_next):
+        """Rate limit.
+
+        Args:
+            request (Request): The incoming request.
+            call_next: The call next.
+
+        Returns:
+            HTTP response for the client.
+        """
+        limiter = getattr(request.app.state, "rate_limiter", None)
+        if limiter is not None:
+            client = request.client.host if request.client else "unknown"
+            wait = limiter.check(client)
+            if wait > 0:
+                logger.warning("rate limit: %s over the limit on %s", client, request.url.path)
+                return JSONResponse(status_code=429, content={"detail": "Too many requests"},
+                                    headers={"Retry-After": str(max(1, int(wait + 0.999)))})
+        return await call_next(request)
+
+    @application.middleware("http")
     async def request_logging(request: Request, call_next):
+        """Request logging.
+
+        Args:
+            request (Request): The incoming request.
+            call_next: The call next.
+
+        Returns:
+            The result of request logging.
+        """
         start = time.perf_counter()
         response = await call_next(request)
         elapsed = (time.perf_counter() - start) * 1000
@@ -227,6 +395,15 @@ def _install_middleware(application: FastAPI) -> None:
 
     @application.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception):
+        """Helper used by ``_install_middleware``: unhandled exception handler.
+
+        Args:
+            request (Request): The incoming request.
+            exc (Exception): The exception that was raised.
+
+        Returns:
+            HTTP response for the client.
+        """
         logger.exception("Unhandled error on %s %s", request.method, request.url.path)
         return JSONResponse(
             status_code=500,
@@ -240,14 +417,19 @@ def _install_middleware(application: FastAPI) -> None:
 
 @router.get("/health", response_model=HealthResponse, tags=["ops"])
 async def health(request: Request):
-    """
-    Liveness only: "is this process answering HTTP?".
+    """Liveness only: "is this process answering HTTP?".
 
     Deliberately does not probe any module — a client polling liveness
     every few seconds shouldn't trigger 20 module health probes. Use
     /health/modules for readiness. The registry version/fingerprint are
-    included here (backlog #11) precisely because this is the cheap
+    included here precisely because this is the cheap
     endpoint a client can poll to notice the intent set changed.
+
+    Args:
+        request (Request): The incoming request.
+
+    Returns:
+        HTTP response for the client.
     """
     registry = registry_info()
     return HealthResponse(
@@ -265,9 +447,8 @@ async def health(request: Request):
     tags=["ops"],
 )
 async def health_modules(request: Request):
-    """
-    Aggregate every registered module's health into one JSON blob
-    (backlog #19), so the web UI polls one endpoint instead of inferring
+    """Aggregate every registered module's health into one JSON blob,
+    so the web UI polls one endpoint instead of inferring
     module health from whichever feature happens to break first.
 
     Unauthenticated, like /health, and for the same reason: it reports
@@ -278,6 +459,12 @@ async def health_modules(request: Request):
     sync API started before the orchestrator was bound) reports
     status="unknown" with an empty module map, because a monitoring
     endpoint that throws is worse than one that admits it doesn't know.
+
+    Args:
+        request (Request): The incoming request.
+
+    Returns:
+        HTTP response for the client.
     """
     diagnostics = getattr(request.app.state, "diagnostics", None)
     nlu = getattr(request.app.state, "nlu", None)
@@ -339,6 +526,35 @@ async def health_modules(request: Request):
     )
 
 
+@router.get("/health/status", response_model=StatusResponse, tags=["ops"])
+async def health_status(request: Request):
+    """The slow-burn problems /health/modules can't see: backups that stopped, a full disk, missing libraries, an overdue
+    review of the tax figures, an oversized NLU prompt, a module that fails often (core/status.py).
+
+    Unauthenticated, like /health, so it reports states and short details only: no paths, no database names, no secrets.
+    It does not probe Ollama (that adds latency to a polled endpoint). Never 500s: a check that cannot run reports itself as a
+    warning, and a failure of the whole collector reports status="unknown".
+
+    Args:
+        request (Request): The incoming request.
+
+    Returns:
+        HTTP response for the client.
+    """
+    from starlette.concurrency import run_in_threadpool
+    from core import status as _status
+    timestamp = datetime.now(timezone.utc).isoformat()
+    device = request.app.state.device_name
+    try:
+        checks = await run_in_threadpool(lambda: _status.collect(probe_network=False))
+    except Exception:
+        logger.exception("status collection failed")
+        return StatusResponse(status="unknown", device=device, timestamp=timestamp, checks=[])
+    view = _status.public_view(checks)
+    return StatusResponse(status=view["status"], device=device, timestamp=timestamp,
+                          checks=[StatusCheck(**c) for c in view["checks"]])
+
+
 @router.get(
     "/sync/pull",
     response_model=PullResponse,
@@ -354,6 +570,19 @@ async def sync_pull(
     limit: int = Query(default=100, ge=1, le=1000),
     memory=Depends(get_memory),
 ):
+    """Handle ``GET /sync/pull``.
+
+    Args:
+        since (Optional[str]): The since.
+        limit (int): Maximum number of items to return. Defaults to ``Query(default=100, ge=1, le=1000)``.
+        memory: Memory engine to use. Defaults to ``Depends(get_memory)``.
+
+    Returns:
+        HTTP response for the client.
+
+    Raises:
+        HTTPException: When the wrapped operation fails.
+    """
     if since is not None:
         try:
             # Validate the caller supplied a parseable timestamp.
@@ -393,6 +622,18 @@ async def sync_push(
     payload: PushRequest,
     memory=Depends(get_memory),
 ):
+    """Handle ``POST /sync/push``.
+
+    Args:
+        payload (PushRequest): Request or event payload.
+        memory: Memory engine to use. Defaults to ``Depends(get_memory)``.
+
+    Returns:
+        HTTP response for the client.
+
+    Raises:
+        HTTPException: When the wrapped operation fails.
+    """
     if not payload.interactions:
         return PushResponse(status="ok", merged=0, skipped=0)
 
@@ -440,7 +681,6 @@ async def sync_push(
 # now gets the same routes and middleware because both come from the
 # router/_install_middleware rather than from decorators bound to this one
 # object.
-#
 # This assignment MUST stay at the bottom of the file: create_app() calls
 # include_router(router), so the router has to be fully populated (every
 # @router.get/@router.post below has to have run) before this line executes.

@@ -7,7 +7,14 @@ from .config import get_config
 logger = logging.getLogger(__name__)
 
 class Summariser:
+    """Summariser."""
     def __init__(self, engine, hestia_llm):
+        """Initialise the ``Summariser``.
+
+        Args:
+            engine: The engine under test or in use.
+            hestia_llm: The hestia llm.
+        """
         self.engine = engine
         self.hestia_llm = hestia_llm
         self.config = get_config()
@@ -15,6 +22,11 @@ class Summariser:
         self._skip_until = 0   # interaction count at which to retry
 
     def should_summarise(self) -> bool:
+        """Return whether it should summarise.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         with self.engine.db._lock:
             cur = self.engine.db._conn.execute(
                 "SELECT COUNT(*) FROM interaction_log WHERE summarised=0"
@@ -28,6 +40,11 @@ class Summariser:
         return unsummarised >= self.config.summarise_every_n
 
     def run(self) -> bool:
+        """Run the ``Summariser``.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         interactions = self.engine.get_unsummarised()
         if len(interactions) < self.config.summarise_every_n:
             return False

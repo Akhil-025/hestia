@@ -1,6 +1,6 @@
 # tests/test_mnemosyne_quiz_flow.py
 """
-Tests for the user-facing quiz layer (backlog #34, #35): the start_quiz /
+Tests for the user-facing quiz layer: the start_quiz /
 answer_quiz / quiz_performance intents, spoken-answer parsing, choice
 shuffling, and the trend calculation. The generation/scoring engine itself
 is covered by tests/test_quiz_engine.py.
@@ -30,15 +30,35 @@ _QUIZ_JSON = json.dumps({"questions": [
 
 
 class _QuizLLM:
+    """Quiz LLM."""
     def __init__(self, response=_QUIZ_JSON):
+        """Initialise the instance.
+
+        Args:
+            response: Response to inspect. Defaults to ``_QUIZ_JSON``.
+        """
         self.response = response
 
     def generate(self, prompt, fmt=None):
+        """Generate the ``_QuizLLM``.
+
+        Args:
+            prompt: Prompt sent to the language model.
+            fmt: The fmt. Optional.
+
+        Returns:
+            The generated result.
+        """
         return self.response if fmt == "json" else "ok"
 
 
 @pytest.fixture
 def engine():
+    """Provide engine for the tests.
+
+    Yields:
+        The prepared engine.
+    """
     tmp = tempfile.mkdtemp()
     eng, _ = make_engine(tmp)
     eng.quiz_engine.llm = _QuizLLM()
@@ -49,6 +69,16 @@ def engine():
 
 
 def _reply(engine, text, session_entities=None):
+    """Reply.
+
+    Args:
+        engine: The engine under test or in use.
+        text: The text to work on.
+        session_entities: The session entities. Optional.
+
+    Returns:
+        The result of reply.
+    """
     ents = dict(session_entities or {"_quiz": True})
     ents["answer"] = text
     ents["raw_query"] = text
@@ -69,27 +99,42 @@ _CH = ["50C", "100C", "Carbon dioxide", "Hydrogen"]
     ("carbon dioxid", 2), ("hydrogen gas", 3), ("number 3", 2), ("a", 0),
 ])
 def test_parse_choice_understands_spoken_and_typed_answers(text, expected):
+    """Check that it parse choice understands spoken and typed answers.
+
+    Args:
+        text: The text to work on.
+        expected: The expected.
+    """
     assert parse_choice(text, _CH) == expected
 
 
 @pytest.mark.parametrize("text", ["blah", "I like bees", "see you later", "", "   "])
 def test_parse_choice_returns_none_instead_of_guessing(text):
+    """Check that it parse choice returns none instead of guessing.
+
+    Args:
+        text: The text to work on.
+    """
     assert parse_choice(text, _CH) is None
 
 
 def test_parse_choice_rejects_a_letter_beyond_the_choices():
+    """Check that it parse choice rejects a letter beyond the choices."""
     assert parse_choice("d", ["x", "y"]) is None
 
 
 def test_parse_choice_ambiguous_text_is_none():
+    """Check that it parse choice ambiguous text is none."""
     assert parse_choice("hydrogen carbon dioxide", _CH) is None
 
 
 def test_is_skip():
+    """Check that it is skip."""
     assert is_skip("skip") and is_skip("I don't know.") and not is_skip("b")
 
 
 def test_format_question_is_readable():
+    """Check that format question is readable."""
     out = format_question({"question": "Q?", "choices": ["a", "b", "c", "d"]}, 2, 5)
     assert out.splitlines()[0] == "Question 2 of 5: Q?"
     assert "C) c" in out
@@ -100,6 +145,11 @@ def test_format_question_is_readable():
 # ---------------------------------------------------------------------------
 
 def test_shuffle_keeps_correct_index_pointing_at_the_right_answer(tmp_path):
+    """Check that shuffle keeps correct index pointing at the right answer.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     qe = QuizEngine(_QuizLLM(), str(tmp_path / "q.db"), rng=random.Random(7))
     qs = qe.generate_quiz(["material"], "chem", n=3)
     texts = {"Boiling point of water?": "100C", "Gas plants absorb?": "Carbon dioxide",
@@ -111,6 +161,11 @@ def test_shuffle_keeps_correct_index_pointing_at_the_right_answer(tmp_path):
 
 
 def test_shuffle_actually_moves_answers(tmp_path):
+    """Check that shuffle actually moves answers.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     positions = set()
     for seed in range(12):
         qe = QuizEngine(_QuizLLM(), str(tmp_path / f"q{seed}.db"), rng=random.Random(seed))
@@ -123,11 +178,23 @@ def test_shuffle_actually_moves_answers(tmp_path):
 # ---------------------------------------------------------------------------
 
 def _attempt(qe, qid, correct):
+    """Attempt.
+
+    Args:
+        qe: The qe.
+        qid: The qid.
+        correct: The correct.
+    """
     q = qe.get_question(qid)
     qe.grade_answer(qid, q["correct_index"] if correct else (q["correct_index"] + 1) % 4)
 
 
 def test_trend_needs_enough_history(tmp_path):
+    """Check that trend needs enough history.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     qe = QuizEngine(_QuizLLM(), str(tmp_path / "q.db"), shuffle_choices=False)
     qid = qe.generate_quiz(["m"], "s", n=1)[0]["id"]
     for _ in range(5):
@@ -136,6 +203,11 @@ def test_trend_needs_enough_history(tmp_path):
 
 
 def test_trend_detects_improvement_and_decline(tmp_path):
+    """Check that trend detects improvement and decline.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     qe = QuizEngine(_QuizLLM(), str(tmp_path / "q.db"), shuffle_choices=False)
     qid = qe.generate_quiz(["m"], "s", n=1)[0]["id"]
     for ok in [False] * 5 + [True] * 5:
@@ -147,6 +219,11 @@ def test_trend_detects_improvement_and_decline(tmp_path):
 
 
 def test_trend_flat(tmp_path):
+    """Test trend flat.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     qe = QuizEngine(_QuizLLM(), str(tmp_path / "q.db"), shuffle_choices=False)
     qid = qe.generate_quiz(["m"], "s", n=1)[0]["id"]
     for ok in [True, False] * 5:
@@ -159,12 +236,22 @@ def test_trend_flat(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_start_quiz_asks_the_first_question_via_the_slot_fill_contract(engine):
+    """Check that it start quiz asks the first question via the slot fill contract.
+
+    Args:
+        engine: The engine under test or in use.
+    """
     r = engine.handle("start_quiz", {"subject": "thermo"}, {})
     assert r["data"]["needs_clarification"] and r["data"]["missing_slot"] == "answer"
     assert "Question 1 of 3" in r["response"] and "A) 50C" in r["response"]
 
 
 def test_full_quiz_scores_and_records_attempts(engine):
+    """Check that full quiz scores and records attempts.
+
+    Args:
+        engine: The engine under test or in use.
+    """
     engine.handle("start_quiz", {"subject": "thermo"}, {})
     r1 = _reply(engine, "B")                     # correct
     assert "Correct!" in r1["response"] and "Question 2 of 3" in r1["response"]
@@ -179,6 +266,11 @@ def test_full_quiz_scores_and_records_attempts(engine):
 
 
 def test_unparseable_answer_reasks_the_same_question_without_grading(engine):
+    """Check that unparseable answer reasks the same question without grading.
+
+    Args:
+        engine: The engine under test or in use.
+    """
     engine.handle("start_quiz", {"subject": "thermo"}, {})
     r = _reply(engine, "hmm let me think")
     assert r["data"]["needs_clarification"]
@@ -187,6 +279,11 @@ def test_unparseable_answer_reasks_the_same_question_without_grading(engine):
 
 
 def test_skip_is_recorded_as_incorrect_and_reveals_the_answer(engine):
+    """Check that it skip is recorded as incorrect and reveals the answer.
+
+    Args:
+        engine: The engine under test or in use.
+    """
     engine.handle("start_quiz", {"subject": "thermo"}, {})
     r = _reply(engine, "skip")
     assert "Skipped. The answer was B) 100C" in r["response"]
@@ -194,6 +291,11 @@ def test_skip_is_recorded_as_incorrect_and_reveals_the_answer(engine):
 
 
 def test_quit_stops_with_a_partial_score(engine):
+    """Check that quit stops with a partial score.
+
+    Args:
+        engine: The engine under test or in use.
+    """
     engine.handle("start_quiz", {"subject": "thermo"}, {})
     _reply(engine, "B")
     r = _reply(engine, "quit")
@@ -202,29 +304,54 @@ def test_quit_stops_with_a_partial_score(engine):
 
 
 def test_quit_before_answering_anything_does_not_divide_by_zero(engine):
+    """Check that quit before answering anything does not divide by zero.
+
+    Args:
+        engine: The engine under test or in use.
+    """
     engine.handle("start_quiz", {"subject": "thermo"}, {})
     r = _reply(engine, "quit")
     assert "No questions answered" in r["response"]
 
 
 def test_answer_quiz_intent_with_no_quiz_running(engine):
+    """Check that it answer quiz intent with no quiz running.
+
+    Args:
+        engine: The engine under test or in use.
+    """
     r = engine.handle("answer_quiz", {"answer": "B"}, {})
     assert "no quiz in progress" in r["response"]
 
 
 def test_answer_quiz_intent_continues_a_running_quiz(engine):
+    """Check that it answer quiz intent continues a running quiz.
+
+    Args:
+        engine: The engine under test or in use.
+    """
     engine.handle("start_quiz", {"subject": "thermo"}, {})
     r = engine.handle("answer_quiz", {"answer": "B"}, {})
     assert "Correct!" in r["response"]
 
 
 def test_subject_and_count_come_from_the_raw_query_for_alias_routed_requests(engine):
+    """Check that subject and count come from the raw query for alias routed requests.
+
+    Args:
+        engine: The engine under test or in use.
+    """
     r = engine.handle("start_quiz", {}, {"raw_query": "give me 2 questions on thermo"})
     assert "Quiz on thermo: 3 question" in r["response"] or "Quiz on thermo: 2 question" in r["response"]
     assert engine._quiz_session["subject"] == "thermo"
 
 
 def test_starting_a_new_quiz_replaces_a_stale_session(engine):
+    """Check that starting a new quiz replaces a stale session.
+
+    Args:
+        engine: The engine under test or in use.
+    """
     engine.handle("start_quiz", {"subject": "thermo"}, {})
     _reply(engine, "B")
     engine.handle("start_quiz", {"subject": "thermo"}, {})
@@ -232,12 +359,22 @@ def test_starting_a_new_quiz_replaces_a_stale_session(engine):
 
 
 def test_no_source_material_says_so_and_starts_nothing(engine):
+    """Check behaviour with no source material says so and starts nothing.
+
+    Args:
+        engine: The engine under test or in use.
+    """
     r = engine.handle("start_quiz", {"subject": "astrophysics"}, {})
     assert "couldn't find any notes" in r["response"]
     assert engine._quiz_session is None
 
 
 def test_model_producing_no_valid_questions_is_reported(engine):
+    """Check that model producing no valid questions is reported.
+
+    Args:
+        engine: The engine under test or in use.
+    """
     engine.quiz_engine.llm = _QuizLLM("not json at all")
     r = engine.handle("start_quiz", {"subject": "thermo"}, {})
     assert "couldn't generate" in r["response"]
@@ -245,49 +382,69 @@ def test_model_producing_no_valid_questions_is_reported(engine):
 
 
 def test_athena_documents_are_used_as_quiz_source(engine):
-    class _Res:
-        documents = ["Entropy always increases in an isolated system."]
+    """Quiz passages are asked from Athena through the Query Port.
 
-    class _Rag:
-        seen = None
-        def search(self, q, n_results=None):
-            _Rag.seen = q
-            return _Res()
+    Args:
+        engine: The engine under test or in use.
+    """
+    asked = []
 
-    class _Athena:
-        rag = _Rag()
+    class _Queries:
+        """Query Port stand-in."""
 
-    engine.attach_athena(_Athena())
+        def ask(self, module, name, params=None, default=None):
+            """Answer Athena's passages query.
+
+            Args:
+                module: The module that owns the data.
+                name: Query name.
+                params: Query parameters. Optional.
+                default: Value to fall back to. Optional.
+
+            Returns:
+                list: The passages.
+            """
+            asked.append((module, name, dict(params or {})))
+            return ["Entropy always increases in an isolated system."] if name == "passages" else default
+
+    engine.queries = _Queries()
     seen = []
     orig = engine.quiz_engine.generate_quiz
     engine.quiz_engine.generate_quiz = lambda texts, subject, n=5: (seen.extend(texts), orig(texts, subject, n))[1]
     engine.handle("start_quiz", {"subject": "entropy"}, {})
-    assert _Rag.seen == "entropy"
+    assert ("athena", "passages", {"query": "entropy", "n": 6}) in asked
     assert any("Entropy always increases" in t for t in seen)
 
 
-def test_athena_failure_falls_back_to_facts(engine):
-    class _Rag:
-        def search(self, *a, **k):
-            raise RuntimeError("index down")
+def test_quiz_still_works_when_athena_is_unavailable(engine):
+    """With Athena off (queries return their default), the quiz falls back to notes and facts.
 
-    class _Athena:
-        rag = _Rag()
-
-    engine.attach_athena(_Athena())
+    Args:
+        engine: The engine under test or in use.
+    """
     r = engine.handle("start_quiz", {"subject": "thermo"}, {})
     assert "Question 1" in r["response"]
 
 
 # ---------------------------------------------------------------------------
-# quiz_performance (#35)
+# quiz_performance
 # ---------------------------------------------------------------------------
 
 def test_performance_with_no_history(engine):
+    """Check that performance with no history.
+
+    Args:
+        engine: The engine under test or in use.
+    """
     assert "haven't answered any" in engine.handle("quiz_performance", {}, {})["response"]
 
 
 def test_performance_ranks_weakest_first_and_names_it(engine):
+    """Check that performance ranks weakest first and names it.
+
+    Args:
+        engine: The engine under test or in use.
+    """
     qe = engine.quiz_engine
     good = qe.generate_quiz(["m"], "chemistry", n=1)[0]["id"]
     bad = qe.generate_quiz(["m"], "physics", n=1)[0]["id"]
@@ -301,6 +458,11 @@ def test_performance_ranks_weakest_first_and_names_it(engine):
 
 
 def test_performance_does_not_call_a_thin_sample_a_weakness(engine):
+    """Check that performance does not call a thin sample a weakness.
+
+    Args:
+        engine: The engine under test or in use.
+    """
     qe = engine.quiz_engine
     qid = qe.generate_quiz(["m"], "physics", n=1)[0]["id"]
     _attempt(qe, qid, False)

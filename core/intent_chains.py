@@ -1,11 +1,11 @@
 """
 core/intent_chains.py
 
-Intent chaining/pipelines (backlog #24): "summarize this paper and add it
+Intent chaining/pipelines: "summarize this paper and add it
 to my reading list" should pipe the SUMMARY into the save action, not
 dispatch "add it to my reading list" on its own with nothing to add.
 
-How this differs from multi-intent splitting (#13)
+How this differs from multi-intent splitting
 -----------------------------------------------------
 `core/query_splitter.py` + `Hestia._try_multi_intent` already split a
 compound query into two independent actions and dispatch both — that's
@@ -49,6 +49,8 @@ from typing import Optional
 # content into a key the handler never reads.
 CHAINABLE_TARGETS: dict[str, str] = {
     "take_note": "content",
+    # modules/metis/engine.py._summarize_text reads entities["text"]
+    "summarize_text": "text",
 }
 
 # "add/save/note/track/remember" + an anaphoric object ("it"/"that"/
@@ -56,21 +58,54 @@ CHAINABLE_TARGETS: dict[str, str] = {
 # Anchored at the start of the segment: a mid-sentence "it" is too weak a
 # signal on its own ("check if it works" is not a chain reference).
 _ANAPHORIC_RE = re.compile(
-    r"^(?:add|save|note|track|remember|keep|jot|file|log)\s+"
-    r"(?:it|that|this)\b",
+    r"^(?:(?:add|save|note|track|remember|keep|jot|file|log)\s+(?:it|that|this)"
+    r"|(?:summari[sz]e|condense|shorten|explain)\s+(?:it|that|this|them|those|these))\b",
     re.IGNORECASE,
 )
 
 
-def detect_chain_reference(segment_text: str, target_intent: str) -> Optional[str]:
+_SUMMARY_REF_RE = re.compile(
+    r"^(?:please\s+)?(?:summari[sz]e|condense|shorten)\s+(?:it|that|this|them|those|these)\b",
+    re.IGNORECASE,
+)
+
+
+def detect_summary_reference(segment_text: str) -> bool:
+    """True for "summarize them"/"summarise it": the object is the previous step's result.
+
+    Independent of the NLU's intent guess (it has labelled this
+    "hephaestus_summarize_repo"), because a bare pronoun carries no content to classify.
+
+    Args:
+        segment_text (str): The segment text.
+
+    Returns:
+        bool: True if so, otherwise False.
     """
-    If *segment_text* looks like it refers back to a PRECEDING segment's
+    return bool(segment_text and _SUMMARY_REF_RE.match(segment_text.strip()))
+
+
+def detect_chain_reference(segment_text: str, target_intent: str) -> Optional[str]:
+    """If *segment_text* looks like it refers back to a PRECEDING segment's
     result rather than carrying its own content, and *target_intent* is a
     verified chainable target, return the entity key that content should
     be piped into. Otherwise return None — meaning: dispatch normally,
     nothing to chain.
+
+    Args:
+        segment_text (str): The segment text.
+        target_intent (str): The target intent.
+
+    Returns:
+        Optional[str]: The result of detect chain reference.
     """
     entity_key = CHAINABLE_TARGETS.get(target_intent)
+    if entity_key is None:
+        # NLU emits module-prefixed names ("metis_summarize_text").
+        for name, key in CHAINABLE_TARGETS.items():
+            if target_intent.endswith("_" + name):
+                entity_key = key
+                break
     if entity_key is None:
         return None
     if not segment_text or not _ANAPHORIC_RE.match(segment_text.strip()):
@@ -81,15 +116,25 @@ def detect_chain_reference(segment_text: str, target_intent: str) -> Optional[st
 def apply_chain(
     entities: dict, entity_key: str, piped_content: str
 ) -> dict:
-    """
-    Return a copy of *entities* with *entity_key* set to *piped_content*.
+    """Return a copy of *entities* with *entity_key* set to *piped_content*.
 
     Always overwrites rather than only filling if absent: the whole point
     of detecting an anaphoric reference is that whatever the NLU itself
     extracted for this segment (if anything) is not real content — it's
     at best a restatement of "it"/"that", which is worse than the actual
     piped-in result.
+
+    Args:
+        entities (dict): Return a copy of *entities* with *entity_key* set to *piped_content*.
+        entity_key (str): Return a copy of *entities* with *entity_key* set to *piped_content*.
+        piped_content (str): Return a copy of *entities* with *entity_key* set to *piped_content*.
+
+    Returns:
+        dict: The result of apply chain.
     """
     updated = dict(entities or {})
+    if entity_key == "text":
+        # NLU entities for "summarize them" are hallucinated; keep only the text.
+        updated = {}
     updated[entity_key] = piped_content
     return updated

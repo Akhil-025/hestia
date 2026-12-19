@@ -40,16 +40,18 @@ _DEFAULT_PATH = _PROJECT_ROOT / "data" / "artemis_state.json"
 _EMPTY_STATE: dict[str, Any] = {"habits": {}, "goals": {}}
 
 _MAX_HABIT_NAME_LEN = 256
+_MAX_BREAK_NOTE_LEN = 280
+_BREAKS_CAP = 50
 _MAX_GOAL_NAME_LEN = 256
 _PROGRESS_MIN = 0.0
 _PROGRESS_MAX = 1.0
 
-# Per-day completion history (backlog #126/#161/#183). Capped so the JSON
+# Per-day completion history. Capped so the JSON
 # state file can't grow without bound; ~13 months is plenty for heatmaps and
 # correlations. Oldest dates are dropped first.
 HISTORY_CAP_DAYS = 400
 
-# Habit grace periods (#123) and pauses (#128).
+# Habit grace periods and pauses.
 MAX_GRACE_DAYS = 7          # most missed days a streak may survive
 _MAX_MILESTONES = 12        # per goal
 _MAX_PAUSES = 24            # pause intervals remembered per habit; oldest dropped first
@@ -87,7 +89,7 @@ class Habit:
     __slots__ = (
         "name", "streak", "last_done",
         "best_streak", "total_completions", "created_at",
-        "history", "history_since", "grace_days", "pauses", "times",
+        "history", "history_since", "grace_days", "pauses", "times", "breaks",
     )
 
     def __init__(
@@ -103,7 +105,24 @@ class Habit:
         grace_days: Optional[int] = None,
         pauses: Optional[list] = None,
         times: Optional[list] = None,
+        breaks: Optional[list] = None,
     ) -> None:
+        """Initialise the ``Habit``.
+
+        Args:
+            name (str): Name to use.
+            streak (int): The streak. Defaults to ``0``.
+            last_done (str): The last done. Defaults to ``''``.
+            best_streak (int): The best streak. Defaults to ``0``.
+            total_completions (int): The total completions. Defaults to ``0``.
+            created_at (str): The created at. Defaults to ``''``.
+            history (Optional[list[str]]): Conversation or value history. Optional.
+            history_since (str): The history since. Defaults to ``''``.
+            grace_days (Optional[int]): The grace days. Optional.
+            pauses (Optional[list]): The pauses. Optional.
+            times (Optional[list]): The times. Optional.
+            breaks (Optional[list]): The breaks. Optional.
+        """
         self.name = name
         self.streak = streak
         self.last_done = last_done  # ISO date string or ""
@@ -117,19 +136,27 @@ class Habit:
         # can vouch for (days before it are unknown, not "missed").
         self.history: list[str] = _clean_history(history or [])
         self.history_since = history_since
-        # Missed days a streak survives; None means "use the tracker's default" (#123).
+        # Missed days a streak survives; None means "use the tracker's default".
         self.grace_days: Optional[int] = _clean_grace(grace_days)
         # [[start_iso, end_iso_or_""], ...]: the habit is paused on start <= day < end;
-        # "" means open-ended (#128).
+        # "" means open-ended.
         self.pauses: list[list[str]] = _clean_pauses(pauses or [])
-        # Minute-of-day (local) of recent completions, for smart nudges (#129).
+        # Minute-of-day (local) of recent completions, for smart nudges.
         self.times: list[int] = _clean_times(times or [])
+        # [{"date": iso, "streak": n, "note": str}, ...], oldest first; why a streak ended, in the
+        # user's own words. Recorded automatically (without a note) when a streak of 2+ days resets.
+        self.breaks: list[dict] = _clean_breaks(breaks or [])
 
     # ------------------------------------------------------------------
     # Serialisation
     # ------------------------------------------------------------------
 
     def to_dict(self) -> dict[str, Any]:
+        """Convert to dict.
+
+        Returns:
+            dict[str, Any]: The value as dict.
+        """
         out: dict[str, Any] = {
             "streak": self.streak,
             "last_done": self.last_done,
@@ -148,10 +175,21 @@ class Habit:
             out["pauses"] = [list(p) for p in self.pauses]
         if self.times:
             out["times"] = list(self.times)
+        if self.breaks:
+            out["breaks"] = [dict(b) for b in self.breaks]
         return out
 
     @classmethod
     def from_dict(cls, name: str, raw: dict[str, Any]) -> "Habit":
+        """Build an instance from dict.
+
+        Args:
+            name (str): Name to use.
+            raw (dict[str, Any]): The raw.
+
+        Returns:
+            'Habit': The from dict.
+        """
         return cls(
             name=name,
             streak=int(raw.get("streak", 0)),
@@ -164,6 +202,7 @@ class Habit:
             grace_days=raw.get("grace_days"),
             pauses=raw.get("pauses") if isinstance(raw.get("pauses"), list) else None,
             times=raw.get("times") if isinstance(raw.get("times"), list) else None,
+            breaks=raw.get("breaks") if isinstance(raw.get("breaks"), list) else None,
         )
 
     # ------------------------------------------------------------------
@@ -171,6 +210,11 @@ class Habit:
     # ------------------------------------------------------------------
 
     def _record_history(self, day_iso: str) -> None:
+        """Record history.
+
+        Args:
+            day_iso (str): The day iso.
+        """
         if not self.history_since:
             self.history_since = day_iso
         if day_iso not in self.history:
@@ -178,15 +222,31 @@ class Habit:
             self.history = _clean_history(self.history)
 
     # ------------------------------------------------------------------
-    # Pauses (#128) and grace periods (#123)
+    # Pauses and grace periods
     # ------------------------------------------------------------------
 
     def paused_on(self, day: date) -> bool:
+        """Return the paused on.
+
+        Args:
+            day (date): The day to use.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         iso = day.isoformat()
         return any(start <= iso and (not end or iso < end) for start, end in self.pauses)
 
     def pause(self, today: date, days: Optional[int] = None) -> bool:
-        """Pause from *today* (for *days* days, or until resumed). False if already paused today."""
+        """Pause from *today* (for *days* days, or until resumed). False if already paused today.
+
+        Args:
+            today (date): Pause from *today* (for *days* days, or until resumed).
+            days (Optional[int]): Pause from *today* (for *days* days, or until resumed). Optional.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         if self.paused_on(today):
             return False
         end = (today + timedelta(days=days)).isoformat() if days else ""
@@ -195,7 +255,14 @@ class Habit:
         return True
 
     def resume(self, today: date) -> bool:
-        """End the pause covering *today*, so *today* counts as a normal day. False if not paused."""
+        """End the pause covering *today*, so *today* counts as a normal day. False if not paused.
+
+        Args:
+            today (date): End the pause covering *today*, so *today* counts as a normal day.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         iso = today.isoformat()
         for p in self.pauses:
             if p[0] <= iso and (not p[1] or iso < p[1]):
@@ -205,7 +272,15 @@ class Habit:
         return False
 
     def missed_days(self, today: date) -> int:
-        """Days strictly between the last completion and *today* that were neither done nor paused."""
+        """Days strictly between the last completion and *today* that were neither done nor paused.
+
+        Args:
+            today (date): Days strictly between the last completion and *today* that were neither done nor
+                paused.
+
+        Returns:
+            int: The missed days.
+        """
         try:
             last = date.fromisoformat(self.last_done)
         except ValueError:
@@ -214,7 +289,15 @@ class Habit:
         return sum(1 for i in range(1, gap + 1) if not self.paused_on(last + timedelta(days=i)))
 
     def streak_alive(self, today: date, default_grace: int = 0) -> bool:
-        """Would completing the habit today continue the streak (rather than restart it)?"""
+        """Would completing the habit today continue the streak (rather than restart it)?
+
+        Args:
+            today (date): Today's date (injectable for tests).
+            default_grace (int): The default grace.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         if self.streak <= 0 or not self.last_done:
             return False
         if self.last_done >= today.isoformat():
@@ -222,19 +305,42 @@ class Habit:
         return self.missed_days(today) <= self._grace(default_grace)
 
     def streak_ends_if_skipped_today(self, today: date, default_grace: int = 0) -> bool:
-        """An alive streak that today's skip would break: no grace left, not paused, not done today."""
+        """An alive streak that today's skip would break: no grace left, not paused, not done today.
+
+        Args:
+            today (date): Today's date (injectable for tests).
+            default_grace (int): The default grace.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return (self.streak > 0 and self.last_done < today.isoformat() and not self.paused_on(today)
                 and self.streak_alive(today, default_grace)
                 and self.missed_days(today) + 1 > self._grace(default_grace))
 
     def _grace(self, default_grace: int) -> int:
+        """Return the grace.
+
+        Args:
+            default_grace (int): The default grace.
+
+        Returns:
+            int: The grace.
+        """
         return self.grace_days if self.grace_days is not None else max(0, int(default_grace))
 
     def window_stats(self, start: date, end: date, today: date) -> tuple[int, int]:
-        """
-        (days done, days possible) over start..end inclusive. A day is "possible" only if the
+        """(days done, days possible) over start..end inclusive. A day is "possible" only if the
         habit's history covers it and it wasn't paused; today is possible only once done, since
         the day isn't over. (0, 0) when the habit has no history that reaches the window.
+
+        Args:
+            start (date): Start of the range.
+            end (date): End of the range.
+            today (date): Today's date (injectable for tests).
+
+        Returns:
+            tuple[int, int]: The window stats.
         """
         if self.history_since:
             since = date.fromisoformat(self.history_since)
@@ -257,8 +363,7 @@ class Habit:
         return done, possible
 
     def complete(self, today: date, default_grace: int = 0, at_minute: Optional[int] = None) -> dict[str, Any]:
-        """
-        Mark the habit as completed for *today*, updating the streak,
+        """Mark the habit as completed for *today*, updating the streak,
         best streak, and completion count.
 
         Rules
@@ -266,15 +371,21 @@ class Habit:
         - Same day  → no-op (idempotent), reports the existing state.
         - Yesterday → extend streak.
         - Missed days → extend if they fit the habit's grace period (``grace_days``, else
-          *default_grace*); days the habit was paused never count as missed (#123, #128).
+          *default_grace*); days the habit was paused never count as missed.
         - Older / never done → reset streak to 1.
         - Completing a paused habit resumes it.
 
-        Returns
-        -------
-        dict with ``already_done``, ``streak``, ``best_streak``,
-        ``is_new_best``, and ``total_completions`` — enough for the
-        caller to build a milestone callout without re-reading state.
+        Args:
+            today (date): Mark the habit as completed for *today*, updating the streak, best streak, and
+                completion count.
+            default_grace (int): - Missed days → extend if they fit the habit's grace period (``grace_days``,
+                else *default_grace*); days the habit was paused never count as missed.
+            at_minute (Optional[int]): The at minute. Optional.
+
+        Returns:
+            dict with ``already_done``, ``streak``, ``best_streak``,
+            ``is_new_best``, and ``total_completions`` — enough for the
+            caller to build a milestone callout without re-reading state.
         """
         today_iso = today.isoformat()
         yesterday_iso = (today - timedelta(days=1)).isoformat()
@@ -300,6 +411,9 @@ class Habit:
             grace_used = self.missed_days(today)
             self.streak += 1
         else:
+            if self.streak >= 2:
+                # A real streak just ended: remember when and how long it was, so "why did I break it" has a home.
+                self.breaks = _clean_breaks(self.breaks + [{"date": today_iso, "streak": self.streak, "note": ""}])
             self.streak = 1
 
         self.last_done = today_iso
@@ -324,16 +438,69 @@ class Habit:
             "total_completions": self.total_completions,
             "grace_used": grace_used,
             "resumed": resumed,
+            "broke_streak": self._just_broken(today_iso),
         }
 
-    def consistency_pct(self, today: date) -> float:
+    def _just_broken(self, today_iso: str) -> int:
+        """Return the just broken.
+
+        Args:
+            today_iso (str): The today iso.
+
+        Returns:
+            int: The just broken.
         """
-        Percentage of days since this habit was added that it's been
+        last = self.breaks[-1] if self.breaks else None
+        return int(last["streak"]) if last and last["date"] == today_iso and not last["note"] else 0
+
+    def add_break_note(self, note: str, today: date, default_grace: int = 0) -> dict[str, Any]:
+        """Attach *note* to the most recent un-noted break from the last 30 days. If there is none but the streak
+        has lapsed (missed days beyond the grace period), record the break now with the note. Raises ValueError when
+        there is no broken streak to explain.
+
+        Args:
+            note (str): Attach *note* to the most recent un-noted break from the last 30 days.
+            today (date): Today's date (injectable for tests).
+            default_grace (int): The default grace.
+
+        Returns:
+            dict[str, Any]: The result of add break note.
+
+        Raises:
+            ValueError: When this point is reached.
+        """
+        note = " ".join(str(note or "").split())[:_MAX_BREAK_NOTE_LEN]
+        if not note:
+            raise ValueError("What should the note say?")
+        cutoff = (today - timedelta(days=30)).isoformat()
+        for b in reversed(self.breaks):
+            if b["date"] < cutoff:
+                break
+            if not b["note"]:
+                b["note"] = note
+                return dict(b)
+        if self.streak >= 1 and self.last_done and not self.streak_alive(today, default_grace):
+            entry = {"date": today.isoformat(), "streak": self.streak, "note": note}
+            self.breaks = _clean_breaks(self.breaks + [entry])
+            return dict(entry)
+        if self.breaks and self.breaks[-1]["date"] >= cutoff:
+            self.breaks[-1]["note"] = note       # re-explaining the latest break replaces the old note
+            return dict(self.breaks[-1])
+        raise ValueError(f"Your '{self.name}' streak isn't broken, so there's nothing to explain.")
+
+    def consistency_pct(self, today: date) -> float:
+        """Percentage of days since this habit was added that it's been
         completed. Unlike ``streak`` (which a single missed day resets
         to zero), this doesn't erase history on a break — it's a
         best-effort figure since ``created_at`` may be absent on habits
         persisted before this field existed, in which case 0.0 is
         returned rather than guessing.
+
+        Args:
+            today (date): Today's date (injectable for tests).
+
+        Returns:
+            float: The consistency pct.
         """
         if not self.created_at:
             return 0.0
@@ -366,6 +533,18 @@ class Goal:
         priority: Optional[str] = None,
         milestones: Optional[list] = None,
     ) -> None:
+        """Initialise the ``Goal``.
+
+        Args:
+            name (str): Name to use.
+            progress (float): The progress. Defaults to ``0.0``.
+            status (str): Status value. Defaults to ``'active'``.
+            created_at (str): The created at. Defaults to ``''``.
+            updated_at (str): The updated at. Defaults to ``''``.
+            due_date (Optional[str]): The due date. Optional.
+            priority (Optional[str]): The priority. Optional.
+            milestones (Optional[list]): The milestones. Optional.
+        """
         self.name = name
         self.progress = progress
         self.status = status
@@ -373,7 +552,7 @@ class Goal:
         self.updated_at = updated_at or _utc_now()
         self.due_date = due_date or None      # ISO date string ("YYYY-MM-DD") or None
         self.priority = priority or None      # one of _VALID_PRIORITIES or None
-        # Sub-steps (#124/#130): [{"title", "done"}]. When present, progress follows them.
+        # Sub-steps: [{"title", "done"}]. When present, progress follows them.
         self.milestones: list[dict[str, Any]] = _clean_milestones(milestones or [])
 
     # ------------------------------------------------------------------
@@ -381,6 +560,11 @@ class Goal:
     # ------------------------------------------------------------------
 
     def to_dict(self) -> dict[str, Any]:
+        """Convert to dict.
+
+        Returns:
+            dict[str, Any]: The value as dict.
+        """
         out: dict[str, Any] = {
             "progress": self.progress,
             "status": self.status,
@@ -395,6 +579,15 @@ class Goal:
 
     @classmethod
     def from_dict(cls, name: str, raw: dict[str, Any]) -> "Goal":
+        """Build an instance from dict.
+
+        Args:
+            name (str): Name to use.
+            raw (dict[str, Any]): The raw.
+
+        Returns:
+            'Goal': The from dict.
+        """
         return cls(
             milestones=raw.get("milestones") if isinstance(raw.get("milestones"), list) else None,
             name=name,
@@ -411,7 +604,11 @@ class Goal:
     # ------------------------------------------------------------------
 
     def update_progress(self, progress: float) -> None:
-        """Clamp *progress* to [0, 1] and update the goal."""
+        """Clamp *progress* to [0, 1] and update the goal.
+
+        Args:
+            progress (float): Clamp *progress* to [0, 1] and update the goal.
+        """
         self.progress = max(_PROGRESS_MIN, min(_PROGRESS_MAX, progress))
         self.updated_at = _utc_now()
 
@@ -420,7 +617,11 @@ class Goal:
             logger.info("Goal %r marked as completed.", self.name)
 
     def set_milestones(self, titles: list[Any]) -> None:
-        """Replace the milestones (keeping "done" for titles that survive) and re-derive progress."""
+        """Replace the milestones (keeping "done" for titles that survive) and re-derive progress.
+
+        Args:
+            titles (list[Any]): The titles.
+        """
         done = {m["title"].lower() for m in self.milestones if m["done"]}
         fresh = _clean_milestones(titles)
         for m in fresh:
@@ -430,7 +631,14 @@ class Goal:
         self._sync_progress()
 
     def complete_milestone(self, ref: Any) -> Optional[dict[str, Any]]:
-        """Tick a milestone by 1-based number or title fragment; None if nothing matches."""
+        """Tick a milestone by 1-based number or title fragment; None if nothing matches.
+
+        Args:
+            ref (Any): The ref.
+
+        Returns:
+            Optional[dict[str, Any]]: The result of complete milestone.
+        """
         idx = _match_milestone(self.milestones, ref)
         if idx is None:
             return None
@@ -439,11 +647,20 @@ class Goal:
         return self.milestones[idx]
 
     def _sync_progress(self) -> None:
+        """Sync progress."""
         if not self.milestones:
             return
         self.update_progress(sum(m["done"] for m in self.milestones) / len(self.milestones))
 
     def set_status(self, status: str) -> None:
+        """Set status.
+
+        Args:
+            status (str): Status value.
+
+        Raises:
+            ValueError: If ``status not in self._VALID_STATUSES``.
+        """
         if status not in self._VALID_STATUSES:
             raise ValueError(
                 f"Invalid status {status!r}. Valid: {self._VALID_STATUSES}"
@@ -452,9 +669,14 @@ class Goal:
         self.updated_at = _utc_now()
 
     def days_until_due(self, today: date) -> Optional[int]:
-        """
-        Days remaining until ``due_date`` (negative if overdue), or
+        """Days remaining until ``due_date`` (negative if overdue), or
         ``None`` if no due date is set.
+
+        Args:
+            today (date): Today's date (injectable for tests).
+
+        Returns:
+            Optional[int]: The days until due.
         """
         if not self.due_date:
             return None
@@ -470,11 +692,23 @@ class Goal:
 # ---------------------------------------------------------------------------
 
 def _utc_now() -> str:
+    """Return the utc now.
+
+    Returns:
+        str: The utc now.
+    """
     return datetime.now(timezone.utc).isoformat()
 
 
 def _clean_history(dates: list[Any]) -> list[str]:
-    """Valid, unique ISO dates, oldest first, capped to HISTORY_CAP_DAYS."""
+    """Valid, unique ISO dates, oldest first, capped to HISTORY_CAP_DAYS.
+
+    Args:
+        dates (list[Any]): The dates.
+
+    Returns:
+        list[str]: The cleaned history.
+    """
     valid: set[str] = set()
     for item in dates:
         try:
@@ -485,7 +719,14 @@ def _clean_history(dates: list[Any]) -> list[str]:
 
 
 def _clean_times(values: list[Any]) -> list[int]:
-    """Valid minute-of-day ints, newest last, capped."""
+    """Valid minute-of-day ints, newest last, capped.
+
+    Args:
+        values (list[Any]): The values.
+
+    Returns:
+        list[int]: The cleaned times.
+    """
     out: list[int] = []
     for v in values:
         try:
@@ -497,8 +738,39 @@ def _clean_times(values: list[Any]) -> list[int]:
     return out[-extras.TIMES_CAP:]
 
 
+def _clean_breaks(items: list[Any]) -> list[dict[str, Any]]:
+    """[{"date": iso, "streak": int, "note": str}], malformed entries dropped, oldest first, newest 50 kept.
+
+    Args:
+        items (list[Any]): Items to work on.
+
+    Returns:
+        list[dict[str, Any]]: The cleaned breaks.
+    """
+    out: list[dict[str, Any]] = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        day = str(it.get("date") or "")[:10]
+        try:
+            date.fromisoformat(day)
+            n = max(0, int(it.get("streak", 0)))
+        except (TypeError, ValueError):
+            continue
+        out.append({"date": day, "streak": n, "note": " ".join(str(it.get("note") or "").split())[:_MAX_BREAK_NOTE_LEN]})
+    out.sort(key=lambda b: b["date"])
+    return out[-_BREAKS_CAP:]
+
+
 def _clean_milestones(items: list[Any]) -> list[dict[str, Any]]:
-    """[{"title": str, "done": bool}], blank/duplicate titles dropped."""
+    """[{"title": str, "done": bool}], blank/duplicate titles dropped.
+
+    Args:
+        items (list[Any]): Items to work on.
+
+    Returns:
+        list[dict[str, Any]]: The cleaned milestones.
+    """
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
     for it in items:
@@ -511,7 +783,16 @@ def _clean_milestones(items: list[Any]) -> list[dict[str, Any]]:
 
 
 def _match_milestone(milestones: list[dict[str, Any]], ref: Any) -> Optional[int]:
-    """Index of the first not-yet-done milestone matching *ref* (1-based number or title fragment)."""
+    """Index of the first not-yet-done milestone matching *ref* (1-based number or title fragment).
+
+    Args:
+        milestones (list[dict[str, Any]]): The milestones.
+        ref (Any): Index of the first not-yet-done milestone matching *ref* (1-based number or title
+            fragment).
+
+    Returns:
+        Optional[int]: The result of match milestone.
+    """
     text = str(ref or "").strip().lower()
     if not text or not milestones:
         return None
@@ -528,7 +809,14 @@ def _match_milestone(milestones: list[dict[str, Any]], ref: Any) -> Optional[int
 
 
 def _clean_grace(value: Any) -> Optional[int]:
-    """A grace period in whole days within 0..MAX_GRACE_DAYS, or None (use the default)."""
+    """A grace period in whole days within 0..MAX_GRACE_DAYS, or None (use the default).
+
+    Args:
+        value (Any): The value to work on.
+
+    Returns:
+        Optional[int]: The cleaned grace.
+    """
     if value is None or isinstance(value, bool):
         return None
     try:
@@ -538,7 +826,14 @@ def _clean_grace(value: Any) -> Optional[int]:
 
 
 def _clean_pauses(pauses: list[Any]) -> list[list[str]]:
-    """Valid [start, end] pairs, oldest first; zero-length or inverted pauses are dropped."""
+    """Valid [start, end] pairs, oldest first; zero-length or inverted pauses are dropped.
+
+    Args:
+        pauses (list[Any]): The pauses.
+
+    Returns:
+        list[list[str]]: The cleaned pauses.
+    """
     out: list[list[str]] = []
     for p in pauses:
         try:
@@ -553,6 +848,14 @@ def _clean_pauses(pauses: list[Any]) -> list[list[str]]:
 
 
 def _load_tz(name: str):
+    """Load tz.
+
+    Args:
+        name (str): Name to use.
+
+    Returns:
+        The tz.
+    """
     if ZoneInfo is not None:
         try:
             return ZoneInfo(name or "UTC")
@@ -562,10 +865,25 @@ def _load_tz(name: str):
 
 
 def _today_utc() -> date:
+    """Return the today utc.
+
+    Returns:
+        date: The today utc.
+    """
     return datetime.now(timezone.utc).date()
 
 
 def _validate_name(name: str, max_len: int, label: str) -> None:
+    """Validate name.
+
+    Args:
+        name (str): Name to use.
+        max_len (int): Maximum len.
+        label (str): Label text.
+
+    Raises:
+        ValueError: If ``len(name) > max_len``.
+    """
     if not name or not name.strip():
         raise ValueError(f"{label} name must be a non-empty string.")
     if len(name) > max_len:
@@ -573,7 +891,17 @@ def _validate_name(name: str, max_len: int, label: str) -> None:
 
 
 def _validate_due_date(due_date: Optional[str]) -> Optional[str]:
-    """Return a normalised ISO date string, or None. Raises ValueError if unparsable."""
+    """Return a normalised ISO date string, or None. Raises ValueError if unparsable.
+
+    Args:
+        due_date (Optional[str]): The due date.
+
+    Returns:
+        Optional[str]: The result of validate due date.
+
+    Raises:
+        ValueError: When the wrapped operation fails.
+    """
     if due_date is None:
         return None
     try:
@@ -585,7 +913,17 @@ def _validate_due_date(due_date: Optional[str]) -> Optional[str]:
 
 
 def _validate_priority(priority: Optional[str]) -> Optional[str]:
-    """Return a normalised priority string, or None. Raises ValueError if invalid."""
+    """Return a normalised priority string, or None. Raises ValueError if invalid.
+
+    Args:
+        priority (Optional[str]): The priority.
+
+    Returns:
+        Optional[str]: The result of validate priority.
+
+    Raises:
+        ValueError: If ``key not in _VALID_PRIORITIES``.
+    """
     if priority is None:
         return None
     key = str(priority).strip().lower()
@@ -614,14 +952,23 @@ class ArtemisTracker:
     path:
         Path to the JSON state file.
     timezone_name:
-        IANA zone used to read the clock for completion times and focus sessions (#122, #129).
+        IANA zone used to read the clock for completion times and focus sessions.
     default_grace_days:
-        Missed days a habit's streak survives unless that habit sets its own (#123).
+        Missed days a habit's streak survives unless that habit sets its own.
         0 (the default) keeps the strict "miss a day and it resets" behaviour.
     """
 
     def __init__(self, path: str | Path = _DEFAULT_PATH, default_grace_days: int = 0,
                  timezone_name: str = "UTC") -> None:
+        """Initialise the ``ArtemisTracker``.
+
+        Args:
+            path (str | Path): Path to the JSON state file. Defaults to ``_DEFAULT_PATH``.
+            default_grace_days (int): Missed days a habit's streak survives unless that habit sets its own. 0
+                (the default) keeps the strict "miss a day and it resets" behaviour.
+            timezone_name (str): IANA zone used to read the clock for completion times and focus sessions.
+                Defaults to ``'UTC'``.
+        """
         self.default_grace_days = _clean_grace(default_grace_days) or 0
         self.tz = _load_tz(timezone_name)
         raw_path = Path(path)
@@ -652,13 +999,13 @@ class ArtemisTracker:
     # ------------------------------------------------------------------
 
     def _read_raw(self) -> dict[str, Any]:
-        """
-        Read and parse the state file.
+        """Read and parse the state file.
 
-        Raises
-        ------
-        StateCorruptedError
-            If the file cannot be parsed or is missing required top-level keys.
+        Returns:
+            dict[str, Any]: The raw.
+
+        Raises:
+            StateCorruptedError: If the file cannot be parsed or is missing required top-level keys.
         """
         try:
             text = self._path.read_text(encoding="utf-8")
@@ -680,11 +1027,16 @@ class ArtemisTracker:
         return data
 
     def _write_raw(self, data: dict[str, Any]) -> None:
-        """
-        Atomically write *data* to the state file.
+        """Atomically write *data* to the state file.
 
         Writes to a temporary file in the same directory, then renames it
         over the target.  The rename is atomic on POSIX systems.
+
+        Args:
+            data (dict[str, Any]): Atomically write *data* to the state file.
+
+        Raises:
+            TrackerError: When the wrapped operation fails.
         """
         parent = self._path.parent
         try:
@@ -706,13 +1058,13 @@ class ArtemisTracker:
     # ------------------------------------------------------------------
 
     def add_habit(self, name: str) -> None:
-        """
-        Register a new habit.  Silently no-ops if the habit already exists.
+        """Register a new habit.  Silently no-ops if the habit already exists.
 
-        Raises
-        ------
-        ValueError
-            If *name* is empty or too long.
+        Args:
+            name (str): Raises: ValueError: If *name* is empty or too long.
+
+        Raises:
+            ValueError: If *name* is empty or too long.
         """
         _validate_name(name, _MAX_HABIT_NAME_LEN, "Habit")
 
@@ -728,25 +1080,30 @@ class ArtemisTracker:
         logger.info("Habit added: %r", name)
 
     def now(self) -> datetime:
-        """The current moment in the tracker's timezone."""
+        """The current moment in the tracker's timezone.
+
+        Returns:
+            datetime: The now.
+        """
         return datetime.now(self.tz)
 
     def complete_habit(self, name: str, today: Optional[date] = None,
                        at: Optional[datetime] = None) -> dict[str, Any]:
-        """
-        Mark *name* as completed for today (or an injected *today* for testing).
+        """Mark *name* as completed for today (or an injected *today* for testing).
 
-        Returns
-        -------
-        The milestone dict from ``Habit.complete()`` — ``already_done``,
-        ``streak``, ``best_streak``, ``is_new_best``, ``total_completions``.
+        Args:
+            name (str): Mark *name* as completed for today (or an injected *today* for testing).
+            today (Optional[date]): Mark *name* as completed for today (or an injected *today* for testing).
+                Optional.
+            at (Optional[datetime]): The at. Optional.
 
-        Raises
-        ------
-        ValueError
-            If *name* is empty.
-        HabitNotFoundError
-            If the habit does not exist.
+        Returns:
+            The milestone dict from ``Habit.complete()`` — ``already_done``,
+            ``streak``, ``best_streak``, ``is_new_best``, ``total_completions``.
+
+        Raises:
+            ValueError: If *name* is empty.
+            HabitNotFoundError: If the habit does not exist.
         """
         _validate_name(name, _MAX_HABIT_NAME_LEN, "Habit")
         effective_today = today or _today_utc()
@@ -773,9 +1130,21 @@ class ArtemisTracker:
 
         return result
 
-    # -- grace periods (#123), pauses (#128), weekly review (#125) ------
+    # -- grace periods, pauses, weekly review ------
 
     def _mutate_habit(self, name: str, fn) -> Any:
+        """Mutate habit.
+
+        Args:
+            name (str): Name to use.
+            fn: Function to call.
+
+        Returns:
+            Any: The result of mutate habit.
+
+        Raises:
+            HabitNotFoundError: If ``raw is None``.
+        """
         _validate_name(name, _MAX_HABIT_NAME_LEN, "Habit")
         with self._lock:
             data = self._read_raw()
@@ -790,40 +1159,103 @@ class ArtemisTracker:
 
     def set_habit_grace(self, name: str, days: Optional[int]) -> Optional[int]:
         """Set how many missed days *name*'s streak survives (0 = strict; None = use the default).
-        Returns the value stored. Raises ValueError outside 0..MAX_GRACE_DAYS."""
+        Returns the value stored. Raises ValueError outside 0..MAX_GRACE_DAYS.
+
+        Args:
+            name (str): Set how many missed days *name*'s streak survives (0 = strict; None = use the
+                default).
+            days (Optional[int]): Number of days.
+
+        Returns:
+            Optional[int]: The result of set habit grace.
+
+        Raises:
+            ValueError: If ``days is not None and (isinstance(days, bool) or not 0 <= int(days) ...``.
+        """
         if days is not None and (isinstance(days, bool) or not 0 <= int(days) <= MAX_GRACE_DAYS):
             raise ValueError(f"Grace period must be between 0 and {MAX_GRACE_DAYS} days.")
         value = None if days is None else int(days)
 
         def apply(h: Habit) -> Optional[int]:
+            """Apply.
+
+            Args:
+                h (Habit): The h.
+
+            Returns:
+                Optional[int]: The result of apply.
+            """
             h.grace_days = value
             return value
         return self._mutate_habit(name, apply)
 
     def pause_habit(self, name: str, days: Optional[int] = None, today: Optional[date] = None) -> dict[str, Any]:
-        """Pause *name* from today for *days* days, or until it is resumed. Streak survives the break."""
+        """Pause *name* from today for *days* days, or until it is resumed. Streak survives the break.
+
+        Args:
+            name (str): Pause *name* from today for *days* days, or until it is resumed.
+            days (Optional[int]): Pause *name* from today for *days* days, or until it is resumed. Optional.
+            today (Optional[date]): Today's date (injectable for tests). Optional.
+
+        Returns:
+            dict[str, Any]: The result of pause habit.
+
+        Raises:
+            ValueError: If ``days is not None and (not 1 <= int(days) <= 365)``.
+        """
         if days is not None and not 1 <= int(days) <= 365:
             raise ValueError("A pause must last between 1 and 365 days.")
         t = today or _today_utc()
 
         def apply(h: Habit) -> dict[str, Any]:
+            """Apply.
+
+            Args:
+                h (Habit): The h.
+
+            Returns:
+                dict[str, Any]: The result of apply.
+            """
             changed = h.pause(t, int(days) if days else None)
             end = next((p[1] for p in h.pauses if p[0] <= t.isoformat() and (not p[1] or t.isoformat() < p[1])), "")
             return {"already_paused": not changed, "until": end or None, "streak": h.streak}
         return self._mutate_habit(name, apply)
 
     def resume_habit(self, name: str, today: Optional[date] = None) -> dict[str, Any]:
+        """Resume habit.
+
+        Args:
+            name (str): Name to use.
+            today (Optional[date]): Today's date (injectable for tests). Optional.
+
+        Returns:
+            dict[str, Any]: The result of resume habit.
+        """
         t = today or _today_utc()
 
         def apply(h: Habit) -> dict[str, Any]:
+            """Apply.
+
+            Args:
+                h (Habit): The h.
+
+            Returns:
+                dict[str, Any]: The result of apply.
+            """
             return {"was_paused": h.resume(t), "streak": h.streak}
         return self._mutate_habit(name, apply)
 
     def weekly_review(self, today: Optional[date] = None, days: int = 7) -> dict[str, Any]:
-        """
-        Consistency over the last *days* days against the *days* before (#125). Paused days and
+        """Consistency over the last *days* days against the *days* before. Paused days and
         days before a habit's history begins are left out of the denominator rather than counted
         as misses; a habit with no usable history is listed with ``pct`` None.
+
+        Args:
+            today (Optional[date]): Today's date (injectable for tests). Optional.
+            days (int): Consistency over the last *days* days against the *days* before. Defaults to ``7``.
+
+        Returns:
+            dict[str, Any]: The weekly review.
         """
         t = today or _today_utc()
         start, prev_end = t - timedelta(days=days - 1), t - timedelta(days=days)
@@ -847,14 +1279,47 @@ class ArtemisTracker:
             "weakest": min(scored, key=lambda r: (r["pct"], r["done"]))["name"] if len(scored) > 1 else None,
         }
 
-    def remove_habit(self, name: str) -> None:
-        """
-        Delete a habit permanently.
+    def note_streak_break(self, name: str, note: str, today: Optional[date] = None) -> dict[str, Any]:
+        """Record why *name*'s streak broke. Raises HabitNotFoundError, or ValueError when there is no
+        broken streak (or no note).
 
-        Raises
-        ------
-        HabitNotFoundError
-            If the habit does not exist.
+        Args:
+            name (str): Record why *name*'s streak broke.
+            note (str): Note text.
+            today (Optional[date]): Today's date (injectable for tests). Optional.
+
+        Returns:
+            dict[str, Any]: The result of note streak break.
+        """
+        t = today or _today_utc()
+        return self._mutate_habit(name, lambda h: h.add_break_note(note, t, self.default_grace_days))
+
+    def streak_breaks(self, name: Optional[str] = None, limit: int = 10) -> list[dict[str, Any]]:
+        """Recorded streak breaks, newest first: [{"habit", "date", "streak", "note"}].
+
+        Args:
+            name (Optional[str]): Name to use. Optional.
+            limit (int): Maximum number of items to return. Defaults to ``10``.
+
+        Returns:
+            list[dict[str, Any]]: The streak breaks.
+        """
+        rows = []
+        for hname, h in self.get_habits().items():
+            if name and hname != name:
+                continue
+            rows += [dict(b, habit=hname) for b in h.breaks]
+        rows.sort(key=lambda r: r["date"], reverse=True)
+        return rows[:max(1, int(limit))]
+
+    def remove_habit(self, name: str) -> None:
+        """Delete a habit permanently.
+
+        Args:
+            name (str): Name to use.
+
+        Raises:
+            HabitNotFoundError: If the habit does not exist.
         """
         _validate_name(name, _MAX_HABIT_NAME_LEN, "Habit")
 
@@ -868,7 +1333,11 @@ class ArtemisTracker:
         logger.info("Habit removed: %r", name)
 
     def get_habits(self) -> dict[str, Habit]:
-        """Return all habits as ``{name: Habit}``."""
+        """Return all habits as ``{name: Habit}``.
+
+        Returns:
+            dict[str, Habit]: The habits.
+        """
         with self._lock:
             data = self._read_raw()
         return {
@@ -883,6 +1352,9 @@ class ArtemisTracker:
         "last_done": iso-or-""}}``. Habits with no recorded history are
         still listed (empty ``dates``) so callers can say "not enough data
         yet" rather than silently omitting them.
+
+        Returns:
+            dict[str, dict[str, Any]]: The habit history.
         """
         with self._lock:
             raw = self._read_raw()
@@ -897,13 +1369,16 @@ class ArtemisTracker:
         return out
 
     def get_habit(self, name: str) -> Habit:
-        """
-        Return a single habit by name.
+        """Return a single habit by name.
 
-        Raises
-        ------
-        HabitNotFoundError
-            If the habit does not exist.
+        Args:
+            name (str): Name to use.
+
+        Returns:
+            Habit: The habit.
+
+        Raises:
+            HabitNotFoundError: If the habit does not exist.
         """
         _validate_name(name, _MAX_HABIT_NAME_LEN, "Habit")
         with self._lock:
@@ -924,16 +1399,22 @@ class ArtemisTracker:
         priority: Optional[str] = None,
         milestones: Optional[list[str]] = None,
     ) -> None:
-        """
-        Register a new goal.  Silently no-ops if the goal already exists
+        """Register a new goal.  Silently no-ops if the goal already exists
         (its due_date/priority are left untouched — use
         ``set_goal_metadata()`` to change an existing goal).
 
-        Raises
-        ------
-        ValueError
-            If *name* is empty/too long, *due_date* isn't an ISO date, or
-            *priority* isn't one of the accepted values.
+        Args:
+            name (str): Raises: ValueError: If *name* is empty/too long, *due_date* isn't an ISO date, or
+                *priority* isn't one of the accepted values.
+            due_date (Optional[str]): Raises: ValueError: If *name* is empty/too long, *due_date* isn't an ISO
+                date, or *priority* isn't one of the accepted values. Optional.
+            priority (Optional[str]): Raises: ValueError: If *name* is empty/too long, *due_date* isn't an ISO
+                date, or *priority* isn't one of the accepted values. Optional.
+            milestones (Optional[list[str]]): The milestones. Optional.
+
+        Raises:
+            ValueError: If *name* is empty/too long, *due_date* isn't an ISO date, or *priority* isn't one of
+                the accepted values.
         """
         _validate_name(name, _MAX_GOAL_NAME_LEN, "Goal")
         due_date = _validate_due_date(due_date)
@@ -951,15 +1432,15 @@ class ArtemisTracker:
         logger.info("Goal added: %r (due_date=%s, priority=%s)", name, due_date, priority)
 
     def update_goal(self, name: str, progress: float) -> None:
-        """
-        Set *progress* (0.0 – 1.0) for *name*, auto-completing at 1.0.
+        """Set *progress* (0.0 – 1.0) for *name*, auto-completing at 1.0.
 
-        Raises
-        ------
-        ValueError
-            If *name* is empty or *progress* is not a finite number.
-        GoalNotFoundError
-            If the goal does not exist.
+        Args:
+            name (str): Set *progress* (0.0 – 1.0) for *name*, auto-completing at 1.0.
+            progress (float): Set *progress* (0.0 – 1.0) for *name*, auto-completing at 1.0.
+
+        Raises:
+            ValueError: If *name* is empty or *progress* is not a finite number.
+            GoalNotFoundError: If the goal does not exist.
         """
         _validate_name(name, _MAX_GOAL_NAME_LEN, "Goal")
         if not isinstance(progress, (int, float)) or not (
@@ -984,15 +1465,15 @@ class ArtemisTracker:
         logger.debug("Goal %r updated: progress=%.2f", name, progress)
 
     def set_goal_status(self, name: str, status: str) -> None:
-        """
-        Manually set the status of a goal (``active``, ``completed``, ``abandoned``).
+        """Manually set the status of a goal (``active``, ``completed``, ``abandoned``).
 
-        Raises
-        ------
-        GoalNotFoundError
-            If the goal does not exist.
-        ValueError
-            If *status* is not one of the accepted values.
+        Args:
+            name (str): Name to use.
+            status (str): ValueError: If *status* is not one of the accepted values.
+
+        Raises:
+            GoalNotFoundError: If the goal does not exist.
+            ValueError: If *status* is not one of the accepted values.
         """
         _validate_name(name, _MAX_GOAL_NAME_LEN, "Goal")
 
@@ -1014,19 +1495,20 @@ class ArtemisTracker:
         due_date: Optional[str] = None,
         priority: Optional[str] = None,
     ) -> None:
-        """
-        Update ``due_date`` and/or ``priority`` on an existing goal. Pass
+        """Update ``due_date`` and/or ``priority`` on an existing goal. Pass
         ``None`` (the default) for a field to leave it as-is — there's no
         way to clear a value once set, matching ``update_goal()``'s
         no-partial-clear semantics. A call with both fields ``None`` is a
         no-op.
 
-        Raises
-        ------
-        GoalNotFoundError
-            If the goal does not exist.
-        ValueError
-            If *due_date* isn't an ISO date or *priority* is invalid.
+        Args:
+            name (str): Name to use.
+            due_date (Optional[str]): Update ``due_date`` and/or ``priority`` on an existing goal. Optional.
+            priority (Optional[str]): Update ``due_date`` and/or ``priority`` on an existing goal. Optional.
+
+        Raises:
+            GoalNotFoundError: If the goal does not exist.
+            ValueError: If *due_date* isn't an ISO date or *priority* is invalid.
         """
         _validate_name(name, _MAX_GOAL_NAME_LEN, "Goal")
         due_date = _validate_due_date(due_date)
@@ -1056,11 +1538,20 @@ class ArtemisTracker:
         progress_threshold: float = 0.5,
         today: Optional[date] = None,
     ) -> dict[str, Goal]:
-        """
-        Return active goals that are due within *days_threshold* days
+        """Return active goals that are due within *days_threshold* days
         (including already overdue ones) and below *progress_threshold*
         progress. Goals without a ``due_date`` are never at risk — there's
         nothing to measure them against.
+
+        Args:
+            days_threshold (int): Return active goals that are due within *days_threshold* days (including
+                already overdue ones) and below *progress_threshold* progress. Defaults to ``7``.
+            progress_threshold (float): Return active goals that are due within *days_threshold* days
+                (including already overdue ones) and below *progress_threshold* progress. Defaults to ``0.5``.
+            today (Optional[date]): Today's date (injectable for tests). Optional.
+
+        Returns:
+            dict[str, Goal]: The at risk goals.
         """
         effective_today = today or _today_utc()
         at_risk: dict[str, Goal] = {}
@@ -1074,10 +1565,21 @@ class ArtemisTracker:
                 at_risk[name] = goal
         return at_risk
 
-    # -- milestones (#124, #130) ----------------------------------------
+    # -- milestones ----------------------------------------
 
     def set_goal_milestones(self, name: str, titles: list[str]) -> list[dict[str, Any]]:
-        """Replace *name*'s milestones; progress is re-derived from them."""
+        """Replace *name*'s milestones; progress is re-derived from them.
+
+        Args:
+            name (str): Replace *name*'s milestones; progress is re-derived from them.
+            titles (list[str]): The titles.
+
+        Returns:
+            list[dict[str, Any]]: The result of set goal milestones.
+
+        Raises:
+            GoalNotFoundError: If ``raw is None``.
+        """
         _validate_name(name, _MAX_GOAL_NAME_LEN, "Goal")
         with self._lock:
             data = self._read_raw()
@@ -1091,7 +1593,18 @@ class ArtemisTracker:
         return goal.milestones
 
     def complete_goal_milestone(self, name: str, ref: Any) -> Optional[dict[str, Any]]:
-        """Tick a milestone (1-based number or title fragment). None when *ref* matches nothing."""
+        """Tick a milestone (1-based number or title fragment). None when *ref* matches nothing.
+
+        Args:
+            name (str): Name to use.
+            ref (Any): None when *ref* matches nothing.
+
+        Returns:
+            Optional[dict[str, Any]]: The result of complete goal milestone.
+
+        Raises:
+            GoalNotFoundError: If ``raw is None``.
+        """
         _validate_name(name, _MAX_GOAL_NAME_LEN, "Goal")
         with self._lock:
             data = self._read_raw()
@@ -1109,13 +1622,13 @@ class ArtemisTracker:
                 "progress": goal.progress, "goal_completed": goal.status == "completed"}
 
     def remove_goal(self, name: str) -> None:
-        """
-        Delete a goal permanently.
+        """Delete a goal permanently.
 
-        Raises
-        ------
-        GoalNotFoundError
-            If the goal does not exist.
+        Args:
+            name (str): Name to use.
+
+        Raises:
+            GoalNotFoundError: If the goal does not exist.
         """
         _validate_name(name, _MAX_GOAL_NAME_LEN, "Goal")
 
@@ -1129,7 +1642,11 @@ class ArtemisTracker:
         logger.info("Goal removed: %r", name)
 
     def get_goals(self) -> dict[str, Goal]:
-        """Return all goals as ``{name: Goal}``."""
+        """Return all goals as ``{name: Goal}``.
+
+        Returns:
+            dict[str, Goal]: The goals.
+        """
         with self._lock:
             data = self._read_raw()
         return {
@@ -1138,13 +1655,16 @@ class ArtemisTracker:
         }
 
     def get_goal(self, name: str) -> Goal:
-        """
-        Return a single goal by name.
+        """Return a single goal by name.
 
-        Raises
-        ------
-        GoalNotFoundError
-            If the goal does not exist.
+        Args:
+            name (str): Name to use.
+
+        Returns:
+            Goal: The goal.
+
+        Raises:
+            GoalNotFoundError: If the goal does not exist.
         """
         _validate_name(name, _MAX_GOAL_NAME_LEN, "Goal")
         with self._lock:
@@ -1161,7 +1681,14 @@ class ArtemisTracker:
     # -- generic state access (focus, badges, nudges) -------------------
 
     def _update_state(self, fn: Callable[[dict[str, Any]], Any]) -> Any:
-        """Run *fn(data)* under the lock and persist the result."""
+        """Run *fn(data)* under the lock and persist the result.
+
+        Args:
+            fn (Callable[[dict[str, Any]], Any]): Function to call.
+
+        Returns:
+            Any: The result of update state.
+        """
         with self._lock:
             data = self._read_raw()
             result = fn(data)
@@ -1169,19 +1696,47 @@ class ArtemisTracker:
         return result
 
     def _peek_state(self) -> dict[str, Any]:
+        """Peek state.
+
+        Returns:
+            dict[str, Any]: The result of peek state.
+        """
         with self._lock:
             return self._read_raw()
 
-    # -- focus sessions / Pomodoro (#122) --------------------------------
+    # -- focus sessions / Pomodoro --------------------------------
 
     def start_focus(self, minutes: int = extras.DEFAULT_FOCUS_MINUTES, task: str = "",
                     now: Optional[datetime] = None) -> dict[str, Any]:
-        """Start a focus session. Raises ValueError on a bad length or if one is already running."""
+        """Start a focus session. Raises ValueError on a bad length or if one is already running.
+
+        Args:
+            minutes (int): Duration in minutes. Defaults to ``extras.DEFAULT_FOCUS_MINUTES``.
+            task (str): The task. Defaults to ``''``.
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            dict[str, Any]: The result of start focus.
+
+        Raises:
+            ValueError: If ``isinstance(minutes, bool) or not 1 <= int(minutes) <= extras.MAX_FO...``.
+        """
         if isinstance(minutes, bool) or not 1 <= int(minutes) <= extras.MAX_FOCUS_MINUTES:
             raise ValueError(f"A focus session must be 1 to {extras.MAX_FOCUS_MINUTES} minutes.")
         moment = now or self.now()
 
         def apply(data: dict[str, Any]) -> dict[str, Any]:
+            """Apply.
+
+            Args:
+                data (dict[str, Any]): Input data.
+
+            Returns:
+                dict[str, Any]: The result of apply.
+
+            Raises:
+                ValueError: If ``focus.get('active')``.
+            """
             focus = data.setdefault("focus", {})
             if focus.get("active"):
                 raise ValueError("A focus session is already running.")
@@ -1189,37 +1744,86 @@ class ArtemisTracker:
         return self._update_state(apply)
 
     def stop_focus(self, now: Optional[datetime] = None) -> Optional[dict[str, Any]]:
-        """End the running session and log it; None when nothing was running."""
+        """End the running session and log it; None when nothing was running.
+
+        Args:
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            Optional[dict[str, Any]]: The result of stop focus.
+        """
         moment = now or self.now()
         return self._update_state(lambda d: extras.focus_finish(d.setdefault("focus", {}), moment))
 
     def active_focus(self, now: Optional[datetime] = None) -> Optional[dict[str, Any]]:
-        """The running session with ``remaining`` minutes added, or None."""
+        """The running session with ``remaining`` minutes added, or None.
+
+        Args:
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            Optional[dict[str, Any]]: The active focus.
+        """
         active = self._peek_state().get("focus", {}).get("active")
         if not active:
             return None
         return {**active, "remaining": extras.focus_remaining(active, now or self.now())}
 
     def completed_focus_today(self, now: Optional[datetime] = None) -> int:
-        """Finished focus sessions that started today (local), for the long-break rule."""
+        """Finished focus sessions that started today (local), for the long-break rule.
+
+        Args:
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            int: The completed focus today.
+        """
         today = (now or self.now()).astimezone(self.tz).date().isoformat()
         sessions = self._peek_state().get("focus", {}).get("sessions", [])
         return sum(1 for s in sessions if s.get("completed") and str(s.get("start", ""))[:10] == today)
 
     def focus_stats(self, now: Optional[datetime] = None, days: int = 7) -> dict[str, Any]:
+        """Return the focus stats.
+
+        Args:
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+            days (int): Number of days. Defaults to ``7``.
+
+        Returns:
+            dict[str, Any]: The focus stats.
+        """
         return extras.focus_stats(self._peek_state().get("focus", {}), now or self.now(), days)
 
-    # -- badges (#127) ---------------------------------------------------
+    # -- badges ---------------------------------------------------
 
     def earned_badges(self) -> dict[str, str]:
-        """{badge id: ISO date earned}."""
+        """{badge id: ISO date earned}.
+
+        Returns:
+            dict[str, str]: The earned badges.
+        """
         return dict(self._peek_state().get("badges", {}))
 
     def award_badges(self, today: Optional[date] = None) -> list[str]:
-        """Record any newly earned badges and return their ids (empty when nothing is new)."""
+        """Record any newly earned badges and return their ids (empty when nothing is new).
+
+        Args:
+            today (Optional[date]): Today's date (injectable for tests). Optional.
+
+        Returns:
+            list[str]: The award badges.
+        """
         stamp = (today or _today_utc()).isoformat()
 
         def apply(data: dict[str, Any]) -> list[str]:
+            """Apply.
+
+            Args:
+                data (dict[str, Any]): Input data.
+
+            Returns:
+                list[str]: The result of apply.
+            """
             habits = {n: Habit.from_dict(n, r) for n, r in data["habits"].items()}
             goals = {n: Goal.from_dict(n, r) for n, r in data["goals"].items()}
             earned = extras.evaluate_badges(habits, goals, data.get("focus", {}))
@@ -1230,14 +1834,23 @@ class ArtemisTracker:
             return new
         return self._update_state(apply)
 
-    # -- smart nudges (#129) ---------------------------------------------
+    # -- smart nudges ---------------------------------------------
 
     def habits_due_for_nudge(self, now: Optional[datetime] = None, lateness_minutes: int = 60,
                              day_end_minute: int = 22 * 60) -> list[dict[str, Any]]:
-        """
-        Habits usually logged by a certain time that haven't been today, and haven't been
+        """Habits usually logged by a certain time that haven't been today, and haven't been
         nudged today. A habit is due once *lateness_minutes* have passed its usual time;
         nothing is due after *day_end_minute*. Paused habits are skipped.
+
+        Args:
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+            lateness_minutes (int): A habit is due once *lateness_minutes* have passed its usual time; nothing
+                is due after *day_end_minute*. Defaults to ``60``.
+            day_end_minute (int): A habit is due once *lateness_minutes* have passed its usual time; nothing
+                is due after *day_end_minute*. Defaults to ``22 * 60``.
+
+        Returns:
+            list[dict[str, Any]]: The habits due for nudge.
         """
         moment = (now or self.now()).astimezone(self.tz)
         today_local = moment.date()
@@ -1261,11 +1874,21 @@ class ArtemisTracker:
         return due
 
     def mark_nudged(self, name: str, today: Optional[date] = None) -> None:
+        """Mark nudged.
+
+        Args:
+            name (str): Name to use.
+            today (Optional[date]): Today's date (injectable for tests). Optional.
+        """
         day = (today or self.now().date()).isoformat()
         self._update_state(lambda d: d.setdefault("nudges", {}).__setitem__(name, day))
 
     def summary(self) -> dict[str, Any]:
-        """Return a lightweight summary suitable for logging or a status API."""
+        """Return a lightweight summary suitable for logging or a status API.
+
+        Returns:
+            dict[str, Any]: The summary.
+        """
         with self._lock:
             data = self._read_raw()
 

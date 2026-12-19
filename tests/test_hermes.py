@@ -40,33 +40,106 @@ class FakeGoogleAgent:
     only what HermesEngine actually calls."""
 
     def __init__(self, authenticated=True):
+        """Initialise the instance.
+
+        Args:
+            authenticated (bool): If True, authenticated. Defaults to ``True``.
+        """
         self._authenticated = authenticated
         self.sent_emails = []  # list of (to, subject, body)
         self.send_should_succeed = True
 
     def is_authenticated(self):
+        """Return whether authenticated.
+
+        Returns:
+            True if so, otherwise False.
+        """
         return self._authenticated
 
     def send_email(self, to, subject, body):
+        """Send email.
+
+        Args:
+            to: The to.
+            subject: Subject line.
+            body: Body text.
+
+        Returns:
+            The result of send email.
+        """
         self.sent_emails.append((to, subject, body))
         return self.send_should_succeed
 
     def read_emails(self, max_results=5):
+        """Read emails.
+
+        Args:
+            max_results (int): Maximum number of results to return. Defaults to ``5``.
+
+        Returns:
+            The emails.
+        """
         return []
 
     def format_emails_for_tts(self, emails):
+        """Format emails for tts as text.
+
+        Args:
+            emails: The emails.
+
+        Returns:
+            The formatted emails for tts.
+        """
         return "No emails."
 
     def list_events(self, max_results=5, days_ahead=7):
+        """List events.
+
+        Args:
+            max_results (int): Maximum number of results to return. Defaults to ``5``.
+            days_ahead (int): The days ahead. Defaults to ``7``.
+
+        Returns:
+            The events.
+        """
         return []
 
     def format_events_for_tts(self, events):
+        """Format events for tts as text.
+
+        Args:
+            events: Events to work on.
+
+        Returns:
+            The formatted events for tts.
+        """
         return "No events."
 
     def create_event(self, title, start_dt, end_dt=None, location="", description=""):
+        """Build a event.
+
+        Args:
+            title: Title text.
+            start_dt: The start dt.
+            end_dt: The end dt. Optional.
+            location (str): The location. Defaults to ``''``.
+            description (str): The description. Defaults to ``''``.
+
+        Returns:
+            The event.
+        """
         return True
 
     def delete_event(self, event_id):
+        """Delete event.
+
+        Args:
+            event_id: Identifier of the event.
+
+        Returns:
+            The result of delete event.
+        """
         return True
 
 
@@ -75,7 +148,15 @@ _UNSET = object()
 
 def make_hermes(agent=_UNSET, timezone_name="Asia/Kolkata"):
     """Build a HermesEngine. Pass agent=None explicitly to simulate no
-    Google agent configured at all (distinct from an unauthenticated one)."""
+    Google agent configured at all (distinct from an unauthenticated one).
+
+    Args:
+        agent: Agent to use. Defaults to ``_UNSET``.
+        timezone_name (str): The timezone name. Defaults to ``'Asia/Kolkata'``.
+
+    Returns:
+        The hermes.
+    """
     if agent is _UNSET:
         agent = FakeGoogleAgent()
     return HermesEngine(google_agent=agent, timezone_name=timezone_name)
@@ -86,12 +167,14 @@ def make_hermes(agent=_UNSET, timezone_name="Asia/Kolkata"):
 # ---------------------------------------------------------------------------
 
 def test_handle_returns_not_connected_when_agent_missing():
+    """Check that it handle returns not connected when agent missing."""
     hermes = make_hermes(agent=None)
     r = hermes.handle("send_email", {"to": "bob@example.com", "body": "hi"}, {})
     assert "not connected" in r["response"].lower()
 
 
 def test_handle_returns_not_connected_when_unauthenticated():
+    """Check that it handle returns not connected when unauthenticated."""
     hermes = make_hermes(agent=FakeGoogleAgent(authenticated=False))
     r = hermes.handle("send_email", {"to": "bob@example.com", "body": "hi"}, {})
     assert "not connected" in r["response"].lower()
@@ -102,6 +185,7 @@ def test_handle_returns_not_connected_when_unauthenticated():
 # ---------------------------------------------------------------------------
 
 def test_send_email_missing_recipient_asks_who_without_confirmation_flow():
+    """Check that it send email missing recipient asks who without confirmation flow."""
     agent = FakeGoogleAgent()
     hermes = make_hermes(agent)
     r = hermes.handle("send_email", {"body": "hi"}, {})
@@ -111,6 +195,7 @@ def test_send_email_missing_recipient_asks_who_without_confirmation_flow():
 
 
 def test_send_email_missing_body_asks_what_without_confirmation_flow():
+    """Check that it send email missing body asks what without confirmation flow."""
     agent = FakeGoogleAgent()
     hermes = make_hermes(agent)
     r = hermes.handle("send_email", {"to": "bob@example.com"}, {})
@@ -120,6 +205,7 @@ def test_send_email_missing_body_asks_what_without_confirmation_flow():
 
 
 def test_send_email_first_call_asks_for_confirmation_and_sends_nothing():
+    """Check that it send email first call asks for confirmation and sends nothing."""
     agent = FakeGoogleAgent()
     hermes = make_hermes(agent)
 
@@ -140,6 +226,7 @@ def test_send_email_first_call_asks_for_confirmation_and_sends_nothing():
 
 
 def test_send_email_confirmed_call_actually_sends():
+    """Check that it send email confirmed call actually sends."""
     agent = FakeGoogleAgent()
     hermes = make_hermes(agent)
 
@@ -160,6 +247,7 @@ def test_send_email_confirmed_call_actually_sends():
 
 
 def test_send_email_confirmed_call_reports_failure_without_crashing():
+    """Check that it send email confirmed call reports failure without crashing."""
     agent = FakeGoogleAgent()
     agent.send_should_succeed = False
     hermes = make_hermes(agent)
@@ -175,8 +263,20 @@ def test_send_email_confirmed_call_reports_failure_without_crashing():
 
 
 def test_send_email_confirmed_call_survives_agent_exception():
+    """Check that it send email confirmed call survives agent exception."""
     class _ExplodingAgent(FakeGoogleAgent):
+        """Exploding agent."""
         def send_email(self, to, subject, body):
+            """Stand-in for ``send_email`` used by this test.
+
+            Args:
+                to: The to.
+                subject: Subject line.
+                body: Body text.
+
+            Raises:
+                RuntimeError: When this point is reached.
+            """
             raise RuntimeError("network down")
 
     hermes = make_hermes(_ExplodingAgent())
@@ -190,6 +290,7 @@ def test_send_email_confirmed_call_survives_agent_exception():
 
 
 def test_send_email_preview_truncates_long_body_for_readability():
+    """Check that it send email preview truncates long body for readability."""
     agent = FakeGoogleAgent()
     hermes = make_hermes(agent)
     long_body = "x" * 500
@@ -207,6 +308,7 @@ def test_send_email_preview_truncates_long_body_for_readability():
 # ---------------------------------------------------------------------------
 
 def test_can_handle_covers_all_declared_intents_and_aliases():
+    """Check that it can handle covers all declared intents and aliases."""
     hermes = make_hermes()
     for intent in ("read_email", "send_email", "list_events", "create_event", "delete_events"):
         assert hermes.can_handle(intent)
@@ -216,6 +318,7 @@ def test_can_handle_covers_all_declared_intents_and_aliases():
 
 
 def test_unhandled_intent_returns_graceful_response_not_a_crash():
+    """Check that unhandled intent returns graceful response not a crash."""
     hermes = make_hermes()
     r = hermes.handle("totally_unknown_intent", {}, {})
     assert r["confidence"] == 0.0
@@ -223,6 +326,7 @@ def test_unhandled_intent_returns_graceful_response_not_a_crash():
 
 
 def test_read_email_summarises_via_agent():
+    """Check that it read email summarises via agent."""
     agent = FakeGoogleAgent()
     hermes = make_hermes(agent)
     r = hermes.handle("read_email", {}, {})
@@ -230,8 +334,18 @@ def test_read_email_summarises_via_agent():
 
 
 def test_engine_never_raises_when_agent_read_emails_throws():
+    """Check that engine never raises when agent read emails throws."""
     class _ExplodingAgent(FakeGoogleAgent):
+        """Exploding agent."""
         def read_emails(self, max_results=5):
+            """Stand-in for ``read_emails`` used by this test.
+
+            Args:
+                max_results (int): Maximum number of results to return. Defaults to ``5``.
+
+            Raises:
+                RuntimeError: When this point is reached.
+            """
             raise RuntimeError("boom")
 
     hermes = make_hermes(_ExplodingAgent())

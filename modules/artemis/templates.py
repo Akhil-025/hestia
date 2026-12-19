@@ -1,7 +1,7 @@
 """
 artemis/templates.py
 
-Goal templates (#130): common goal types pre-filled with sensible milestones
+Goal templates: common goal types pre-filled with sensible milestones
 and a default length, so "start a 5k plan" doesn't begin with an empty goal.
 Pure data plus lookup; no I/O.
 """
@@ -64,11 +64,27 @@ GOAL_TEMPLATES: dict[str, dict] = {
 
 
 def _norm(text: str) -> str:
+    """Return the norm.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        str: The norm.
+    """
     return re.sub(r"[^a-z0-9 ]+", " ", (text or "").lower()).strip()
 
 
 def find_template(query: str) -> Optional[str]:
-    """Template key whose key, title or alias appears in *query* (longest match wins), else None."""
+    """Template key whose key, title or alias appears in *query* (longest match wins), else None.
+
+    Args:
+        query (str): Template key whose key, title or alias appears in *query* (longest match wins), else
+            None.
+
+    Returns:
+        Optional[str]: The template.
+    """
     q = f" {_norm(query)} "
     best, best_len = None, 0
     for key, t in GOAL_TEMPLATES.items():
@@ -80,4 +96,9 @@ def find_template(query: str) -> Optional[str]:
 
 
 def template_names() -> list[str]:
+    """Return the template names.
+
+    Returns:
+        list[str]: The template names.
+    """
     return [t["title"] for t in GOAL_TEMPLATES.values()]

@@ -30,22 +30,56 @@ _QUIZ_JSON = json.dumps({"questions": [
 
 
 class _LLM:
+    """LLM."""
     def generate(self, prompt, fmt=None):
+        """Generate the ``_LLM``.
+
+        Args:
+            prompt: Prompt sent to the language model.
+            fmt: The fmt. Optional.
+
+        Returns:
+            The generated result.
+        """
         return _QUIZ_JSON if fmt == "json" else "ok"
 
 
 class _Core(BaseModule):
+    """Core."""
     name = "core"
 
     def can_handle(self, intent):
+        """Return whether this module handles *intent*.
+
+        Args:
+            intent: Intent name.
+
+        Returns:
+            True if so, otherwise False.
+        """
         return intent == "chat"
 
     def handle(self, intent, entities, context):
+        """Handle the ``_Core``.
+
+        Args:
+            intent: Intent name.
+            entities: Entities the NLU extracted for this request.
+            context: Conversation context (recent turns, user details and similar).
+
+        Returns:
+            Response dict with the reply text under ``response``.
+        """
         return {"response": "CHAT FALLBACK", "data": {}, "confidence": 0.5}
 
 
 @pytest.fixture
 def world():
+    """Provide world for the tests.
+
+    Yields:
+        The prepared world.
+    """
     tmp = tempfile.mkdtemp()
     engine, _ = make_engine(tmp)
     engine.quiz_engine.llm = _LLM()
@@ -60,10 +94,26 @@ def world():
 
 
 def say(orch, text, intent="chat", entities=None):
+    """Return the say.
+
+    Args:
+        orch: The Hestia orchestrator.
+        text: The text to work on.
+        intent (str): Intent name. Defaults to ``'chat'``.
+        entities: Entities the NLU extracted for this request. Optional.
+
+    Returns:
+        The say.
+    """
     return orch.dispatch(text, {"intent": intent, "entities": entities or {}, "confidence": 0.9})
 
 
 def test_quiz_runs_through_the_orchestrator_and_replies_are_not_reclassified(world):
+    """Check that quiz runs through the orchestrator and replies are not reclassified.
+
+    Args:
+        world: The world.
+    """
     orch, engine = world
     q1 = say(orch, "quiz me on thermo", "start_quiz", {"subject": "thermo"})
     assert "Question 1 of 2" in q1
@@ -80,6 +130,11 @@ def test_quiz_runs_through_the_orchestrator_and_replies_are_not_reclassified(wor
 
 
 def test_cancelling_mid_quiz_uses_the_orchestrators_cancel_phrase(world):
+    """Check that cancelling mid quiz uses the orchestrators cancel phrase.
+
+    Args:
+        world: The world.
+    """
     orch, engine = world
     say(orch, "quiz me on thermo", "start_quiz", {"subject": "thermo"})
     assert say(orch, "never mind") == "Okay, never mind."
@@ -88,6 +143,11 @@ def test_cancelling_mid_quiz_uses_the_orchestrators_cancel_phrase(world):
 
 
 def test_unclear_answer_is_asked_again_through_the_orchestrator(world):
+    """Check that unclear answer is asked again through the orchestrator.
+
+    Args:
+        world: The world.
+    """
     orch, _ = world
     say(orch, "quiz me on thermo", "start_quiz", {"subject": "thermo"})
     again = say(orch, "uhh not sure what to say")
@@ -96,12 +156,22 @@ def test_unclear_answer_is_asked_again_through_the_orchestrator(world):
 
 
 def test_alias_style_request_with_no_entities_still_finds_its_subject(world):
+    """Check that alias style request with no entities still finds its subject.
+
+    Args:
+        world: The world.
+    """
     orch, _ = world
     first = say(orch, "quiz me on thermo", "start_quiz", {})
     assert "Quiz on thermo" in first
 
 
 def test_study_review_through_the_orchestrator(world):
+    """Check that study review through the orchestrator.
+
+    Args:
+        world: The world.
+    """
     orch, engine = world
     say(orch, "add", "add_study_fact", {"key": "entropy", "value": "disorder"})
     asked = say(orch, "review my study cards", "review_study")
@@ -112,6 +182,11 @@ def test_study_review_through_the_orchestrator(world):
 
 
 def test_graph_question_routes_to_mnemosyne(world):
+    """Check that graph question routes to mnemosyne.
+
+    Args:
+        world: The world.
+    """
     orch, engine = world
     engine.learn("sister_name", "Priya")
     reply = say(orch, "what connects to Priya", "graph_connections", {"entity": "Priya"})
@@ -119,7 +194,9 @@ def test_graph_question_routes_to_mnemosyne(world):
 
 
 def test_new_intents_are_all_owned_by_mnemosyne_in_the_registry():
+    """Check that new intents are all owned by mnemosyne in the registry."""
     from modules.hecate.intent_registry import module_for_intent
     from modules.mnemosyne.extensions import EXTENSION_INTENTS
     assert EXTENSION_INTENTS
-    assert {module_for_intent(i) for i in EXTENSION_INTENTS} == {"mnemosyne"}
+    # registered under the bare name or as mnemosyne_<name> (the orchestrator strips the prefix), as in the contract test
+    assert {module_for_intent(i) or module_for_intent(f"mnemosyne_{i}") for i in EXTENSION_INTENTS} == {"mnemosyne"}

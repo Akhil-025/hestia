@@ -20,6 +20,14 @@ logger = logging.getLogger(__name__)
 
 # --- Helpers ---
 def get_file_type(path: Path) -> str:
+    """Return the file type.
+
+    Args:
+        path (Path): Filesystem path to work on.
+
+    Returns:
+        str: The file type.
+    """
     ext = path.suffix.lower()
     if ext in {'.jpg','.jpeg','.png','.gif','.bmp','.tiff','.tif',
                '.webp','.heic','.heif','.raw','.nef','.cr2','.arw',
@@ -32,6 +40,7 @@ def get_file_type(path: Path) -> str:
 # --- Dataclasses ---
 @dataclass
 class FileInfo:
+    """File info record."""
     path: Path
     size: int
     mtime: datetime
@@ -43,7 +52,14 @@ class FileInfo:
 
 # --- Duplicate Detection ---
 class DuplicateDetector:
+    """Duplicate detector."""
     def __init__(self, db: IrisDB, perceptual_hash_threshold: int = 12):
+        """Initialise the ``DuplicateDetector``.
+
+        Args:
+            db (IrisDB): Database handle.
+            perceptual_hash_threshold (int): The perceptual hash threshold. Defaults to ``12``.
+        """
         self.db = db
         # Combined ahash+phash Hamming distance at/under which two images
         # count as near-duplicates. See IrisConfig.perceptual_hash_threshold
@@ -51,6 +67,14 @@ class DuplicateDetector:
         self.perceptual_hash_threshold = perceptual_hash_threshold
 
     async def compute_file_hash(self, file_path: Path) -> str:
+        """Compute file hash.
+
+        Args:
+            file_path (Path): Path of the file to work on.
+
+        Returns:
+            str: The computed file hash.
+        """
         sha256_hash = hashlib.sha256()
         try:
             with open(file_path, "rb") as f:
@@ -62,9 +86,15 @@ class DuplicateDetector:
             raise
 
     async def compute_perceptual_hash(self, file_path: Path) -> Optional[str]:
-        # Perceptual hashes are for stills. A video (or audio file) isn't an
-        # image PIL can open, so skip it quietly rather than log an error per
-        # file; videos are still caught by the exact-hash check.
+        """Perceptual hashes are for stills. A video (or audio file) isn't an image PIL can open, so skip
+        it quietly rather than log an error per file; videos are still caught by the exact-hash check.
+
+        Args:
+            file_path (Path): Path of the file to work on.
+
+        Returns:
+            Optional[str]: The computed perceptual hash.
+        """
         if get_file_type(file_path) != "image":
             return None
         try:
@@ -89,7 +119,15 @@ class DuplicateDetector:
         produced by compute_perceptual_hash. Returns None if either string
         isn't in that format or imagehash isn't installed (perceptual
         matching is then skipped rather than raising — matches the "degrade
-        gracefully" behaviour compute_perceptual_hash already uses)."""
+        gracefully" behaviour compute_perceptual_hash already uses).
+
+        Args:
+            hash_a (str): The hash a.
+            hash_b (str): The hash b.
+
+        Returns:
+            Optional[int]: The result of hash distance.
+        """
         try:
             import imagehash
             a_ahash, a_phash = hash_a.split(":", 1)
@@ -105,8 +143,7 @@ class DuplicateDetector:
             return None
 
     def find_all_duplicate_groups(self) -> list[dict]:
-        """
-        Scan the ENTIRE already-ingested library for duplicate/near-
+        """Scan the ENTIRE already-ingested library for duplicate/near-
         duplicate groups — a cleanup tool, distinct from the at-ingest
         check above (which only ever compares one incoming file against
         what's already in the DB).
@@ -124,6 +161,9 @@ class DuplicateDetector:
         perceptual_hash_threshold of each other. A file can appear in at
         most one group (the first/strongest one found) — this reports
         duplicate CLUSTERS for cleanup, not every pairwise relationship.
+
+        Returns:
+            list[dict]: The all duplicate groups.
         """
         groups: list[dict] = []
         grouped_ids: set[int] = set()
@@ -176,7 +216,24 @@ class DuplicateDetector:
         groups.sort(key=lambda g: len(g["files"]), reverse=True)
         return groups
 
+    async def find_duplicates(
+        self, file_path: Path, file_hash: str, perceptual_hash: Optional[str] = None
+    ) -> List[Tuple[int, str, float]]:
+        """Already-stored files that *file_path* duplicates, as ``[(id, path, similarity)]`` (empty if it is new).
 
+        Checked in order: the same path, the same content hash (similarity 1.0), then the closest perceptual hash
+        within ``perceptual_hash_threshold``. (This method's ``def`` line had been lost, leaving its body unreachable
+        after ``find_all_duplicate_groups``; every ingest then failed with AttributeError.)
+
+        Args:
+            file_path (Path): Already-stored files that *file_path* duplicates, as ``[(id, path,
+                similarity)]`` (empty if it is new).
+            file_hash (str): The file hash.
+            perceptual_hash (Optional[str]): The perceptual hash. Optional.
+
+        Returns:
+            List[Tuple[int, str, float]]: The duplicates.
+        """
         # 0. If exact path exists, treat as already ingested
         if self.db.file_exists(str(file_path)):
             return [(0, str(file_path), 1.0)]
@@ -214,7 +271,14 @@ class DuplicateDetector:
 
 # --- File Ingestor ---
 class FileIngestor:
+    """File ingestor."""
     def __init__(self, config: IrisConfig, db: IrisDB):
+        """Initialise the ``FileIngestor``.
+
+        Args:
+            config (IrisConfig): Configuration mapping.
+            db (IrisDB): Database handle.
+        """
         self.config = config
         self.db = db
         self.duplicate_detector = DuplicateDetector(
@@ -230,6 +294,15 @@ class FileIngestor:
         self._pending_retry: set = set()
 
     async def process_directory(self, directory: Path, recursive: bool = True) -> Dict:
+        """Process directory.
+
+        Args:
+            directory (Path): Directory to work in.
+            recursive (bool): If True, recursive. Defaults to ``True``.
+
+        Returns:
+            Dict: The result of process directory.
+        """
         logger.info(f"Processing directory: {directory}")
         self.stats = {"ingested": 0, "duplicates_skipped": 0, "errors": 0, "total_size": 0, "failed_files": []}
         self.retry_queue = []
@@ -250,6 +323,15 @@ class FileIngestor:
         return self.stats.copy()
 
     def _find_media_files(self, directory: Path, recursive: bool) -> List[Path]:
+        """Find media files.
+
+        Args:
+            directory (Path): Directory to work in.
+            recursive (bool): If True, recursive.
+
+        Returns:
+            List[Path]: The media files.
+        """
         media_extensions = {
             ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tiff", ".tif",
             ".webp", ".heic", ".heif", ".raw", ".nef", ".cr2", ".arw",
@@ -279,6 +361,11 @@ class FileIngestor:
         return unique_files
 
     async def _process_batch(self, file_paths: List[Path]):
+        """Process batch.
+
+        Args:
+            file_paths (List[Path]): The file paths.
+        """
         tasks = [self._process_single_file(fp) for fp in file_paths]
         results = await asyncio.gather(*tasks, return_exceptions=True)
         for file_path, result in zip(file_paths, results):
@@ -292,6 +379,7 @@ class FileIngestor:
                 self._update_stats(result)
 
     async def retry_failed_files(self):
+        """Retry failed files."""
         if not self.retry_queue:
             return
         current_queue = self.retry_queue
@@ -322,6 +410,14 @@ class FileIngestor:
                         self.stats["failed_files"].append(str(file_path))
 
     async def _process_single_file(self, file_path: Path) -> Optional[FileInfo]:
+        """Process single file.
+
+        Args:
+            file_path (Path): Path of the file to work on.
+
+        Returns:
+            Optional[FileInfo]: The result of process single file.
+        """
         start = time.time()
         logger.info(f"[INGEST] START {file_path}")
         if self.db.file_exists(str(file_path)):
@@ -374,6 +470,11 @@ class FileIngestor:
             )
 
     async def _ingest_file(self, file_info: FileInfo):
+        """Ingest file.
+
+        Args:
+            file_info (FileInfo): The file info.
+        """
         file_type = get_file_type(file_info.path)
         mime_type = self._guess_mime_type(file_info.path)
         file_id = self.db.insert_file(
@@ -388,6 +489,14 @@ class FileIngestor:
         logger.info(f"Ingested file: {file_info.path} (ID: {file_id})")
 
     def _guess_mime_type(self, file_path: Path) -> str:
+        """Guess mime type.
+
+        Args:
+            file_path (Path): Path of the file to work on.
+
+        Returns:
+            str: The result of guess mime type.
+        """
         mime_types = {
             ".jpg": "image/jpeg",
             ".jpeg": "image/jpeg",
@@ -409,6 +518,11 @@ class FileIngestor:
         return mime_types.get(ext, "application/octet-stream")
 
     def _update_stats(self, file_info: FileInfo):
+        """Update stats.
+
+        Args:
+            file_info (FileInfo): The file info.
+        """
         if file_info.error:
             self.stats["errors"] += 1
         elif file_info.is_duplicate:

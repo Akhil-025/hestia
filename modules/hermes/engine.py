@@ -25,7 +25,7 @@ Design notes
   are opt-in and always go through the confirm step first. Archiving also
   needs the Gmail modify scope, which is only requested when
   ``hermes.allow_mailbox_changes`` is on.
-- Todoist (#91) is a separate connection from Google: its intents work with a
+- Todoist is a separate connection from Google: its intents work with a
   Todoist token and no Google login, and vice versa.
 """
 from __future__ import annotations
@@ -78,6 +78,12 @@ _DIGEST_WINDOW_HOURS = 6         # a missed morning digest isn't sent late in th
 _MAX_ARCHIVE_BATCH = 25
 _TODOIST_SPOKEN = 5
 
+# Kept in Hermes's own database (modules/hermes/workflows.py), so they work without Google; replies to follow-ups
+# are checked in Gmail only when it is connected.
+_LOCAL_INTENTS: frozenset[str] = frozenset(
+    {"save_template", "use_template", "list_templates", "follow_up", "list_follow_ups"}
+)
+
 _TODOIST_INTENTS: frozenset[str] = frozenset(
     {"todoist_list_tasks", "todoist_add_task", "todoist_complete_task", "todoist_prioritize"}
 )
@@ -118,6 +124,7 @@ class HermesEngine(BaseModule):
     """
 
     name = "hermes"
+    QUERIES = {"upcoming_events": "query_upcoming_events"}
 
     _INTENTS: frozenset[str] = frozenset(
         {
@@ -127,19 +134,25 @@ class HermesEngine(BaseModule):
             "create_event",
             "update_last_event",
             "delete_events",
-            # backlog #92-#99
             "email_digest",
             "draft_email",
             "search_email",
             "check_schedule_gaps",
             "find_meeting_slot",
             "inbox_zero",
-            # backlog #96 (booking + invites) and #91 (Todoist)
+            # (booking + invites) and Todoist
             "book_meeting_slot",
             "todoist_list_tasks",
             "todoist_add_task",
             "todoist_complete_task",
             "todoist_prioritize",
+            # templates, follow-ups, meeting load (modules/hermes/workflows.py)
+            "save_template",
+            "use_template",
+            "list_templates",
+            "follow_up",
+            "list_follow_ups",
+            "meeting_load",
         }
     )
 
@@ -191,7 +204,6 @@ class HermesEngine(BaseModule):
         "suggest_meeting_time": "find_meeting_slot",
         "find_meeting_time": "find_meeting_slot",
         "find_free_slot": "find_meeting_slot",
-        "schedule_meeting": "find_meeting_slot",
         "book_slot": "book_meeting_slot",
         "schedule_meeting": "book_meeting_slot",
         "todoist_tasks": "todoist_list_tasks",
@@ -221,9 +233,9 @@ class HermesEngine(BaseModule):
         allow_mailbox_changes: bool = False,
         digest_time: Optional[str] = None,
         state_path: Optional[str] = None,
+        store_path: Optional[str] = None,
     ) -> None:
-        """
-        Optional keyword settings (all default to the previous behaviour):
+        """Optional keyword settings (all default to the previous behaviour):
 
         llm            object with ``generate(prompt, fmt=None)``; only used to
                        word ``draft_email`` — a template draft is used when
@@ -231,24 +243,42 @@ class HermesEngine(BaseModule):
         contacts       ``{"john": "john@example.com"}``; lets "email John" work
                        without the address (names are matched case-insensitively).
         vip_senders    substrings of sender addresses/names always ranked high
-                       in triage (#92).
-        work_hours     ``(9, 18)``; the window ``find_meeting_slot`` offers (#96).
+                       in triage.
+        work_hours     ``(9, 18)``; the window ``find_meeting_slot`` offers.
         buffer_minutes minimum gap between back-to-back events before
-                       ``check_schedule_gaps`` flags them (#95).
+                       ``check_schedule_gaps`` flags them.
         travel_minutes flat estimate added when consecutive events have
-                       different locations (#95), used whenever ``travel``
+                       different locations, used whenever ``travel``
                        can't give a better answer.
         travel         object with ``estimate(origin, destination)`` returning
                        something with ``.minutes`` / ``.source`` or ``None``
                        (``core.travel_time.TravelTimeEstimator``). Optional.
-        todoist        ``core.todoist_agent.TodoistAgent`` (#91). Optional.
+        todoist        ``core.todoist_agent.TodoistAgent``. Optional.
         allow_mailbox_changes
-                       lets ``inbox_zero`` archive mail after a "yes" (#99).
+                       lets ``inbox_zero`` archive mail after a "yes".
                        The Google agent must also hold the modify scope.
         digest_time    ``"08:00"``: speak the email digest once a day from this
-                       time via the heartbeat (#92). ``None`` = off.
+                       time via the heartbeat. ``None`` = off.
         state_path     JSON file remembering the last digest date across
                        restarts. ``None`` keeps it in memory only.
+
+        Args:
+            google_agent (Any): A ``HestiaGoogleAgent`` instance (or compatible duck-typed object). Injected
+                by the orchestrator at startup. Optional.
+            timezone_name (str): The timezone name. Defaults to ``'UTC'``.
+            llm (Any): Language-model client. Optional.
+            contacts (Optional[dict[str, str]]): The contacts. Optional.
+            vip_senders (Optional[list[str]]): The vip senders. Optional.
+            work_hours (Optional[tuple[int, int]]): The work hours. Optional.
+            buffer_minutes (int): The buffer minutes. Defaults to ``_DEFAULT_BUFFER_MINUTES``.
+            travel_minutes (int): The travel minutes. Defaults to ``_DEFAULT_TRAVEL_MINUTES``.
+            travel (Any): Travel_minutes flat estimate added when consecutive events have different locations,
+                used whenever ``travel`` can't give a better answer. Optional.
+            todoist (Any): The todoist. Optional.
+            allow_mailbox_changes (bool): If True, allow mailbox changes. Defaults to ``False``.
+            digest_time (Optional[str]): The digest time. Optional.
+            state_path (Optional[str]): Path of the state. Optional.
+            store_path (Optional[str]): Path of the store. Optional.
         """
         self._google = google_agent
         self._travel = travel
@@ -259,6 +289,9 @@ class HermesEngine(BaseModule):
         self._digest_state: dict[str, Any] = self._load_state()
         self._last_slots: Optional[dict[str, Any]] = None
         self._last_event: Optional[dict[str, Any]] = None   # for update_last_event
+        self._store_path = store_path            # templates and follow-ups; opened on first use
+        self._overdue_announced: set = set()     # follow-up ids already reported as overdue
+        self._store_obj = None
         self._todoist_error = ""
         self._llm = llm
         self._contacts = {
@@ -299,16 +332,33 @@ class HermesEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def can_handle(self, intent: str) -> bool:
+        """Return whether this module handles *intent*.
+
+        Args:
+            intent (str): Intent name.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return intent in self._INTENTS or intent in self._INTENT_ALIASES
 
     def handle(self, intent: str, entities: dict, context: dict) -> dict:
-        """
-        Dispatch an intent to the appropriate handler.
+        """Dispatch an intent to the appropriate handler.
 
         Returns a "not connected" response when the Google agent is absent
         or unauthenticated.  Never raises.
+
+        Args:
+            intent (str): Intent name.
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
-        if self._INTENT_ALIASES.get(intent, intent) in _TODOIST_INTENTS:
+        if self._INTENT_ALIASES.get(intent, intent) in _LOCAL_INTENTS:
+            pass                                 # local data: works without Google
+        elif self._INTENT_ALIASES.get(intent, intent) in _TODOIST_INTENTS:
             if not self._todoist_ready():
                 logger.warning("handle(%r): Todoist not configured.", intent)
                 return _err(_TODOIST_NOT_CONNECTED)
@@ -326,7 +376,31 @@ class HermesEngine(BaseModule):
             )
             return _err("Something went wrong in the communication module.")
 
+    def query_upcoming_events(self, params: dict) -> Optional[list]:
+        """Calendar events in the next few days, for other modules through the Query Port.
+
+        Args:
+            params (dict): ``days`` (1 to 14, default 1).
+
+        Returns:
+            Optional[list]: Event dicts (``title``, ``start``, ``end``, ``location``), or None when no calendar
+                is connected or it can't be read.
+        """
+        if self._google is None:
+            return None
+        days = max(1, min(14, int(params.get("days") or 1)))
+        try:
+            return list(self._google.list_events(days_ahead=days) or [])
+        except Exception:
+            logger.exception("upcoming_events query failed.")
+            return None
+
     def get_context(self) -> dict:
+        """Return the context.
+
+        Returns:
+            dict: The context.
+        """
         return {
             "hermes_connected": self._is_ready(),
             "todoist_connected": self._todoist_ready(),
@@ -337,10 +411,19 @@ class HermesEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _is_ready(self) -> bool:
-        """Return True when the Google agent exists and is authenticated."""
+        """Return True when the Google agent exists and is authenticated.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return bool(self._google and self._google.is_authenticated())
 
     def _todoist_ready(self) -> bool:
+        """Return the todoist ready.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return bool(self._todoist and self._todoist.is_ready())
 
     # ------------------------------------------------------------------
@@ -348,6 +431,15 @@ class HermesEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _dispatch(self, intent: str, entities: dict) -> dict:
+        """Route *intent* to the handler that answers it.
+
+        Args:
+            intent (str): Intent name.
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         intent = self._INTENT_ALIASES.get(intent, intent)
         if intent == "read_email":
             return self._read_email(entities)
@@ -383,14 +475,275 @@ class HermesEngine(BaseModule):
             return self._todoist_complete(entities)
         if intent == "todoist_prioritize":
             return self._todoist_prioritize(entities)
+        if intent == "save_template":
+            return self._save_template(entities)
+        if intent == "use_template":
+            return self._use_template(entities)
+        if intent == "list_templates":
+            return self._list_templates()
+        if intent == "follow_up":
+            return self._follow_up(entities)
+        if intent == "list_follow_ups":
+            return self._list_follow_ups()
+        if intent == "meeting_load":
+            return self._meeting_load(entities)
         return _err(_UNHANDLED)
+
+    # ------------------------------------------------------------------
+    # Templates, follow-ups, meeting load (modules/hermes/workflows.py)
+    # ------------------------------------------------------------------
+
+    @property
+    def _store(self):
+        """The store.
+
+        Returns:
+            The store.
+        """
+        if self._store_obj is None:
+            from .workflows import HermesStore
+            self._store_obj = HermesStore(self._store_path)
+        return self._store_obj
+
+    def _save_template(self, entities: dict) -> dict:
+        """Save template.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        from .workflows import placeholders
+        name = str(entities.get("name") or entities.get("template") or "").strip()[:60]
+        body = str(entities.get("body") or entities.get("text") or entities.get("content") or "").strip()
+        subject = str(entities.get("subject") or "").strip()[:200]
+        if not name or not body:
+            return _clarify("Give the template a name and the text, e.g. save a template called late: "
+                            "Hi {name}, I'm running {minutes} minutes late.")
+        replaced = self._store.save_template(name, body, subject)
+        holes = placeholders(subject + " " + body)
+        tail = f" It asks for: {', '.join(holes)}." if holes else ""
+        return _ok(f"{'Updated' if replaced else 'Saved'} the '{name}' template.{tail}",
+                   data={"name": name, "placeholders": holes})
+
+    def _use_template(self, entities: dict) -> dict:
+        """Fill a template. With every placeholder filled and a known recipient it goes to the normal send flow,
+        which asks for a "yes" first; otherwise the draft is shown with what is still missing.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        from .workflows import fill_template
+        tpl_key = "template" if entities.get("template") else "name"     # "name" may also be a placeholder
+        name = str(entities.get(tpl_key) or "").strip()
+        tpl = self._store.get_template(name) if name else None
+        if tpl is None:
+            names = ", ".join(t["name"] for t in self._store.templates())
+            return _clarify(f"I don't have a template called '{name}'." + (f" You have: {names}." if names else
+                                                                          " Save one first."))
+        values = {k: v for k, v in entities.items()
+                  if not str(k).startswith("_") and k not in ("raw_query", tpl_key, "fields")}
+        if isinstance(entities.get("fields"), dict):
+            values.update(entities["fields"])
+        to = str(entities.get("to") or entities.get("recipient") or "").strip()
+        if to and "name" not in {k.lower() for k in values if values[k]}:
+            values["name"] = to.split("@")[0].split()[0].capitalize()
+        body, missing = fill_template(tpl["body"], values)
+        subject, missing_s = fill_template(tpl["subject"], values)
+        missing += [m for m in missing_s if m not in missing]
+        address = self._resolve_recipient(to) if to else None
+        text = f"Draft from '{tpl['name']}'" + (f" for {to}" if to else "") + ":\n"
+        text += (f"Subject: {subject}\n" if subject else "") + body
+        if missing:
+            text += f"\n\nStill to fill in: {', '.join(missing)}."
+        elif address and self._is_ready():
+            # Same hand-off as draft_email: the normal send flow asks for a spoken "yes" before anything goes out.
+            result = self._send_email({"to": address, "subject": subject or tpl["name"], "body": body})
+            result["response"] = f"Here's the '{tpl['name']}' template filled in. " + result["response"]
+            result.setdefault("data", {})["draft"] = {"subject": subject, "body": body}
+            return result
+        return _ok(text, data={"subject": subject, "body": body, "to": address or to, "missing": missing})
+
+    def _list_templates(self) -> dict:
+        """List templates.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        rows = self._store.templates()
+        if not rows:
+            return _ok("No email templates yet. Say \"save a template called late: Hi {name}, running late\".",
+                       data={"templates": []})
+        return _ok("Your templates: " + ", ".join(r["name"] for r in rows) + ".",
+                   data={"templates": [r["name"] for r in rows]})
+
+    def _follow_up(self, entities: dict) -> dict:
+        """Follow up.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        person = str(entities.get("person") or entities.get("to") or entities.get("name") or "").strip()
+        if not person:
+            return _clarify("Follow up with whom?")
+        raw = str(entities.get("raw_query") or "")
+        days = _follow_up_days(entities.get("days") or entities.get("when"), raw)
+        about = str(entities.get("about") or entities.get("subject") or entities.get("topic") or "").strip()[:200]
+        address = self._resolve_recipient(person) or ""
+        now = datetime.now(self._tz)
+        due = now + timedelta(days=days)
+        self._store.add_follow_up(person, address, about, now, due)
+        how = ("I'll check Gmail for a reply from them first" if address and self._is_ready() else
+               "add their address under hermes.contacts and I'll also check Gmail for a reply")
+        return _ok(f"I'll remind you to follow up with {person}{' about ' + about if about else ''} on "
+                   f"{due:%A %d %b} if they haven't replied; {how}.",
+                   data={"person": person, "address": address, "due": due.isoformat()})
+
+    def _check_replies(self) -> int:
+        """Close follow-ups whose person has emailed since. Only when Gmail is connected. Returns how many closed.
+
+        Returns:
+            int: The result of check replies.
+        """
+        if not self._is_ready() or not hasattr(self._google, "search_emails"):
+            return 0
+        closed = 0
+        now = datetime.now(self._tz)
+        for f in self._store.open_follow_ups():
+            if not f["address"]:
+                continue
+            since = f["created_at"][:10].replace("-", "/")
+            try:
+                found = self._google.search_emails(f"from:{f['address']} after:{since}", max_results=1)
+            except Exception:
+                logger.debug("follow-up reply check failed", exc_info=True)
+                continue
+            if found:
+                self._store.close_follow_up(f["id"], "replied", now)
+                closed += 1
+        return closed
+
+    def _list_follow_ups(self) -> dict:
+        """List follow ups.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        closed = self._check_replies()
+        rows = self._store.open_follow_ups()
+        now = datetime.now(self._tz)
+        lead = f"{closed} answered since, so I've cleared {'it' if closed == 1 else 'them'}. " if closed else ""
+        if not rows:
+            return _ok(lead + "No follow-ups waiting.", data={"follow_ups": [], "closed": closed})
+        parts = []
+        for f in rows:
+            due = datetime.fromisoformat(f["due"])
+            when = "due now" if due <= now else f"due {due:%a %d %b}"
+            parts.append(f"{f['person']}{' about ' + f['about'] if f['about'] else ''} ({when})")
+        return _ok(lead + "Waiting on: " + "; ".join(parts) + ".", data={"follow_ups": rows, "closed": closed})
+
+    def run_background_jobs(self) -> int:
+        """Announce follow-ups that fell due without a reply, once each (``email.reply_overdue``).
+
+        Hermes only reports it; Hestia decides whether and when to tell you.
+
+        Returns:
+            int: How many were announced on this run.
+        """
+        try:
+            self._check_replies()
+            rows = self._store.open_follow_ups()
+        except Exception:
+            logger.debug("follow-up check unavailable", exc_info=True)
+            return 0
+        announced = self._overdue_announced
+        now = datetime.now(self._tz)
+        sent = 0
+        for f in rows:
+            if f["id"] in announced or datetime.fromisoformat(f["due"]) > now:
+                continue
+            self.events.publish("email_reply_overdue", {
+                "person": str(f["person"] or ""), "address": str(f["address"] or ""),
+                "about": str(f["about"] or ""), "due": str(f["due"]), "follow_up_id": int(f["id"])})
+            announced.add(f["id"])
+            sent += 1
+        return sent
+
+    def inbox_items(self) -> list[dict]:
+        """Follow-ups that are due and still unanswered (checked in Gmail first, when connected).
+
+        Returns:
+            list[dict]: The inbox items.
+        """
+        try:
+            self._check_replies()
+            rows = self._store.open_follow_ups()
+        except Exception:
+            logger.debug("inbox: follow-ups unavailable", exc_info=True)
+            return []
+        now = datetime.now(self._tz)
+        out = []
+        for f in rows:
+            if datetime.fromisoformat(f["due"]) <= now:
+                out.append({"key": f"follow_up:{f['id']}", "kind": "follow_up",
+                            "title": f"Follow up with {f['person']}" + (f" about {f['about']}" if f["about"] else ""),
+                            "detail": "no reply yet", "priority": 1, "due": f["due"]})
+        return out
+
+    def _meeting_load(self, entities: dict) -> dict:
+        """Hours in meetings against working hours for today, this week or next week.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        from .workflows import meeting_load
+        raw = str(entities.get("period") or entities.get("date") or entities.get("raw_query") or "").lower()
+        today = datetime.now(self._tz).date()
+        if "next week" in raw:
+            start = today + timedelta(days=7 - today.weekday())
+            label = "next week"
+        elif "today" in raw:
+            start, label = today, "today"
+        elif "tomorrow" in raw:
+            start, label = today + timedelta(days=1), "tomorrow"
+        else:
+            start, label = today - timedelta(days=today.weekday()), "this week"
+        days = [start] if label in ("today", "tomorrow") else [start + timedelta(days=i) for i in range(5)]
+        window_start = datetime.combine(days[0], time(0, 0))
+        try:
+            events = self._events_in_window(window_start, window_start + timedelta(days=len(days)))
+        except Exception:
+            logger.exception("meeting_load: event fetch failed.")
+            return _err("I couldn't fetch your calendar right now.")
+        bounds = [b for b in (_event_bounds(ev, self._tz) for ev in events) if b]
+        load = meeting_load(bounds, days, self._work_hours, tz=self._tz)
+        return _ok(load.summary(label), data={
+            "total_minutes": load.total_minutes, "share": round(load.share, 3),
+            "per_day": {d.isoformat(): m for d, m in load.meeting_minutes.items()}})
 
     # ------------------------------------------------------------------
     # Private – intent handlers
     # ------------------------------------------------------------------
 
     def _read_email(self, entities: dict) -> dict:
-        """Fetch recent emails and return a TTS-ready summary."""
+        """Fetch recent emails and return a TTS-ready summary.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         count = _clamp_int(entities.get("count", _DEFAULT_EMAIL_COUNT), 1, _MAX_EMAIL_COUNT)
 
         try:
@@ -404,8 +757,7 @@ class HermesEngine(BaseModule):
         return _ok(summary, data={"emails": [_email_to_dict(e) for e in emails]})
 
     def _send_email(self, entities: dict) -> dict:
-        """
-        Validate recipients / body and send a plain-text email.
+        """Validate recipients / body and send a plain-text email.
 
         Two-phase, gated by the orchestrator's confirmation mechanism (see
         HestiaOrchestrator._resolve_pending): the first call — entities has
@@ -416,6 +768,12 @@ class HermesEngine(BaseModule):
         matters specifically because Hestia is voice-driven: a single
         misheard recipient or body should never be enough to put a real
         message in someone's inbox.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         to: str = (entities.get("to") or "").strip()
         subject: str = (entities.get("subject") or _DEFAULT_SUBJECT).strip()
@@ -434,7 +792,7 @@ class HermesEngine(BaseModule):
 
         # A misheard or half-said recipient ("John") must never reach
         # Google as an address. Resolve it against the configured contacts,
-        # otherwise ask for the actual address (backlog #100).
+        # otherwise ask for the actual address.
         address = self._resolve_recipient(to)
         if address is None:
             return _clarify(
@@ -445,12 +803,17 @@ class HermesEngine(BaseModule):
 
         if not entities.get("_confirmed"):
             preview = _truncate(body, 120)
+            # The send guard (modules/hermes/guard.py): anything worth hearing before saying yes.
+            from .guard import check_draft
+            known = set(self._contacts.values()) if isinstance(self._contacts, dict) else set()
+            warnings = check_draft(to, subject, body, known=known, now=datetime.now(self._tz))
+            caution = (" Before you say yes: " + "; ".join(warnings) + ".") if warnings else ""
             return {
                 "response": (
                     f'Send an email to {to_label}, subject "{subject}", saying '
-                    f'"{preview}"? Say yes to send it.'
+                    f'"{preview}"?{caution} Say yes to send it.'
                 ),
-                "data": {"to": to, "subject": subject, "body": body},
+                "data": {"to": to, "subject": subject, "body": body, "warnings": warnings},
                 "confidence": 0.9,
                 "needs_confirmation": True,
                 "confirm_intent": "send_email",
@@ -472,15 +835,33 @@ class HermesEngine(BaseModule):
         return _err("I couldn't send that email.")
 
     def _list_events(self, entities: dict) -> dict:
-        """Fetch upcoming calendar events and return a TTS-ready summary."""
+        """Fetch upcoming calendar events and return a TTS-ready summary.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         days = _clamp_int(entities.get("days", _DEFAULT_DAYS_AHEAD), 1, _MAX_DAYS_AHEAD)
 
+        probe = " ".join(str(entities.get(k) or "") for k in ("date", "time", "day", "when", "raw_query")).lower()
+        only_today = bool(re.search(r"\b(today|tonight|this evening|this morning)\b", probe)) \
+            and not re.search(r"\b(upcoming|this week|next|tomorrow)\b", probe)
         try:
-            events = self._google.list_events(days_ahead=days)
+            if only_today:
+                now_l = datetime.now(self._tz)
+                events = self._google.list_events_between(
+                    now_l.replace(hour=0, minute=0, second=0, microsecond=0),
+                    now_l.replace(hour=23, minute=59, second=59, microsecond=0))
+            else:
+                events = self._google.list_events(days_ahead=days)
         except Exception:
             logger.exception("list_events() failed.")
             return _err("I couldn't fetch your calendar right now.")
 
+        if only_today and not events:
+            return _ok("You have nothing on your calendar today.", data={"events": []})
         summary = self._google.format_events_for_tts(events)
         logger.info("list_events: fetched %d event(s).", len(events))
         return _ok(summary, data={"events": [_event_to_dict(e) for e in events]})
@@ -493,7 +874,14 @@ class HermesEngine(BaseModule):
     )
 
     def _create_event(self, entities: dict) -> dict:
-        """Parse entities, build a datetime, and create a calendar event."""
+        """Parse entities, build a datetime, and create a calendar event.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         title: str = (
             entities.get("task")
             or entities.get("title")
@@ -532,7 +920,7 @@ class HermesEngine(BaseModule):
                 "differently? (e.g. 'tomorrow at 3pm' or '2024-12-25 at 09:00')"
             )
 
-        # Recurrence (#98). An unreadable repeat rule is a question, never a
+        # Recurrence. An unreadable repeat rule is a question, never a
         # silently-created one-off event.
         recurrence_text = _recurrence_text(entities)
         recurrence: Optional[list[str]] = None
@@ -552,13 +940,26 @@ class HermesEngine(BaseModule):
                 )
             repeat_label = f", repeating {recurrence_text.strip().lower()}"
 
-        # Conflict detection (#97): held behind the same confirm-then-execute
+        # Conflict detection: held behind the same confirm-then-execute
         # path as send_email, so an overlap is reported before it is created.
         duration = _parse_duration_minutes(
             entities.get("duration"), default=60
         )
         if not entities.get("_confirmed"):
             clashes = self._conflicts_for(start_dt, start_dt + timedelta(minutes=duration))
+            # Same title at the same start is a duplicate, not a clash.
+            for c in clashes:
+                try:
+                    c_start = datetime.fromisoformat(str(c.start))
+                    if c_start.tzinfo is None:
+                        c_start = c_start.replace(tzinfo=self._tz)
+                    if (str(c.title).strip().lower() == title.lower()
+                            and abs((c_start - start_dt).total_seconds()) < 60):
+                        return _ok(f"{title!r} is already on your calendar at "
+                                   f"{_clock(c.start, self._tz)}, so I didn't add it again.",
+                                   data={"duplicate": True})
+                except Exception:
+                    continue
             if clashes:
                 names = ", ".join(
                     f"{c.title!r} at {_clock(c.start, self._tz)}" for c in clashes[:3]
@@ -598,7 +999,7 @@ class HermesEngine(BaseModule):
             # every platform.
             readable = f"{start_dt:%A} {start_dt.day} {start_dt:%B} at {start_dt:%H:%M}"
             logger.info("create_event: %r created at %s.", title, start_dt.isoformat())
-            # Verify-after-write (Hardening Plan 4.2): read the event back
+            # Verify-after-write: read the event back
             # before claiming success. Skipped for recurring events (the
             # window query would only show one instance) and silently
             # skipped if the lookup itself fails.
@@ -625,8 +1026,7 @@ class HermesEngine(BaseModule):
         return _err("I couldn't create that event.")
 
     def _delete_events(self, entities: dict) -> dict:
-        """
-        Clear events for a date window and report how many were removed.
+        """Clear events for a date window and report how many were removed.
 
         Google Calendar's list endpoint (as wrapped by list_events) only
         supports "the next N days starting now", not an arbitrary specific
@@ -645,6 +1045,12 @@ class HermesEngine(BaseModule):
         bare `days` entity (e.g. "clear the next 3 days") skips the
         single-day filter and clears the whole window, since that's an
         explicit multi-day request rather than a single ambiguous date.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         target_date: Optional[date] = None
 
@@ -699,12 +1105,20 @@ class HermesEngine(BaseModule):
         )
 
     # ------------------------------------------------------------------
-    # Private – recipients, conflicts (backlog #97, #100)
+    # Private – recipients, conflicts
     # ------------------------------------------------------------------
 
     def _resolve_recipient(self, to: str) -> Optional[str]:
         """Return a real address for *to* (an address or a configured
-        contact name), or None if it can't be resolved safely."""
+        contact name), or None if it can't be resolved safely.
+
+        Args:
+            to (str): Return a real address for *to* (an address or a configured contact name), or None if it
+                can't be resolved safely.
+
+        Returns:
+            Optional[str]: The result of resolve recipient.
+        """
         to = (to or "").strip()
         if _EMAIL_RE.match(to):
             return to
@@ -721,7 +1135,15 @@ class HermesEngine(BaseModule):
     def _events_in_window(self, start: datetime, end: datetime) -> list[Any]:
         """Events overlapping [start, end). Uses the agent's explicit-window
         call when it has one, otherwise a days-ahead fetch (which can only
-        look forward from now)."""
+        look forward from now).
+
+        Args:
+            start (datetime): Start of the range.
+            end (datetime): End of the range.
+
+        Returns:
+            list[Any]: The events in window.
+        """
         start, end = _aware(start, self._tz), _aware(end, self._tz)
         fn = getattr(self._google, "list_events_between", None)
         if callable(fn):
@@ -734,13 +1156,29 @@ class HermesEngine(BaseModule):
 
     @staticmethod
     def _ev_id(ev: Any) -> Optional[str]:
+        """Return the ev id.
+
+        Args:
+            ev (Any): The ev.
+
+        Returns:
+            Optional[str]: The ev id.
+        """
         return getattr(ev, "event_id", None) or (
             ev.get("event_id") if isinstance(ev, dict) else None)
 
     def _event_ids_in_window(self, start: datetime, duration_min: int) -> set:
         """Ids already present in the window — snapshot BEFORE creating, so the
         new event can be told apart from older same-title ones (a leftover
-        'gym' made the move flow remember a stale id and fail with HTTP 410)."""
+        'gym' made the move flow remember a stale id and fail with HTTP 410).
+
+        Args:
+            start (datetime): Start of the range.
+            duration_min (int): The duration min.
+
+        Returns:
+            set: The event ids in window.
+        """
         try:
             evs = self._events_in_window(
                 start - timedelta(minutes=1), start + timedelta(minutes=max(duration_min, 1)))
@@ -751,7 +1189,19 @@ class HermesEngine(BaseModule):
     def _verify_event_created(self, title: str, start: datetime,
                               duration_min: int, exclude: Optional[set] = None) -> Optional[bool]:
         """True if an event with *title* now exists at *start*; False if the
-        lookup worked and it is absent; None if it could not be checked."""
+        lookup worked and it is absent; None if it could not be checked.
+
+        Args:
+            title (str): True if an event with *title* now exists at *start*; False if the lookup worked and
+                it is absent; None if it could not be checked.
+            start (datetime): True if an event with *title* now exists at *start*; False if the lookup worked
+                and it is absent; None if it could not be checked.
+            duration_min (int): The duration min.
+            exclude (Optional[set]): The exclude. Optional.
+
+        Returns:
+            Optional[bool]: The result of verify event created.
+        """
         try:
             events = self._events_in_window(
                 start - timedelta(minutes=1), start + timedelta(minutes=max(duration_min, 1)))
@@ -771,10 +1221,17 @@ class HermesEngine(BaseModule):
     _BARE_TIME_RE = re.compile(r"\b(\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)?(?!\d)", re.I)
 
     def _update_last_event(self, entities: dict) -> dict:
-        """\"Make it 6 instead\" / \"move it to Friday\": change the event this
+        """"Make it 6 instead" / "move it to Friday": change the event this
         module created most recently, using its own remembered result (not
         the NLU prompt). The new event is created and verified BEFORE the
-        old one is deleted, so a failure never loses the original."""
+        old one is deleted, so a failure never loses the original.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         last = getattr(self, "_last_event", None)
         if not last:
             return _clarify("I don't have a recent event to change. Which event "
@@ -841,7 +1298,15 @@ class HermesEngine(BaseModule):
 
     def _conflicts_for(self, start: datetime, end: datetime) -> list[Any]:
         """Timed events that overlap [start, end). All-day events are not
-        treated as conflicts. A failed lookup returns [] (never blocks)."""
+        treated as conflicts. A failed lookup returns [] (never blocks).
+
+        Args:
+            start (datetime): Start of the range.
+            end (datetime): End of the range.
+
+        Returns:
+            list[Any]: The conflicts for.
+        """
         try:
             events = self._events_in_window(start, end)
         except Exception:
@@ -856,10 +1321,18 @@ class HermesEngine(BaseModule):
         return clashes
 
     # ------------------------------------------------------------------
-    # Private – email triage / digest / inbox zero (backlog #92, #99)
+    # Private – email triage / digest / inbox zero
     # ------------------------------------------------------------------
 
     def _fetch_unread(self, count: int) -> Optional[list[Any]]:
+        """Fetch unread.
+
+        Args:
+            count (int): The count.
+
+        Returns:
+            Optional[list[Any]]: The unread.
+        """
         try:
             return list(self._google.read_emails(max_results=count) or [])
         except Exception:
@@ -867,6 +1340,14 @@ class HermesEngine(BaseModule):
             return None
 
     def _triage(self, emails: list[Any]) -> list[dict[str, Any]]:
+        """Return the triage.
+
+        Args:
+            emails (list[Any]): The emails.
+
+        Returns:
+            list[dict[str, Any]]: The triage.
+        """
         items = []
         for e in emails:
             t = _triage_email(e, self._vips)
@@ -877,7 +1358,14 @@ class HermesEngine(BaseModule):
         return items
 
     def _email_digest(self, entities: dict) -> dict:
-        """Rank unread mail by urgency and speak a short digest."""
+        """Rank unread mail by urgency and speak a short digest.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         count = _clamp_int(
             entities.get("count", _DEFAULT_DIGEST_COUNT), 1, _MAX_EMAIL_COUNT
         )
@@ -910,13 +1398,18 @@ class HermesEngine(BaseModule):
         return _ok(" ".join(parts), data={"items": items, "counts": counts})
 
     def check_email_digest(self, now: Optional[datetime] = None) -> Optional[str]:
-        """
-        Heartbeat hook (#92): the spoken digest, at most once a day.
+        """Heartbeat hook: the spoken digest, at most once a day.
 
         Returns text to speak or ``None``. Quiet when the feature is off, it
         is before ``digest_time`` or more than six hours past it, today's
         digest was already given, Google isn't connected (retried on a later
         tick), or there is nothing unread. Safe to call on every tick.
+
+        Args:
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            Optional[str]: The result of check email digest.
         """
         if self._digest_time is None:
             return None
@@ -946,6 +1439,11 @@ class HermesEngine(BaseModule):
         return f"Morning email digest. {text}" if text else None
 
     def _load_state(self) -> dict[str, Any]:
+        """Load state.
+
+        Returns:
+            dict[str, Any]: The state.
+        """
         if not self._state_path:
             return {}
         try:
@@ -955,6 +1453,7 @@ class HermesEngine(BaseModule):
             return {}
 
     def _save_state(self) -> None:
+        """Save state."""
         if not self._state_path:
             return
         try:
@@ -964,8 +1463,7 @@ class HermesEngine(BaseModule):
             logger.exception("Couldn't save Hermes state to %s.", self._state_path)
 
     def _inbox_zero(self, entities: dict) -> dict:
-        """
-        Batch plan for unread mail: a suggested action per message.
+        """Batch plan for unread mail: a suggested action per message.
 
         By default this is a plan only. With ``hermes.allow_mailbox_changes``
         on (which also asks Google for the Gmail modify scope), "archive the
@@ -974,6 +1472,12 @@ class HermesEngine(BaseModule):
         Nothing is ever deleted (archived mail stays in All Mail), and mail
         triaged as read/reply is never touched. Snooze stays a suggestion:
         Gmail's API has no snooze.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         if entities.get("_confirmed") and entities.get("apply"):
             return self._archive_confirmed(entities)
@@ -1020,6 +1524,11 @@ class HermesEngine(BaseModule):
         return _ok(" ".join(lines), data={"items": items, "by_action": by_action})
 
     def _can_change_mailbox(self) -> bool:
+        """Return whether it can change mailbox.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return bool(
             self._allow_mailbox_changes
             and callable(getattr(self._google, "archive_emails", None))
@@ -1027,6 +1536,14 @@ class HermesEngine(BaseModule):
         )
 
     def _archive_preview(self, items: list[dict[str, Any]]) -> dict:
+        """Return the archive preview.
+
+        Args:
+            items (list[dict[str, Any]]): Items to work on.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if not self._can_change_mailbox():
             return _ok(
                 "I can only suggest actions right now. To let me archive mail, set "
@@ -1065,6 +1582,14 @@ class HermesEngine(BaseModule):
         }
 
     def _archive_confirmed(self, entities: dict) -> dict:
+        """Return the archive confirmed.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if not self._can_change_mailbox():
             return _err("Mailbox changes aren't enabled, so I archived nothing.")
         ids = [
@@ -1091,13 +1616,18 @@ class HermesEngine(BaseModule):
         )
 
     # ------------------------------------------------------------------
-    # Private – drafting (backlog #93)
+    # Private – drafting
     # ------------------------------------------------------------------
 
     def _draft_email(self, entities: dict) -> dict:
-        """
-        Turn a short instruction into a draft and hand it to the normal
+        """Turn a short instruction into a draft and hand it to the normal
         send flow, so a draft can never go out without a spoken "yes".
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         to = (entities.get("to") or "").strip()
         greet = (entities.get("_greet") or to or "").strip()
@@ -1146,8 +1676,29 @@ class HermesEngine(BaseModule):
         return result
 
     def _compose(self, instruction: str, name: str, subject: str, tone: str) -> tuple[str, str]:
-        """LLM wording when available and valid, otherwise a template."""
-        if self._llm is not None:
+        """Metis's wording when Metis is available, otherwise a template.
+
+        Writing is Metis's job (and Metis knows your voice), so the wording is
+        asked of Metis as a plan step. The ``_llm`` path below is kept for a
+        Hermes built on its own, without an orchestrator.
+
+        Args:
+            instruction (str): The instruction.
+            name (str): Name to use.
+            subject (str): Subject line.
+            tone (str): The tone.
+
+        Returns:
+            tuple[str, str]: The result.
+        """
+        res = self.actions.request("metis_compose_email",
+                                   {"instruction": instruction, "name": name, "subject": subject, "tone": tone},
+                                   label="word the email")
+        if res is not None and not res.get("proposed"):
+            body = str((res.get("data") or {}).get("body") or "").strip()
+            if body:
+                return (str((res.get("data") or {}).get("subject") or subject or _DEFAULT_SUBJECT).strip(), body)
+        if self._llm is not None and not getattr(self.actions, "bound", False):
             try:
                 prompt = (
                     "Write a short, polite email for the user based on this "
@@ -1168,11 +1719,18 @@ class HermesEngine(BaseModule):
         return _template_draft(instruction, name, subject)
 
     # ------------------------------------------------------------------
-    # Private – email search (backlog #94)
+    # Private – email search
     # ------------------------------------------------------------------
 
     def _search_email(self, entities: dict) -> dict:
-        """Search by sender / subject / date range, not just 'unread'."""
+        """Search by sender / subject / date range, not just 'unread'.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         search = getattr(self._google, "search_emails", None)
         if not callable(search):
             return _err("Email search isn't available with this Google connection.")
@@ -1245,17 +1803,22 @@ class HermesEngine(BaseModule):
         return _ok(" ".join(lines), data={"emails": [_email_to_dict(e) for e in emails], "query": query})
 
     # ------------------------------------------------------------------
-    # Private – schedule gaps (backlog #95)
+    # Private – schedule gaps
     # ------------------------------------------------------------------
 
     def _check_schedule_gaps(self, entities: dict) -> dict:
-        """
-        Flag overlapping and back-to-back events on one day.
+        """Flag overlapping and back-to-back events on one day.
 
         When two consecutive events have different locations, travel time is
         added to the buffer: a driving-time lookup when a travel provider is
         configured (``hermes.travel.provider``), otherwise (or if the lookup
         fails) a flat ``travel_minutes`` allowance. The reply says which.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         date_str = (entities.get("date") or "today").strip()
         try:
@@ -1324,6 +1887,14 @@ class HermesEngine(BaseModule):
             )
 
         def _sentence(f: dict) -> str:
+            """Helper used by ``_check_schedule_gaps``: sentence.
+
+            Args:
+                f (dict): Open file handle.
+
+            Returns:
+                str: The sentence.
+            """
             if f["kind"] == "overlap":
                 return f"{f['first']!r} and {f['second']!r} overlap by {-f['gap_minutes']} minutes"
             if f["kind"] == "travel":
@@ -1361,7 +1932,15 @@ class HermesEngine(BaseModule):
 
     def _lookup_travel(self, origin: str, destination: str) -> Optional[tuple[int, str]]:
         """(minutes, source) from the travel estimator, or None to use the flat
-        allowance. Never raises."""
+        allowance. Never raises.
+
+        Args:
+            origin (str): The origin.
+            destination (str): The destination.
+
+        Returns:
+            Optional[tuple[int, str]]: The travel.
+        """
         if self._travel is None:
             return None
         try:
@@ -1377,12 +1956,19 @@ class HermesEngine(BaseModule):
             return None
 
     # ------------------------------------------------------------------
-    # Private – meeting slots (backlog #96)
+    # Private – meeting slots
     # ------------------------------------------------------------------
 
     def _find_meeting_slot(self, entities: dict) -> dict:
         """Propose up to three free slots inside working hours, using free/busy
-        for you and any attendees whose calendars are visible to you."""
+        for you and any attendees whose calendars are visible to you.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         duration = _parse_duration_minutes(
             entities.get("duration"), default=_DEFAULT_MEETING_MINUTES, lo=5, hi=480
         )
@@ -1484,7 +2070,7 @@ class HermesEngine(BaseModule):
         for i, t in enumerate(slots, start=1):
             lines.append(f"{i}. {t:%A} {t.day} {t:%B} at {t:%H:%M}.")
         lines.extend(notes)
-        # Remembered briefly so "book the first one" can follow (#96).
+        # Remembered briefly so "book the first one" can follow.
         self._last_slots = {
             "slots": list(slots), "duration": duration, "attendees": list(emails),
             "unchecked": list(unknown), "at": datetime.now(self._tz),
@@ -1499,10 +2085,15 @@ class HermesEngine(BaseModule):
 
 
     # ------------------------------------------------------------------
-    # Private – Todoist (backlog #91)
+    # Private – Todoist
     # ------------------------------------------------------------------
 
     def _todoist_tasks(self) -> Optional[list[TodoistTask]]:
+        """Return the todoist tasks.
+
+        Returns:
+            Optional[list[TodoistTask]]: The todoist tasks.
+        """
         try:
             return list(self._todoist.list_tasks())
         except TodoistError as exc:
@@ -1515,14 +2106,33 @@ class HermesEngine(BaseModule):
             return None
 
     def _todoist_fail(self) -> dict:
+        """Return the todoist fail.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         msg = self._todoist_error or "I couldn't reach Todoist right now."
         return _err(msg if msg.startswith(("Todoist", "Something", "I ")) else f"Todoist: {msg}")
 
     def _today(self) -> date:
+        """Return the today.
+
+        Returns:
+            date: The today.
+        """
         return datetime.now(self._tz).date()
 
     @staticmethod
     def _task_phrase(t: TodoistTask, today: date) -> str:
+        """Return the task phrase.
+
+        Args:
+            t (TodoistTask): The t.
+            today (date): Today's date (injectable for tests).
+
+        Returns:
+            str: The task phrase.
+        """
         bits = []
         if t.due_date and t.due_date < today:
             days = (today - t.due_date).days
@@ -1536,6 +2146,14 @@ class HermesEngine(BaseModule):
         return f"{t.content}" + (f" ({', '.join(bits)})" if bits else "")
 
     def _todoist_list(self, entities: dict) -> dict:
+        """Return the todoist list.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         scope = str(
             entities.get("scope") or entities.get("when") or entities.get("filter")
             or entities.get("date") or "today"
@@ -1563,7 +2181,14 @@ class HermesEngine(BaseModule):
 
     def _todoist_prioritize(self, entities: dict) -> dict:
         """Rank everything open: overdue, then due today, then by Todoist
-        priority. Read-only: it doesn't change anything in Todoist."""
+        priority. Read-only: it doesn't change anything in Todoist.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         tasks = self._todoist_tasks()
         if tasks is None:
             return self._todoist_fail()
@@ -1590,6 +2215,14 @@ class HermesEngine(BaseModule):
             "overdue": overdue, "due_today": due_today, "open_total": len(tasks)})
 
     def _todoist_add(self, entities: dict) -> dict:
+        """Return the todoist add.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         content = str(
             entities.get("task") or entities.get("content") or entities.get("title")
             or entities.get("text") or ""
@@ -1612,6 +2245,14 @@ class HermesEngine(BaseModule):
                    data={"task": task.to_dict()}, confidence=0.9)
 
     def _todoist_complete(self, entities: dict) -> dict:
+        """Return the todoist complete.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         query = str(
             entities.get("task") or entities.get("content") or entities.get("name")
             or entities.get("title") or entities.get("text") or ""
@@ -1645,13 +2286,18 @@ class HermesEngine(BaseModule):
                    data={"task": target.to_dict()}, confidence=0.9)
 
     def _book_meeting_slot(self, entities: dict) -> dict:
-        """
-        Put one of the times ``find_meeting_slot`` just proposed on the
-        calendar and invite the attendees (backlog #96).
+        """Put one of the times ``find_meeting_slot`` just proposed on the
+        calendar and invite the attendees.
 
         Two-phase like ``send_email``: the first call previews, only the
         confirmed second call creates the event (which makes Google email the
         invitations). The slot is re-checked against your calendar first.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         if entities.get("_confirmed"):
             return self._book_confirmed(entities)
@@ -1716,6 +2362,14 @@ class HermesEngine(BaseModule):
         }
 
     def _book_confirmed(self, entities: dict) -> dict:
+        """Book confirmed.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         try:
             start = datetime.fromisoformat(str(entities.get("start")))
             duration = int(entities.get("duration"))
@@ -1762,8 +2416,7 @@ class HermesEngine(BaseModule):
 # ---------------------------------------------------------------------------
 
 def _parse_datetime(date_str: str, time_str: str, tz: "ZoneInfo") -> datetime:
-    """
-    Combine a date string and a time string into a naive local datetime.
+    """Combine a date string and a time string into a naive local datetime.
 
     Supported date formats
     ----------------------
@@ -1777,24 +2430,23 @@ def _parse_datetime(date_str: str, time_str: str, tz: "ZoneInfo") -> datetime:
     ---------------------
     - ``"HH:MM"`` (24-hour) or ``"3pm"``/``"3:30pm"`` (12-hour)
 
-    Returns
-    -------
-    datetime
-        A **naive** datetime representing the wall-clock time the user
-        meant, e.g. "3pm tomorrow" → 15:00 on tomorrow's date, with no
-        tzinfo attached. This is intentional: HestiaGoogleAgent.create_event
-        sends this via isoformat() alongside an explicit "timeZone" field,
-        and the Google Calendar API interprets an offset-less dateTime as
-        local time *in that timeZone*. If we attached tzinfo=UTC here (as
-        previously), isoformat() would embed a "+00:00" offset that the API
-        treats as authoritative, silently shifting every event by the
-        difference between UTC and the user's actual timezone — e.g. "3pm"
-        in Asia/Kolkata (UTC+5:30) would be created as 3pm UTC = 8:30pm IST.
+    Args:
+        date_str (str): The date str.
+        time_str (str): The time str.
+        tz ('ZoneInfo'): Time zone to use.
 
-    Raises
-    ------
-    DateTimeParseError
-        If either string cannot be interpreted.
+    Returns:
+        datetime: A **naive** datetime representing the wall-clock time the user meant, e.g. "3pm tomorrow" →
+            15:00 on tomorrow's date, with no tzinfo attached. This is intentional:
+            HestiaGoogleAgent.create_event sends this via isoformat() alongside an explicit "timeZone" field,
+            and the Google Calendar API interprets an offset-less dateTime as local time *in that timeZone*.
+            If we attached tzinfo=UTC here (as previously), isoformat() would embed a "+00:00" offset that the
+            API treats as authoritative, silently shifting every event by the difference between UTC and the
+            user's actual timezone — e.g. "3pm" in Asia/Kolkata (UTC+5:30) would be created as 3pm UTC =
+            8:30pm IST.
+
+    Raises:
+        DateTimeParseError: If either string cannot be interpreted.
     """
     base_date = _resolve_date(date_str, tz)
     event_time = _parse_time(time_str)
@@ -1807,8 +2459,7 @@ def _parse_datetime(date_str: str, time_str: str, tz: "ZoneInfo") -> datetime:
 
 
 def _resolve_date(date_str: str, tz: "ZoneInfo") -> date:
-    """
-    Resolve ``"today"`` / ``"tomorrow"`` / an explicit date literal to a
+    """Resolve ``"today"`` / ``"tomorrow"`` / an explicit date literal to a
     concrete ``date`` in *tz*.
 
     Shared by ``_parse_datetime`` (event creation) and ``HermesEngine.
@@ -1816,10 +2467,16 @@ def _resolve_date(date_str: str, tz: "ZoneInfo") -> date:
     that day instead of trusting a blind days-ahead window — see
     ``_delete_events`` for why that distinction matters).
 
-    Raises
-    ------
-    DateTimeParseError
-        If *date_str* cannot be interpreted.
+    Args:
+        date_str (str): Raises: DateTimeParseError: If *date_str* cannot be interpreted.
+        tz ('ZoneInfo'): Resolve ``"today"`` / ``"tomorrow"`` / an explicit date literal to a concrete
+            ``date`` in *tz*.
+
+    Returns:
+        date: The result of resolve date.
+
+    Raises:
+        DateTimeParseError: If *date_str* cannot be interpreted.
     """
     today = datetime.now(tz).date()
     lower = date_str.lower().strip()
@@ -1855,7 +2512,14 @@ _DATE_DMY_RE = re.compile(r'^\s*(\d{1,2})[/-](\d{1,2})[/-](\d{4})\s*$')
 def _parse_date_literal(date_str: str) -> Optional[date]:
     """Parse a YYYY-MM-DD or DD/MM/YYYY (also DD-MM-YYYY) date literal.
     Returns None — never raises — if neither format matches, so callers can
-    produce one consistent DateTimeParseError."""
+    produce one consistent DateTimeParseError.
+
+    Args:
+        date_str (str): The date str.
+
+    Returns:
+        Optional[date]: The parsed date literal.
+    """
     try:
         return date.fromisoformat(date_str.strip())
     except ValueError:
@@ -1873,10 +2537,15 @@ def _parse_date_literal(date_str: str) -> Optional[date]:
 
 
 def _parse_time(time_str: str) -> Optional[time]:
-    """
-    Parse a time string in either 24-hour ("HH:MM") or 12-hour
+    """Parse a time string in either 24-hour ("HH:MM") or 12-hour
     ("3pm", "3:30 pm") format. Returns None if the string can't be
     interpreted, rather than raising, so callers can decide how to react.
+
+    Args:
+        time_str (str): The time str.
+
+    Returns:
+        Optional[time]: The parsed time.
     """
     s = time_str.strip()
 
@@ -1904,7 +2573,15 @@ def _parse_time(time_str: str) -> Optional[time]:
 
 
 def _truncate(text: str, max_len: int) -> str:
-    """Shorten *text* for a spoken/displayed confirmation preview."""
+    """Shorten *text* for a spoken/displayed confirmation preview.
+
+    Args:
+        text (str): Shorten *text* for a spoken/displayed confirmation preview.
+        max_len (int): Maximum len.
+
+    Returns:
+        str: The result of truncate.
+    """
     text = text.strip()
     if len(text) <= max_len:
         return text
@@ -1912,7 +2589,16 @@ def _truncate(text: str, max_len: int) -> str:
 
 
 def _clamp_int(value: Any, lo: int, hi: int) -> int:
-    """Coerce *value* to int and clamp it to [lo, hi]."""
+    """Coerce *value* to int and clamp it to [lo, hi].
+
+    Args:
+        value (Any): Coerce *value* to int and clamp it to [lo, hi].
+        lo (int): The lo.
+        hi (int): The hi.
+
+    Returns:
+        int: The clamp int.
+    """
     try:
         return max(lo, min(hi, int(value)))
     except (TypeError, ValueError):
@@ -1920,13 +2606,28 @@ def _clamp_int(value: Any, lo: int, hi: int) -> int:
 
 
 def _truthy(value: Any) -> bool:
+    """Return the truthy.
+
+    Args:
+        value (Any): The value to work on.
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
     if isinstance(value, bool):
         return value
     return str(value or "").strip().lower() in ("1", "true", "yes", "y", "on", "apply", "do it")
 
 
 def _parse_clock_setting(value: Any) -> Optional[time]:
-    """'08:30' / '8:30' / '8' -> time; anything unreadable disables the feature."""
+    """'08:30' / '8:30' / '8' -> time; anything unreadable disables the feature.
+
+    Args:
+        value (Any): The value to work on.
+
+    Returns:
+        Optional[time]: The parsed clock setting.
+    """
     if value in (None, "", False):
         return None
     m = re.fullmatch(r"\s*(\d{1,2})(?::(\d{2}))?\s*", str(value))
@@ -1948,7 +2649,15 @@ _ORDINALS = {
 
 
 def _parse_choice(value: Any, n: int) -> Optional[int]:
-    """'first', 'the second one', 2, 'last' -> zero-based index within n slots."""
+    """'first', 'the second one', 2, 'last' -> zero-based index within n slots.
+
+    Args:
+        value (Any): The value to work on.
+        n (int): How many items to return.
+
+    Returns:
+        Optional[int]: The parsed choice.
+    """
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
@@ -1965,7 +2674,14 @@ def _parse_choice(value: Any, n: int) -> Optional[int]:
 
 def _parse_todoist_priority(value: Any) -> Optional[int]:
     """Words or p1-p4 (as shown in the Todoist app) -> API priority (4 = urgent).
-    Unknown or missing -> None (leave Todoist's default)."""
+    Unknown or missing -> None (leave Todoist's default).
+
+    Args:
+        value (Any): The value to work on.
+
+    Returns:
+        Optional[int]: The parsed todoist priority.
+    """
     if value in (None, ""):
         return None
     t = str(value).strip().lower()
@@ -1979,22 +2695,35 @@ def _parse_todoist_priority(value: Any) -> Optional[int]:
 
 
 def _email_to_dict(email: Any) -> dict[str, str]:
-    """Convert an Email dataclass or dict to a plain dict."""
+    """Convert an Email dataclass or dict to a plain dict.
+
+    Args:
+        email (Any): The email.
+
+    Returns:
+        dict[str, str]: The email to dict.
+    """
     if hasattr(email, "to_dict"):
         return email.to_dict()
     return dict(email) if isinstance(email, dict) else {}
 
 
 def _event_to_dict(event: Any) -> dict[str, str]:
-    """Convert a CalendarEvent dataclass or dict to a plain dict."""
+    """Convert a CalendarEvent dataclass or dict to a plain dict.
+
+    Args:
+        event (Any): The event to handle.
+
+    Returns:
+        dict[str, str]: The event to dict.
+    """
     if hasattr(event, "to_dict"):
         return event.to_dict()
     return dict(event) if isinstance(event, dict) else {}
 
 
 def _event_falls_on(event: Any, target: date, tz: "ZoneInfo") -> bool:
-    """
-    Return True if *event*'s start falls on *target* (in *tz*).
+    """Return True if *event*'s start falls on *target* (in *tz*).
 
     Used by ``HermesEngine._delete_events`` to narrow a days-ahead fetch
     down to a single requested day. ``start`` is either an all-day date
@@ -2003,6 +2732,14 @@ def _event_falls_on(event: Any, target: date, tz: "ZoneInfo") -> bool:
     missing start values are treated as a non-match (excluded, not
     deleted) rather than raising, so one bad event can't abort the whole
     clear operation.
+
+    Args:
+        event (Any): Return True if *event*'s start falls on *target* (in *tz*).
+        target (date): Return True if *event*'s start falls on *target* (in *tz*).
+        tz ('ZoneInfo'): Return True if *event*'s start falls on *target* (in *tz*).
+
+    Returns:
+        bool: True if so, otherwise False.
     """
     start = getattr(event, "start", None)
     if start is None and isinstance(event, dict):
@@ -2027,10 +2764,28 @@ def _ok(
     data: Optional[dict[str, Any]] = None,
     confidence: float = 0.95,
 ) -> dict[str, Any]:
+    """Return the ok.
+
+    Args:
+        response (str): Response to inspect.
+        data (Optional[dict[str, Any]]): Input data. Optional.
+        confidence (float): The confidence. Defaults to ``0.95``.
+
+    Returns:
+        dict[str, Any]: Response dict with the reply text under ``response``.
+    """
     return {"response": response, "data": data or {}, "confidence": confidence}
 
 
 def _err(response: str) -> dict[str, Any]:
+    """Return the err.
+
+    Args:
+        response (str): Response to inspect.
+
+    Returns:
+        dict[str, Any]: Response dict with the reply text under ``response``.
+    """
     return {"response": response, "data": {}, "confidence": 0.0}
 
 
@@ -2040,10 +2795,9 @@ def _clarify(
     slot: Optional[str] = None,
     entities: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
-    """
-    Ask for one missing piece of information.
+    """Ask for one missing piece of information.
 
-    `slot`/`entities` are optional (backlog #29): when supplied, the
+    `slot`/`entities` are optional: when supplied, the
     orchestrator holds this as a PendingSlotFill and feeds the user's
     verbatim next reply into `entities[slot]` before re-dispatching
     straight back to this same handler — so "Who should I send it to?"
@@ -2052,6 +2806,14 @@ def _clarify(
     for a clarification that doesn't cleanly reduce to one entity key
     (e.g. "I couldn't understand that date" — the fix isn't a single
     verbatim slot value in the same way).
+
+    Args:
+        question (str): The user's question.
+        slot (Optional[str]): The slot. Optional.
+        entities (Optional[dict[str, Any]]): Entities the NLU extracted for this request. Optional.
+
+    Returns:
+        dict[str, Any]: Response dict with the reply text under ``response``.
     """
     data: dict[str, Any] = {"needs_clarification": True}
     if slot:
@@ -2062,18 +2824,34 @@ def _clarify(
 
 # ---------------------------------------------------------------------------
 # Module-level pure helpers — drafting, triage, recurrence, durations
-# (backlog #92-#99)
 # ---------------------------------------------------------------------------
 
 _EMAIL_RE = re.compile(r"^[^@\s,;<>]+@[^@\s,;<>]+\.[A-Za-z]{2,}$")
 
 
 def _aware(dt: datetime, tz: "ZoneInfo") -> datetime:
-    """Naive datetimes are read as wall-clock time in *tz*."""
+    """Naive datetimes are read as wall-clock time in *tz*.
+
+    Args:
+        dt (datetime): The dt.
+        tz ('ZoneInfo'): Naive datetimes are read as wall-clock time in *tz*.
+
+    Returns:
+        datetime: The aware.
+    """
     return dt.replace(tzinfo=tz) if dt.tzinfo is None else dt
 
 
 def _parse_iso(value: str, tz: "ZoneInfo") -> Optional[datetime]:
+    """Parse iso.
+
+    Args:
+        value (str): The value to work on.
+        tz ('ZoneInfo'): Time zone to use.
+
+    Returns:
+        Optional[datetime]: The parsed iso.
+    """
     try:
         dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except (ValueError, AttributeError):
@@ -2083,7 +2861,15 @@ def _parse_iso(value: str, tz: "ZoneInfo") -> Optional[datetime]:
 
 def _event_bounds(event: Any, tz: "ZoneInfo") -> Optional[tuple[datetime, datetime]]:
     """Aware (start, end) of a *timed* event; None for all-day or malformed
-    events. A missing end is taken as one hour after the start."""
+    events. A missing end is taken as one hour after the start.
+
+    Args:
+        event (Any): The event to handle.
+        tz ('ZoneInfo'): Time zone to use.
+
+    Returns:
+        Optional[tuple[datetime, datetime]]: The event bounds.
+    """
     start = getattr(event, "start", None)
     end = getattr(event, "end", None)
     if isinstance(event, dict):
@@ -2101,11 +2887,56 @@ def _event_bounds(event: Any, tz: "ZoneInfo") -> Optional[tuple[datetime, dateti
 
 
 def _clock(iso: str, tz: "ZoneInfo") -> str:
+    """Return the clock.
+
+    Args:
+        iso (str): The iso.
+        tz ('ZoneInfo'): Time zone to use.
+
+    Returns:
+        str: The clock.
+    """
     dt = _parse_iso(iso, tz)
     return f"{dt:%H:%M}" if dt else "an unknown time"
 
 
+def _follow_up_days(value: Any, raw: str = "") -> int:
+    """Days until a follow-up is due: "3", "in 3 days", "a week", "tomorrow", "next week". Default 3, 1-60.
+
+    Args:
+        value (Any): The value to work on.
+        raw (str): The raw. Defaults to ``''``.
+
+    Returns:
+        int: The result of follow up days.
+    """
+    text = f"{value or ''} {raw or ''}".lower()
+    words = {"one": 1, "a": 1, "an": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "ten": 10}
+    m = re.search(r"\b(\d+|one|a|an|two|three|four|five|six|seven|ten)\s+(day|week)s?\b", text)
+    if m:
+        n = int(m.group(1)) if m.group(1).isdigit() else words[m.group(1)]
+        days = n * (7 if m.group(2) == "week" else 1)
+    elif "tomorrow" in text:
+        days = 1
+    elif "next week" in text:
+        days = 7
+    elif str(value or "").strip().isdigit():
+        days = int(str(value).strip())
+    else:
+        days = 3
+    return max(1, min(60, days))
+
+
 def _day_label(day: date, tz: "ZoneInfo") -> str:
+    """Return the day label.
+
+    Args:
+        day (date): The day to use.
+        tz ('ZoneInfo'): Time zone to use.
+
+    Returns:
+        str: The day label.
+    """
     today = datetime.now(tz).date()
     if day == today:
         return "today"
@@ -2115,11 +2946,27 @@ def _day_label(day: date, tz: "ZoneInfo") -> str:
 
 
 def _sender_name(sender: str) -> str:
+    """Return the sender name.
+
+    Args:
+        sender (str): The sender.
+
+    Returns:
+        str: The sender name.
+    """
     name = (sender or "").split("<")[0].strip().strip('"')
     return name or (sender or "Unknown").strip("<> ")
 
 
 def _short_date(header: str) -> str:
+    """Return the short date.
+
+    Args:
+        header (str): The header.
+
+    Returns:
+        str: The short date.
+    """
     if not header:
         return ""
     try:
@@ -2131,11 +2978,27 @@ def _short_date(header: str) -> str:
 
 
 def _gmail_quote(value: str) -> str:
+    """Return the gmail quote.
+
+    Args:
+        value (str): The value to work on.
+
+    Returns:
+        str: The gmail quote.
+    """
     value = value.replace('"', "").strip()
     return f'"{value}"' if re.search(r"\s", value) else value
 
 
 def _split_attendees(value: Any) -> list[str]:
+    """Split attendees.
+
+    Args:
+        value (Any): The value to work on.
+
+    Returns:
+        list[str]: The result of split attendees.
+    """
     if not value:
         return []
     if isinstance(value, (list, tuple)):
@@ -2151,7 +3014,17 @@ def _parse_duration_minutes(
     value: Any, *, default: int, lo: int = 5, hi: int = 720
 ) -> int:
     """'30', '45 minutes', '1 hour', '1h30', 'half an hour', 'an hour' → minutes.
-    Unreadable or out-of-range values give *default*."""
+    Unreadable or out-of-range values give *default*.
+
+    Args:
+        value (Any): The value to work on.
+        default (int): Unreadable or out-of-range values give *default*.
+        lo (int): The lo. Defaults to ``5``.
+        hi (int): The hi. Defaults to ``720``.
+
+    Returns:
+        int: The parsed duration minutes.
+    """
     if value is None or value == "":
         return default
     minutes: Optional[float] = None
@@ -2180,13 +3053,24 @@ def _parse_duration_minutes(
     return int(round(minutes))
 
 
-# -- search date range (#94) ------------------------------------------------
+# -- search date range ------------------------------------------------
 
 def _search_date_range(
     entities: dict, tz: "ZoneInfo"
 ) -> tuple[Optional[date], Optional[date]]:
     """(after, before) as dates; *before* is exclusive, as in Gmail's
-    ``before:``. Raises DateTimeParseError for text it can't read."""
+    ``before:``. Raises DateTimeParseError for text it can't read.
+
+    Args:
+        entities (dict): Entities the NLU extracted for this request.
+        tz ('ZoneInfo'): Time zone to use.
+
+    Returns:
+        tuple[Optional[date], Optional[date]]: The date range.
+
+    Raises:
+        DateTimeParseError: If ``after and before and (before <= after)``.
+    """
     today = datetime.now(tz).date()
     after = before = None
 
@@ -2228,16 +3112,33 @@ def _search_date_range(
     return after, before
 
 
-# -- drafting (#93) ---------------------------------------------------------
+# -- drafting ---------------------------------------------------------
 
 def _sentence(text: str) -> str:
+    """Return the sentence.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        str: The sentence.
+    """
     text = text.strip().strip("\"'").rstrip(".!? ")
     return (text[:1].upper() + text[1:] + ".") if text else ""
 
 
 def _template_draft(instruction: str, name: str, subject: str = "") -> tuple[str, str]:
     """Deterministic fallback draft. Recognises a few common intents and
-    otherwise restates the instruction politely; it never invents details."""
+    otherwise restates the instruction politely; it never invents details.
+
+    Args:
+        instruction (str): The instruction.
+        name (str): Name to use.
+        subject (str): Subject line. Defaults to ``''``.
+
+    Returns:
+        tuple[str, str]: The template draft.
+    """
     low = instruction.lower()
     first = name.strip().split(" ")[0].capitalize() if name.strip() else ""
     greeting = f"Hi {first}," if first else "Hi,"
@@ -2274,10 +3175,19 @@ def _template_draft(instruction: str, name: str, subject: str = "") -> tuple[str
 
 
 def _assemble(greeting: str, lines: list[str]) -> str:
+    """Return the assemble.
+
+    Args:
+        greeting (str): The greeting.
+        lines (list[str]): Lines of text.
+
+    Returns:
+        str: The assemble.
+    """
     return f"{greeting}\n\n" + " ".join(lines) + "\n\nBest regards"
 
 
-# -- triage (#92, #99) ------------------------------------------------------
+# -- triage ------------------------------------------------------
 
 _STRONG_RE = re.compile(
     r"\b(urgent|asap|immediately|action required|deadline|due (?:today|tomorrow|soon)|"
@@ -2304,12 +3214,18 @@ _TRANSACTIONAL_RE = re.compile(
 
 
 def _triage_email(email: Any, vips: Optional[list[str]] = None) -> dict[str, Any]:
-    """
-    Score one email for urgency from its sender, subject and snippet.
+    """Score one email for urgency from its sender, subject and snippet.
 
     A transparent keyword heuristic (no model, no network): ``priority`` is
     ``high`` / ``normal`` / ``low``, ``reasons`` says why, and ``action`` is
     the suggested next step — ``read``, ``reply``, ``snooze`` or ``archive``.
+
+    Args:
+        email (Any): The email.
+        vips (Optional[list[str]]): The vips. Optional.
+
+    Returns:
+        dict[str, Any]: The triage email.
     """
     d = _email_to_dict(email)
     sender = (d.get("sender") or "").lower()
@@ -2359,7 +3275,7 @@ def _triage_email(email: Any, vips: Optional[list[str]] = None) -> dict[str, Any
     return {"score": score, "priority": priority, "reasons": reasons, "action": action}
 
 
-# -- recurrence (#98) -------------------------------------------------------
+# -- recurrence -------------------------------------------------------
 
 _REPEAT_RE = re.compile(
     r"\b(every\s+(?:other\s+)?(?:day|weekday|week|month|year|monday|tuesday|wednesday|"
@@ -2379,7 +3295,14 @@ _WEEKDAY_RE = re.compile(
 
 
 def _recurrence_text(entities: dict) -> str:
-    """The user's repeat phrase, from an entity or (fallback) the raw query."""
+    """The user's repeat phrase, from an entity or (fallback) the raw query.
+
+    Args:
+        entities (dict): Entities the NLU extracted for this request.
+
+    Returns:
+        str: The recurrence text.
+    """
     for key in ("recurrence", "repeat", "repeats", "frequency"):
         val = entities.get(key)
         if val is not None and not isinstance(val, bool):
@@ -2399,7 +3322,18 @@ def _build_rrule(
     tz: Optional["ZoneInfo"] = None,
 ) -> Optional[list[str]]:
     """Translate a phrase like 'every weekday' into ``["RRULE:..."]``, or None
-    when it can't be understood. ``count`` wins over ``until`` (RFC 5545 forbids both)."""
+    when it can't be understood. ``count`` wins over ``until`` (RFC 5545 forbids both).
+
+    Args:
+        text (str): The text to work on.
+        count (Any): ``count`` wins over ``until`` (RFC 5545 forbids both). Optional.
+        until (Any): ``count`` wins over ``until`` (RFC 5545 forbids both). Optional.
+        start (Optional[datetime]): Start of the range. Optional.
+        tz (Optional['ZoneInfo']): Time zone to use. Optional.
+
+    Returns:
+        Optional[list[str]]: The rrule.
+    """
     t = text.lower().strip()
     interval = 2 if re.search(r"every other|biweekly|fortnight|every (?:two|2) weeks", t) else 1
     byday: list[str] = []

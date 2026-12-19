@@ -1,11 +1,25 @@
 # modules/hecate/engine.py
 
+from dataclasses import dataclass
+from typing import Optional
 from modules.base import BaseModule
 from modules.hecate.intent_registry import (
     INTENT_MODULE_MAP,
     PREFIX_TO_MODULE,
     strip_module_prefix,
 )
+
+
+@dataclass
+class _DecisionContext:
+    """What every routing tier reads: the normalised query, intent and confidence, plus the raw NLU result,
+    the modules that are active and the trace each tier appends to."""
+    q: str
+    intent: str
+    confidence: float
+    nlu_result: dict
+    active_modules: list
+    trace: list
 
 
 class HecateEngine(BaseModule):
@@ -47,12 +61,12 @@ class HecateEngine(BaseModule):
 
     Two additions sit alongside the tiers:
 
-      * Conference (backlog #158) — a ``conference`` intent is not routed to
+      * Conference — a ``conference`` intent is not routed to
         one module. Hecate picks 2–3 modules whose data bears on the topic
         and marks the decision with ``conference=[...]``; the orchestrator
         then gathers each module's perspective and merges them. Hecate
         still only *decides*; she never calls a module.
-      * Audit trail (backlog #162) — every decision carries ``checked``, the
+      * Audit trail — every decision carries ``checked``, the
         ordered list of what was examined and what each check concluded,
         so "what did you check before answering that?" has a real answer
         rather than a reconstruction.
@@ -60,7 +74,7 @@ class HecateEngine(BaseModule):
     name = "hecate"
 
     # Below this, a registered-but-uncertain intent is not executed blind
-    # (backlog #2). Tier 1 below would otherwise dispatch ANY registered
+    #Tier 1 below would otherwise dispatch ANY registered
     # intent regardless of the NLU's own confidence — a single misheard
     # word turning into a real "send_email" or "pluto_log_expense" call
     # with no chance to double-check. Deliberately well below Hecate's own
@@ -72,22 +86,40 @@ class HecateEngine(BaseModule):
     # special handling here.
     _CLARIFY_CONFIDENCE_THRESHOLD = 0.45
 
-    # Trained-classifier hook (backlog #4). In "primary" mode the classifier
+    # Trained-classifier hook. In "primary" mode the classifier
     # gets a say before the hand-written text triggers whenever the NLU was
     # unsure or said "chat"; in "assist" mode only after every tier has failed.
     # Below this NLU confidence the NLU is treated as "unsure".
     _CLASSIFIER_UNSURE_BELOW = 0.6
 
     def __init__(self, classifier=None) -> None:
+        """Initialise the ``HecateEngine``.
+
+        Args:
+            classifier: The classifier. Optional.
+        """
         self._classifier = classifier
 
     def attach_classifier(self, classifier) -> None:
-        """Install (or clear, with None) a ``ClassifierService``."""
+        """Install (or clear, with None) a ``ClassifierService``.
+
+        Args:
+            classifier: The classifier.
+        """
         self._classifier = classifier
 
     def _classifier_pick(self, query: str, active_modules: list, trace: list):
         """A (intent, probability) the classifier is confident about for a
-        registered intent whose module is active, else None. Never raises."""
+        registered intent whose module is active, else None. Never raises.
+
+        Args:
+            query (str): The user's query.
+            active_modules (list): The active modules.
+            trace (list): The trace.
+
+        Returns:
+            The classifier pick.
+        """
         clf = self._classifier
         if clf is None or not getattr(clf, "enabled", False):
             return None
@@ -97,6 +129,11 @@ class HecateEngine(BaseModule):
             return None
         if pred is None:
             trace.append("classifier: not confident enough to answer")
+            return None
+        from core.intent_classifier import risky_for_guessing
+        if risky_for_guessing(pred.intent):
+            trace.append(f"classifier: suggested '{pred.intent}', but it deletes data or acts outside Hestia, "
+                         "so a guess is not enough")
             return None
         module = INTENT_MODULE_MAP.get(pred.intent)
         if not module or module not in active_modules or pred.intent == "chat":
@@ -154,7 +191,7 @@ class HecateEngine(BaseModule):
     ]
     _ARTEMIS_KEYWORDS = {"habit", "goal", "productivity", "streak", "motivate", "motivation"}
 
-    # --- Conference data (backlog #158) ----------------------------------
+    # --- Conference data ----------------------------------
     # Which modules have something to say about a topic. Matching is on whole
     # words in the query; modules are ranked by how many topic words hit and
     # at most _CONFERENCE_MAX_MODULES take part. Only modules that are
@@ -185,19 +222,41 @@ class HecateEngine(BaseModule):
     _CONFERENCE_MAX_MODULES = 3
 
     def can_handle(self, intent: str) -> bool:
+        """Return whether this module handles *intent*.
+
+        Args:
+            intent (str): Intent name.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return True  # Hecate is consulted for all routing; it does not handle content
 
     def handle(self, intent: str, entities: dict, context: dict) -> dict:
+        """Handle the ``HecateEngine``.
+
+        Args:
+            intent (str): Intent name.
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Raises:
+            NotImplementedError: Always; subclasses provide the implementation.
+        """
         raise NotImplementedError(
             "HecateEngine.handle() must not be called directly. Use decide()."
         )
 
     def get_context(self) -> dict:
+        """Return the context.
+
+        Returns:
+            dict: The context.
+        """
         return {}
 
     def decide(self, query: str, nlu_result: dict, active_modules: list) -> dict:
-        """
-        Single routing decision. Returns:
+        """Single routing decision. Returns:
             {
                 "primary":    str,        # module name to dispatch to
                 "secondary":  list[str],  # modules to call get_context() on first
@@ -205,19 +264,77 @@ class HecateEngine(BaseModule):
                 "reason":     str,
                 "synthesize": bool,
                 "intent":     str | None, # overrides the NLU intent when set
-                "conference": list[str] | None,  # modules seated (#158)
-                "checked":    list[str],  # audit trail, in order (#162)
+                "conference": list[str] | None,  # modules seated
+                "checked":    list[str],  # audit trail, in order
             }
+
+        Args:
+            query (str): The user's query.
+            nlu_result (dict): The nlu result.
+            active_modules (list): The active modules.
+
+        Returns:
+            dict: The result of decide.
         """
         trace: list = []
         decision = self._decide(query, nlu_result, active_modules, trace)
         decision["checked"] = trace
         return decision
 
+    # The routing tiers, in the order they are tried. The first one that returns a decision wins; each appends to the
+    # trace what it examined whether or not it decided. Adding a tier means adding a method and listing it here.
+    _TIERS = (
+        "_tier_clarify",
+        "_tier_conference",
+        "_tier_classifier_primary",
+        "_tier_registry",
+        "_tier_text_triggers",
+        "_tier_prefix",
+        "_tier_keywords",
+        "_tier_cross_module",
+        "_tier_classifier_assist",
+        "_tier_high_confidence",
+        "_tier_low_confidence",
+    )
+
     def _decide(self, query: str, nlu_result: dict, active_modules: list,
                 trace: list) -> dict:
         """The tiered decision itself. Appends one line to *trace* for each
-        thing it examines, whether or not that check ended up deciding."""
+        thing it examines, whether or not that check ended up deciding.
+
+        Args:
+            query (str): The user's query.
+            nlu_result (dict): The nlu result.
+            active_modules (list): The active modules.
+            trace (list): Appends one line to *trace* for each thing it examines, whether or not that check
+                ended up deciding.
+
+        Returns:
+            dict: The result of decide.
+        """
+        ctx = self._decision_context(query, nlu_result, active_modules, trace)
+        for tier in self._TIERS:
+            decision = getattr(self, tier)(ctx)
+            if decision is not None:
+                return decision
+
+        trace.append("nothing more specific matched -> default to core chat")
+        return self._route("core", [], ctx.confidence, "default core")
+
+    def _decision_context(self, query: str, nlu_result: dict, active_modules: list,
+                          trace: list) -> "_DecisionContext":
+        """Normalise the NLU result into what every tier reads: lower-cased query, intent (case-folded, and
+        unwrapped from a generic PLATFORM_ACTION envelope) and a confidence that is always a float.
+
+        Args:
+            query (str): The user's query.
+            nlu_result (dict): The nlu result.
+            active_modules (list): The active modules.
+            trace (list): The trace.
+
+        Returns:
+            '_DecisionContext': The decision context.
+        """
         q          = query.lower().strip()
         intent     = nlu_result.get("intent", "chat")
         # A missing, None, non-numeric or NaN confidence all mean "unknown", the
@@ -251,8 +368,21 @@ class HecateEngine(BaseModule):
                 )
 
         trace.append(f"NLU reported intent '{intent}' at {confidence:.0%} confidence")
+        return _DecisionContext(q=q, intent=intent, confidence=confidence, nlu_result=nlu_result,
+                                active_modules=active_modules, trace=trace)
 
-        # --- Tier 0.5: low-confidence clarification (backlog #2) -------
+    def _tier_clarify(self, ctx: "_DecisionContext") -> Optional[dict]:
+        """Tier 0.5: low-confidence clarification. A decision, or None to let the next tier try.
+
+        Args:
+            ctx ('_DecisionContext'): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            Optional[dict]: The tier clarify.
+        """
+        q, intent, confidence = ctx.q, ctx.intent, ctx.confidence
+        nlu_result, active_modules, trace = ctx.nlu_result, ctx.active_modules, ctx.trace
+        # --- Tier 0.5: low-confidence clarification -------
         # Runs before Tier 1 on purpose: Tier 1 dispatches any REGISTERED
         # intent unconditionally (it exists to guarantee reachability, not
         # to gate on confidence), so this has to intercept first or it
@@ -285,8 +415,20 @@ class HecateEngine(BaseModule):
             )
         else:
             trace.append("confidence gate: not applicable (chat or an unregistered intent)")
+        return None
 
-        # --- Tier 0.7: conference (backlog #158) -----------------------
+    def _tier_conference(self, ctx: "_DecisionContext") -> Optional[dict]:
+        """Tier 0.7: conference. A decision, or None to let the next tier try.
+
+        Args:
+            ctx ('_DecisionContext'): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            Optional[dict]: The tier conference.
+        """
+        q, intent, confidence = ctx.q, ctx.intent, ctx.confidence
+        nlu_result, active_modules, trace = ctx.nlu_result, ctx.active_modules, ctx.trace
+        # --- Tier 0.7: conference -----------------------
         # Placed after the confidence gate (an unsure "conference" should
         # still ask first) and before Tier 1 (which would otherwise send it
         # straight to a single module and so defeat the point).
@@ -316,8 +458,20 @@ class HecateEngine(BaseModule):
                 "conference requested but fewer than two relevant modules",
                 intent="conference",
             )
+        return None
 
-        # --- Tier 0.8: trained classifier, "primary" mode (backlog #4) --
+    def _tier_classifier_primary(self, ctx: "_DecisionContext") -> Optional[dict]:
+        """Tier 0.8: trained classifier, "primary" mode. A decision, or None to let the next tier try.
+
+        Args:
+            ctx ('_DecisionContext'): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            Optional[dict]: The tier classifier primary.
+        """
+        q, intent, confidence = ctx.q, ctx.intent, ctx.confidence
+        nlu_result, active_modules, trace = ctx.nlu_result, ctx.active_modules, ctx.trace
+        # --- Tier 0.8: trained classifier, "primary" mode --
         # Only when the NLU didn't produce a dispatchable intent or was
         # unsure. Placed BEFORE Tier 1 because Tier 1 dispatches any
         # registered intent unconditionally, which would hide exactly the
@@ -341,7 +495,19 @@ class HecateEngine(BaseModule):
                     f"trained classifier: '{c_intent}' -> {c_module}",
                     intent=strip_module_prefix(c_intent),
                 )
+        return None
 
+    def _tier_registry(self, ctx: "_DecisionContext") -> Optional[dict]:
+        """Tier 1: Registry-driven direct dispatch. A decision, or None to let the next tier try.
+
+        Args:
+            ctx ('_DecisionContext'): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            Optional[dict]: The tier registry.
+        """
+        q, intent, confidence = ctx.q, ctx.intent, ctx.confidence
+        nlu_result, active_modules, trace = ctx.nlu_result, ctx.active_modules, ctx.trace
         # --- Tier 1: Registry-driven direct dispatch ------------------
         # Replaces the old Tier 1 (Chronos/Hermes exact-match), Tier 1.5
         # (Athena/Iris exact-match), Tier X (apollo_/ares_/orpheus_/metis_/
@@ -349,7 +515,6 @@ class HecateEngine(BaseModule):
         # standalone Artemis exact-intent block, and the Mnemosyne
         # learn_fact/forget_fact block — all of it was doing the same
         # thing (intent -> module) from data that now lives in one place.
-        #
         # "chat" is deliberately excluded here even though it's registered
         # to "core": it's the NLU's catch-all/low-confidence intent, not a
         # genuinely classified one, and it must still fall through to the
@@ -374,7 +539,19 @@ class HecateEngine(BaseModule):
             trace.append("registry: skipped because 'chat' is a catch-all, not a real match")
         else:
             trace.append(f"registry: no module registered for '{intent}'")
+        return None
 
+    def _tier_text_triggers(self, ctx: "_DecisionContext") -> Optional[dict]:
+        """Tier 2: Text trigger matching. A decision, or None to let the next tier try.
+
+        Args:
+            ctx ('_DecisionContext'): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            Optional[dict]: The tier text triggers.
+        """
+        q, intent, confidence = ctx.q, ctx.intent, ctx.confidence
+        nlu_result, active_modules, trace = ctx.nlu_result, ctx.active_modules, ctx.trace
         # --- Tier 2: Text trigger matching -----------------------------
         # Ingest check comes first: "ingest my documents" would otherwise
         # never be reachable if a broader athena-search trigger happened to
@@ -414,7 +591,19 @@ class HecateEngine(BaseModule):
             "text triggers: checked Athena ingest/search, history, Mnemosyne "
             "recall and Iris media wording — none matched"
         )
+        return None
 
+    def _tier_prefix(self, ctx: "_DecisionContext") -> Optional[dict]:
+        """Tier 3: Prefix fallback (defense-in-depth). A decision, or None to let the next tier try.
+
+        Args:
+            ctx ('_DecisionContext'): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            Optional[dict]: The tier prefix.
+        """
+        q, intent, confidence = ctx.q, ctx.intent, ctx.confidence
+        nlu_result, active_modules, trace = ctx.nlu_result, ctx.active_modules, ctx.trace
         # --- Tier 3: Prefix fallback (defense-in-depth) -----------------
         # If Tier 1 didn't recognise the intent but it still carries a real
         # module's prefix (e.g. a provider hallucinated "pluto_rebalance"
@@ -434,7 +623,19 @@ class HecateEngine(BaseModule):
                 )
 
         trace.append("prefix fallback: the intent carries no module prefix")
+        return None
 
+    def _tier_keywords(self, ctx: "_DecisionContext") -> Optional[dict]:
+        """Tier 4: Keyword matching. A decision, or None to let the next tier try.
+
+        Args:
+            ctx ('_DecisionContext'): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            Optional[dict]: The tier keywords.
+        """
+        q, intent, confidence = ctx.q, ctx.intent, ctx.confidence
+        nlu_result, active_modules, trace = ctx.nlu_result, ctx.active_modules, ctx.trace
         # --- Tier 4: Keyword matching ------------------------------------
         # Tier 1 already routes every real, registered Artemis intent
         # (add_habit, list_habits, productivity_summary, ...) directly, so
@@ -446,7 +647,19 @@ class HecateEngine(BaseModule):
             trace.append("keyword match: habit/goal/streak wording -> Artemis")
             return self._route("artemis", [], 0.9, "artemis keyword match")
         trace.append("keyword match: no habit/goal wording")
+        return None
 
+    def _tier_cross_module(self, ctx: "_DecisionContext") -> Optional[dict]:
+        """Tier 4.5: Cross-module queries. A decision, or None to let the next tier try.
+
+        Args:
+            ctx ('_DecisionContext'): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            Optional[dict]: The tier cross module.
+        """
+        q, intent, confidence = ctx.q, ctx.intent, ctx.confidence
+        nlu_result, active_modules, trace = ctx.nlu_result, ctx.active_modules, ctx.trace
         # --- Tier 4.5: Cross-module queries ------------------------------
         cross_triggers = [
             "compare", "combine", "across", "and also",
@@ -466,8 +679,21 @@ class HecateEngine(BaseModule):
                     synthesize=True,
                     intent="search",
                 )
+        return None
 
-        # --- Tier 4.9: trained classifier, "assist" mode (backlog #4) ----
+    def _tier_classifier_assist(self, ctx: "_DecisionContext") -> Optional[dict]:
+        """Tier 4.9: trained classifier, "assist" mode. A decision, or None to let the next tier try.
+
+        Args:
+            ctx ('_DecisionContext'): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            Optional[dict]: The tier classifier assist.
+        """
+        q, intent, confidence = ctx.q, ctx.intent, ctx.confidence
+        nlu_result, active_modules, trace = ctx.nlu_result, ctx.active_modules, ctx.trace
+        clf = self._classifier
+        # --- Tier 4.9: trained classifier, "assist" mode ----
         # Last resort before the generic confidence fallbacks: every
         # hand-written tier has already declined.
         if clf is not None and getattr(clf, "mode", "") == "assist" and (
@@ -485,27 +711,57 @@ class HecateEngine(BaseModule):
                     f"trained classifier: '{c_intent}' -> {c_module}",
                     intent=strip_module_prefix(c_intent),
                 )
+        return None
 
+    def _tier_high_confidence(self, ctx: "_DecisionContext") -> Optional[dict]:
+        """Tier 5: High-confidence NLU non-chat intent. A decision, or None to let the next tier try.
+
+        Args:
+            ctx ('_DecisionContext'): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            Optional[dict]: The tier high confidence.
+        """
+        q, intent, confidence = ctx.q, ctx.intent, ctx.confidence
+        nlu_result, active_modules, trace = ctx.nlu_result, ctx.active_modules, ctx.trace
         # --- Tier 5: High-confidence NLU non-chat intent -----------------
         if confidence >= 0.85 and intent != "chat":
             trace.append(f"confidence fallback: '{intent}' is high-confidence but unowned -> core")
             return self._route("core", [], confidence, f"high-confidence intent '{intent}'")
+        return None
 
+    def _tier_low_confidence(self, ctx: "_DecisionContext") -> Optional[dict]:
+        """Tier 6: Low-confidence -> force chat. A decision, or None to let the next tier try.
+
+        Args:
+            ctx ('_DecisionContext'): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            Optional[dict]: The tier low confidence.
+        """
+        q, intent, confidence = ctx.q, ctx.intent, ctx.confidence
+        nlu_result, active_modules, trace = ctx.nlu_result, ctx.active_modules, ctx.trace
         # --- Tier 6: Low-confidence -> force chat ------------------------
         if confidence < 0.5:
             trace.append("confidence fallback: below 0.50 -> plain chat")
             return self._route("core", [], 0.4, "low confidence -> chat fallback")
-
-        trace.append("nothing more specific matched -> default to core chat")
-        return self._route("core", [], confidence, "default core")
+        return None
 
     def _conference_modules(self, q: str, entities: dict, active_modules: list) -> list:
-        """Pick the modules to seat at a conference (backlog #158).
+        """Pick the modules to seat at a conference.
 
         An explicit ``entities["modules"]`` list (from the NLU, or a caller)
         wins; otherwise modules are ranked by how many topic words the query
         contains. Unknown or inactive modules are dropped, order is stable
         (declaration order breaks ties), and the result is capped.
+
+        Args:
+            q (str): The search query.
+            entities (dict): Entities the NLU extracted for this request.
+            active_modules (list): The active modules.
+
+        Returns:
+            list: The conference modules.
         """
         active = set(active_modules)
         named = entities.get("modules") if isinstance(entities, dict) else None
@@ -540,6 +796,15 @@ class HecateEngine(BaseModule):
 
     @staticmethod
     def _match(text: str, triggers: list) -> bool:
+        """Match the ``HecateEngine``.
+
+        Args:
+            text (str): The text to work on.
+            triggers (list): The triggers.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         import re
         return any(re.search(r"\b" + re.escape(t) + r"\b", text) for t in triggers)
 
@@ -547,8 +812,7 @@ class HecateEngine(BaseModule):
     def _route(primary: str, secondary: list, confidence: float,
             reason: str, synthesize: bool = False, intent: str = None,
             conference: list = None) -> dict:
-        """
-        `intent`, when set, OVERRIDES the intent the orchestrator dispatches
+        """`intent`, when set, OVERRIDES the intent the orchestrator dispatches
         to `primary` with (instead of the NLU's raw intent, stripped of its
         module prefix).
 
@@ -564,6 +828,18 @@ class HecateEngine(BaseModule):
         Hecate matched it with full confidence. Tiers whose match already
         comes from a trustworthy intent (Tier 1 / 3) don't need this; they
         leave `intent` unset and the NLU's own intent is used as-is.
+
+        Args:
+            primary (str): The primary.
+            secondary (list): The secondary.
+            confidence (float): The confidence.
+            reason (str): The reason.
+            synthesize (bool): If True, synthesize. Defaults to ``False``.
+            intent (str): Intent name. Optional.
+            conference (list): The conference. Optional.
+
+        Returns:
+            dict: The result of route.
         """
         return {
             "primary":    primary,

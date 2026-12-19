@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-scripts/calibrate_thresholds.py  (Hardening Plan, Phase 6.4)
+scripts/calibrate_thresholds.py
 
 Pick confidence thresholds from MEASURED data instead of guessing. Input is the
 JSON from `eval_golden.py --live --json out.json`. For each candidate threshold
@@ -21,6 +21,14 @@ import sys
 
 
 def table(rows):
+    """Return the table.
+
+    Args:
+        rows: Database rows.
+
+    Returns:
+        The table.
+    """
     steps = [i / 20 for i in range(4, 20)]
     out = []
     for t in steps:
@@ -35,6 +43,14 @@ def table(rows):
 
 
 def main(argv=None) -> int:
+    """Return the main.
+
+    Args:
+        argv: Command-line arguments (defaults to ``sys.argv``).
+
+    Returns:
+        int: The main.
+    """
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("results")
     ap.add_argument("--target-acc", type=float, default=0.97)

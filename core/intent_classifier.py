@@ -1,8 +1,8 @@
 """
 core/intent_classifier.py
 
-A small trained intent classifier that can be retrained from your own logs
-(backlog #4, #25).
+A small trained intent classifier that can be retrained from your own logs.
+
 
 What it is
 ----------
@@ -15,7 +15,7 @@ pickle, so loading a model file can't run code).
 
 What it is not
 --------------
-It is **not** a fine-tuned distilbert. Backlog #25 suggested one; that needs
+It is **not** a fine-tuned distilbert. suggested one; that needs
 torch, a GPU-class training run and a model download, none of which fits a
 "retrain in the background after you correct it" workflow. This is the
 smallest thing that removes the dependence on Ollama's JSON-mode
@@ -62,7 +62,11 @@ DEFAULT_MIN_MARGIN = 0.12
 
 
 def _np():
-    """numpy, or None. The classifier degrades to 'unavailable', never raises."""
+    """numpy, or None. The classifier degrades to 'unavailable', never raises.
+
+    Returns:
+        The np.
+    """
     try:
         import numpy as np
         return np
@@ -79,13 +83,27 @@ _DIGITS_RE = re.compile(r"\d+(?:[.,]\d+)*")
 
 
 def normalise(text: str) -> str:
-    """Lower-case, NFKC, numbers collapsed to '0' so "log 500" and "log 20" match."""
+    """Lower-case, NFKC, numbers collapsed to '0' so "log 500" and "log 20" match.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        str: The cleaned value.
+    """
     text = unicodedata.normalize("NFKC", text or "").lower()
     return _DIGITS_RE.sub("0", text)
 
 
 def featurize(text: str) -> list[str]:
-    """Feature names for one query: words, word pairs, char 2-5-grams per word."""
+    """Feature names for one query: words, word pairs, char 2-5-grams per word.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        list[str]: The featurize.
+    """
     words = _WORD_RE.findall(normalise(text))
     feats: list[str] = [f"w:{w}" for w in words]
     feats += [f"b:{a}_{b}" for a, b in zip(words, words[1:])]
@@ -100,6 +118,14 @@ def featurize(text: str) -> list[str]:
 
 
 def _term_counts(text: str) -> dict[str, int]:
+    """Return the term counts.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        dict[str, int]: The term counts.
+    """
     counts: dict[str, int] = {}
     for f in featurize(text):
         counts[f] = counts.get(f, 0) + 1
@@ -110,8 +136,30 @@ def _term_counts(text: str) -> dict[str, int]:
 # Data types
 # ---------------------------------------------------------------------------
 
+def risky_for_guessing(intent: str) -> bool:
+    """True for intents a classifier guess must never trigger on its own: ones that delete data (DESTRUCTIVE) or act
+    outside Hestia (EXTERNAL: send an email, create an event, sync a broker). The classifier sees no entities and has
+    no LLM check behind it, so for these a wrong guess costs too much; the user is asked to say it again instead.
+
+    Args:
+        intent (str): Intent name.
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
+    try:
+        from modules.hecate.intent_registry import DESTRUCTIVE, EXTERNAL, risk_for
+        return risk_for(intent) in (DESTRUCTIVE, EXTERNAL)
+    except Exception:
+        return True
+
+
+RISKY_FOR_GUESSING = risky_for_guessing
+
+
 @dataclass
 class Example:
+    """Example record."""
     text: str
     intent: str
     weight: float = 1.0
@@ -121,6 +169,7 @@ class Example:
 
 @dataclass
 class Prediction:
+    """Prediction record."""
     intent: str
     probability: float
     margin: float                       # gap to the runner-up
@@ -129,6 +178,7 @@ class Prediction:
 
 @dataclass
 class TrainStats:
+    """Train stats record."""
     examples: int = 0
     classes: int = 0
     features: int = 0
@@ -145,7 +195,16 @@ def decide(
 ) -> Optional[Prediction]:
     """The shared answer-or-decline rule: the best intent, or None when its
     probability or its lead over the runner-up is too small. Every backend
-    uses this one function so they all decline the same way."""
+    uses this one function so they all decline the same way.
+
+    Args:
+        top (Sequence[tuple[str, float]]): The top.
+        min_prob (float): Minimum prob.
+        min_margin (float): Minimum margin.
+
+    Returns:
+        Optional[Prediction]: The result of decide.
+    """
     if not top:
         return None
     best, p1 = top[0]
@@ -172,6 +231,15 @@ class IntentClassifier:
         min_count: int = 1,
         seed: int = 0,
     ) -> None:
+        """Initialise the ``IntentClassifier``.
+
+        Args:
+            l2 (float): The l2. Defaults to ``3e-05``.
+            epochs (int): The epochs. Defaults to ``160``.
+            learning_rate (float): The learning rate. Defaults to ``0.25``.
+            min_count (int): Minimum count. Defaults to ``1``.
+            seed (int): Random seed. Defaults to ``0``.
+        """
         self.l2 = l2
         self.epochs = epochs
         self.learning_rate = learning_rate
@@ -188,20 +256,42 @@ class IntentClassifier:
 
     @property
     def trained(self) -> bool:
+        """The trained.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return self._W is not None and bool(self._classes)
 
     @property
     def classes(self) -> list[str]:
+        """The classes.
+
+        Returns:
+            list[str]: The classes.
+        """
         return list(self._classes)
 
     @property
     def default_thresholds(self) -> tuple[float, float]:
+        """The default thresholds.
+
+        Returns:
+            tuple[float, float]: The default thresholds.
+        """
         return (DEFAULT_MIN_PROB, DEFAULT_MIN_MARGIN)
 
     # -- vectorising ---------------------------------------------------
 
     def _vectorise(self, text: str):
-        """``(indices, values)`` of one L2-normalised TF-IDF row."""
+        """``(indices, values)`` of one L2-normalised TF-IDF row.
+
+        Args:
+            text (str): The text to work on.
+
+        Returns:
+            The vectorise.
+        """
         np = _np()
         idx: list[int] = []
         val: list[float] = []
@@ -227,6 +317,16 @@ class IntentClassifier:
         Raises ``ValueError`` for fewer than two classes or no usable text, and
         ``RuntimeError`` if numpy is missing; callers (the service below) catch
         and report these rather than letting a bad log poison routing.
+
+        Args:
+            examples (Sequence[Example]): Train from scratch on *examples* and replace the current model.
+
+        Returns:
+            TrainStats: The result of fit.
+
+        Raises:
+            ValueError: If ``len(classes) < 2``.
+            RuntimeError: If ``np is None``.
         """
         import time
         np = _np()
@@ -314,7 +414,15 @@ class IntentClassifier:
 
     def predict(self, text: str, k: int = 3) -> list[tuple[str, float]]:
         """The *k* most likely ``(intent, probability)`` pairs, best first.
-        Empty if untrained or the text shares no features with the training set."""
+        Empty if untrained or the text shares no features with the training set.
+
+        Args:
+            text (str): The text to work on.
+            k (int): The *k* most likely ``(intent, probability)`` pairs, best first. Defaults to ``3``.
+
+        Returns:
+            list[tuple[str, float]]: The result of predict.
+        """
         if not self.trained:
             return []
         np = _np()
@@ -335,7 +443,16 @@ class IntentClassifier:
         min_margin: Optional[float] = None,
     ) -> Optional[Prediction]:
         """The best intent, or None when it isn't sure enough to answer.
-        Declining is the point: a wrong confident answer is worse than none."""
+        Declining is the point: a wrong confident answer is worse than none.
+
+        Args:
+            text (str): The text to work on.
+            min_prob (Optional[float]): Minimum prob. Optional.
+            min_margin (Optional[float]): Minimum margin. Optional.
+
+        Returns:
+            Optional[Prediction]: The result of classify.
+        """
         d_prob, d_margin = self.default_thresholds
         return decide(self.predict(text, k=3),
                       d_prob if min_prob is None else min_prob,
@@ -344,6 +461,14 @@ class IntentClassifier:
     # -- persistence ---------------------------------------------------
 
     def save(self, path: "str | Path") -> None:
+        """Save the ``IntentClassifier``.
+
+        Args:
+            path ('str | Path'): Filesystem path to work on.
+
+        Raises:
+            RuntimeError: If ``not self.trained``.
+        """
         if not self.trained:
             raise RuntimeError("nothing to save: the classifier is not trained")
         np = _np()
@@ -363,7 +488,18 @@ class IntentClassifier:
 
     @classmethod
     def load(cls, path: "str | Path") -> "IntentClassifier":
-        """Raises on a missing, corrupt or wrong-version file (the service catches)."""
+        """Raises on a missing, corrupt or wrong-version file (the service catches).
+
+        Args:
+            path ('str | Path'): Filesystem path to work on.
+
+        Returns:
+            'IntentClassifier': The requested value.
+
+        Raises:
+            ValueError: If ``clf._W.shape != (len(clf._vocab), len(clf._classes))``.
+            RuntimeError: If ``np is None``.
+        """
         np = _np()
         if np is None:
             raise RuntimeError("numpy is required to load the intent classifier")
@@ -384,7 +520,18 @@ class IntentClassifier:
 
 def _csr(np, indptr, indices, data, shape):
     """A CSR matrix with ``.dot`` and ``.T.dot``: scipy's if available, else a
-    small numpy stand-in (slower, same results)."""
+    small numpy stand-in (slower, same results).
+
+    Args:
+        np: The np.
+        indptr: The indptr.
+        indices: The indices.
+        data: Input data.
+        shape: The shape.
+
+    Returns:
+        The csr.
+    """
     try:
         from scipy.sparse import csr_matrix
         return csr_matrix(
@@ -398,6 +545,15 @@ class _DenseFallback:
     """Dense stand-in used only when scipy is missing."""
 
     def __init__(self, np, indptr, indices, data, shape):
+        """Initialise the ``_DenseFallback``.
+
+        Args:
+            np: The np.
+            indptr: The indptr.
+            indices: The indices.
+            data: Input data.
+            shape: The shape.
+        """
         self._np = np
         self.A = np.zeros(shape, dtype=np.float32)
         for r in range(shape[0]):
@@ -405,15 +561,42 @@ class _DenseFallback:
                 self.A[r, indices[p]] = data[p]
 
     def dot(self, other):
+        """Return the dot.
+
+        Args:
+            other: The object to compare with.
+
+        Returns:
+            The dot.
+        """
         return self.A.dot(other)
 
     @property
     def T(self):
+        """The t.
+
+        Returns:
+            The t.
+        """
         class _T:
+            """T."""
             def __init__(s, a):
+                """Initialise the ``_T``.
+
+                Args:
+                    a: The a.
+                """
                 s.a = a
 
             def dot(s, o):
+                """Helper used by ``T``: dot.
+
+                Args:
+                    o: The o.
+
+                Returns:
+                    The dot.
+                """
                 return s.a.T.dot(o)
         return _T(self.A)
 
@@ -438,7 +621,7 @@ class ClassifierService:
                      tiers whenever the NLU said "chat"/something unroutable
                      or was unsure. Those tiers remain the backstop.
 
-    ``backend`` (backlog #25), see ``core/classifier_backends.py``:
+    ``backend``, see ``core/classifier_backends.py``:
       * ``tfidf``       word/char TF-IDF model (default; no downloads).
       * ``embedding``   sentence-embedding nearest neighbours.
       * ``ensemble``    both, averaged.
@@ -465,6 +648,25 @@ class ClassifierService:
         device: str = "cpu",
         embedder=None,
     ) -> None:
+        """Initialise the ``ClassifierService``.
+
+        Args:
+            model_path ('str | Path'): Never trained here (too heavy for a background retrain): ``model_path``
+                is its directory; without one the classifier is simply unavailable. Defaults to
+                ``'data/intent_classifier.npz'``.
+            mode (str): ``mode``: * ``off``      never consulted. Defaults to ``'assist'``.
+            min_prob (Optional[float]): ``min_prob`` / ``min_margin`` left as ``None`` use the loaded model's
+                own thresholds (fixed for tfidf, cross-validated for the others).
+            min_margin (Optional[float]): ``min_prob`` / ``min_margin`` left as ``None`` use the loaded
+                model's own thresholds (fixed for tfidf, cross-validated for the others).
+            examples_fn: Callback for examples. Optional.
+            valid_intents (Optional[Iterable[str]]): The valid intents. Optional.
+            backend (str): ``backend``, see ``core/classifier_backends.py``: * ``tfidf``       word/char
+                TF-IDF model (default; no downloads).
+            embedding_model (Optional[str]): The embedding model. Optional.
+            device (str): The device. Defaults to ``'cpu'``.
+            embedder: The embedder. Optional.
+        """
         import threading
         from core.classifier_backends import BACKENDS
         self.model_path = Path(model_path)
@@ -484,19 +686,37 @@ class ClassifierService:
 
     @property
     def enabled(self) -> bool:
+        """The enabled.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return self.mode != "off"
 
     @property
     def ready(self) -> bool:
+        """The ready.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return self._clf is not None and self._clf.trained
 
     @property
     def trainable(self) -> bool:
-        """False for the fine-tuned backend: it is produced by its own script."""
+        """False for the fine-tuned backend: it is produced by its own script.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return self.backend != "transformer"
 
     def load(self) -> bool:
-        """Load the saved model if there is a good one. Never raises."""
+        """Load the saved model if there is a good one. Never raises.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         if not self.model_path.exists():
             return False
         try:
@@ -513,7 +733,11 @@ class ClassifierService:
     def train(self) -> dict:
         """(Re)train from the configured examples, save, and swap the new model
         in. Returns a status dict; never raises (a failed retrain leaves the
-        previous model serving)."""
+        previous model serving).
+
+        Returns:
+            dict: The result of train.
+        """
         if not self.trainable:
             return {"ok": False, "error": "the transformer backend is trained with "
                                           "scripts/finetune_classifier.py, not here"}
@@ -548,7 +772,15 @@ class ClassifierService:
 
     def retrain_if_needed(self, min_new: int = 20) -> dict:
         """Retrain when the training data has grown by at least *min_new*
-        examples since the loaded model was fitted. Cheap to call. Never raises."""
+        examples since the loaded model was fitted. Cheap to call. Never raises.
+
+        Args:
+            min_new (int): Retrain when the training data has grown by at least *min_new* examples since the
+                loaded model was fitted. Defaults to ``20``.
+
+        Returns:
+            dict: The result of retrain if needed.
+        """
         if not self.enabled or self._examples_fn is None:
             return {"ok": False, "skipped": "classifier off or no data source"}
         if not self.trainable:
@@ -564,7 +796,11 @@ class ClassifierService:
 
     def ensure_ready(self, background: bool = True) -> None:
         """Load a saved model, or train one. Training runs on a daemon thread
-        by default so a slow first run can never delay startup."""
+        by default so a slow first run can never delay startup.
+
+        Args:
+            background (bool): If True, background. Defaults to ``True``.
+        """
         if not self.enabled or self.ready:
             return
         if self.load():
@@ -583,7 +819,14 @@ class ClassifierService:
     # -- use -----------------------------------------------------------
 
     def classify(self, text: str) -> Optional[Prediction]:
-        """A confident prediction for a registered intent, or None. Never raises."""
+        """A confident prediction for a registered intent, or None. Never raises.
+
+        Args:
+            text (str): The text to work on.
+
+        Returns:
+            Optional[Prediction]: The result of classify.
+        """
         if not self.enabled or not self.ready:
             return None
         try:
@@ -598,6 +841,11 @@ class ClassifierService:
         return pred
 
     def status(self) -> dict:
+        """Return the status.
+
+        Returns:
+            dict: The status.
+        """
         s = self._clf.stats if self.ready else None
         return {
             "mode": self.mode, "backend": self.backend, "ready": self.ready,
@@ -611,5 +859,12 @@ class ClassifierService:
 
 
 def stable_hash(text: str) -> int:
-    """Process-independent hash (``hash()`` is salted per process)."""
+    """Process-independent hash (``hash()`` is salted per process).
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        int: The stable hash.
+    """
     return zlib.crc32((text or "").encode("utf-8")) & 0xFFFFFFFF

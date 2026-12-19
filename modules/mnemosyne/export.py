@@ -2,7 +2,7 @@
 modules/mnemosyne/export.py
 
 One export builder shared by the engine (export_memory intent), the web API
-(/api/mnemosyne/export) and scripts/export_memory.py (#44). Pages through the
+(/api/mnemosyne/export) and scripts/export_memory.py. Pages through the
 fact table, so there is no 1,000-row ceiling on a backup.
 """
 from __future__ import annotations
@@ -13,6 +13,14 @@ from datetime import datetime, timezone
 
 
 def _all_facts(db) -> list[dict]:
+    """Return the all facts.
+
+    Args:
+        db: Database handle.
+
+    Returns:
+        list[dict]: The all facts.
+    """
     out: list[dict] = []
     offset = 0
     while True:
@@ -24,6 +32,14 @@ def _all_facts(db) -> list[dict]:
 
 
 def collect(db) -> dict:
+    """Collect.
+
+    Args:
+        db: Database handle.
+
+    Returns:
+        dict: The requested value.
+    """
     return {
         "exported_at": datetime.now(timezone.utc).isoformat(),
         "facts": _all_facts(db),
@@ -33,6 +49,15 @@ def collect(db) -> dict:
 
 
 def render(payload: dict, fmt: str = "json") -> str:
+    """Render.
+
+    Args:
+        payload (dict): Request or event payload.
+        fmt (str): The fmt. Defaults to ``'json'``.
+
+    Returns:
+        str: The result.
+    """
     if fmt in ("markdown", "md"):
         facts, summaries, goals = payload["facts"], payload["summaries"], payload["goals"]
         lines = ["# Hestia memory export", f"_Exported {payload['exported_at']}_", "",
@@ -48,10 +73,29 @@ def render(payload: dict, fmt: str = "json") -> str:
 
 
 def build_export(db, fmt: str = "json") -> str:
+    """Build export.
+
+    Args:
+        db: Database handle.
+        fmt (str): The fmt. Defaults to ``'json'``.
+
+    Returns:
+        str: The export.
+    """
     return render(collect(db), fmt)
 
 
 def write_export(db, directory: str, fmt: str = "json") -> dict:
+    """Write export.
+
+    Args:
+        db: Database handle.
+        directory (str): Directory to work in.
+        fmt (str): The fmt. Defaults to ``'json'``.
+
+    Returns:
+        dict: The result of write export.
+    """
     fmt = "markdown" if fmt in ("md", "markdown") else "json"
     payload = collect(db)
     os.makedirs(directory, exist_ok=True)

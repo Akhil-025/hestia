@@ -1,6 +1,6 @@
 # modules/hephaestus/repo_summary.py
 """
-Local code-repository summary for Hephaestus (backlog #110).
+Local code-repository summary for Hephaestus.
 
 Point it at a folder and get the shape of the project: languages and size,
 where the code lives, entry points and manifests, how much of it has tests,
@@ -103,6 +103,14 @@ _SECRET_LINE = re.compile(
 
 
 def _is_test_file(rel: str) -> bool:
+    """Return whether test file.
+
+    Args:
+        rel (str): The rel.
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
     parts = rel.lower().replace("\\", "/").split("/")
     base = parts[-1]
     return (
@@ -112,6 +120,13 @@ def _is_test_file(rel: str) -> bool:
 
 
 def _python_findings(source: str, rel: str, out: dict[str, Any]) -> None:
+    """Python findings.
+
+    Args:
+        source (str): Where the data came from.
+        rel (str): The rel.
+        out (dict[str, Any]): Where to write the output.
+    """
     try:
         tree = ast.parse(source)
     except (SyntaxError, ValueError):
@@ -135,15 +150,22 @@ def _python_findings(source: str, rel: str, out: dict[str, Any]) -> None:
 
 
 def _blank_noncode(source: str, lang: str) -> str:
-    """Return *source* with comments and the insides of string literals
+    r"""Return *source* with comments and the insides of string literals
     replaced by spaces (newlines kept), so braces and keywords in them can't
     confuse brace matching. Line numbers and offsets are preserved.
 
     Handles ``//`` and ``/* */`` comments and ``'``, ``"`` and backtick strings.
     In Rust a ``'`` is a string delimiter only when it closes within a few
-    characters (``'x'``, ``'\\n'``), since ``'a`` is a lifetime. A JavaScript
+    characters (``'x'``, ``'\n'``), since ``'a`` is a lifetime. A JavaScript
     regex literal containing a quote can still fool this; the caller treats an
     unbalanced result as "can't tell" and skips function lengths for the file.
+
+    Args:
+        source (str): Where the data came from.
+        lang (str): Language code.
+
+    Returns:
+        str: The blank noncode.
     """
     out = []
     i, n = 0, len(source)
@@ -182,13 +204,29 @@ def _blank_noncode(source: str, lang: str) -> str:
 
 
 def _rust_char_at(source: str, i: int) -> bool:
-    """True if the ``'`` at *i* starts a Rust char literal rather than a lifetime."""
+    """True if the ``'`` at *i* starts a Rust char literal rather than a lifetime.
+
+    Args:
+        source (str): Where the data came from.
+        i (int): True if the ``'`` at *i* starts a Rust char literal rather than a lifetime.
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
     return bool(re.match(r"'(?:\\.|[^'\\\n])'", source[i:i + 6]))
 
 
 def _brace_function_lengths(clean: str, lang: str) -> Optional[list[tuple[int, int, str]]]:
     """``[(length_in_lines, start_line, name), ...]`` for each function found
-    in comment/string-blanked source, or None if the braces don't balance."""
+    in comment/string-blanked source, or None if the braces don't balance.
+
+    Args:
+        clean (str): The clean.
+        lang (str): Language code.
+
+    Returns:
+        Optional[list[tuple[int, int, str]]]: The brace function lengths.
+    """
     if clean.count("{") != clean.count("}"):
         return None
     pattern = _FUNC_PATTERNS[lang]
@@ -224,7 +262,15 @@ def _brace_function_lengths(clean: str, lang: str) -> Optional[list[tuple[int, i
 
 
 def _brace_findings(source: str, rel: str, lang: str, out: dict[str, Any], is_test: bool) -> None:
-    """JavaScript/TypeScript, Go and Rust findings (see the module docstring)."""
+    """JavaScript/TypeScript, Go and Rust findings (see the module docstring).
+
+    Args:
+        source (str): Where the data came from.
+        rel (str): The rel.
+        lang (str): Language code.
+        out (dict[str, Any]): Where to write the output.
+        is_test (bool): If True, is test.
+    """
     clean = _blank_noncode(source, lang)
     lengths = _brace_function_lengths(clean, lang)
     if lengths is None:
@@ -248,7 +294,15 @@ def _brace_findings(source: str, rel: str, lang: str, out: dict[str, Any], is_te
 
 def _dependency_counts(root: str, manifests: list[str]) -> dict[str, dict[str, int]]:
     """Package counts from the manifests found near the top of the project.
-    Only counts are returned, never package names or versions."""
+    Only counts are returned, never package names or versions.
+
+    Args:
+        root (str): Root directory to start from.
+        manifests (list[str]): The manifests.
+
+    Returns:
+        dict[str, dict[str, int]]: The dependency counts.
+    """
     out: dict[str, dict[str, int]] = {}
     for rel in manifests:
         base = os.path.basename(rel)
@@ -293,7 +347,17 @@ def _dependency_counts(root: str, manifests: list[str]) -> dict[str, dict[str, i
 def summarize_repo(path: str) -> dict[str, Any]:
     """Scan *path* and return a plain dict (see ``format_summary``).
 
-    Raises ``NotADirectoryError`` if *path* isn't a directory."""
+    Raises ``NotADirectoryError`` if *path* isn't a directory.
+
+    Args:
+        path (str): Scan *path* and return a plain dict (see ``format_summary``).
+
+    Returns:
+        dict[str, Any]: The text.
+
+    Raises:
+        NotADirectoryError: If ``not os.path.isdir(root)``.
+    """
     root = os.path.realpath(path)
     if not os.path.isdir(root):
         raise NotADirectoryError(path)
@@ -396,7 +460,15 @@ def summarize_repo(path: str) -> dict[str, Any]:
 
 
 def format_summary(s: dict[str, Any], name: str = "") -> str:
-    """Short spoken-style summary of a ``summarize_repo`` result."""
+    """Short spoken-style summary of a ``summarize_repo`` result.
+
+    Args:
+        s (dict[str, Any]): The s.
+        name (str): Name to use. Defaults to ``''``.
+
+    Returns:
+        str: The formatted summary.
+    """
     label = name or os.path.basename(s["path"].rstrip("/\\")) or s["path"]
     if not s["code_files"]:
         return f"I didn't find any source code in {label}."
@@ -465,17 +537,33 @@ def format_summary(s: dict[str, Any], name: str = "") -> str:
 
 
 # ----------------------------------------------------------------------------
-# Optional LLM review (backlog #110)
+# Optional LLM review
 # ----------------------------------------------------------------------------
 
 def _redact(line: str) -> str:
-    """Blank a line that looks like it assigns a secret."""
+    """Blank a line that looks like it assigns a secret.
+
+    Args:
+        line (str): One line of text.
+
+    Returns:
+        str: The result of redact.
+    """
     return "[line removed: looks like a secret]" if _SECRET_LINE.search(line) else line
 
 
 def _review_files(root: str, summary: dict[str, Any], max_files: int) -> list[str]:
     """Relative paths worth showing a reviewer, most interesting first: entry
-    points, then files the scan flagged. Always inside *root*."""
+    points, then files the scan flagged. Always inside *root*.
+
+    Args:
+        root (str): Always inside *root*.
+        summary (dict[str, Any]): The summary.
+        max_files (int): Maximum files.
+
+    Returns:
+        list[str]: The result of review files.
+    """
     wanted: list[str] = list(summary.get("entry_points") or [])
     for _n, where in (summary.get("long_functions") or []):
         wanted.append(where.split(":", 1)[0])
@@ -504,6 +592,14 @@ def build_review_prompt(summary: dict[str, Any], max_chars: int = 6000, max_file
     files are included, lines that look like they assign a secret are removed,
     and the whole prompt is cut to *max_chars*. The model is told the scan
     numbers are measured facts and to say so when it is guessing.
+
+    Args:
+        summary (dict[str, Any]): The summary.
+        max_chars (int): Maximum chars. Defaults to ``6000``.
+        max_files (int): Maximum files. Defaults to ``4``.
+
+    Returns:
+        str: The review prompt.
     """
     root = summary["path"]
     header = [

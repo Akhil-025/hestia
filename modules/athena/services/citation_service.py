@@ -1,7 +1,7 @@
 """
 modules/athena/services/citation_service.py
 
-Citation management (backlog #55): auto-generate a bibliography from the
+Citation management: auto-generate a bibliography from the
 sources a search or synthesis actually drew on.
 
 Scope, honestly stated
@@ -27,20 +27,30 @@ from typing import Any
 
 @dataclass
 class Citation:
+    """Citation record."""
     file_name: str
     subject: str = ""
     pages: set = field(default_factory=set)
 
     @property
     def title_guess(self) -> str:
-        """The file name without its extension, used as a title stand-in."""
+        """The file name without its extension, used as a title stand-in.
+
+        Returns:
+            str: The title guess.
+        """
         return Path(self.file_name).stem.replace("_", " ").replace("-", " ")
 
     def to_bibtex(self, key: str) -> str:
-        """
-        A minimal BibTeX @misc entry. Real author/year/journal fields are
+        """A minimal BibTeX @misc entry. Real author/year/journal fields are
         omitted rather than fabricated — an empty field a person can fill
         in is honest; a plausible-looking guess is not.
+
+        Args:
+            key (str): Lookup key.
+
+        Returns:
+            str: The value as bibtex.
         """
         pages = f", pages = {{{min(self.pages)}--{max(self.pages)}}}" if self.pages else ""
         return (
@@ -51,10 +61,12 @@ class Citation:
         )
 
     def to_apa_style(self) -> str:
-        """
-        An APA-SHAPED reference, not a verified APA citation — no author
+        """An APA-SHAPED reference, not a verified APA citation — no author
         or year is available from what Athena tracks, so those fields are
         simply absent rather than invented.
+
+        Returns:
+            str: The value as apa style.
         """
         pages = f" (pp. {min(self.pages)}\u2013{max(self.pages)})" if self.pages else ""
         return f"{self.title_guess}{pages}. [{self.file_name}]"
@@ -69,14 +81,17 @@ class CitationRegistry:
     """
 
     def __init__(self) -> None:
+        """Initialise the ``CitationRegistry``."""
         self._citations: dict[str, Citation] = {}
 
     def add_source(self, source: dict[str, Any]) -> None:
-        """
-        Register one source — accepts the same dict shape
+        """Register one source — accepts the same dict shape
         `SourceDocument.to_dict()` already produces (file_name, subject,
         page), so a search response's `data["sources"]` can be fed here
         directly with no reshaping.
+
+        Args:
+            source (dict[str, Any]): Where the data came from.
         """
         file_name = source.get("file_name")
         if not file_name:
@@ -89,13 +104,28 @@ class CitationRegistry:
             citation.pages.add(int(page))
 
     def add_sources(self, sources: list[dict[str, Any]]) -> None:
+        """Add sources.
+
+        Args:
+            sources (list[dict[str, Any]]): The sources.
+        """
         for s in sources:
             self.add_source(s)
 
     def citations(self) -> list[Citation]:
+        """Return the citations.
+
+        Returns:
+            list[Citation]: The citations.
+        """
         return sorted(self._citations.values(), key=lambda c: c.file_name)
 
     def to_bibtex(self) -> str:
+        """Convert to bibtex.
+
+        Returns:
+            str: The value as bibtex.
+        """
         entries = []
         for i, citation in enumerate(self.citations(), start=1):
             key = f"src{i}_" + "".join(c for c in Path(citation.file_name).stem if c.isalnum())[:20]
@@ -103,7 +133,17 @@ class CitationRegistry:
         return "\n\n".join(entries)
 
     def to_apa_style(self) -> str:
+        """Convert to apa style.
+
+        Returns:
+            str: The value as apa style.
+        """
         return "\n".join(f"- {c.to_apa_style()}" for c in self.citations())
 
     def __len__(self) -> int:
+        """Return the number of items.
+
+        Returns:
+            int: The item count.
+        """
         return len(self._citations)

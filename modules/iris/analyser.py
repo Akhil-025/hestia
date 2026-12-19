@@ -15,12 +15,17 @@ from . import video as video_mod
 
 
 def _extract_exif(image: "Image.Image") -> dict:
-    """
-    Pull date-taken, GPS coordinates, and camera make/model out of an
-    already-open PIL Image's EXIF data (backlog #74). Returns an empty
+    """Pull date-taken, GPS coordinates, and camera make/model out of an
+    already-open PIL Image's EXIF data. Returns an empty
     dict — never raises — for an image with no EXIF block at all (very
     common: screenshots, downloaded/re-saved images, most PNGs), a
     malformed one, or any of the individual tags being absent.
+
+    Args:
+        image ('Image.Image'): The image to work on.
+
+    Returns:
+        dict: The parsed exif.
     """
     result: dict = {}
     try:
@@ -57,12 +62,18 @@ def _extract_exif(image: "Image.Image") -> dict:
 
 
 def _gps_to_decimal(coord, ref) -> "float | None":
-    """
-    Convert an EXIF GPS coordinate — a ((deg_num, deg_den), (min_num,
+    """Convert an EXIF GPS coordinate — a ((deg_num, deg_den), (min_num,
     min_den), (sec_num, sec_den)) tuple, or Pillow's newer IFDRational
     triple — plus a hemisphere reference ('N'/'S'/'E'/'W'), into decimal
     degrees. Returns None for anything that doesn't parse cleanly rather
     than guessing.
+
+    Args:
+        coord: The coord.
+        ref: The ref.
+
+    Returns:
+        'float | None': The gps to decimal.
     """
     if not coord or not ref:
         return None
@@ -77,12 +88,18 @@ def _gps_to_decimal(coord, ref) -> "float | None":
 
 
 def _load_image_base64(file_path: Path, extract_exif: bool = False) -> tuple:
-    """
-    Open, downscale, and JPEG-encode an image file to base64 — the exact
+    """Open, downscale, and JPEG-encode an image file to base64 — the exact
     steps `analyse_file` already does per-image, extracted so
-    `IrisEngine.describe_change` (backlog #76) can load two images the
+    `IrisEngine.describe_change` can load two images the
     same way without duplicating the resize/encode logic. Returns
     (base64_str, exif_dict) — exif_dict is {} unless extract_exif=True.
+
+    Args:
+        file_path (Path): Path of the file to work on.
+        extract_exif (bool): If True, extract exif. Defaults to ``False``.
+
+    Returns:
+        tuple: The image base64.
     """
     with Image.open(file_path) as img:
         exif_data = _extract_exif(img) if extract_exif else {}
@@ -110,6 +127,7 @@ _ANALYSIS_PROMPT = (
 
 
 class IrisAnalyser:
+    """Iris analyser."""
     def __init__(
         self,
         db,
@@ -118,9 +136,21 @@ class IrisAnalyser:
         ollama_model: str = "llava:7b",
         embedder=None,     # ClipEmbedder | None — optional, degrades silently
         vector_index=None,  # ImageVectorIndex | None — optional, degrades silently
-        video_frames: int = video_mod.DEFAULT_FRAMES,  # backlog #75
+        video_frames: int = video_mod.DEFAULT_FRAMES,
         work_dir=None,      # where temporary video frames are written (default: system temp)
     ):
+        """Initialise the ``IrisAnalyser``.
+
+        Args:
+            db: Database handle.
+            ollama_host (str): The ollama host.
+            ollama_port (int): The ollama port.
+            ollama_model (str): The ollama model. Defaults to ``'llava:7b'``.
+            embedder: The embedder. Optional.
+            vector_index: The vector index. Optional.
+            video_frames (int): The video frames. Defaults to ``video_mod.DEFAULT_FRAMES``.
+            work_dir: Path of the work folder. Optional.
+        """
         self.db = db
         self.ollama_host = ollama_host
         self.ollama_port = ollama_port
@@ -132,6 +162,17 @@ class IrisAnalyser:
         self.logger = logging.getLogger(__name__)
 
     def analyse_file(self, file_id: int) -> bool:
+        """Analyse file.
+
+        Args:
+            file_id (int): Identifier of the file.
+
+        Returns:
+            bool: True if so, otherwise False.
+
+        Raises:
+            RuntimeError: If ``not response``.
+        """
         try:
             file_record = self.db.get_file(file_id)
             if not file_record:
@@ -198,6 +239,19 @@ class IrisAnalyser:
                 # Mark as processed
                 self.db.mark_file_processed(file_id)
 
+                # Photos that look like they hold text (screenshots, documents, whiteboards, signs) get their text
+                # read and stored, so search finds them by what they say. Best effort, never fails the analysis.
+                if getattr(self, "ocr_on_analyse", True):
+                    try:
+                        from modules.iris import ocr as _ocr
+                        if _ocr.looks_textual(caption, tags, str(file_path)):
+                            text, engine = _ocr.read_text(str(file_path), self.vision_prompt,
+                                                          getattr(self, "ocr_lang", "eng"))
+                            if hasattr(self.db, "set_ocr_text"):
+                                self.db.set_ocr_text(file_id, text, engine or "none")
+                    except Exception as exc:
+                        self.logger.info(f"OCR skipped for file {file_id}: {exc}")
+
                 return True
 
             except Exception as e:
@@ -208,12 +262,11 @@ class IrisAnalyser:
             try:
                 self.db.mark_file_error(file_id, str(e))  # retryable, unlike mark_file_processed
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("ignored error in analyse_file", exc_info=True)
             return False
 
     def _analyse_video(self, file_id: int, file_path: Path) -> bool:
-        """
-        Caption and index a video from a few evenly spaced frames (#75).
+        """Caption and index a video from a few evenly spaced frames.
 
         Each sampled frame is captioned by the vision model; the captions and
         tags are merged into one record for the video, and the frames' CLIP
@@ -222,6 +275,16 @@ class IrisAnalyser:
         handler records a retryable error, as it does for a photo: no frames
         readable (OpenCV missing, unsupported codec) or no caption from the
         model at all. Frames are written to a temporary folder and deleted.
+
+        Args:
+            file_id (int): Identifier of the file.
+            file_path (Path): Path of the file to work on.
+
+        Returns:
+            bool: True if so, otherwise False.
+
+        Raises:
+            RuntimeError: If ``not results``.
         """
         self.logger.info(f"Analysing video: {file_path}")
         info = video_mod.probe_video(file_path)
@@ -263,12 +326,15 @@ class IrisAnalyser:
         return True
 
     def _embed_and_index(self, file_id: int, file_path: Path) -> None:
-        """
-        Best-effort: compute a CLIP embedding for this image and upsert it
+        """Best-effort: compute a CLIP embedding for this image and upsert it
         into the vector index, keyed by Iris's own file_id. Never raises —
         a missing/unavailable embedder or vector_index (e.g. torch not
         installed) must not block caption analysis, which is the primary
         path this method is called from.
+
+        Args:
+            file_id (int): Identifier of the file.
+            file_path (Path): Path of the file to work on.
         """
         if self.embedder is None or self.vector_index is None:
             return
@@ -280,15 +346,38 @@ class IrisAnalyser:
         except Exception as e:
             self.logger.warning(f"[Iris] Embedding step failed for file {file_id}: {e}")
 
-    def _send_to_ollama(self, images: "str | list", prompt: str) -> str:
+    def vision_prompt(self, path: str, prompt: str) -> str:
+        """Ask the vision model *prompt* about the image at *path* (used for OCR fallback and photo questions).
+
+        Args:
+            path (str): Ask the vision model *prompt* about the image at *path* (used for OCR fallback and
+                photo questions).
+            prompt (str): Ask the vision model *prompt* about the image at *path* (used for OCR fallback and
+                photo questions).
+
+        Returns:
+            str: The vision prompt.
         """
-        *images* is a single base64 string (the normal single-photo
+        b64 = _load_image_base64(Path(path))[0]
+        if not b64:
+            return ""
+        return self._send_to_ollama(b64, prompt)
+
+    def _send_to_ollama(self, images: "str | list", prompt: str) -> str:
+        """*images* is a single base64 string (the normal single-photo
         analysis case) or a list of them — llava's ollama API accepts
         multiple images in one call, which is exactly what "describe what
-        changed between these two photos" (backlog #76) needs: one call
+        changed between these two photos" needs: one call
         with both images, not two separate single-image analyses stitched
         together after the fact (which would lose any direct comparison
         the model could make between them).
+
+        Args:
+            images ('str | list'): The images.
+            prompt (str): Prompt sent to the language model.
+
+        Returns:
+            str: The result of send to ollama.
         """
         image_list = images if isinstance(images, list) else [images]
         url = f"http://{self.ollama_host}:{self.ollama_port}/api/generate"
@@ -308,6 +397,14 @@ class IrisAnalyser:
             return ""
 
     def run_batch(self, limit: int = 10) -> dict:
+        """Run batch.
+
+        Args:
+            limit (int): Maximum number of items to return. Defaults to ``10``.
+
+        Returns:
+            dict: The result of run batch.
+        """
         analysed = 0
         errors = 0
 
@@ -338,6 +435,14 @@ class IrisAnalyser:
         return {"analysed": analysed, "errors": errors}
 
     def _parse_response(self, response: str):
+        """Parse response.
+
+        Args:
+            response (str): Response to inspect.
+
+        Returns:
+            The parsed response.
+        """
         caption = tags = mood = None
 
         # Try structured parse first

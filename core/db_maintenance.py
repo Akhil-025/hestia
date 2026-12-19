@@ -1,5 +1,5 @@
 """
-core/db_maintenance.py  (backlog #233: DB maintenance)
+core/db_maintenance.py  (DB maintenance)
 
 Off-peak housekeeping for Hestia's SQLite files. SQLite doesn't hand freed
 pages back to the OS: a database that had lots of rows deleted stays big until
@@ -32,6 +32,7 @@ _SQLITE_MAGIC = b"SQLite format 3\x00"
 
 
 class DBMaintenance:
+    """DB maintenance."""
     def __init__(
         self,
         paths: Optional[Iterable[str | Path]] = None,
@@ -45,6 +46,19 @@ class DBMaintenance:
         busy_timeout_ms: int = 2000,
         disk_headroom: float = 2.0,
     ) -> None:
+        """Initialise the ``DBMaintenance``.
+
+        Args:
+            paths (Optional[Iterable[str | Path]]): The paths. Optional.
+            root (Optional[Path]): Root directory to start from. Optional.
+            discover (bool): If True, discover. Defaults to ``True``.
+            free_ratio_threshold (float): The free ratio threshold. Defaults to ``0.2``.
+            min_free_pages (int): Minimum free pages. Defaults to ``64``.
+            min_interval_days (int): Minimum interval days. Defaults to ``7``.
+            state_path (Optional[Path]): Path of the state. Optional.
+            busy_timeout_ms (int): The busy timeout ms. Defaults to ``2000``.
+            disk_headroom (float): The disk headroom. Defaults to ``2.0``.
+        """
         self.root = Path(root) if root else _PROJECT_ROOT
         self._extra = [Path(p) for p in (paths or [])]
         self._discover = discover
@@ -60,6 +74,11 @@ class DBMaintenance:
     # ------------------------------------------------------------------
 
     def databases(self) -> list[Path]:
+        """Return the databases.
+
+        Returns:
+            list[Path]: The databases.
+        """
         found: dict[str, Path] = {}
         if self._discover:
             data_dir = self.root / "data"
@@ -73,12 +92,22 @@ class DBMaintenance:
         return sorted(found.values())
 
     def _load_state(self) -> dict[str, str]:
+        """Load state.
+
+        Returns:
+            dict[str, str]: The state.
+        """
         try:
             return json.loads(self.state_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {}
 
     def _save_state(self, state: dict[str, str]) -> None:
+        """Save state.
+
+        Args:
+            state (dict[str, str]): Current state.
+        """
         try:
             self.state_path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.state_path.with_suffix(".tmp")
@@ -89,6 +118,14 @@ class DBMaintenance:
 
     @staticmethod
     def _is_sqlite(path: Path) -> bool:
+        """Return whether sqlite.
+
+        Args:
+            path (Path): Filesystem path to work on.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         try:
             with open(path, "rb") as fh:
                 return fh.read(16) == _SQLITE_MAGIC
@@ -100,7 +137,14 @@ class DBMaintenance:
     # ------------------------------------------------------------------
 
     def inspect(self, path: Path) -> dict[str, Any]:
-        """Free-page statistics, read-only."""
+        """Free-page statistics, read-only.
+
+        Args:
+            path (Path): Filesystem path to work on.
+
+        Returns:
+            dict[str, Any]: The result of inspect.
+        """
         conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True,
                                timeout=self.busy_timeout_ms / 1000)
         try:
@@ -121,6 +165,14 @@ class DBMaintenance:
 
         status: missing | not_sqlite | recent | healthy | vacuumed | locked |
         no_space | error. Only ``healthy`` and ``vacuumed`` count as done.
+
+        Args:
+            path (Path): Filesystem path to work on.
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+            state (Optional[dict[str, str]]): Current state. Optional.
+
+        Returns:
+            dict[str, Any]: The maintain.
         """
         now = now or datetime.now(timezone.utc)
         state = state if state is not None else self._load_state()
@@ -190,7 +242,14 @@ class DBMaintenance:
             return result
 
     def run(self, now: Optional[datetime] = None) -> list[dict[str, Any]]:
-        """Maintain every known database; returns one result per database."""
+        """Maintain every known database; returns one result per database.
+
+        Args:
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            list[dict[str, Any]]: The result of run.
+        """
         state = self._load_state()
         results = [self.maintain(p, now, state) for p in self.databases()]
         self._save_state(state)
@@ -201,5 +260,12 @@ class DBMaintenance:
 
     @staticmethod
     def needs_retry(results: list[dict[str, Any]]) -> bool:
-        """True if any database was skipped for a transient reason."""
+        """True if any database was skipped for a transient reason.
+
+        Args:
+            results (list[dict[str, Any]]): The results.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return any(r["status"] in ("locked", "no_space") for r in results)

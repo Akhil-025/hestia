@@ -2,7 +2,7 @@
 scripts/replay_queries.py
 
 Replay real (anonymised) past queries against the NLU to catch classification
-regressions when the prompt or model changes (backlog #215).
+regressions when the prompt or model changes.
 
     # 1. Build a corpus from your own routing log (anonymised on the way out):
     python scripts/replay_queries.py extract --log logs/routing.jsonl \\
@@ -70,7 +70,15 @@ _LONG_NUMBER = re.compile(r"(?<![\w.])\+?\d(?:[\s().-]?\d){6,}(?![\w])")
 
 def anonymise(text: str, names: Iterable[str] = ()) -> str:
     """Replace personal identifiers with placeholders. Amounts, times and short
-    numbers are kept: they are what the NLU needs to classify the query."""
+    numbers are kept: they are what the NLU needs to classify the query.
+
+    Args:
+        text (str): The text to work on.
+        names (Iterable[str]): The names. Defaults to ``()``.
+
+    Returns:
+        str: The anonymise.
+    """
     out = text or ""
     out = _EMAIL.sub("<email>", out)
     out = _URL.sub("<url>", out)
@@ -89,12 +97,21 @@ def anonymise(text: str, names: Iterable[str] = ()) -> str:
 
 @dataclass(frozen=True)
 class Row:
+    """Row record."""
     query: str
     expected: str
     verified: bool = False
 
 
 def _norm_query(q: str) -> str:
+    """Return the norm query.
+
+    Args:
+        q (str): The search query.
+
+    Returns:
+        str: The norm query.
+    """
     return re.sub(r"\s+", " ", q.strip().lower())
 
 
@@ -113,6 +130,16 @@ def extract_rows(
     *min_confidence*, an intent the registry no longer has, and duplicates
     (compared case- and whitespace-insensitively, after anonymising). Newest
     records are kept when *limit* bites.
+
+    Args:
+        records (Iterable[dict]): Records to work on.
+        names (Iterable[str]): The names. Defaults to ``()``.
+        min_confidence (float): Minimum confidence. Defaults to ``0.0``.
+        limit (Optional[int]): Newest records are kept when *limit* bites. Optional.
+        valid_intents (Optional[Iterable[str]]): The valid intents. Optional.
+
+    Returns:
+        list[Row]: The parsed rows.
     """
     allowed = set(valid_intents) if valid_intents is not None else None
     names = list(names)
@@ -146,6 +173,14 @@ def extract_rows(
 
 
 def read_jsonl(path: Path) -> list[dict]:
+    """Read jsonl.
+
+    Args:
+        path (Path): Filesystem path to work on.
+
+    Returns:
+        list[dict]: The jsonl.
+    """
     out = []
     try:
         with open(path, encoding="utf-8") as fh:
@@ -165,6 +200,14 @@ def read_jsonl(path: Path) -> list[dict]:
 
 
 def load_corpus(path: Path) -> list[Row]:
+    """Load corpus.
+
+    Args:
+        path (Path): Filesystem path to work on.
+
+    Returns:
+        list[Row]: The corpus.
+    """
     rows = []
     for obj in read_jsonl(path):
         q, e = obj.get("query"), obj.get("expected")
@@ -174,6 +217,12 @@ def load_corpus(path: Path) -> list[Row]:
 
 
 def write_corpus(path: Path, rows: Sequence[Row]) -> None:
+    """Write corpus.
+
+    Args:
+        path (Path): Filesystem path to work on.
+        rows (Sequence[Row]): Database rows.
+    """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as fh:
@@ -187,6 +236,7 @@ def write_corpus(path: Path, rows: Sequence[Row]) -> None:
 
 @dataclass(frozen=True)
 class Outcome:
+    """Outcome record."""
     query: str
     expected: str
     got: str
@@ -194,11 +244,24 @@ class Outcome:
 
     @property
     def correct(self) -> bool:
+        """The correct.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return self.got == self.expected
 
 
 def replay(rows: Sequence[Row], classify: Callable[[str], str]) -> list[Outcome]:
-    """Classify every row. An exception becomes ``got="<error>"``, never a stop."""
+    """Classify every row. An exception becomes ``got="<error>"``, never a stop.
+
+    Args:
+        rows (Sequence[Row]): Database rows.
+        classify (Callable[[str], str]): The classify.
+
+    Returns:
+        list[Outcome]: The result of replay.
+    """
     out = []
     for r in rows:
         try:
@@ -210,12 +273,22 @@ def replay(rows: Sequence[Row], classify: Callable[[str], str]) -> list[Outcome]
 
 
 def accuracy(outcomes: Sequence[Outcome], verified_only: bool = False) -> Optional[float]:
+    """Return the accuracy.
+
+    Args:
+        outcomes (Sequence[Outcome]): The outcomes.
+        verified_only (bool): If True, verified only. Defaults to ``False``.
+
+    Returns:
+        Optional[float]: The accuracy.
+    """
     pool = [o for o in outcomes if o.verified] if verified_only else list(outcomes)
     return sum(o.correct for o in pool) / len(pool) if pool else None
 
 
 @dataclass
 class Comparison:
+    """Comparison record."""
     regressions: list[tuple[Outcome, str]]    # was right, now wrong: (now, previous got)
     fixes: list[tuple[Outcome, str]]          # was wrong, now right
     changed: list[tuple[Outcome, str]]        # intent changed, neither side right/verified
@@ -223,10 +296,24 @@ class Comparison:
 
     @property
     def clean(self) -> bool:
+        """The clean.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return not self.regressions
 
 
 def compare(now: Sequence[Outcome], before: Sequence[Outcome]) -> Comparison:
+    """Compare.
+
+    Args:
+        now (Sequence[Outcome]): Current time (injectable for tests).
+        before (Sequence[Outcome]): The before.
+
+    Returns:
+        Comparison: The result of compare.
+    """
     prev = {o.query: o for o in before}
     reg, fix, chg, new = [], [], [], 0
     for o in now:
@@ -244,10 +331,26 @@ def compare(now: Sequence[Outcome], before: Sequence[Outcome]) -> Comparison:
 
 
 def outcomes_to_json(outcomes: Sequence[Outcome]) -> str:
+    """Return the outcomes to json.
+
+    Args:
+        outcomes (Sequence[Outcome]): The outcomes.
+
+    Returns:
+        str: The outcomes to json.
+    """
     return json.dumps([asdict(o) for o in outcomes], indent=1, ensure_ascii=False)
 
 
 def outcomes_from_json(text: str) -> list[Outcome]:
+    """Return the outcomes from json.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        list[Outcome]: The outcomes from json.
+    """
     try:
         raw = json.loads(text)
     except ValueError:
@@ -261,6 +364,17 @@ def outcomes_from_json(text: str) -> list[Outcome]:
 
 def format_report(outcomes: Sequence[Outcome], cmp: Optional[Comparison] = None,
                   verified_only: bool = False, show: int = 15) -> str:
+    """Format report as text.
+
+    Args:
+        outcomes (Sequence[Outcome]): The outcomes.
+        cmp (Optional[Comparison]): The cmp. Optional.
+        verified_only (bool): If True, verified only. Defaults to ``False``.
+        show (int): Whether to show. Defaults to ``15``.
+
+    Returns:
+        str: The formatted report.
+    """
     acc = accuracy(outcomes, verified_only)
     pool = [o for o in outcomes if o.verified] if verified_only else list(outcomes)
     n_ver = sum(o.verified for o in outcomes)
@@ -291,6 +405,17 @@ def format_report(outcomes: Sequence[Outcome], cmp: Optional[Comparison] = None,
 # ---------------------------------------------------------------------------
 
 def _build_classifier(args) -> Callable[[str], str]:
+    """Build classifier.
+
+    Args:
+        args: Parsed command-line arguments.
+
+    Returns:
+        Callable[[str], str]: The classifier.
+
+    Raises:
+        ConnectionError: If ``not nlu._health_check()``.
+    """
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
     from core.nlu import HestiaNLU
@@ -306,6 +431,14 @@ def _build_classifier(args) -> Callable[[str], str]:
 
 
 def _cmd_extract(args) -> int:
+    """Return the cmd extract.
+
+    Args:
+        args: Parsed command-line arguments.
+
+    Returns:
+        int: The cmd extract.
+    """
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
     from modules.hecate.intent_registry import ALL_INTENTS
@@ -327,6 +460,14 @@ def _cmd_extract(args) -> int:
 
 
 def _cmd_run(args) -> int:
+    """Return the cmd run.
+
+    Args:
+        args: Parsed command-line arguments.
+
+    Returns:
+        int: The cmd run.
+    """
     rows = [r for r in load_corpus(Path(args.corpus)) if r.verified or not args.verified_only]
     if not rows:
         print(f"No usable rows in {args.corpus}. Run `extract` first.", file=sys.stderr)
@@ -360,6 +501,14 @@ def _cmd_run(args) -> int:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
+    """Return the main.
+
+    Args:
+        argv (Optional[list[str]]): Command-line arguments (defaults to ``sys.argv``).
+
+    Returns:
+        int: The main.
+    """
     ap = argparse.ArgumentParser(description="Replay anonymised past queries against the NLU.")
     sub = ap.add_subparsers(dest="cmd", required=True)
 

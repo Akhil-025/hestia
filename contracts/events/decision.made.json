@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type_name": "decision.made",
+  "owner": "ares",
+  "topic": "ares.decision_made",
+  "schema_version": 1,
+  "sensitivity": "private",
+  "description": "You logged or analysed a decision in Ares; Artemis can plan the follow-through.",
+  "payload": {
+    "type": "object",
+    "required": [
+      "id",
+      "topic"
+    ],
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "topic": {
+        "type": "string"
+      },
+      "review_at": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string"
+      }
+    }
+  }
+}

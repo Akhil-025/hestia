@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """
-scripts/check_ieee.py - one-time live check of the IEEE Xplore paper source (#47).
+scripts/check_ieee.py - one-time live check of the IEEE Xplore paper source.
 
 Makes ONE Metadata Search call (it costs one of your 200 calls/day), then tells
 you:
@@ -45,6 +45,14 @@ EXPECTED_FIELDS = {
 
 
 def _default_fetch(url: str) -> tuple[int, str]:
+    """Default fetch.
+
+    Args:
+        url (str): URL to fetch or open.
+
+    Returns:
+        tuple[int, str]: The result of default fetch.
+    """
     import requests
     resp = requests.get(url, timeout=20, headers={"User-Agent": "Hestia-paper-monitor/1.0 (personal assistant)"})
     return resp.status_code, resp.text
@@ -53,6 +61,16 @@ def _default_fetch(url: str) -> tuple[int, str]:
 def main(argv: Optional[list[str]] = None,
          fetch: Optional[Callable[[str], tuple[int, str]]] = None,
          out=print) -> int:
+    """Return the main.
+
+    Args:
+        argv (Optional[list[str]]): Command-line arguments (defaults to ``sys.argv``).
+        fetch (Optional[Callable[[str], tuple[int, str]]]): The fetch. Optional.
+        out: Where to write the output. Defaults to ``print``.
+
+    Returns:
+        int: The main.
+    """
     ap = argparse.ArgumentParser(description="One-time live check of the IEEE Xplore source.")
     ap.add_argument("--query", default="machine learning")
     ap.add_argument("--save-fixture", metavar="PATH", help="write the raw response body here")
@@ -68,7 +86,7 @@ def main(argv: Optional[list[str]] = None,
         out("IEEE_API_KEY is not set. Put it in your environment or .env (never in the YAML config).")
         return 2
 
-    from modules.mnemosyne.ieee_source import IeeeSource, parse_ieee_response
+    from modules.athena.ieee_source import IeeeSource, parse_ieee_response
     src = IeeeSource(key)
     url = src.build_url(args.query, 3)
     out(f"Calling IEEE Xplore once (query: {args.query!r}) ...")

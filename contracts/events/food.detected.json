@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type_name": "food.detected",
+  "owner": "iris",
+  "topic": "iris.food_detected",
+  "schema_version": 1,
+  "sensitivity": "private",
+  "description": "Iris identified food in a photo; Apollo offers to log the meal.",
+  "payload": {
+    "type": "object",
+    "required": [
+      "path",
+      "food"
+    ],
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "food": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "confidence": {
+        "type": "number"
+      }
+    }
+  }
+}

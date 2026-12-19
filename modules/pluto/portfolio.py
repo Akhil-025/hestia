@@ -25,6 +25,42 @@ from .db import PlutoDB
 from .market_data import MarketDataError, MarketDataThrottled, fetch_price_history, throttle_hint
 from .logging_config import get_logger
 
+
+_PYPFOPT_NAMES = ("EfficientFrontier", "expected_returns", "risk_models", "OptimizationError")
+
+
+def _pypfopt():
+    """PyPortfolioOpt, imported on first use (it is large and most sessions never optimise). The names are also
+    reachable as module attributes (``portfolio.EfficientFrontier``) so tests and callers can patch them.
+
+    Returns:
+        The pypfopt.
+    """
+    return tuple(__getattr__(n) for n in _PYPFOPT_NAMES)
+
+
+def __getattr__(name):  # PEP 562: lazy module attributes
+    """Look up an attribute that was not found normally.
+
+    Args:
+        name: Name to use.
+
+    Returns:
+        The result.
+
+    Raises:
+        AttributeError: If ``name not in _PYPFOPT_NAMES``.
+    """
+    if name not in _PYPFOPT_NAMES:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    if name in globals():                       # already loaded, or patched in by a test
+        return globals()[name]
+    from pypfopt import EfficientFrontier, expected_returns, risk_models
+    from pypfopt.exceptions import OptimizationError
+    globals().update(EfficientFrontier=EfficientFrontier, expected_returns=expected_returns,
+                     risk_models=risk_models, OptimizationError=OptimizationError)
+    return globals()[name]
+
 logger = get_logger(__name__)
 
 MIN_TICKERS_FOR_OPTIMIZATION = 2
@@ -32,10 +68,28 @@ MIN_PRICE_POINTS = 30  # ~6 weeks of trading days; anything less is too noisy
 
 
 def _ok(response: str, data: Optional[dict] = None, confidence: float = 0.9) -> dict:
+    """Return the ok.
+
+    Args:
+        response (str): Response to inspect.
+        data (Optional[dict]): Input data. Optional.
+        confidence (float): The confidence. Defaults to ``0.9``.
+
+    Returns:
+        dict: Response dict with the reply text under ``response``.
+    """
     return {"response": response, "data": data or {}, "confidence": confidence}
 
 
 def _err(response: str) -> dict:
+    """Return the err.
+
+    Args:
+        response (str): Response to inspect.
+
+    Returns:
+        dict: Response dict with the reply text under ``response``.
+    """
     return {"response": response, "data": {}, "confidence": 0.0}
 
 
@@ -43,16 +97,24 @@ class PortfolioOptimizer:
     """Wraps PyPortfolioOpt's EfficientFrontier over the user's held tickers."""
 
     def __init__(self, db: PlutoDB, currency: str = "\u20b9"):
+        """Initialise the ``PortfolioOptimizer``.
+
+        Args:
+            db (PlutoDB): Database handle.
+            currency (str): Currency code. Defaults to ``'₹'``.
+        """
         self.db = db
         self.currency = currency
 
     def _distinct_holdings(self) -> dict[str, float]:
-        """
-        Return {name: total_quantity} for non-crypto, non-zero-quantity
+        """Return {name: total_quantity} for non-crypto, non-zero-quantity
         holdings. Crypto is excluded: Yahoo's chart endpoint used by
         fetch_price_history is equities/index-focused, and mixing a
         24/7 crypto return series with equity trading-day series would
         silently misalign the covariance matrix.
+
+        Returns:
+            dict[str, float]: The distinct holdings.
         """
         totals: dict[str, float] = {}
         for inv in self.db.get_investments():
@@ -66,6 +128,14 @@ class PortfolioOptimizer:
         return totals
 
     def optimize(self, risk_free_rate: float = 0.03) -> dict:
+        """Optimize the ``PortfolioOptimizer``.
+
+        Args:
+            risk_free_rate (float): The risk free rate. Defaults to ``0.03``.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         holdings = self._distinct_holdings()
 
         if len(holdings) < MIN_TICKERS_FOR_OPTIMIZATION:
@@ -112,8 +182,7 @@ class PortfolioOptimizer:
         # PyPortfolioOpt is imported on the first real optimisation, not at
         # module import — it is large and most sessions never optimise.
         try:
-            from pypfopt import EfficientFrontier, expected_returns, risk_models
-            from pypfopt.exceptions import OptimizationError
+            EfficientFrontier, expected_returns, risk_models, OptimizationError = _pypfopt()
         except ImportError as e:
             logger.warning("optimize_portfolio: PyPortfolioOpt unavailable: %s", e)
             return _err(
@@ -176,10 +245,15 @@ class PortfolioOptimizer:
 
     @staticmethod
     def _align_prices(price_by_ticker: dict[str, list[float]]):
-        """
-        Build a pandas DataFrame of aligned closing prices, truncated to the
+        """Build a pandas DataFrame of aligned closing prices, truncated to the
         shortest series (PyPortfolioOpt needs a rectangular price matrix;
         tickers with different listing/history lengths won't naturally align).
+
+        Args:
+            price_by_ticker (dict[str, list[float]]): The price by ticker.
+
+        Returns:
+            The result of align prices.
         """
         import pandas as pd
 

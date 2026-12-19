@@ -1,5 +1,5 @@
 """
-core/web_dashboard.py - the single-screen "Today" view (backlog #180).
+core/web_dashboard.py - the single-screen "Today" view.
 
 ``build_today(ui)`` gathers, in one dict, what the Project_Hestia "launcher"
 home screen shows at a glance: today's agenda, the one thing to do first,
@@ -43,6 +43,14 @@ DEADLINE_HORIZON_DAYS = 14
 # --------------------------------------------------------------------------
 
 def _urgency(days_left: Optional[int]) -> tuple[int, str]:
+    """Return the urgency.
+
+    Args:
+        days_left (Optional[int]): The days left.
+
+    Returns:
+        tuple[int, str]: The urgency.
+    """
     if days_left is None:
         return 0, ""
     if days_left < 0:
@@ -60,7 +68,15 @@ def _urgency(days_left: Optional[int]) -> tuple[int, str]:
 
 
 def score_goal(goal: dict, today: date) -> Optional[dict]:
-    """Score one active goal. *goal*: name, priority, due_date, progress."""
+    """Score one active goal. *goal*: name, priority, due_date, progress.
+
+    Args:
+        goal (dict): *goal*: name, priority, due_date, progress.
+        today (date): Today's date (injectable for tests).
+
+    Returns:
+        Optional[dict]: The computed goal.
+    """
     prio = goal.get("priority")
     days_left = None
     due = goal.get("due_date")
@@ -89,7 +105,15 @@ def score_goal(goal: dict, today: date) -> Optional[dict]:
 
 
 def score_reminder(item: dict, now: datetime) -> Optional[dict]:
-    """Score a reminder-sourced agenda item (dict from AgendaItem.to_dict)."""
+    """Score a reminder-sourced agenda item (dict from AgendaItem.to_dict).
+
+    Args:
+        item (dict): The item to work on.
+        now (datetime): Current time (injectable for tests).
+
+    Returns:
+        Optional[dict]: The computed reminder.
+    """
     if item.get("source") != "reminder":
         return None
     if item.get("overdue"):
@@ -111,6 +135,16 @@ def score_reminder(item: dict, now: datetime) -> Optional[dict]:
 
 
 def score_habit(name: str, streak: int, done_today: bool) -> Optional[dict]:
+    """Score habit.
+
+    Args:
+        name (str): Name to use.
+        streak (int): The streak.
+        done_today (bool): If True, done today.
+
+    Returns:
+        Optional[dict]: The computed habit.
+    """
     if done_today or streak < 3:
         return None
     return {
@@ -120,7 +154,14 @@ def score_habit(name: str, streak: int, done_today: bool) -> Optional[dict]:
 
 
 def pick_top(candidates: list[Optional[dict]]) -> Optional[dict]:
-    """Highest score; ties go to the earlier candidate (goals list first)."""
+    """Highest score; ties go to the earlier candidate (goals list first).
+
+    Args:
+        candidates (list[Optional[dict]]): The candidates.
+
+    Returns:
+        Optional[dict]: The result of pick top.
+    """
     best: Optional[dict] = None
     for c in candidates:
         if c is not None and (best is None or c["score"] > best["score"]):
@@ -133,6 +174,14 @@ def pick_top(candidates: list[Optional[dict]]) -> Optional[dict]:
 # --------------------------------------------------------------------------
 
 def _goals(ui) -> list[dict]:
+    """Return the goals.
+
+    Args:
+        ui: The ui.
+
+    Returns:
+        list[dict]: The goals.
+    """
     out = []
     for name, g in ui.artemis.tracker.get_goals().items():
         if g.status != "active":
@@ -143,6 +192,15 @@ def _goals(ui) -> list[dict]:
 
 
 def _habits(ui, today: date) -> dict:
+    """Return the habits.
+
+    Args:
+        ui: The ui.
+        today (date): Today's date (injectable for tests).
+
+    Returns:
+        dict: The habits.
+    """
     habits = ui.artemis.tracker.get_habits()
     iso = today.isoformat()
     rows = []
@@ -157,10 +215,28 @@ def _habits(ui, today: date) -> dict:
 
 
 def _health(ui, today: date) -> dict:
+    """Return the health.
+
+    Args:
+        ui: The ui.
+        today (date): Today's date (injectable for tests).
+
+    Returns:
+        dict: The health.
+    """
     data = ui.apollo.dashboard_data(7)
     iso = today.isoformat()
 
     def last(series, key):
+        """Helper used by ``_health``: last.
+
+        Args:
+            series: The series.
+            key: Lookup key.
+
+        Returns:
+            The last.
+        """
         for row in reversed(series):
             if row.get("date") == iso or row.get("day") == iso:
                 return row.get(key)
@@ -180,6 +256,15 @@ def _health(ui, today: date) -> dict:
 
 
 def _finance(ui, today: date) -> dict:
+    """Return the finance.
+
+    Args:
+        ui: The ui.
+        today (date): Today's date (injectable for tests).
+
+    Returns:
+        dict: The finance.
+    """
     db = ui.pluto.pf_manager.db
     start = today.replace(day=1)
     nxt = (start + timedelta(days=32)).replace(day=1)
@@ -194,12 +279,29 @@ def _finance(ui, today: date) -> dict:
 
 
 def _study(ui) -> Optional[dict]:
+    """Return the study.
+
+    Args:
+        ui: The ui.
+
+    Returns:
+        Optional[dict]: The study.
+    """
     store = getattr(ui.memory, "study_store", None)
     return store.stats() if store is not None else None
 
 
 def _deadlines(goals: list[dict], upcoming: list[dict], today: date) -> list[dict]:
-    """Goals with a due date and reminders over the next fortnight, soonest first."""
+    """Goals with a due date and reminders over the next fortnight, soonest first.
+
+    Args:
+        goals (list[dict]): The goals.
+        upcoming (list[dict]): The upcoming.
+        today (date): Today's date (injectable for tests).
+
+    Returns:
+        list[dict]: The deadlines.
+    """
     rows: list[dict] = []
     for g in goals:
         if not g.get("due_date"):
@@ -228,9 +330,27 @@ def _deadlines(goals: list[dict], upcoming: list[dict], today: date) -> list[dic
 # --------------------------------------------------------------------------
 
 def build_today(ui, now: Optional[datetime] = None) -> dict:
+    """Build today.
+
+    Args:
+        ui: The ui.
+        now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+    Returns:
+        dict: The today.
+    """
     errors: dict[str, str] = {}
 
     def section(name: str, fn: Callable[[], Any]) -> Any:
+        """Helper used by ``build_today``: section.
+
+        Args:
+            name (str): Name to use.
+            fn (Callable[[], Any]): Function to call.
+
+        Returns:
+            Any: The section.
+        """
         try:
             return fn()
         except Exception as exc:

@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 
 class PromptMode(Enum):
+    """Possible prompt mode values."""
     LOCAL_INSTRUCT = "local_instruct"
     LOCAL_CHAT     = "local_chat"
     CLOUD_ADVANCED = "cloud_advanced"
@@ -25,6 +26,7 @@ class PromptMode(Enum):
 
 @dataclass
 class PromptTemplate:
+    """Prompt template record."""
     system_prompt:   str
     user_template:   str
     context_prefix:  str = "CONTEXT FROM YOUR DOCUMENTS:"
@@ -32,6 +34,16 @@ class PromptTemplate:
     answer_prefix:   str = "ANSWER:"
 
     def render(self, question: str, context: str, **kwargs: Any) -> str:
+        """Render the ``PromptTemplate``.
+
+        Args:
+            question (str): The user's question.
+            context (str): Conversation context (recent turns, user details and similar).
+            **kwargs (Any): Extra keyword arguments, passed through.
+
+        Returns:
+            str: The result.
+        """
         variables = {
             "question":       question,
             "context":        context,
@@ -48,6 +60,7 @@ class PromptTemplate:
 
 
 class PromptTemplateLibrary:
+    """Prompt template library."""
     LOCAL_INSTRUCT = PromptTemplate(
         system_prompt=(
             "You are a precise academic assistant. Answer ONLY using the provided context. "
@@ -95,6 +108,14 @@ class PromptTemplateLibrary:
 
     @classmethod
     def get_template(cls, mode: PromptMode) -> PromptTemplate:
+        """Return the template.
+
+        Args:
+            mode (PromptMode): Mode to run in.
+
+        Returns:
+            PromptTemplate: The template.
+        """
         return {
             PromptMode.LOCAL_INSTRUCT: cls.LOCAL_INSTRUCT,
             PromptMode.LOCAL_CHAT:     cls.LOCAL_CHAT,
@@ -104,12 +125,20 @@ class PromptTemplateLibrary:
 
 
 class PromptBuilder:
+    """Prompt builder."""
     def __init__(
         self,
         mode: Optional[PromptMode] = None,
         template: Optional[PromptTemplate] = None,
         context_config: Optional[ContextConfig] = None,
     ):
+        """Initialise the ``PromptBuilder``.
+
+        Args:
+            mode (Optional[PromptMode]): Mode to run in. Optional.
+            template (Optional[PromptTemplate]): The template. Optional.
+            context_config (Optional[ContextConfig]): Context settings. Optional.
+        """
         self.template = (
             template
             or (PromptTemplateLibrary.get_template(mode) if mode else PromptTemplateLibrary.CLOUD_ADVANCED)
@@ -120,6 +149,16 @@ class PromptBuilder:
     MAX_PROMPT_CHARS = 4000
 
     def build(self, question: str, sources: List[SourceDocument], **template_vars: Any) -> str:
+        """Build the ``PromptBuilder``.
+
+        Args:
+            question (str): The user's question.
+            sources (List[SourceDocument]): The sources.
+            **template_vars (Any): Extra keyword arguments, passed through.
+
+        Returns:
+            str: The result.
+        """
         if not sources:
             logger.warning("Building prompt with no sources")
             context = "No relevant information found in documents."
@@ -148,12 +187,28 @@ class PromptBuilder:
 
     @classmethod
     def for_local_llm(cls, chat_mode: bool = False) -> "PromptBuilder":
+        """Return the for local llm.
+
+        Args:
+            chat_mode (bool): If True, chat mode. Defaults to ``False``.
+
+        Returns:
+            'PromptBuilder': The for local llm.
+        """
         mode   = PromptMode.LOCAL_CHAT if chat_mode else PromptMode.LOCAL_INSTRUCT
         config = ContextConfig.for_local_llm()
         return cls(mode=mode, context_config=config)
 
     @classmethod
     def for_cloud_llm(cls, advanced: bool = True) -> "PromptBuilder":
+        """Return the for cloud llm.
+
+        Args:
+            advanced (bool): If True, advanced. Defaults to ``True``.
+
+        Returns:
+            'PromptBuilder': The for cloud llm.
+        """
         mode   = PromptMode.CLOUD_ADVANCED if advanced else PromptMode.CLOUD_BASIC
         config = ContextConfig.for_cloud_llm()
         config.strategy = FormattingStrategy.NUMBERED

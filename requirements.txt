@@ -20,7 +20,7 @@ pydantic>=2.0
 pydantic-settings>=2.0    # modules/pluto/config.py
 requests
 pyyaml
-python-dotenv             # main.py loads .env at startup (was missing)
+python-dotenv             # main.py loads .env at startup
 
 # ============================================================================
 # Memory, RAG, NLP  (Mnemosyne, Athena, Iris)
@@ -31,7 +31,7 @@ rank-bm25                 # Athena hybrid search
 dateparser                # Chronos, entity confidence
 langdetect                # Athena OCR language detection
 numpy
-cryptography              # core/crypto_store.py: encryption at rest (backlog #198); scripts/rotate_secrets.py
+cryptography              # core/crypto_store.py: encryption at rest; scripts/rotate_secrets.py
 torch>=2.1.0
 
 # ============================================================================
@@ -103,3 +103,9 @@ prometheus-client
 #   CPU:      pip install torch --index-url https://download.pytorch.org/whl/cpu
 #   CUDA 12.1: pip install torch --index-url https://download.pytorch.org/whl/cu121
 #   CUDA 12.4: pip install torch --index-url https://download.pytorch.org/whl/cu124
+
+ddgs>=9.0
+
+# Optional: richer "how is my computer doing" (per-process CPU, battery, which process holds a port) for Hephaestus.
+# Without it Hestia reads /proc and the OS directly.
+# psutil>=5.9

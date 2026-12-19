@@ -1,8 +1,8 @@
 # tests/test_orchestrator_resilience.py
 """
 Tests for the circuit-breaker integration in
-modules/hestia/orchestrator.py._dispatch_primary (backlog #7), and for
-Hecate's confidence-weighted clarification tier (backlog #2).
+modules/hestia/orchestrator.py._dispatch_primary, and for
+Hecate's confidence-weighted clarification tier.
 
 These sit in their own file rather than tests/test_hestia.py because they
 need a breaker's threshold to actually trip, which means several
@@ -28,13 +28,35 @@ class _FlakyModule(BaseModule):
     name = "pluto"
 
     def __init__(self):
+        """Initialise the instance."""
         self.calls = 0
         self.should_raise = True
 
     def can_handle(self, intent):
+        """Return whether this module handles *intent*.
+
+        Args:
+            intent: Intent name.
+
+        Returns:
+            True if so, otherwise False.
+        """
         return True
 
     def handle(self, intent, entities, context):
+        """Handle the ``_FlakyModule``.
+
+        Args:
+            intent: Intent name.
+            entities: Entities the NLU extracted for this request.
+            context: Conversation context (recent turns, user details and similar).
+
+        Returns:
+            Response dict with the reply text under ``response``.
+
+        Raises:
+            RuntimeError: If ``self.should_raise``.
+        """
         self.calls += 1
         if self.should_raise:
             raise RuntimeError("postgres pool exhausted")
@@ -42,6 +64,14 @@ class _FlakyModule(BaseModule):
 
 
 def make_orchestrator(module):
+    """Build a orchestrator.
+
+    Args:
+        module: The module to work with.
+
+    Returns:
+        The orchestrator.
+    """
     orch = HestiaOrchestrator()
     orch.register_hecate(HecateEngine())
     orch.register(module)
@@ -49,17 +79,26 @@ def make_orchestrator(module):
 
 
 def dispatch_chat(orch, module_name="pluto"):
-    # A registered, high-confidence intent so Hecate's Tier 1 routes
-    # straight to the module under test.
+    """A registered, high-confidence intent so Hecate's Tier 1 routes straight to the module under
+    test.
+
+    Args:
+        orch: The Hestia orchestrator.
+        module_name (str): The module name. Defaults to ``'pluto'``.
+
+    Returns:
+        The result of dispatch chat.
+    """
     intent = next(k for k, v in INTENT_MODULE_MAP.items() if v == module_name)
     return orch.dispatch("x", {"intent": intent, "entities": {}, "confidence": 0.95})
 
 
 # ---------------------------------------------------------------------------
-# Circuit breaker integration (#7)
+# Circuit breaker integration
 # ---------------------------------------------------------------------------
 
 def test_repeated_failures_eventually_stop_calling_the_module():
+    """Check that repeated failures eventually stop calling the module."""
     module = _FlakyModule()
     orch = make_orchestrator(module)
 
@@ -78,10 +117,10 @@ def test_repeated_failures_eventually_stop_calling_the_module():
 
 
 def test_a_single_failure_does_not_trip_the_breaker():
-    # Regression guard: this must not regress the existing
-    # test_orchestrator_falls_back_gracefully_when_module_raises behaviour
-    # — one bad call is normal operation, not a reason to stop calling a
-    # module for a minute.
+    """Regression guard: this must not regress the existing
+    test_orchestrator_falls_back_gracefully_when_module_raises behaviour — one bad call is normal
+    operation, not a reason to stop calling a module for a minute.
+    """
     module = _FlakyModule()
     orch = make_orchestrator(module)
     dispatch_chat(orch)
@@ -90,6 +129,7 @@ def test_a_single_failure_does_not_trip_the_breaker():
 
 
 def test_success_resets_the_breaker_after_partial_failures():
+    """Check that success resets the breaker after partial failures."""
     module = _FlakyModule()
     orch = make_orchestrator(module)
     dispatch_chat(orch)
@@ -104,6 +144,7 @@ def test_success_resets_the_breaker_after_partial_failures():
 
 
 def test_circuit_breaker_status_is_exposed_on_the_orchestrator():
+    """Check that circuit breaker status is exposed on the orchestrator."""
     module = _FlakyModule()
     orch = make_orchestrator(module)
     for _ in range(3):
@@ -114,6 +155,7 @@ def test_circuit_breaker_status_is_exposed_on_the_orchestrator():
 
 
 def test_a_module_that_never_fails_never_appears_open():
+    """Check that a module that never fails never appears open."""
     module = _FlakyModule()
     module.should_raise = False
     orch = make_orchestrator(module)
@@ -123,13 +165,33 @@ def test_a_module_that_never_fails_never_appears_open():
 
 
 def test_breaker_is_per_module_not_global():
+    """Check that breaker is per module not global."""
     class _AlwaysOk(BaseModule):
+        """Always ok."""
         name = "core"
 
         def can_handle(self, intent):
+            """Stand-in for ``can_handle`` used by this test.
+
+            Args:
+                intent: Intent name.
+
+            Returns:
+                True if so, otherwise False.
+            """
             return True
 
         def handle(self, intent, entities, context):
+            """Stand-in for ``handle`` used by this test.
+
+            Args:
+                intent: Intent name.
+                entities: Entities the NLU extracted for this request.
+                context: Conversation context (recent turns, user details and similar).
+
+            Returns:
+                Response dict with the reply text under ``response``.
+            """
             return {"response": "fine", "data": {}, "confidence": 0.9}
 
     flaky = _FlakyModule()
@@ -148,16 +210,36 @@ def test_breaker_is_per_module_not_global():
 
 
 def test_notimplementederror_never_counts_toward_the_breaker():
-    # A module that deliberately doesn't implement a path (e.g. Hecate's
-    # own handle()) must not accumulate toward its breaker — no amount of
-    # retrying fixes a call shape the module refuses on purpose.
+    """A module that deliberately doesn't implement a path (e.g. Hecate's own handle()) must not
+    accumulate toward its breaker — no amount of retrying fixes a call shape the module refuses on
+    purpose.
+    """
     class _AlwaysUnimplemented(BaseModule):
+        """Always unimplemented."""
         name = "pluto"
 
         def can_handle(self, intent):
+            """Stand-in for ``can_handle`` used by this test.
+
+            Args:
+                intent: Intent name.
+
+            Returns:
+                True if so, otherwise False.
+            """
             return True
 
         def handle(self, intent, entities, context):
+            """Stand-in for ``handle`` used by this test.
+
+            Args:
+                intent: Intent name.
+                entities: Entities the NLU extracted for this request.
+                context: Conversation context (recent turns, user details and similar).
+
+            Raises:
+                NotImplementedError: Always; subclasses provide the implementation.
+            """
             raise NotImplementedError
 
     orch = make_orchestrator(_AlwaysUnimplemented())
@@ -167,14 +249,20 @@ def test_notimplementederror_never_counts_toward_the_breaker():
 
 
 # ---------------------------------------------------------------------------
-# Confidence-weighted clarification (#2)
+# Confidence-weighted clarification
 # ---------------------------------------------------------------------------
 
 def make_engine():
+    """Build a engine.
+
+    Returns:
+        The engine.
+    """
     return HecateEngine()
 
 
 def test_low_confidence_registered_intent_asks_for_clarification():
+    """Check that low confidence registered intent asks for clarification."""
     h = make_engine()
     nlu = {"intent": "pluto_log_expense", "entities": {}, "confidence": 0.2}
     decision = h.decide("uh spent something at the place", nlu, ["core", "pluto"])
@@ -183,6 +271,7 @@ def test_low_confidence_registered_intent_asks_for_clarification():
 
 
 def test_high_confidence_registered_intent_still_dispatches_normally():
+    """Check that high confidence registered intent still dispatches normally."""
     h = make_engine()
     nlu = {"intent": "pluto_log_expense", "entities": {}, "confidence": 0.95}
     decision = h.decide("i spent 200 on lunch", nlu, ["core", "pluto"])
@@ -191,8 +280,9 @@ def test_high_confidence_registered_intent_still_dispatches_normally():
 
 
 def test_low_confidence_chat_is_not_intercepted():
-    # A low-confidence "chat" already has a correct home — Tier 6's force-
-    # chat fallback — with nothing concrete to confirm first.
+    """A low-confidence "chat" already has a correct home — Tier 6's force- chat fallback — with
+    nothing concrete to confirm first.
+    """
     h = make_engine()
     nlu = {"intent": "chat", "entities": {}, "confidence": 0.2}
     decision = h.decide("mumble mumble", nlu, ["core"])
@@ -200,6 +290,7 @@ def test_low_confidence_chat_is_not_intercepted():
 
 
 def test_confidence_right_at_the_threshold_is_not_intercepted():
+    """Check that confidence right at the threshold is not intercepted."""
     h = make_engine()
     nlu = {
         "intent": "pluto_log_expense", "entities": {},
@@ -210,6 +301,7 @@ def test_confidence_right_at_the_threshold_is_not_intercepted():
 
 
 def test_clarify_intent_end_to_end_through_the_orchestrator():
+    """Check that clarify intent end to end through the orchestrator."""
     from modules.hestia.core_module import CoreModule
 
     orch = HestiaOrchestrator()

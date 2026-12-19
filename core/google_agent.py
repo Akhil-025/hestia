@@ -48,7 +48,7 @@ _CALENDAR_SCOPES = frozenset(
     }
 )
 SCOPES: list[str] = sorted(_GMAIL_SCOPES | _CALENDAR_SCOPES)
-# Opt-in (backlog #99): lets Hestia archive / mark-read mail. Not part of SCOPES,
+# Opt-in: lets Hestia archive / mark-read mail. Not part of SCOPES,
 # so an existing token keeps working and nothing can change your mailbox unless
 # you turn it on (``hermes.allow_mailbox_changes``) and re-authorise once.
 GMAIL_MODIFY_SCOPE = "https://www.googleapis.com/auth/gmail.modify"
@@ -83,6 +83,7 @@ class CredentialsFileNotFoundError(AuthenticationError):
 
 @dataclass(frozen=True)
 class Email:
+    """Email record."""
     message_id: str
     subject: str
     sender: str
@@ -91,6 +92,15 @@ class Email:
 
     @classmethod
     def from_api(cls, msg_id: str, detail: dict[str, Any]) -> "Email":
+        """Build an instance from api.
+
+        Args:
+            msg_id (str): Identifier of the msg.
+            detail (dict[str, Any]): The detail.
+
+        Returns:
+            'Email': The from api.
+        """
         headers = {
             h["name"]: h["value"]
             for h in detail.get("payload", {}).get("headers", [])
@@ -104,6 +114,11 @@ class Email:
         )
 
     def to_dict(self) -> dict[str, str]:
+        """Convert to dict.
+
+        Returns:
+            dict[str, str]: The value as dict.
+        """
         return {
             "message_id": self.message_id,
             "subject": self.subject,
@@ -115,6 +130,7 @@ class Email:
 
 @dataclass(frozen=True)
 class CalendarEvent:
+    """Calendar event record."""
     event_id: str
     title: str
     start: str
@@ -124,6 +140,14 @@ class CalendarEvent:
 
     @classmethod
     def from_api(cls, raw: dict[str, Any]) -> "CalendarEvent":
+        """Build an instance from api.
+
+        Args:
+            raw (dict[str, Any]): The raw.
+
+        Returns:
+            'CalendarEvent': The from api.
+        """
         start = raw.get("start", {})
         end = raw.get("end", {})
         return cls(
@@ -136,6 +160,11 @@ class CalendarEvent:
         )
 
     def to_dict(self) -> dict[str, str]:
+        """Convert to dict.
+
+        Returns:
+            dict[str, str]: The value as dict.
+        """
         return {
             "event_id": self.event_id,
             "title": self.title,
@@ -182,6 +211,17 @@ class HestiaGoogleAgent:
         timezone: str = _DEFAULT_TIMEZONE,
         allow_mailbox_changes: bool = False,
     ) -> None:
+        """Initialise the ``HestiaGoogleAgent``.
+
+        Args:
+            credentials_path (str | Path): Path to the OAuth2 client-secrets JSON downloaded from Google Cloud
+                Console. Defaults to ``_DEFAULT_CREDENTIALS_PATH``.
+            token_path (str | Path): Path where the granted access/refresh token will be persisted. Defaults
+                to ``_DEFAULT_TOKEN_PATH``.
+            timezone (str): IANA timezone string used for calendar event creation (e.g.
+                ``"America/New_York"``).  Defaults to ``"UTC"``.
+            allow_mailbox_changes (bool): If True, allow mailbox changes. Defaults to ``False``.
+        """
         self._allow_modify = bool(allow_mailbox_changes)
         self._scopes: list[str] = (
             sorted(set(SCOPES) | {GMAIL_MODIFY_SCOPE}) if self._allow_modify else list(SCOPES)
@@ -198,19 +238,15 @@ class HestiaGoogleAgent:
     # ------------------------------------------------------------------
 
     def authenticate(self) -> None:
-        """
-        Run the OAuth2 flow if required, cache the token, and build API
+        """Run the OAuth2 flow if required, cache the token, and build API
         service clients.
 
         On first call (no cached token) this opens a browser window.
         Subsequent calls reuse or silently refresh the cached token.
 
-        Raises
-        ------
-        AuthenticationError
-            If authentication cannot be completed for any reason.
-        GoogleAgentError
-            If the API service clients cannot be built after auth.
+        Raises:
+            AuthenticationError: If authentication cannot be completed for any reason.
+            GoogleAgentError: If the API service clients cannot be built after auth.
         """
         try:
             from google.auth.transport.requests import Request
@@ -239,7 +275,11 @@ class HestiaGoogleAgent:
         logger.info("Google API authentication successful.")
 
     def is_authenticated(self) -> bool:
-        """Return ``True`` if both Gmail and Calendar clients are ready."""
+        """Return ``True`` if both Gmail and Calendar clients are ready.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return self._gmail is not None and self._calendar is not None
 
     # ------------------------------------------------------------------
@@ -251,34 +291,34 @@ class HestiaGoogleAgent:
         max_results: int = 5,
         unread_only: bool = True,
     ) -> list[Email]:
-        """
-        Fetch recent emails from the Gmail inbox.
+        """Fetch recent emails from the Gmail inbox.
 
-        Parameters
-        ----------
-        max_results:
-            Maximum number of messages to return (capped at
-            ``_MAX_EMAIL_RESULTS``).
-        unread_only:
-            When ``True`` the query is filtered to unread messages only.
+        Args:
+            max_results: Maximum number of messages to return (capped at ``_MAX_EMAIL_RESULTS``).
+            unread_only: When ``True`` the query is filtered to unread messages only.
 
-        Returns
-        -------
-        list[Email]
-            Empty list on error or when not authenticated.
+        Returns:
+            list[Email]: Empty list on error or when not authenticated.
         """
         self._require_auth()
         query = "is:unread in:inbox" if unread_only else "in:inbox"
         return self._fetch_emails(query, max_results)
 
     def search_emails(self, query: str, max_results: int = 10) -> list[Email]:
-        """
-        Search the whole mailbox with a Gmail search expression (backlog #94).
+        """Search the whole mailbox with a Gmail search expression.
 
         *query* uses Gmail's own operators (``from:``, ``subject:``,
         ``after:``, ``before:``...). Unlike :meth:`read_emails` this is not
         limited to unread inbox mail. Returns an empty list on error or for
         a blank query.
+
+        Args:
+            query (str): *query* uses Gmail's own operators (``from:``, ``subject:``, ``after:``,
+                ``before:``...).
+            max_results (int): Maximum number of results to return. Defaults to ``10``.
+
+        Returns:
+            list[Email]: The emails.
         """
         self._require_auth()
         if not query or not query.strip():
@@ -286,6 +326,15 @@ class HestiaGoogleAgent:
         return self._fetch_emails(query.strip(), max_results)
 
     def _fetch_emails(self, query: str, max_results: int) -> list[Email]:
+        """Fetch emails.
+
+        Args:
+            query (str): The user's query.
+            max_results (int): Maximum number of results to return.
+
+        Returns:
+            list[Email]: The emails.
+        """
         max_results = _clamp(max_results, 1, _MAX_EMAIL_RESULTS)
         try:
             result: dict = (
@@ -320,22 +369,50 @@ class HestiaGoogleAgent:
 
     @property
     def can_modify_mailbox(self) -> bool:
-        """True when mailbox changes were enabled in config (backlog #99)."""
+        """True when mailbox changes were enabled in config.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return self._allow_modify
 
     def archive_emails(self, message_ids: list[str]) -> int:
-        """
-        Archive messages (remove the INBOX label). Returns how many were
+        """Archive messages (remove the INBOX label). Returns how many were
         changed; ``0`` on failure. Nothing is deleted and archived mail stays
         searchable. Needs ``allow_mailbox_changes`` and the gmail.modify scope.
+
+        Args:
+            message_ids (list[str]): The message ids.
+
+        Returns:
+            int: The archive emails.
         """
         return self._modify_labels(message_ids, remove=["INBOX"])
 
     def mark_emails_read(self, message_ids: list[str]) -> int:
-        """Mark messages as read (remove the UNREAD label)."""
+        """Mark messages as read (remove the UNREAD label).
+
+        Args:
+            message_ids (list[str]): The message ids.
+
+        Returns:
+            int: The result of mark emails read.
+        """
         return self._modify_labels(message_ids, remove=["UNREAD"])
 
     def _modify_labels(self, message_ids: list[str], *, remove: list[str]) -> int:
+        """Modify labels.
+
+        Args:
+            message_ids (list[str]): The message ids.
+            remove (list[str]): The remove.
+
+        Returns:
+            int: The result of modify labels.
+
+        Raises:
+            AuthenticationError: If ``not self._allow_modify``.
+        """
         if not self._allow_modify:
             raise AuthenticationError(
                 "Mailbox changes are not enabled (hermes.allow_mailbox_changes)."
@@ -360,27 +437,18 @@ class HestiaGoogleAgent:
             return done
 
     def send_email(self, to: str, subject: str, body: str) -> bool:
-        """
-        Send a plain-text email via Gmail.
+        """Send a plain-text email via Gmail.
 
-        Parameters
-        ----------
-        to:
-            Recipient address.
-        subject:
-            Email subject line.
-        body:
-            Plain-text message body.
+        Args:
+            to: Recipient address.
+            subject: Email subject line.
+            body: Plain-text message body.
 
-        Returns
-        -------
-        bool
-            ``True`` on success, ``False`` on failure.
+        Returns:
+            bool: ``True`` on success, ``False`` on failure.
 
-        Raises
-        ------
-        ValueError
-            If *to*, *subject*, or *body* are empty.
+        Raises:
+            ValueError: If *to*, *subject*, or *body* are empty.
         """
         self._require_auth()
         _require_non_empty(to=to, subject=subject, body=body)
@@ -411,21 +479,14 @@ class HestiaGoogleAgent:
         max_results: int = 5,
         days_ahead: int = 7,
     ) -> list[CalendarEvent]:
-        """
-        Fetch upcoming calendar events.
+        """Fetch upcoming calendar events.
 
-        Parameters
-        ----------
-        max_results:
-            Maximum number of events (capped at ``_MAX_EVENT_RESULTS``).
-        days_ahead:
-            How many days into the future to look (capped at
-            ``_MAX_DAYS_AHEAD``).
+        Args:
+            max_results: Maximum number of events (capped at ``_MAX_EVENT_RESULTS``).
+            days_ahead: How many days into the future to look (capped at ``_MAX_DAYS_AHEAD``).
 
-        Returns
-        -------
-        list[CalendarEvent]
-            Empty list on error or when not authenticated.
+        Returns:
+            list[CalendarEvent]: Empty list on error or when not authenticated.
         """
         self._require_auth()
         max_results = _clamp(max_results, 1, _MAX_EVENT_RESULTS)
@@ -467,37 +528,24 @@ class HestiaGoogleAgent:
         recurrence: Optional[list[str]] = None,
         attendees: Optional[list[str]] = None,
     ) -> bool:
-        """
-        Create a new calendar event.
+        """Create a new calendar event.
 
-        Parameters
-        ----------
-        title:
-            Event title / summary.
-        start_dt:
-            Start datetime (timezone-aware recommended).
-        end_dt:
-            End datetime; defaults to ``start_dt + 1 hour``.
-        location:
-            Optional venue string.
-        description:
-            Optional event description.
-        recurrence:
-            Optional list of RFC 5545 lines (e.g. ``["RRULE:FREQ=WEEKLY"]``)
-            that makes the event repeat (backlog #98).
-        attendees:
-            Optional list of email addresses to invite (backlog #96). Google
-            emails each of them an invitation when this is given.
+        Args:
+            title: Event title / summary.
+            start_dt: Start datetime (timezone-aware recommended).
+            end_dt: End datetime; defaults to ``start_dt + 1 hour``.
+            location: Optional venue string.
+            description: Optional event description.
+            recurrence: Optional list of RFC 5545 lines (e.g. ``["RRULE:FREQ=WEEKLY"]``) that makes the event
+                repeat.
+            attendees: Optional list of email addresses to invite. Google emails each of them an invitation
+                when this is given.
 
-        Returns
-        -------
-        bool
-            ``True`` on success, ``False`` on failure.
+        Returns:
+            bool: ``True`` on success, ``False`` on failure.
 
-        Raises
-        ------
-        ValueError
-            If *title* is empty or *start_dt* is not a datetime.
+        Raises:
+            ValueError: If *title* is empty or *start_dt* is not a datetime.
         """
         self._require_auth()
 
@@ -551,12 +599,19 @@ class HestiaGoogleAgent:
         end_dt: datetime,
         max_results: int = 50,
     ) -> list[CalendarEvent]:
-        """
-        Fetch events overlapping an explicit window (backlog #95-#97).
+        """Fetch events overlapping an explicit window.
 
         :meth:`list_events` can only look "from now, N days ahead"; conflict
         checks and slot finding need an arbitrary window. Naive datetimes
         are read as the agent's configured timezone.
+
+        Args:
+            start_dt (datetime): The start dt.
+            end_dt (datetime): The end dt.
+            max_results (int): Maximum number of results to return. Defaults to ``50``.
+
+        Returns:
+            list[CalendarEvent]: The events between.
         """
         self._require_auth()
         max_results = _clamp(max_results, 1, _MAX_EVENT_RESULTS)
@@ -584,15 +639,23 @@ class HestiaGoogleAgent:
         end_dt: datetime,
         emails: Optional[list[str]] = None,
     ) -> dict[str, Optional[list[tuple[datetime, datetime]]]]:
-        """
-        Busy intervals for the user (key ``"primary"``) and any *emails*
-        (backlog #96).
+        """Busy intervals for the user (key ``"primary"``) and any *emails*.
+
 
         Each value is a list of aware ``(start, end)`` datetimes, or
         ``None`` when that calendar could not be read (e.g. the attendee
         doesn't share free/busy with you) — callers must treat ``None`` as
         "unknown", never as "free". On a total API failure every key is
         ``None``.
+
+        Args:
+            start_dt (datetime): The start dt.
+            end_dt (datetime): The end dt.
+            emails (Optional[list[str]]): Busy intervals for the user (key ``"primary"``) and any *emails*.
+                Optional.
+
+        Returns:
+            The free busy.
         """
         self._require_auth()
         ids = ["primary"] + [e for e in (emails or []) if e and e != "primary"]
@@ -635,7 +698,14 @@ class HestiaGoogleAgent:
         return out
 
     def _aware_iso(self, dt: datetime) -> str:
-        """RFC 3339 string; naive datetimes are taken as the agent timezone."""
+        """RFC 3339 string; naive datetimes are taken as the agent timezone.
+
+        Args:
+            dt (datetime): The dt.
+
+        Returns:
+            str: The aware iso.
+        """
         if dt.tzinfo is None:
             try:
                 from zoneinfo import ZoneInfo
@@ -645,13 +715,16 @@ class HestiaGoogleAgent:
         return dt.isoformat()
 
     def delete_event(self, event_id: str) -> bool:
-        """
-        Delete a calendar event by its API ID.
+        """Delete a calendar event by its API ID.
 
-        Returns
-        -------
-        bool
-            ``True`` on success, ``False`` on failure.
+        Args:
+            event_id (str): Identifier of the event.
+
+        Returns:
+            bool: ``True`` on success, ``False`` on failure.
+
+        Raises:
+            ValueError: If ``not event_id or not event_id.strip()``.
         """
         self._require_auth()
         if not event_id or not event_id.strip():
@@ -672,7 +745,14 @@ class HestiaGoogleAgent:
     # ------------------------------------------------------------------
 
     def format_emails_for_tts(self, emails: list[Email]) -> str:
-        """Return a natural spoken summary of *emails*."""
+        """Return a natural spoken summary of *emails*.
+
+        Args:
+            emails (list[Email]): Return a natural spoken summary of *emails*.
+
+        Returns:
+            str: The formatted emails for tts.
+        """
         if not emails:
             return "Your inbox is clear — no unread emails."
 
@@ -691,7 +771,14 @@ class HestiaGoogleAgent:
         return " ".join(lines)
 
     def format_events_for_tts(self, events: list[CalendarEvent]) -> str:
-        """Return a natural spoken summary of *events*."""
+        """Return a natural spoken summary of *events*.
+
+        Args:
+            events (list[CalendarEvent]): Return a natural spoken summary of *events*.
+
+        Returns:
+            str: The formatted events for tts.
+        """
         if not events:
             return "You have no upcoming events."
 
@@ -710,14 +797,25 @@ class HestiaGoogleAgent:
     # ------------------------------------------------------------------
 
     def _require_auth(self) -> None:
-        """Raise if the API clients are not ready."""
+        """Raise if the API clients are not ready.
+
+        Raises:
+            AuthenticationError: If ``not self.is_authenticated()``.
+        """
         if not self.is_authenticated():
             raise AuthenticationError(
                 "Not authenticated. Call authenticate() first."
             )
 
     def _load_cached_token(self, Credentials: type) -> Any:
-        """Return cached Credentials or None if absent / unreadable."""
+        """Return cached Credentials or None if absent / unreadable.
+
+        Args:
+            Credentials (type): The credentials.
+
+        Returns:
+            Any: The cached token.
+        """
         if not self._token_path.exists():
             return None
         try:
@@ -745,7 +843,19 @@ class HestiaGoogleAgent:
         Request: type,
         InstalledAppFlow: type,
     ) -> Any:
-        """Refresh or re-run the OAuth flow until creds are valid."""
+        """Refresh or re-run the OAuth flow until creds are valid.
+
+        Args:
+            creds (Any): The creds.
+            Request (type): The request.
+            InstalledAppFlow (type): The installed app flow.
+
+        Returns:
+            Any: The result of ensure valid.
+
+        Raises:
+            CredentialsFileNotFoundError: If ``not self._credentials_path.exists()``.
+        """
         if creds and creds.valid:
             return creds
 
@@ -772,7 +882,11 @@ class HestiaGoogleAgent:
         return creds
 
     def _persist_token(self, creds: Any) -> None:
-        """Atomically write the token JSON to disk with secure permissions."""
+        """Atomically write the token JSON to disk with secure permissions.
+
+        Args:
+            creds (Any): The creds.
+        """
         self._token_path.parent.mkdir(parents=True, exist_ok=True)
 
         try:
@@ -807,16 +921,40 @@ class HestiaGoogleAgent:
 # ---------------------------------------------------------------------------
 
 def _clamp(value: int, lo: int, hi: int) -> int:
+    """Return the clamp.
+
+    Args:
+        value (int): The value to work on.
+        lo (int): The lo.
+        hi (int): The hi.
+
+    Returns:
+        int: The clamp.
+    """
     return max(lo, min(hi, value))
 
 
 def _to_rfc3339(dt: datetime) -> str:
-    """Return an RFC 3339 string suitable for the Google Calendar API."""
+    """Return an RFC 3339 string suitable for the Google Calendar API.
+
+    Args:
+        dt (datetime): The dt.
+
+    Returns:
+        str: The value as rfc3339.
+    """
     return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _format_event_time(iso_start: str) -> str:
-    """Convert an ISO-8601 start string to a spoken time label."""
+    """Convert an ISO-8601 start string to a spoken time label.
+
+    Args:
+        iso_start (str): The iso start.
+
+    Returns:
+        str: The formatted event time.
+    """
     if not iso_start:
         return "an unspecified time"
     try:
@@ -827,7 +965,14 @@ def _format_event_time(iso_start: str) -> str:
 
 
 def _require_non_empty(**kwargs: str) -> None:
-    """Raise ValueError if any keyword argument is empty."""
+    """Raise ValueError if any keyword argument is empty.
+
+    Args:
+        **kwargs (str): Extra keyword arguments, passed through.
+
+    Raises:
+        ValueError: If ``not value or not value.strip()``.
+    """
     for name, value in kwargs.items():
         if not value or not value.strip():
             raise ValueError(f"{name!r} must be a non-empty string.")

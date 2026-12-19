@@ -80,5 +80,5 @@ data/latency_baseline.json
 secrets_report.json
 .secrets_baseline.json.tmp
 
-# Hardening Plan: keep OAuth client secrets out of version control / zips
+# Keep OAuth client secrets out of version control / zips
 config/google_credentials.json

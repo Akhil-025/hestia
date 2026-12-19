@@ -50,10 +50,15 @@ import main
 # ---------------------------------------------------------------------------
 
 def make_hestia(barge_in_enabled: bool = True) -> main.Hestia:
-    """
-    Build a Hestia instance without running __init__, with mocked
+    """Build a Hestia instance without running __init__, with mocked
     collaborators standing in for every subsystem process_voice_turn /
     _speak_streaming / _with_barge_in / run_voice_loop touch.
+
+    Args:
+        barge_in_enabled (bool): If True, barge in enabled. Defaults to ``True``.
+
+    Returns:
+        main.Hestia: The hestia.
     """
     h = object.__new__(main.Hestia)
 
@@ -84,7 +89,14 @@ def make_hestia(barge_in_enabled: bool = True) -> main.Hestia:
 def _stub_bus(monkeypatch):
     """Every process_voice_turn call emits interaction_logged on the real
     module-level bus singleton; stub it out so tests don't depend on (or
-    leak state into) the real event bus."""
+    leak state into) the real event bus.
+
+    Args:
+        monkeypatch: Pytest fixture for patching attributes and environment variables.
+
+    Returns:
+        The result of stub bus.
+    """
     fake_bus = MagicMock()
     monkeypatch.setattr(main, "bus", fake_bus)
     return fake_bus
@@ -95,6 +107,7 @@ def _stub_bus(monkeypatch):
 # ---------------------------------------------------------------------------
 
 def test_process_voice_turn_empty_input_returns_empty_string_and_does_nothing():
+    """Check that process voice turn empty input returns empty string and does nothing."""
     h = make_hestia()
     assert h.process_voice_turn("   ") == ""
     h.nlu.understand.assert_not_called()
@@ -103,6 +116,7 @@ def test_process_voice_turn_empty_input_returns_empty_string_and_does_nothing():
 
 
 def test_process_voice_turn_uses_streaming_path_when_stream_available():
+    """Check that process voice turn uses streaming path when stream available."""
     h = make_hestia()
     h.orchestrator.try_stream_chat.return_value = iter(["Hel", "lo "])
     h.tts.speak_stream.side_effect = lambda gen: list(gen)  # simulate real playback consuming it
@@ -119,6 +133,7 @@ def test_process_voice_turn_uses_streaming_path_when_stream_available():
 
 
 def test_process_voice_turn_falls_back_to_blocking_dispatch_when_no_stream():
+    """Check that process voice turn falls back to blocking dispatch when no stream."""
     h = make_hestia()
     h.orchestrator.try_stream_chat.return_value = None
     h.orchestrator.dispatch.return_value = "a plain response"
@@ -132,6 +147,7 @@ def test_process_voice_turn_falls_back_to_blocking_dispatch_when_no_stream():
 
 
 def test_process_voice_turn_falls_back_to_blocking_dispatch_when_try_stream_chat_raises():
+    """Check that process voice turn falls back to blocking dispatch when try stream chat raises."""
     h = make_hestia()
     h.orchestrator.try_stream_chat.side_effect = RuntimeError("boom")
     h.orchestrator.dispatch.return_value = "recovered response"
@@ -143,6 +159,7 @@ def test_process_voice_turn_falls_back_to_blocking_dispatch_when_try_stream_chat
 
 
 def test_process_voice_turn_nlu_failure_falls_back_to_chat_intent():
+    """Check that process voice turn nlu failure falls back to chat intent."""
     h = make_hestia()
     h.nlu.understand.side_effect = RuntimeError("nlu exploded")
     h.orchestrator.try_stream_chat.return_value = None
@@ -157,6 +174,7 @@ def test_process_voice_turn_nlu_failure_falls_back_to_chat_intent():
 
 
 def test_process_voice_turn_dispatch_failure_returns_safe_fallback():
+    """Check that process voice turn dispatch failure returns safe fallback."""
     h = make_hestia()
     h.orchestrator.try_stream_chat.return_value = None
     h.orchestrator.dispatch.side_effect = RuntimeError("dispatch exploded")
@@ -168,6 +186,7 @@ def test_process_voice_turn_dispatch_failure_returns_safe_fallback():
 
 
 def test_process_voice_turn_unwraps_json_leaked_response_before_speaking():
+    """Check that process voice turn unwraps json leaked response before speaking."""
     h = make_hestia()
     h.orchestrator.try_stream_chat.return_value = None
     h.orchestrator.dispatch.return_value = '{"response": "clean text"}'
@@ -179,12 +198,14 @@ def test_process_voice_turn_unwraps_json_leaked_response_before_speaking():
 
 
 def test_process_voice_turn_flushes_wake_word_audio_queue():
+    """Check that process voice turn flushes wake word audio queue."""
     h = make_hestia()
     h.process_voice_turn("hello")
     h.wake_detector.flush_audio_queue.assert_called_once()
 
 
 def test_process_voice_turn_flush_audio_queue_failure_is_swallowed():
+    """Check that process voice turn flush audio queue failure is swallowed."""
     h = make_hestia()
     h.wake_detector.flush_audio_queue.side_effect = RuntimeError("mic gone")
     # must not raise
@@ -193,6 +214,11 @@ def test_process_voice_turn_flush_audio_queue_failure_is_swallowed():
 
 
 def test_process_voice_turn_emits_interaction_logged_event(_stub_bus):
+    """Check that process voice turn emits interaction logged event.
+
+    Args:
+        _stub_bus: The stub bus.
+    """
     h = make_hestia()
     h.orchestrator.try_stream_chat.return_value = None
     h.orchestrator.dispatch.return_value = "a plain response"
@@ -210,6 +236,7 @@ def test_process_voice_turn_emits_interaction_logged_event(_stub_bus):
 # ---------------------------------------------------------------------------
 
 def test_speak_streaming_joins_chunks_into_final_response():
+    """Check that speak streaming joins chunks into final response."""
     h = make_hestia()
     h.tts.speak_stream.side_effect = lambda gen: list(gen)
 
@@ -219,6 +246,7 @@ def test_speak_streaming_joins_chunks_into_final_response():
 
 
 def test_speak_streaming_returns_done_when_stream_yields_nothing():
+    """Check that speak streaming returns done when stream yields nothing."""
     h = make_hestia()
     h.tts.speak_stream.side_effect = lambda gen: list(gen)
 
@@ -228,6 +256,7 @@ def test_speak_streaming_returns_done_when_stream_yields_nothing():
 
 
 def test_speak_streaming_returns_done_when_stream_yields_only_whitespace():
+    """Check that speak streaming returns done when stream yields only whitespace."""
     h = make_hestia()
     h.tts.speak_stream.side_effect = lambda gen: list(gen)
 
@@ -237,6 +266,7 @@ def test_speak_streaming_returns_done_when_stream_yields_only_whitespace():
 
 
 def test_speak_streaming_runs_under_barge_in_and_waits_for_playback():
+    """Check that speak streaming runs under barge in and waits for playback."""
     h = make_hestia()
     h.tts.speak_stream.side_effect = lambda gen: list(gen)
 
@@ -253,6 +283,7 @@ def test_speak_streaming_runs_under_barge_in_and_waits_for_playback():
 # ---------------------------------------------------------------------------
 
 def test_speak_with_barge_in_speaks_the_full_response_under_barge_in():
+    """Check that speak with barge in speaks the full response under barge in."""
     h = make_hestia()
     h._speak_with_barge_in("a full response")
     h.tts.speak.assert_called_once_with("a full response")
@@ -265,6 +296,7 @@ def test_speak_with_barge_in_speaks_the_full_response_under_barge_in():
 # ---------------------------------------------------------------------------
 
 def test_with_barge_in_disabled_speaks_directly_without_touching_barge_in():
+    """Check that with barge in disabled speaks directly without touching barge in."""
     h = make_hestia(barge_in_enabled=False)
     speak_fn = MagicMock()
 
@@ -278,6 +310,7 @@ def test_with_barge_in_disabled_speaks_directly_without_touching_barge_in():
 
 
 def test_with_barge_in_enabled_arms_listener_around_speak_fn():
+    """Check that with barge in enabled arms listener around speak fn."""
     h = make_hestia(barge_in_enabled=True)
     manager = MagicMock()
     manager.attach_mock(h.barge_in.reset, "reset")
@@ -295,6 +328,7 @@ def test_with_barge_in_enabled_arms_listener_around_speak_fn():
 
 
 def test_with_barge_in_stops_listener_even_if_speak_fn_raises():
+    """Check that with barge in stops listener even if speak fn raises."""
     h = make_hestia(barge_in_enabled=True)
     speak_fn = MagicMock(side_effect=RuntimeError("tts blew up"))
 
@@ -308,7 +342,6 @@ def test_with_barge_in_stops_listener_even_if_speak_fn_raises():
 # ---------------------------------------------------------------------------
 # run_voice_loop
 # ---------------------------------------------------------------------------
-#
 # process_voice_turn is stubbed out in every run_voice_loop test below: its
 # own behaviour is covered exhaustively above, and re-mocking nlu/orchestrator
 # for every loop-shape test here would only obscure what run_voice_loop itself
@@ -317,6 +350,7 @@ def test_with_barge_in_stops_listener_even_if_speak_fn_raises():
 # hand-off decision).
 
 def test_run_voice_loop_normal_wake_word_flow_then_exit():
+    """Check that it run voice loop normal wake word flow then exit."""
     h = make_hestia()
     h.process_voice_turn = MagicMock()
     h.wake_detector.listen_for_wake_word.return_value = True
@@ -330,6 +364,7 @@ def test_run_voice_loop_normal_wake_word_flow_then_exit():
 
 
 def test_run_voice_loop_continues_when_wake_word_not_detected():
+    """Check that it run voice loop continues when wake word not detected."""
     h = make_hestia()
     h.process_voice_turn = MagicMock()
     h.wake_detector.listen_for_wake_word.side_effect = [False, False, True]
@@ -342,6 +377,7 @@ def test_run_voice_loop_continues_when_wake_word_not_detected():
 
 
 def test_run_voice_loop_short_input_reprompts_without_processing():
+    """Check that it run voice loop short input reprompts without processing."""
     h = make_hestia()
     h.process_voice_turn = MagicMock()
     h.wake_detector.listen_for_wake_word.return_value = True
@@ -354,6 +390,7 @@ def test_run_voice_loop_short_input_reprompts_without_processing():
 
 
 def test_run_voice_loop_empty_transcription_reprompts():
+    """Check that it run voice loop empty transcription reprompts."""
     h = make_hestia()
     h.process_voice_turn = MagicMock()
     h.wake_detector.listen_for_wake_word.return_value = True
@@ -366,6 +403,7 @@ def test_run_voice_loop_empty_transcription_reprompts():
 
 
 def test_run_voice_loop_skips_wake_word_after_barge_in_without_captured_audio():
+    """Check that it run voice loop skips wake word after barge in without captured audio."""
     h = make_hestia()
     h.process_voice_turn = MagicMock()
     h.wake_detector.listen_for_wake_word.return_value = True
@@ -382,6 +420,7 @@ def test_run_voice_loop_skips_wake_word_after_barge_in_without_captured_audio():
 
 
 def test_run_voice_loop_uses_captured_audio_directly_after_barge_in():
+    """Check that it run voice loop uses captured audio directly after barge in."""
     h = make_hestia()
     h.process_voice_turn = MagicMock()
     h.wake_detector.listen_for_wake_word.return_value = True
@@ -400,6 +439,7 @@ def test_run_voice_loop_uses_captured_audio_directly_after_barge_in():
 
 
 def test_run_voice_loop_ignores_barge_in_state_when_disabled():
+    """Check that it run voice loop ignores barge in state when disabled."""
     h = make_hestia(barge_in_enabled=False)
     h.process_voice_turn = MagicMock()
     h.wake_detector.listen_for_wake_word.return_value = True
@@ -411,6 +451,7 @@ def test_run_voice_loop_ignores_barge_in_state_when_disabled():
 
 
 def test_run_voice_loop_calls_shutdown_on_exit():
+    """Check that it run voice loop calls shutdown on exit."""
     h = make_hestia()
     h.process_voice_turn = MagicMock()
     h._shutdown = MagicMock()
@@ -423,6 +464,7 @@ def test_run_voice_loop_calls_shutdown_on_exit():
 
 
 def test_run_voice_loop_calls_shutdown_even_on_keyboard_interrupt():
+    """Check that it run voice loop calls shutdown even on keyboard interrupt."""
     h = make_hestia()
     h._shutdown = MagicMock()
     h.wake_detector.listen_for_wake_word.side_effect = KeyboardInterrupt()

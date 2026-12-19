@@ -175,7 +175,7 @@ _DEFAULT_MIN_SAMPLE = 4
 _DEFAULT_STREAK_MIN = 2
 _DEFAULT_NUDGE_THRESHOLD_ML = 400
 _MAX_IMPORT_BYTES = 5 * 1024 * 1024
-# Larger caps for the export containers (#119): a Health Connect database or a
+# Larger caps for the export containers: a Health Connect database or a
 # Takeout zip is far bigger than one CSV. Zip members are only ever read in
 # memory or into a private temp file, never extracted by name.
 _MAX_IMPORT_ARCHIVE_BYTES = 150 * 1024 * 1024
@@ -264,12 +264,21 @@ No bullet points."""
 
 @dataclass(frozen=True)
 class OllamaConfig:
+    """Ollama config record."""
     model: str = _DEFAULT_MODEL
     host: str = _DEFAULT_HOST
     port: int = _DEFAULT_PORT
 
     @classmethod
     def from_dict(cls, cfg: dict[str, Any]) -> "OllamaConfig":
+        """Build an instance from dict.
+
+        Args:
+            cfg (dict[str, Any]): Configuration mapping.
+
+        Returns:
+            'OllamaConfig': The from dict.
+        """
         return cls(
             model=str(cfg.get("model", _DEFAULT_MODEL)),
             host=str(cfg.get("host", _DEFAULT_HOST)),
@@ -297,6 +306,13 @@ class StorageError(ApolloError):
 # Engine
 # ---------------------------------------------------------------------------
 
+# Target names for the health-target intents, mapped onto their handlers.
+_TARGET_ALIASES: dict[str, str] = {
+    "set_health_target": "set_health_goal",
+    "get_target_progress": "get_goal_progress",
+    "get_target_pace": "get_goal_pace",
+}
+
 class ApolloEngine(BaseModule):
     """
     Personal health tracking module.
@@ -313,6 +329,10 @@ class ApolloEngine(BaseModule):
     """
 
     name = "apollo"
+    QUERIES = {"recent_mood": "query_recent_mood", "mood_days": "query_mood_days",
+               "health_signals": "query_health_signals"}
+    # A meal Iris saw in a photo: offered as a log entry, never logged without your yes.
+    EVENT_SUBSCRIPTIONS = {"food.detected": "on_food_detected"}
 
     _INTENTS: frozenset[str] = frozenset(
         {
@@ -325,9 +345,14 @@ class ApolloEngine(BaseModule):
             "log_water",
             "set_health_goal",
             "get_goal_progress",
+            # Health targets (a weight or step target is a target; goals are Artemis's).
+            "set_health_target",
+            "get_target_progress",
+            "get_target_pace",
+            # What's normal for you, and a regimen you keep (modules/apollo/routine.py).
+            "baselines", "regimen_add", "regimen_log", "regimen_status",
             "lookup_food",
             "suggest_exercise",
-            # Backlog #111-#120, #126, #161
             "set_units",
             "get_sleep_quality",
             "get_correlations",
@@ -340,7 +365,6 @@ class ApolloEngine(BaseModule):
             "get_weekly_summary",
             "import_steps",
             "get_goal_pace",
-            "habit_mood_correlation",
             "burnout_check",
         }
     )
@@ -352,10 +376,16 @@ class ApolloEngine(BaseModule):
         llm: Optional[Any] = None,
         config: Optional[dict[str, Any]] = None,
     ) -> None:
+        """Initialise the ``ApolloEngine``.
+
+        Args:
+            ollama_cfg (Optional[dict[str, Any]]): Dict with optional keys ``model``, ``host``, ``port``.
+            db_path (Optional[Path]): Override the default SQLite database path (useful in tests).
+            llm (Optional[Any]): Language-model client. Optional.
+            config (Optional[dict[str, Any]]): Configuration mapping. Optional.
+        """
         self._config: dict[str, Any] = dict(config or {})
         self._tz = _insights.resolve_tz(self._config.get("timezone"))
-        self._artemis: Optional[Any] = None
-        self._pluto: Optional[Any] = None
         self._food_lookup = _fa_food_lookup  # injectable for tests
         self._cfg = OllamaConfig.from_dict(ollama_cfg or {})
         self._llm_instance = llm  # HestiaLLM | None — preferred path
@@ -371,24 +401,61 @@ class ApolloEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def can_handle(self, intent: str) -> bool:
+        """Return whether this module handles *intent*.
+
+        Args:
+            intent (str): Intent name.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return intent in self._INTENTS
 
     def handle(self, intent: str, entities: dict, context: dict) -> dict:
-        """
-        Dispatch an intent to the appropriate handler.
+        """Dispatch an intent to the appropriate handler.
 
         Never raises; all errors produce a graceful response dict.
+
+        Args:
+            intent (str): Intent name.
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         try:
-            return self._dispatch(intent, entities)
+            return self._dispatch(_TARGET_ALIASES.get(intent, intent), entities)
         except Exception:
             logger.exception(
                 "ApolloEngine.handle() raised for intent=%s.", intent
             )
             return _err("Something went wrong in the health module.")
 
+    def daily_score_parts(self) -> list[dict]:
+        """Water so far today against the pace needed to reach the goal by bedtime (so the score is
+        fair at 10am, not just at night). Nothing about weight or mood: those stay out of any score.
+
+        Returns:
+            list[dict]: The daily score parts.
+        """
+        try:
+            st = self._hydration_snapshot()
+        except Exception:
+            logger.debug("daily score: hydration unavailable", exc_info=True)
+            return []
+        expected = float(st.get("expected_ml") or 0)
+        total = float(st.get("total_ml") or 0)
+        score = 100 if expected <= 0 else min(100, round(total / expected * 100))
+        return [{"name": "water", "score": score, "weight": 1,
+                 "detail": f"{total / 1000:.1f} of {float(st.get('goal_ml') or 0) / 1000:.1f} L"}]
+
     def get_context(self) -> dict:
-        """Return a lightweight health context for NLU enrichment."""
+        """Return a lightweight health context for NLU enrichment.
+
+        Returns:
+            dict: The context.
+        """
         try:
             latest_weight = self.db.latest_weight()
             return {
@@ -413,6 +480,15 @@ class ApolloEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _dispatch(self, intent: str, entities: dict) -> dict:
+        """Route *intent* to the handler that answers it.
+
+        Args:
+            intent (str): Intent name.
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if intent == "log_workout":
             return self._log_workout(entities)
         if intent in ("track_sleep", "log_health"):
@@ -446,8 +522,11 @@ class ApolloEngine(BaseModule):
             "get_weekly_summary": self._get_weekly_summary,
             "import_steps": self._import_steps,
             "get_goal_pace": self._get_goal_pace,
-            "habit_mood_correlation": self._habit_mood_correlation,
             "burnout_check": self._burnout_check,
+            "baselines": self._baselines,
+            "regimen_add": self._regimen_add,
+            "regimen_log": self._regimen_log,
+            "regimen_status": self._regimen_status,
         }.get(intent)
         if handler is not None:
             return handler(entities)
@@ -458,26 +537,50 @@ class ApolloEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def attach_artemis(self, artemis: Any) -> None:
-        """Give Apollo read-only access to Artemis habit history (#126, #161).
+        """Kept so older wiring still runs; it does nothing.
 
-        Apollo only ever calls ``tracker.habit_history()`` / ``get_habits()``;
-        it never mutates Artemis state.
+        Insights that combine habits with health (habit vs mood, cross-domain
+        burnout risk) belong to the Oracle, so Apollo keeps no reference to Artemis.
+
+        Args:
+            artemis (Any): Ignored.
         """
-        self._artemis = artemis
 
     def attach_pluto(self, pluto: Any) -> None:
-        """Give Apollo read-only access to Pluto's expenses (#161)."""
-        self._pluto = pluto
+        """Kept so older wiring still runs; it does nothing.
+
+        Spending signals are combined with health by the Oracle (opt-in), so
+        Apollo keeps no reference to Pluto.
+
+        Args:
+            pluto (Any): Ignored.
+        """
 
     # ------------------------------------------------------------------
     # Config / time / units helpers
     # ------------------------------------------------------------------
 
     def _cfg_section(self, name: str) -> dict:
+        """Return the cfg section.
+
+        Args:
+            name (str): Name to use.
+
+        Returns:
+            dict: The cfg section.
+        """
         value = self._config.get(name)
         return value if isinstance(value, dict) else {}
 
     def _now(self, now: Optional[datetime] = None) -> datetime:
+        """Return the now.
+
+        Args:
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            datetime: The now.
+        """
         if now is None:
             return datetime.now(self._tz)
         if now.tzinfo is None:
@@ -485,12 +588,22 @@ class ApolloEngine(BaseModule):
         return now.astimezone(self._tz)
 
     def _profile(self) -> dict:
+        """Profile the ``ApolloEngine``.
+
+        Returns:
+            dict: The result of profile.
+        """
         try:
             return self.db.get_profile()
         except Exception:
             return {}
 
     def _weight_unit(self) -> str:
+        """Return the weight unit.
+
+        Returns:
+            str: The weight unit.
+        """
         value = (
             self._profile().get("weight_unit")
             or self._cfg_section("units").get("weight")
@@ -499,6 +612,11 @@ class ApolloEngine(BaseModule):
         return value if value in ("kg", "lb") else "kg"
 
     def _water_unit(self) -> str:
+        """Return the water unit.
+
+        Returns:
+            str: The water unit.
+        """
         value = (
             self._profile().get("water_unit")
             or self._cfg_section("units").get("water")
@@ -507,6 +625,14 @@ class ApolloEngine(BaseModule):
         return value if value in ("ml", "oz") else "ml"
 
     def _min_sample(self, entities: Optional[dict] = None) -> int:
+        """Return the min sample.
+
+        Args:
+            entities (Optional[dict]): Entities the NLU extracted for this request. Optional.
+
+        Returns:
+            int: The min sample.
+        """
         raw = (entities or {}).get("min_sample") or self._config.get("min_sample")
         try:
             return max(2, int(raw))
@@ -514,6 +640,16 @@ class ApolloEngine(BaseModule):
             return _DEFAULT_MIN_SAMPLE
 
     def _days_of(self, rows: list[dict], start: date, end: date) -> list[tuple[date, dict]]:
+        """Return the days of.
+
+        Args:
+            rows (list[dict]): Database rows.
+            start (date): Start of the range.
+            end (date): End of the range.
+
+        Returns:
+            list[tuple[date, dict]]: The days of.
+        """
         out = []
         for row in rows:
             d = _insights.local_date(row.get("logged_at"), self._tz)
@@ -522,6 +658,14 @@ class ApolloEngine(BaseModule):
         return out
 
     def _water_by_day(self, days: int) -> dict[date, float]:
+        """Return the water by day.
+
+        Args:
+            days (int): Number of days.
+
+        Returns:
+            dict[date, float]: The water by day.
+        """
         out: dict[date, float] = defaultdict(float)
         for row in self.db.get_water(days):
             d = _insights.local_date(row.get("logged_at"), self._tz)
@@ -530,15 +674,31 @@ class ApolloEngine(BaseModule):
         return out
 
     def _meals_on(self, day: date) -> list[dict]:
+        """Return the meals on.
+
+        Args:
+            day (date): The day to use.
+
+        Returns:
+            list[dict]: The meals on.
+        """
         return [
             r for d, r in self._days_of(self.db.get_meals(3), day, day)
         ]
 
     # ------------------------------------------------------------------
-    # #113 Units
+    # Units
     # ------------------------------------------------------------------
 
     def _set_units(self, entities: dict) -> dict:
+        """Set units.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         blob = " ".join(
             str(entities.get(k) or "")
             for k in ("weight_unit", "water_unit", "unit", "system", "raw_query")
@@ -578,10 +738,19 @@ class ApolloEngine(BaseModule):
         )
 
     # ------------------------------------------------------------------
-    # #111 Sleep quality
+    # Sleep quality
     # ------------------------------------------------------------------
 
     def _sleep_times(self, entities: dict, raw_query: str) -> tuple[Optional[str], Optional[str]]:
+        """Sleep times.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            raw_query (str): The raw query.
+
+        Returns:
+            tuple[Optional[str], Optional[str]]: The result of sleep times.
+        """
         bed = _insights.parse_time_of_day(entities.get("bed_time"))
         wake = _insights.parse_time_of_day(entities.get("wake_time"))
         if not (bed and wake):
@@ -591,7 +760,14 @@ class ApolloEngine(BaseModule):
         return bed, wake
 
     def _sleep_scores(self, rows_asc: list[dict]) -> list[dict[str, Any]]:
-        """Score each night; consistency uses the night and up to 6 before it."""
+        """Score each night; consistency uses the night and up to 6 before it.
+
+        Args:
+            rows_asc (list[dict]): The rows asc.
+
+        Returns:
+            list[dict[str, Any]]: The result of sleep scores.
+        """
         out = []
         for i, row in enumerate(rows_asc):
             window = rows_asc[max(0, i - 6): i + 1]
@@ -604,10 +780,26 @@ class ApolloEngine(BaseModule):
         return out
 
     def _score_latest(self, rows_asc: list[dict]) -> Optional[dict[str, Any]]:
+        """Score latest.
+
+        Args:
+            rows_asc (list[dict]): The rows asc.
+
+        Returns:
+            Optional[dict[str, Any]]: The computed latest.
+        """
         scored = self._sleep_scores(rows_asc)
         return scored[-1] if scored else None
 
     def _get_sleep_quality(self, entities: dict) -> dict:
+        """Return the sleep quality.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         try:
             rows = list(reversed(self.db.get_sleep(14)))
         except Exception:
@@ -644,10 +836,19 @@ class ApolloEngine(BaseModule):
         )
 
     # ------------------------------------------------------------------
-    # #112 Correlations (no LLM)
+    # Correlations (no LLM)
     # ------------------------------------------------------------------
 
     def _get_correlations(self, entities: dict, now: Optional[datetime] = None) -> dict:
+        """Return the correlations.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         days = 90
         n_min = self._min_sample(entities)
         try:
@@ -711,6 +912,18 @@ class ApolloEngine(BaseModule):
 
     @staticmethod
     def _compare_line(res: dict, name_a: str, name_b: str, title: str, n_min: int) -> str:
+        """Compare line.
+
+        Args:
+            res (dict): The res.
+            name_a (str): The name a.
+            name_b (str): The name b.
+            title (str): Title text.
+            n_min (int): Number of min.
+
+        Returns:
+            str: The result of compare line.
+        """
         na, nb = res["n_a"], res["n_b"]
         if res["status"] == "insufficient":
             return (
@@ -730,10 +943,19 @@ class ApolloEngine(BaseModule):
         )
 
     # ------------------------------------------------------------------
-    # #116 Workout streaks
+    # Workout streaks
     # ------------------------------------------------------------------
 
     def _get_workout_streaks(self, entities: dict, now: Optional[datetime] = None) -> dict:
+        """Return the workout streaks.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         today = self._now(now).date()
         raw_min = entities.get("min_sessions") or self._config.get("streak_min_sessions")
         try:
@@ -771,10 +993,19 @@ class ApolloEngine(BaseModule):
                    confidence=0.9)
 
     # ------------------------------------------------------------------
-    # #114 Meals
+    # Meals
     # ------------------------------------------------------------------
 
     def _log_meal(self, entities: dict, now: Optional[datetime] = None) -> dict:
+        """Log meal.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         raw_query = (entities.get("raw_query") or "").strip()
         name = str(
             entities.get("food") or entities.get("meal") or entities.get("name")
@@ -854,6 +1085,14 @@ class ApolloEngine(BaseModule):
         )
 
     def _lookup_per_100g(self, name: str) -> Optional[dict[str, Any]]:
+        """Lookup per 100g.
+
+        Args:
+            name (str): Name to use.
+
+        Returns:
+            Optional[dict[str, Any]]: The per 100g.
+        """
         try:
             results = self._food_lookup(name, limit=3)
         except Exception:
@@ -873,6 +1112,15 @@ class ApolloEngine(BaseModule):
         return None
 
     def _get_meal_summary(self, entities: dict, now: Optional[datetime] = None) -> dict:
+        """Return the meal summary.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         today = self._now(now).date()
         try:
             meals = self.db.get_meals(8)
@@ -919,10 +1167,18 @@ class ApolloEngine(BaseModule):
                    confidence=0.9)
 
     # ------------------------------------------------------------------
-    # #115 Hydration pacing
+    # Hydration pacing
     # ------------------------------------------------------------------
 
     def _hydration_snapshot(self, now: Optional[datetime] = None) -> dict[str, Any]:
+        """Return the hydration snapshot.
+
+        Args:
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            dict[str, Any]: The hydration snapshot.
+        """
         n = self._now(now)
         hc = self._cfg_section("hydration")
         total = self._water_by_day(3).get(n.date(), 0.0)
@@ -935,6 +1191,15 @@ class ApolloEngine(BaseModule):
         return status
 
     def _hydration_status(self, entities: dict, now: Optional[datetime] = None) -> dict:
+        """Return the hydration status.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         try:
             st = self._hydration_snapshot(now)
         except Exception:
@@ -973,6 +1238,12 @@ class ApolloEngine(BaseModule):
         Quiet hours, a per-day cap and a cooldown are enforced in
         ``schedule.nudge_decision``. Only fires for people who actually use
         water tracking (a water goal, or water logged in the past week).
+
+        Args:
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            Optional[str]: The result of check hydration nudge.
         """
         hc = self._cfg_section("hydration")
         if hc.get("enabled") is False:
@@ -1006,10 +1277,18 @@ class ApolloEngine(BaseModule):
             return None
 
     # ------------------------------------------------------------------
-    # #118 Weekly summary
+    # Weekly summary
     # ------------------------------------------------------------------
 
     def _weekly_data(self, now: Optional[datetime] = None) -> dict[str, Any]:
+        """Return the weekly data.
+
+        Args:
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            dict[str, Any]: The weekly data.
+        """
         today = self._now(now).date()
         start = today - timedelta(days=6)
         unit = self._weight_unit()
@@ -1061,7 +1340,14 @@ class ApolloEngine(BaseModule):
         return data
 
     def weekly_summary_text(self, now: Optional[datetime] = None) -> tuple[str, bool]:
-        """(summary text, whether there was any data in the window)."""
+        """(summary text, whether there was any data in the window).
+
+        Args:
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            tuple[str, bool]: The weekly summary text.
+        """
         data = self._weekly_data(now)
         has_data = any(
             data.get(k) for k in
@@ -1070,6 +1356,15 @@ class ApolloEngine(BaseModule):
         return _insights.build_weekly_summary(data), has_data
 
     def _get_weekly_summary(self, entities: dict, now: Optional[datetime] = None) -> dict:
+        """Return the weekly summary.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         try:
             text, has_data = self.weekly_summary_text(now)
         except Exception:
@@ -1085,6 +1380,12 @@ class ApolloEngine(BaseModule):
 
         The sent-marker lives in the DB so it survives restarts (no double
         send after a reboot, no skipped week).
+
+        Args:
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            Optional[str]: The result of check weekly summary.
         """
         wc = self._cfg_section("weekly_summary")
         if wc.get("enabled") is False:
@@ -1106,10 +1407,18 @@ class ApolloEngine(BaseModule):
             return None
 
     # ------------------------------------------------------------------
-    # #120 Goal pace
+    # Goal pace
     # ------------------------------------------------------------------
 
     def _parse_deadline(self, entities: dict) -> tuple[Optional[str], Optional[str]]:
+        """Parse deadline.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            tuple[Optional[str], Optional[str]]: The parsed deadline.
+        """
         today = self._now().date()
         raw = str(entities.get("deadline") or "").strip()
         query = str(entities.get("raw_query") or "")
@@ -1134,6 +1443,14 @@ class ApolloEngine(BaseModule):
         return found.isoformat(), None
 
     def _weight_pace(self, now: Optional[datetime] = None) -> Optional[dict[str, Any]]:
+        """Return the weight pace.
+
+        Args:
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            Optional[dict[str, Any]]: The weight pace.
+        """
         goal = self.db.get_goal("weight_target")
         latest = self.db.latest_weight()
         if not goal or not latest:
@@ -1162,6 +1479,14 @@ class ApolloEngine(BaseModule):
         return pace
 
     def _pace_text(self, pace: dict[str, Any]) -> str:
+        """Return the pace text.
+
+        Args:
+            pace (dict[str, Any]): The pace.
+
+        Returns:
+            str: The pace text.
+        """
         unit = self._weight_unit()
         conv = (lambda kg: kg / _KG_PER_LB) if unit == "lb" else (lambda kg: kg)
         cur, tgt = conv(pace["current"]), conv(pace["target"])
@@ -1219,6 +1544,15 @@ class ApolloEngine(BaseModule):
         return text
 
     def _get_goal_pace(self, entities: dict, now: Optional[datetime] = None) -> dict:
+        """Return the goal pace.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         try:
             pace = self._weight_pace(now)
             goals = [g for g in self.db.get_all_goals() if g["goal_type"] != "weight_target"]
@@ -1245,6 +1579,12 @@ class ApolloEngine(BaseModule):
 
         Off by default on purpose: nudges about weight are sensitive, so the
         user opts in and chooses the cadence.
+
+        Args:
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            Optional[str]: The result of check goal pace reminder.
         """
         gc = self._cfg_section("goal_reminders")
         try:
@@ -1269,10 +1609,19 @@ class ApolloEngine(BaseModule):
             return None
 
     # ------------------------------------------------------------------
-    # #117 Pain / injury
+    # Pain / injury
     # ------------------------------------------------------------------
 
     def _log_pain(self, entities: dict, now: Optional[datetime] = None) -> dict:
+        """Log pain.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         raw_query = str(entities.get("raw_query") or "")
         notes = str(entities.get("notes") or raw_query).strip()
         area = str(
@@ -1329,6 +1678,15 @@ class ApolloEngine(BaseModule):
                    confidence=0.9)
 
     def _get_pain_trend(self, entities: dict, now: Optional[datetime] = None) -> dict:
+        """Return the pain trend.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         try:
             rows = self.db.get_pain(60)
         except Exception:
@@ -1362,10 +1720,18 @@ class ApolloEngine(BaseModule):
         return _ok("\n".join(lines), data={"areas": summaries}, confidence=0.9)
 
     # ------------------------------------------------------------------
-    # #119 Step import (partial: layouts documented, real exports untested)
+    # Step import (partial: layouts documented, real exports untested)
     # ------------------------------------------------------------------
 
     def _import_steps(self, entities: dict) -> dict:
+        """Import steps.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         folder = self._config.get("import_dir")
         if not folder:
             return _ok(
@@ -1426,111 +1792,49 @@ class ApolloEngine(BaseModule):
             text += f" Couldn't read {totals['skipped_files']} file(s) (too large or unrecognised layout)."
         if not (totals["inserted"] or totals["updated"] or totals["unchanged"]):
             text += (" Expected a date column and a steps column, a Google Fit (Takeout) export, "
-                     "or a Health Connect export (see the CHANGELOG for the layouts).")
+                     "or a Health Connect export (docs/OPERATIONS.md lists the layouts).")
         return _ok(text, data=dict(totals), confidence=0.85)
 
     # ------------------------------------------------------------------
-    # #126 Habit vs mood (reads Artemis history)
+    # Habit vs mood (reads Artemis history)
     # ------------------------------------------------------------------
 
-    def _artemis_history(self) -> Optional[dict[str, dict[str, Any]]]:
-        tracker = getattr(self._artemis, "tracker", None)
-        if tracker is None or not hasattr(tracker, "habit_history"):
-            return None
-        return tracker.habit_history()
 
-    def _habit_mood_correlation(self, entities: dict, now: Optional[datetime] = None) -> dict:
-        hist = self._artemis_history()
-        if hist is None:
-            return _ok("I can't see your habits from here, so I can't compare them with mood.",
-                       data={"status": "no_artemis"}, confidence=0.8)
-        if not hist:
-            return _ok("You don't have any habits tracked yet.",
-                       data={"status": "no_habits"}, confidence=0.9)
-        if not any(v["dates"] for v in hist.values()):
-            return _ok(
-                "Not enough data yet — habit completion dates only started being "
-                "recorded recently. Keep completing habits and logging mood, and "
-                "I'll be able to compare them after a few weeks.",
-                data={"status": "no_history"}, confidence=0.9,
-            )
-        n_min = self._min_sample(entities)
-        # Artemis buckets days in UTC, so mood is bucketed in UTC here too:
-        # both sides of the pairing must use the same calendar.
-        today = self._now(now).astimezone(timezone.utc).date()
-        try:
-            mood_days = _insights.daily_mood(self.db.get_mood(120), timezone.utc)
-        except Exception:
-            logger.exception("_habit_mood_correlation: DB read failed.")
-            return _err("I couldn't read your mood log right now.")
-
-        lines = ["Habits vs mood, from your own logs (high-mood day = mood scored at or above +0.5, low = at or below -0.5):"]
-        reported = 0
-        best_hi = best_lo = 0
-        for name, info in sorted(hist.items()):
-            if not info["dates"]:
-                continue
-            since = date.fromisoformat(info["since"]) if info["since"] else None
-            res = _insights.habit_rate_by_mood(
-                {date.fromisoformat(d) for d in info["dates"]}, since, mood_days, today
-            )
-            best_hi, best_lo = max(best_hi, res["n_high"]), max(best_lo, res["n_low"])
-            if res["n_high"] < n_min or res["n_low"] < n_min:
-                continue
-            reported += 1
-            hi, lo = res["rate_high"] * 100, res["rate_low"] * 100
-            if abs(hi - lo) < 25:
-                lines.append(
-                    f"- {name}: no clear difference ({hi:.0f}% on high-mood days, n={res['n_high']}; "
-                    f"{lo:.0f}% on low-mood days, n={res['n_low']})."
-                )
-            else:
-                lines.append(
-                    f"- {name}: kept on {hi:.0f}% of high-mood days (n={res['n_high']}) vs "
-                    f"{lo:.0f}% of low-mood days (n={res['n_low']})."
-                )
-        if not reported:
-            return _ok(
-                f"Not enough data yet. I need at least {n_min} high-mood and {n_min} low-mood "
-                f"days since a habit's history began; the best case so far is {best_hi} and {best_lo}.",
-                data={"status": "insufficient"}, confidence=0.9,
-            )
-        lines.append("It's a pattern in your data, not a cause — low mood can make habits harder, and the reverse.")
-        return _ok("\n".join(lines), data={"status": "ok", "habits": reported}, confidence=0.9)
 
     # ------------------------------------------------------------------
-    # #161 Burnout signals
+    # Burnout signals
     # ------------------------------------------------------------------
 
-    def _pluto_db(self) -> Optional[Any]:
-        pluto = self._pluto
-        if pluto is None:
-            return None
-        for owner in (getattr(pluto, "pf_manager", None), pluto):
-            for attr in ("db", "db_manager"):
-                candidate = getattr(owner, attr, None) if owner is not None else None
-                if candidate is not None and hasattr(candidate, "get_expenses"):
-                    return candidate
-        return None
 
     def burnout_assessment(self, now: Optional[datetime] = None) -> dict[str, Any]:
-        """Combine sleep, mood, habit consistency and spending into signals.
+        """Combine this week's sleep and mood into health-only strain signals.
+
+        Signals that need other modules' data (habit completions, spending,
+        schedule load) are added by the Oracle's cross-domain burnout risk.
 
         Returns ``{"level": low|watch|elevated|None, "signals": [...],
         "sources": [...], "n_sources": int}``. ``level`` is None (not enough
         data) unless at least two sources had data. Signals are things worth
         a look, never a diagnosis.
+
+        Args:
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            dict[str, Any]: The burnout assessment.
         """
         n = self._now(now)
         today = n.date()
         signals: list[dict[str, Any]] = []
         sources: list[str] = []
+        avg_sleep: Optional[float] = None
 
         # Sleep (Apollo)
         sleep = self._days_of(self.db.get_sleep(9), today - timedelta(days=6), today)
         if len(sleep) >= 3:
             sources.append("sleep")
             avg = sum(r["hours"] for _, r in sleep) / len(sleep)
+            avg_sleep = round(avg, 2)
             if avg < _LOW_SLEEP_THRESHOLD:
                 signals.append({"source": "sleep", "weight": 1.0,
                                 "text": f"sleep averaged {avg:.1f} h over {len(sleep)} nights this week"})
@@ -1553,43 +1857,6 @@ class ApolloEngine(BaseModule):
                 signals.append({"source": "mood", "weight": 1.0,
                                 "text": f"logged mood has leaned low this week (average {m:+.1f})"})
 
-        # Habit consistency (Artemis)
-        hist = self._artemis_history() or {}
-        drops = []
-        eligible = 0
-        for name, info in hist.items():
-            if not (info["dates"] and info["since"]):
-                continue
-            since = date.fromisoformat(info["since"])
-            if (today - since).days < 14:
-                continue
-            eligible += 1
-            days = {date.fromisoformat(d) for d in info["dates"]}
-            last7 = sum(1 for i in range(7) if today - timedelta(days=i) in days)
-            prev7 = sum(1 for i in range(7, 14) if today - timedelta(days=i) in days)
-            if prev7 >= 3 and last7 <= prev7 / 2:
-                drops.append(name)
-        if eligible:
-            sources.append("habits")
-            if drops:
-                signals.append({"source": "habits", "weight": 1.0,
-                                "text": "habit completions dropped by half or more versus the week before ("
-                                        + ", ".join(sorted(drops)[:3]) + ")"})
-
-        # Spending (Pluto) — weak proxy
-        pdb = self._pluto_db()
-        if pdb is not None:
-            try:
-                spike = _insights.weekly_spend_spike(pdb.get_expenses(500), today, self._tz)
-            except Exception:
-                logger.exception("burnout_assessment: Pluto read failed.")
-                spike = None
-            if spike:
-                sources.append("spending")
-                if spike["spike"]:
-                    signals.append({"source": "spending", "weight": 0.5,
-                                    "text": f"spending this week is {spike['ratio']:.1f}x your recent weekly average "
-                                            "(a weak signal — spending rises for plenty of ordinary reasons)"})
 
         level: Optional[str]
         total = sum(s["weight"] for s in signals)
@@ -1602,13 +1869,22 @@ class ApolloEngine(BaseModule):
         else:
             level = "low"
         return {"level": level, "signals": signals, "sources": sources,
-                "n_sources": len(sources), "score": total}
+                "n_sources": len(sources), "score": total, "avg_sleep_hours": avg_sleep}
 
     def _burnout_text(self, res: dict[str, Any], sustained: bool = False) -> str:
+        """Return the burnout text.
+
+        Args:
+            res (dict[str, Any]): The res.
+            sustained (bool): If True, sustained. Defaults to ``False``.
+
+        Returns:
+            str: The burnout text.
+        """
         if res["level"] is None:
             return (
-                "I can't say much yet — I need data from at least two areas (sleep, mood, "
-                "habits, spending) in the past week, and I only have "
+                "I can't say much yet — I need both sleep and mood logged in the past week, "
+                "and I only have "
                 f"{res['n_sources']}. Keep logging and check again."
             )
         head = {
@@ -1631,6 +1907,15 @@ class ApolloEngine(BaseModule):
         return "\n".join(lines)
 
     def _burnout_check(self, entities: dict, now: Optional[datetime] = None) -> dict:
+        """Return the burnout check.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         try:
             res = self.burnout_assessment(now)
         except Exception:
@@ -1639,7 +1924,14 @@ class ApolloEngine(BaseModule):
         return _ok(self._burnout_text(res), data=res, confidence=0.85)
 
     def check_burnout(self, now: Optional[datetime] = None) -> Optional[str]:
-        """Heartbeat hook: weekly; only speaks up for watch/elevated."""
+        """Heartbeat hook: weekly; only speaks up for watch/elevated.
+
+        Args:
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            Optional[str]: The result of check burnout.
+        """
         bc = self._cfg_section("burnout")
         if bc.get("enabled") is False:
             return None
@@ -1666,8 +1958,176 @@ class ApolloEngine(BaseModule):
             return None
 
     # ------------------------------------------------------------------
-    # #149 / #159 hooks: read-only mood and rest signals for other modules
+    # hooks: read-only mood and rest signals for other modules
     # ------------------------------------------------------------------
+
+    def query_mood_days(self, params: dict) -> dict[str, float]:
+        """Mean logged mood per day (-2 to +2), for other modules through the Query Port (the Oracle).
+
+        Days are UTC calendar days, matching Artemis's habit dates.
+
+        Args:
+            params (dict): Optional ``rows``, how many mood logs to read (default 120).
+
+        Returns:
+            dict[str, float]: ISO date to mean mood.
+        """
+        days = _insights.daily_mood(self.db.get_mood(int(params.get("rows") or 120)), timezone.utc)
+        return {d.isoformat(): v for d, v in days.items()}
+
+    def query_health_signals(self, params: dict) -> dict[str, Any]:
+        """This week's health-only strain signals (sleep and mood), for other modules (the Oracle).
+
+        Args:
+            params (dict): Unused.
+
+        Returns:
+            dict[str, Any]: As :meth:`burnout_assessment`.
+        """
+        return self.burnout_assessment()
+
+    @property
+    def regimen(self):
+        """Your regimen (modules/apollo/routine.py), stored in Apollo's database; created on first use.
+
+        Returns:
+            Regimen: The regimen.
+        """
+        if getattr(self, "_regimen", None) is None:
+            from .routine import Regimen
+            self._regimen = Regimen(self.db)
+        return self._regimen
+
+    def _baselines(self, entities: dict) -> dict:
+        """What's normal for you: each metric's usual range, and whether the latest value is outside it.
+
+        Args:
+            entities (dict): Unused.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        from .routine import baselines_report
+        text, data = baselines_report(self.db)
+        return _ok(text, data=data, confidence=0.9 if data else 0.6)
+
+    def _regimen_add(self, entities: dict) -> dict:
+        """Add something to your regimen, and ask Chronos for a reminder on that schedule.
+
+        Args:
+            entities (dict): ``name`` and ``schedule`` ("every morning", "3 times a week").
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        raw = str(entities.get("raw_query") or "")
+        name = str(entities.get("name") or entities.get("item") or "").strip()
+        schedule = str(entities.get("schedule") or "").strip()
+        if not name:
+            m = re.search(r"(?:add|start|put)\s+(.+?)\s+(?:to|in|on)\s+my\s+(?:regimen|routine)", raw, re.I)
+            name = m.group(1).strip() if m else ""
+        if not schedule:
+            m = re.search(r"\b(every\s+\w+(?:\s+at\s+[\w:]+)?|daily|twice a day|weekdays|\d+\s*(?:x|times)\s*a\s*week)\b",
+                          raw, re.I)
+            schedule = m.group(1) if m else "daily"
+        if not name:
+            return _clarify("What should I add to your regimen?")
+        item = self.regimen.add(name, schedule)
+        res = self.actions.request("set_reminder", {"task": name, "raw_query": f"remind me to {name} {schedule}"},
+                                   label=f"remind you: {name}")
+        note = " I've asked Chronos to remind you." if res else " Reminders aren't available, so I didn't set one."
+        return _ok(f"Added {name} ({schedule}) to your regimen.{note}", data={"item": item})
+
+    def _regimen_log(self, entities: dict) -> dict:
+        """Record that you did a regimen item ("did my knee stretches").
+
+        Args:
+            entities (dict): ``name``. Optional; matched from the words.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        words = str(entities.get("name") or entities.get("raw_query") or "")
+        item = self.regimen.match(words)
+        if item is None:
+            names = ", ".join(i["name"] for i in self.regimen.items()) or "nothing yet"
+            return _clarify(f"Which one? Your regimen: {names}.")
+        self.regimen.log(item["name_key"])
+        return _ok(f"Logged {item['name']}.", data={"item": item["name"]})
+
+    def _regimen_status(self, entities: dict) -> dict:
+        """How consistently you've kept your regimen over the last two weeks.
+
+        Args:
+            entities (dict): Unused.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        rows = self.regimen.adherence(date.today())
+        if not rows:
+            return _ok("Your regimen is empty. Add something with \"add knee stretches to my regimen every morning\".",
+                       data={"items": []}, confidence=0.8)
+        lines = [f"- {r['name']} ({r['schedule']}): {r['done']} of {r['expected']} ({r['rate']:.0%})" for r in rows]
+        return _ok("Your regimen, last two weeks:\n" + "\n".join(lines), data={"items": rows})
+
+    def _artemis_history(self) -> Optional[dict[str, dict[str, Any]]]:
+        """Return Artemis's habit history, asked through the Query Port (Artemis owns habits).
+
+        Returns:
+            Optional[dict[str, dict[str, Any]]]: Habit name to its history, or None when Artemis isn't available.
+        """
+        return self.queries.ask("artemis", "habit_history", {}, default=None)
+
+    def _habit_mood_correlation(self, entities: dict, now: Optional[datetime] = None) -> dict:
+        """Ask the Oracle, which now owns cross-module correlations, how habits and mood go together.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            now (Optional[datetime]): Unused; the Oracle uses its own clock.
+
+        Returns:
+            dict: The Oracle's response, or a short explanation when it isn't available.
+        """
+        res = self.actions.request("oracle_habit_mood_correlation", dict(entities or {}),
+                                   label="habit and mood correlation")
+        if res is None:
+            return _ok("Habit and mood links are worked out by the Oracle, which isn't available right now.",
+                       data={}, confidence=0.3)
+        return res
+
+    def _pluto_db(self) -> Optional[Any]:
+        """Kept for older callers; Apollo no longer reaches into Pluto's database.
+
+        Spending signals come from Pluto's ``spend_spike`` and ``month_spending`` queries instead.
+
+        Returns:
+            Optional[Any]: Always None.
+        """
+        return None
+
+    def on_food_detected(self, envelope: dict) -> None:
+        """Offer to log a meal Iris saw in a photo (``food.detected``). Nothing is logged until you approve.
+
+        Args:
+            envelope (dict): The event envelope.
+        """
+        p = envelope.get("payload") or {}
+        food = str(p.get("food") or "").strip()
+        if not food or float(p.get("confidence") or 0) < 0.4:
+            return
+        self.actions.propose(f"Log {food} as a meal", [{"intent": "apollo_log_meal", "args": {"food": food}}])
+
+    def query_recent_mood(self, params: dict) -> Optional[dict[str, Any]]:
+        """The latest logged mood, for other modules through the Query Port (Dionysus's mood-aware picks).
+
+        Args:
+            params (dict): Optional ``hours`` to look back (default 48).
+
+        Returns:
+            Optional[dict[str, Any]]: As :meth:`recent_mood_context`, or None when nothing was logged.
+        """
+        return self.recent_mood_context(hours=int(params.get("hours") or 48))
 
     def recent_mood_context(
         self, now: Optional[datetime] = None, hours: int = 48
@@ -1676,6 +2136,14 @@ class ApolloEngine(BaseModule):
 
         Used by Dionysus so recommendations can reflect how the user has said
         they feel, only when they gave no mood of their own.
+
+        Args:
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+            hours (int): Latest logged mood (within *hours*) and whether recent moods are low. Defaults to
+                ``48``.
+
+        Returns:
+            Optional[dict[str, Any]]: The recent mood context.
         """
         try:
             rows = self.db.get_mood(7)
@@ -1697,7 +2165,14 @@ class ApolloEngine(BaseModule):
         }
 
     def rest_signals(self, now: Optional[datetime] = None) -> list[dict[str, Any]]:
-        """Signals that say 'rest' (weighted), for the consensus layer (#159)."""
+        """Signals that say 'rest' (weighted), for the consensus layer.
+
+        Args:
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            list[dict[str, Any]]: The rest signals.
+        """
         n = self._now(now)
         today = n.date()
         out: list[dict[str, Any]] = []
@@ -1721,12 +2196,19 @@ class ApolloEngine(BaseModule):
         return out
 
     # ------------------------------------------------------------------
-    # #183 Dashboard data + Moods tab rows
+    # Dashboard data + Moods tab rows
     # ------------------------------------------------------------------
 
     def mood_entries(self, days: int = 60) -> list[dict[str, Any]]:
         """Mood rows enriched with a score/valence and the field names the
-        Moods tab reads (``timestamp``, ``valence``)."""
+        Moods tab reads (``timestamp``, ``valence``).
+
+        Args:
+            days (int): Number of days. Defaults to ``60``.
+
+        Returns:
+            list[dict[str, Any]]: The mood entries.
+        """
         out = []
         for row in self.db.get_mood(days):
             score = _insights.mood_score(row.get("mood"))
@@ -1735,7 +2217,15 @@ class ApolloEngine(BaseModule):
         return out
 
     def dashboard_data(self, days: int = 30, now: Optional[datetime] = None) -> dict[str, Any]:
-        """All the series the Health tab charts, keyed by section."""
+        """All the series the Health tab charts, keyed by section.
+
+        Args:
+            days (int): Number of days. Defaults to ``30``.
+            now (Optional[datetime]): Current time (injectable for tests). Optional.
+
+        Returns:
+            dict[str, Any]: The dashboard data.
+        """
         days = max(7, min(int(days), 180))
         today = self._now(now).date()
         start = today - timedelta(days=days - 1)
@@ -1782,13 +2272,16 @@ class ApolloEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _llm(self, prompt: str) -> str:
-        """
-        Call the LLM and return a non-empty stripped response.
+        """Call the LLM and return a non-empty stripped response.
 
-        Raises
-        ------
-        LLMError
-            If the LLM returns an empty string.
+        Args:
+            prompt (str): Prompt sent to the language model.
+
+        Returns:
+            str: The llm.
+
+        Raises:
+            LLMError: If the LLM returns an empty string.
         """
         if self._llm_instance is not None:
             result = self._llm_instance.generate(prompt)
@@ -1808,7 +2301,14 @@ class ApolloEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _log_workout(self, entities: dict) -> dict:
-        """Validate, persist, and generate motivating feedback for a workout."""
+        """Validate, persist, and generate motivating feedback for a workout.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         type_: str = (
             entities.get("type")
             or entities.get("workout_type")
@@ -1831,6 +2331,8 @@ class ApolloEngine(BaseModule):
         except Exception:
             logger.exception("_log_workout: DB operation failed.")
             return _err("I couldn't save your workout right now.")
+        # Other modules may react (Artemis ticks off a linked habit); they never call back into Apollo.
+        self.events.publish("workout_logged", {"type": str(type_), "minutes": duration})
 
         try:
             feedback = self._llm(
@@ -1861,8 +2363,7 @@ class ApolloEngine(BaseModule):
         )
 
     def _track_sleep(self, entities: dict) -> dict:
-        """
-        Validate and persist a sleep entry, or — when no hours were given
+        """Validate and persist a sleep entry, or — when no hours were given
         and the phrasing reads as a question ("how did I sleep last
         night?") — report the most recently logged entry instead of
         demanding new data the user isn't offering.
@@ -1873,13 +2374,24 @@ class ApolloEngine(BaseModule):
         two itself rather than always asking for hours to log.
 
         Optional bed/wake times ("slept 11pm to 6:30am") add a consistency
-        component to the 0-100 sleep score (#111). When they're missing the
+        component to the 0-100 sleep score. When they're missing the
         reply says so instead of quietly scoring on less.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         raw_query: str = entities.get("raw_query") or ""
         bed, wake = self._sleep_times(entities, raw_query)
 
         raw_hours = entities.get("hours") or entities.get("duration")
+        if raw_hours is None and raw_query:
+            # Alias-routed requests carry no entities: "track my sleep: 7 hours".
+            mh = re.search(r"(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hours?)\b", raw_query, re.I)
+            if mh and not (bed and wake):
+                raw_hours = mh.group(1)
         if raw_hours is None and bed and wake:
             raw_hours = _insights.window_hours(bed, wake)
         if raw_hours is None:
@@ -1940,7 +2452,11 @@ class ApolloEngine(BaseModule):
         )
 
     def _report_last_sleep(self) -> dict:
-        """Answer a "how did I sleep" query from the most recent log entry."""
+        """Answer a "how did I sleep" query from the most recent log entry.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         try:
             recent = self.db.get_sleep(_HEALTH_SUMMARY_DAYS)
         except Exception:
@@ -1969,13 +2485,18 @@ class ApolloEngine(BaseModule):
         )
 
     def _log_weight(self, entities: dict) -> dict:
-        """
-        Validate and persist a weight entry, or — when no weight was given
+        """Validate and persist a weight entry, or — when no weight was given
         and the phrasing reads as a question ("what's my weight trend?") —
         report the trend instead. Same log-vs-query pattern as sleep.
 
-        Units (#113): an explicit unit in the message wins; otherwise the
+        Units: an explicit unit in the message wins; otherwise the
         profile's unit is used. Storage is always kg.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         raw_weight = entities.get("weight") or entities.get("value")
         if raw_weight is None:
@@ -2019,7 +2540,11 @@ class ApolloEngine(BaseModule):
         )
 
     def _report_weight_trend(self) -> dict:
-        """Answer a "what's my weight trend" query from recent logs."""
+        """Answer a "what's my weight trend" query from recent logs.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         try:
             recent = self.db.get_weight(_WEIGHT_TREND_DAYS)
         except Exception:
@@ -2059,13 +2584,18 @@ class ApolloEngine(BaseModule):
         )
 
     def _log_water(self, entities: dict) -> dict:
-        """
-        Validate and persist a hydration entry, or — when no amount was
+        """Validate and persist a hydration entry, or — when no amount was
         given and the phrasing reads as a question ("how much water have I
         had today?") — report today's total instead.
 
-        Units (#113): an explicit unit wins, otherwise the profile's water
+        Units: an explicit unit wins, otherwise the profile's water
         unit applies. Storage stays in ml.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         raw_amount = entities.get("amount") or entities.get("ml")
         glasses = entities.get("glasses")
@@ -2119,7 +2649,11 @@ class ApolloEngine(BaseModule):
         )
 
     def _report_water_today(self) -> dict:
-        """Answer a "how much water have I had today" query."""
+        """Answer a "how much water have I had today" query.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         try:
             total_today = self.db.water_today()
             goal = self.db.get_goal("water_ml")
@@ -2157,8 +2691,14 @@ class ApolloEngine(BaseModule):
         Weight and water targets are read in the user's unit (explicit unit
         in the message, else the profile's) and stored in kg / ml. A weight
         goal remembers the weight at the time it was set (the baseline for
-        goal-pace maths, #120) and can carry an optional deadline. Calorie
+        goal-pace maths) and can carry an optional deadline. Calorie
         goals are only ever set by the user, and never below a safe floor.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         raw_query = entities.get("raw_query") or ""
         raw_type = (
@@ -2239,7 +2779,11 @@ class ApolloEngine(BaseModule):
         )
 
     def _goal_progress(self) -> dict:
-        """Compare current metrics against every active health goal."""
+        """Compare current metrics against every active health goal.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         try:
             goals = self.db.get_all_goals()
         except Exception:
@@ -2279,7 +2823,14 @@ class ApolloEngine(BaseModule):
         )
 
     def _format_goal_progress(self, goal: dict) -> tuple[str, dict[str, Any]]:
-        """Render one goal's progress line and return its structured data."""
+        """Render one goal's progress line and return its structured data.
+
+        Args:
+            goal (dict): The goal.
+
+        Returns:
+            tuple[str, dict[str, Any]]: The formatted goal progress.
+        """
         goal_type = goal["goal_type"]
         target = goal["target_value"]
         label = _GOAL_LABELS.get(goal_type, goal_type)
@@ -2330,7 +2881,14 @@ class ApolloEngine(BaseModule):
         return line, {"goal_type": goal_type, "target": target, "current": current}
 
     def _log_mood(self, entities: dict) -> dict:
-        """Persist a mood entry and return an empathetic AI response."""
+        """Persist a mood entry and return an empathetic AI response.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         mood: str = (
             entities.get("mood") or entities.get("raw_query") or "neutral"
         ).strip()
@@ -2361,7 +2919,11 @@ class ApolloEngine(BaseModule):
         )
 
     def _health_summary(self) -> dict:
-        """Compile a 7-day health report and generate an AI analysis."""
+        """Compile a 7-day health report and generate an AI analysis.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         try:
             workouts = self.db.get_workouts(_HEALTH_SUMMARY_DAYS)
             sleep = self.db.get_sleep(_HEALTH_SUMMARY_DAYS)
@@ -2434,10 +2996,15 @@ class ApolloEngine(BaseModule):
         )
 
     def _lookup_food(self, entities: dict) -> dict:
-        """
-        Look up a food item's nutrition facts via Open Food Facts (free,
+        """Look up a food item's nutrition facts via Open Food Facts (free,
         no key). New intent: `lookup_food`. Purely informational — does
         not write to the DB (use `log_health`/`log_water` etc. for that).
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         query: str = (
             entities.get("food") or entities.get("item") or entities.get("raw_query") or ""
@@ -2476,11 +3043,16 @@ class ApolloEngine(BaseModule):
         return _ok("\n".join(lines), data={"query": query, "results": results}, confidence=0.85)
 
     def _suggest_exercise(self, entities: dict) -> dict:
-        """
-        Suggest exercises matching a muscle group / keyword via wger's
+        """Suggest exercises matching a muscle group / keyword via wger's
         public exercise database (free, no key). New intent:
         `suggest_exercise`. Complements `_log_workout`, which records
         what was already done.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         query: str = (
             entities.get("muscle_group") or entities.get("query")
@@ -2514,8 +3086,7 @@ _NEGATIVE_PREFIX_RE = re.compile(r"(?:^|[\s(:=])[-\u2212]$")
 
 
 def _extract_number(raw: Any, signed: bool = False) -> Optional[float]:
-    """
-    Pull the first number out of a string that may carry extra words the
+    """Pull the first number out of a string that may carry extra words the
     NLU left in (e.g. "30 min run", "7 hours"). ``float(str(raw))`` chokes
     on anything but a bare number, which is why these fields kept
     round-tripping back to the user as "I didn't catch that" even when the
@@ -2525,6 +3096,13 @@ def _extract_number(raw: Any, signed: bool = False) -> Optional[float]:
     number must be seen as negative: without it "-30 min" was logged as a
     30-minute workout. Returns ``None`` for anything non-finite (a 400-digit
     string parses to ``inf``, which then crashed ``int()``).
+
+    Args:
+        raw (Any): The raw.
+        signed (bool): If True, signed. Defaults to ``False``.
+
+    Returns:
+        Optional[float]: The parsed number.
     """
     if raw is None:
         return None
@@ -2544,11 +3122,16 @@ def _extract_number(raw: Any, signed: bool = False) -> Optional[float]:
 
 
 def _parse_duration(raw: Any) -> tuple[int, Optional[str]]:
-    """
-    Parse and validate a workout duration.
+    """Parse and validate a workout duration.
 
     Returns ``(duration_int, None)`` on success or ``(0, error_message)``
     on failure.
+
+    Args:
+        raw (Any): The raw.
+
+    Returns:
+        tuple[int, Optional[str]]: The parsed duration.
     """
     if raw is None:
         return _DEFAULT_WORKOUT_DURATION, None
@@ -2565,11 +3148,16 @@ def _parse_duration(raw: Any) -> tuple[int, Optional[str]]:
 
 
 def _parse_hours(raw: Any) -> tuple[float, Optional[str]]:
-    """
-    Parse and validate sleep hours.
+    """Parse and validate sleep hours.
 
     Returns ``(hours_float, None)`` on success or ``(0.0, error_message)``
     on failure.
+
+    Args:
+        raw (Any): The raw.
+
+    Returns:
+        tuple[float, Optional[str]]: The parsed hours.
     """
     value = _extract_number(raw, signed=True)
     if value is None:
@@ -2583,7 +3171,14 @@ def _parse_hours(raw: Any) -> tuple[float, Optional[str]]:
 
 
 def _sleep_comment(hours: float) -> str:
-    """Return a contextual comment based on sleep duration."""
+    """Return a contextual comment based on sleep duration.
+
+    Args:
+        hours (float): Duration in hours.
+
+    Returns:
+        str: The result of sleep comment.
+    """
     if hours < _LOW_SLEEP_THRESHOLD:
         return _SLEEP_COMMENTS["low"]
     if hours >= _GOOD_SLEEP_THRESHOLD:
@@ -2592,7 +3187,14 @@ def _sleep_comment(hours: float) -> str:
 
 
 def _normalize_weight_unit(raw: Any) -> str:
-    """Map a free-form unit string onto 'kg' or 'lb', defaulting to kg."""
+    """Map a free-form unit string onto 'kg' or 'lb', defaulting to kg.
+
+    Args:
+        raw (Any): The raw.
+
+    Returns:
+        str: The cleaned weight unit.
+    """
     if not raw:
         return _DEFAULT_WEIGHT_UNIT
     key = str(raw).strip().lower().rstrip(".")
@@ -2600,13 +3202,19 @@ def _normalize_weight_unit(raw: Any) -> str:
 
 
 def _parse_weight(raw: Any, unit: str) -> tuple[float, Optional[str]]:
-    """
-    Parse and validate a weight entry, converting to kg for storage.
+    """Parse and validate a weight entry, converting to kg for storage.
 
     Returns ``(weight_kg, None)`` on success or ``(0.0, error_message)``
     on failure. Range validation is applied in kg regardless of the
     input unit, so the same physical limits apply no matter how the
     user phrases it.
+
+    Args:
+        raw (Any): The raw.
+        unit (str): The unit.
+
+    Returns:
+        tuple[float, Optional[str]]: The parsed weight.
     """
     try:
         value = float(str(raw))
@@ -2621,12 +3229,28 @@ def _parse_weight(raw: Any, unit: str) -> tuple[float, Optional[str]]:
 
 
 def _kg_to_unit(weight_kg: float, unit: str) -> float:
-    """Convert a stored kg weight back to the unit the user is using."""
+    """Convert a stored kg weight back to the unit the user is using.
+
+    Args:
+        weight_kg (float): The weight kg.
+        unit (str): The unit.
+
+    Returns:
+        float: The kg to unit.
+    """
     return weight_kg / _KG_PER_LB if unit == "lb" else weight_kg
 
 
 def _weight_delta_comment(delta_kg: float, unit: str) -> str:
-    """Short comment on the change since the previous weight log."""
+    """Short comment on the change since the previous weight log.
+
+    Args:
+        delta_kg (float): The delta kg.
+        unit (str): The unit.
+
+    Returns:
+        str: The weight delta comment.
+    """
     if abs(delta_kg) < 0.05:
         return " That's steady since your last log."
     delta_display = abs(_kg_to_unit(delta_kg, unit))
@@ -2635,7 +3259,14 @@ def _weight_delta_comment(delta_kg: float, unit: str) -> str:
 
 
 def _trend_word(delta: float) -> str:
-    """Describe a signed delta as a direction word."""
+    """Describe a signed delta as a direction word.
+
+    Args:
+        delta (float): The delta.
+
+    Returns:
+        str: The trend word.
+    """
     if delta < 0:
         return "down"
     if delta > 0:
@@ -2644,11 +3275,17 @@ def _trend_word(delta: float) -> str:
 
 
 def _parse_water(raw: Any, unit_hint: str) -> tuple[int, Optional[str]]:
-    """
-    Parse and validate a hydration entry, converting to ml for storage.
+    """Parse and validate a hydration entry, converting to ml for storage.
 
     ``unit_hint`` may be "glasses", "oz", or "ml" (default). Returns
     ``(amount_ml, None)`` on success or ``(0, error_message)`` on failure.
+
+    Args:
+        raw (Any): The raw.
+        unit_hint (str): ``unit_hint`` may be "glasses", "oz", or "ml" (default).
+
+    Returns:
+        tuple[int, Optional[str]]: The parsed water.
     """
     try:
         value = float(str(raw))
@@ -2669,7 +3306,14 @@ def _parse_water(raw: Any, unit_hint: str) -> tuple[int, Optional[str]]:
 
 
 def _normalize_goal_type(raw: str) -> Optional[str]:
-    """Map free-form goal phrasing onto a canonical goal type, or None."""
+    """Map free-form goal phrasing onto a canonical goal type, or None.
+
+    Args:
+        raw (str): The raw.
+
+    Returns:
+        Optional[str]: The cleaned goal type.
+    """
     key = str(raw).strip().lower()
     if key in _GOAL_TYPES:
         return key
@@ -2680,11 +3324,16 @@ def _normalize_goal_type(raw: str) -> Optional[str]:
 
 
 def _parse_goal_target(raw: Any) -> tuple[float, Optional[str]]:
-    """
-    Parse and validate a goal target value.
+    """Parse and validate a goal target value.
 
     Returns ``(target, None)`` on success or ``(0.0, error_message)``
     on failure.
+
+    Args:
+        raw (Any): The raw.
+
+    Returns:
+        tuple[float, Optional[str]]: The parsed goal target.
     """
     try:
         value = float(str(raw))
@@ -2696,14 +3345,20 @@ def _parse_goal_target(raw: Any) -> tuple[float, Optional[str]]:
 
 
 def _compute_streak(dates_desc: list[str]) -> int:
-    """
-    Count consecutive calendar days with an activity, working backward
+    """Count consecutive calendar days with an activity, working backward
     from today (or yesterday, so a streak isn't broken just because
     today hasn't been logged yet).
 
     ``dates_desc`` is a list of "YYYY-MM-DD" strings, newest first, as
     returned by ApolloDB.workout_dates(). Pure and independently
     testable — no DB or clock dependency beyond the date strings given.
+
+    Args:
+        dates_desc (list[str]): ``dates_desc`` is a list of "YYYY-MM-DD" strings, newest first, as returned by
+            ApolloDB.workout_dates().
+
+    Returns:
+        int: The computed streak.
     """
     if not dates_desc:
         return 0
@@ -2723,6 +3378,14 @@ def _compute_streak(dates_desc: list[str]) -> int:
 
 
 def _format_workouts(workouts: list[dict]) -> str:
+    """Format workouts as text.
+
+    Args:
+        workouts (list[dict]): The workouts.
+
+    Returns:
+        str: The formatted workouts.
+    """
     if not workouts:
         return "  None logged"
     return "\n".join(
@@ -2733,6 +3396,14 @@ def _format_workouts(workouts: list[dict]) -> str:
 
 
 def _format_sleep(sleep: list[dict]) -> str:
+    """Format sleep as text.
+
+    Args:
+        sleep (list[dict]): The sleep.
+
+    Returns:
+        str: The formatted sleep.
+    """
     if not sleep:
         return "  None logged"
     return "\n".join(
@@ -2743,6 +3414,14 @@ def _format_sleep(sleep: list[dict]) -> str:
 
 
 def _format_moods(moods: list[dict]) -> str:
+    """Format moods as text.
+
+    Args:
+        moods (list[dict]): The moods.
+
+    Returns:
+        str: The formatted moods.
+    """
     if not moods:
         return "  None logged"
     return "\n".join(
@@ -2752,6 +3431,14 @@ def _format_moods(moods: list[dict]) -> str:
 
 
 def _format_weight(weight: list[dict]) -> str:
+    """Format weight as text.
+
+    Args:
+        weight (list[dict]): The weight.
+
+    Returns:
+        str: The formatted weight.
+    """
     if not weight:
         return "  None logged"
     return "\n".join(
@@ -2761,7 +3448,14 @@ def _format_weight(weight: list[dict]) -> str:
 
 
 def _weight_summary_line(weight: list[dict]) -> str:
-    """One-line weight summary for the fixed-format header of the health summary."""
+    """One-line weight summary for the fixed-format header of the health summary.
+
+    Args:
+        weight (list[dict]): The weight.
+
+    Returns:
+        str: The weight summary line.
+    """
     if not weight:
         return "no data logged"
     latest = weight[0]["weight_kg"]
@@ -2772,6 +3466,14 @@ def _weight_summary_line(weight: list[dict]) -> str:
 
 
 def _format_water(water: list[dict]) -> str:
+    """Format water as text.
+
+    Args:
+        water (list[dict]): The water.
+
+    Returns:
+        str: The formatted water.
+    """
     if not water:
         return "  None logged"
     return "\n".join(
@@ -2781,6 +3483,14 @@ def _format_water(water: list[dict]) -> str:
 
 
 def _format_goals(goals: list[dict]) -> str:
+    """Format goals as text.
+
+    Args:
+        goals (list[dict]): The goals.
+
+    Returns:
+        str: The formatted goals.
+    """
     if not goals:
         return "  None set"
     return "\n".join(
@@ -2794,14 +3504,40 @@ def _ok(
     data: Optional[dict[str, Any]] = None,
     confidence: float = 0.9,
 ) -> dict[str, Any]:
+    """Return the ok.
+
+    Args:
+        response (str): Response to inspect.
+        data (Optional[dict[str, Any]]): Input data. Optional.
+        confidence (float): The confidence. Defaults to ``0.9``.
+
+    Returns:
+        dict[str, Any]: Response dict with the reply text under ``response``.
+    """
     return {"response": response, "data": data or {}, "confidence": confidence}
 
 
 def _err(response: str) -> dict[str, Any]:
+    """Return the err.
+
+    Args:
+        response (str): Response to inspect.
+
+    Returns:
+        dict[str, Any]: Response dict with the reply text under ``response``.
+    """
     return {"response": response, "data": {}, "confidence": 0.0}
 
 
 def _clarify(question: str) -> dict[str, Any]:
+    """Return the clarify.
+
+    Args:
+        question (str): The user's question.
+
+    Returns:
+        dict[str, Any]: Response dict with the reply text under ``response``.
+    """
     return {
         "response": question,
         "data": {"needs_clarification": True},
@@ -2828,7 +3564,15 @@ _WATER_TOKEN_UNITS: dict[str, str] = {
 def _explicit_unit(text: Any, table: dict[str, str]) -> Optional[str]:
     """The first recognised unit word in *text*, or None. Unlike the older
     ``_normalize_weight_unit`` this never defaults, so callers can tell an
-    explicit unit (which wins) from silence (which falls back to the profile)."""
+    explicit unit (which wins) from silence (which falls back to the profile).
+
+    Args:
+        text (Any): The first recognised unit word in *text*, or None.
+        table (dict[str, str]): The table.
+
+    Returns:
+        Optional[str]: The explicit unit.
+    """
     for tok in re.findall(r"[a-z]+", str(text or "").lower()):
         if tok in table:
             return table[tok]
@@ -2836,20 +3580,53 @@ def _explicit_unit(text: Any, table: dict[str, str]) -> Optional[str]:
 
 
 def _explicit_weight_unit(text: Any) -> Optional[str]:
+    """Return the explicit weight unit.
+
+    Args:
+        text (Any): The text to work on.
+
+    Returns:
+        Optional[str]: The explicit weight unit.
+    """
     return _explicit_unit(text, _WEIGHT_TOKEN_UNITS)
 
 
 def _explicit_water_unit(text: Any) -> Optional[str]:
+    """Return the explicit water unit.
+
+    Args:
+        text (Any): The text to work on.
+
+    Returns:
+        Optional[str]: The explicit water unit.
+    """
     return _explicit_unit(text, _WATER_TOKEN_UNITS)
 
 
 def _fmt_water(ml: float, unit: str) -> str:
+    """Format water as text.
+
+    Args:
+        ml (float): The ml.
+        unit (str): The unit.
+
+    Returns:
+        str: The formatted water.
+    """
     if unit == "oz":
         return f"{ml / _ML_PER_OZ:.0f} oz"
     return f"{ml:.0f} ml"
 
 
 def _parse_rating(raw: Any) -> Optional[int]:
+    """Parse rating.
+
+    Args:
+        raw (Any): The raw.
+
+    Returns:
+        Optional[int]: The parsed rating.
+    """
     num = _extract_number(raw, signed=True) if raw is not None else None
     if num is None or not (1 <= num <= 5):
         return None
@@ -2857,6 +3634,14 @@ def _parse_rating(raw: Any) -> Optional[int]:
 
 
 def _norm_key(key: Any) -> str:
+    """Return the norm key.
+
+    Args:
+        key (Any): Lookup key.
+
+    Returns:
+        str: The norm key.
+    """
     return re.sub(r"[^a-z0-9]+", " ", str(key).lower()).strip()
 
 
@@ -2874,6 +3659,14 @@ _FIT_STEP_TYPE = "com.google.step_count.delta"
 
 
 def _import_size_cap(path: Path) -> int:
+    """Import size cap.
+
+    Args:
+        path (Path): Filesystem path to work on.
+
+    Returns:
+        int: The result of import size cap.
+    """
     suffix = path.suffix.lower()
     if suffix == ".zip":
         return _MAX_IMPORT_ARCHIVE_BYTES
@@ -2883,6 +3676,15 @@ def _import_size_cap(path: Path) -> int:
 
 
 def _pick_key(keys: list[str], candidates: list[str]) -> Optional[str]:
+    """Pick key.
+
+    Args:
+        keys (list[str]): The keys.
+        candidates (list[str]): The candidates.
+
+    Returns:
+        Optional[str]: The result of pick key.
+    """
     for cand in candidates:
         if cand in keys:
             return cand
@@ -2892,7 +3694,16 @@ def _pick_key(keys: list[str], candidates: list[str]) -> Optional[str]:
 def _parse_day(value: Any, tz: Optional[tzinfo] = None) -> Optional[date]:
     """Calendar day for a date string or an epoch (seconds or milliseconds).
     Epoch values are placed in *tz* (UTC when not given) so steps near
-    midnight land on the day the person actually walked them."""
+    midnight land on the day the person actually walked them.
+
+    Args:
+        value (Any): The value to work on.
+        tz (Optional[tzinfo]): Epoch values are placed in *tz* (UTC when not given) so steps near midnight
+            land on the day the person actually walked them. Optional.
+
+    Returns:
+        Optional[date]: The parsed day.
+    """
     if isinstance(value, (int, float)) or (isinstance(value, str) and value.strip().isdigit()
                                            and len(value.strip()) >= 10):
         try:
@@ -2917,6 +3728,14 @@ def _parse_day(value: Any, tz: Optional[tzinfo] = None) -> Optional[date]:
 
 
 def _parse_step_value(value: Any) -> Optional[int]:
+    """Parse step value.
+
+    Args:
+        value (Any): The value to work on.
+
+    Returns:
+        Optional[int]: The parsed step value.
+    """
     try:
         num = float(str(value).replace(",", "").strip())
     except ValueError:
@@ -2930,7 +3749,15 @@ def _fit_datapoint_records(obj: dict, tz: Optional[tzinfo]) -> Optional[list[dic
     """Google Fit Takeout "All data" JSON: ``{"Data Points": [{"startTimeNanos":
     ..., "dataTypeName": "com.google.step_count.delta", "value": [{"intVal":
     n}]}]}``. Returns None when *obj* isn't that shape. Points of other data
-    types are ignored."""
+    types are ignored.
+
+    Args:
+        obj (dict): Returns None when *obj* isn't that shape.
+        tz (Optional[tzinfo]): Time zone to use.
+
+    Returns:
+        Optional[list[dict]]: The result of fit datapoint records.
+    """
     points = next((v for k, v in obj.items() if _norm_key(k) == "data points"), None)
     if not isinstance(points, list):
         return None
@@ -2954,6 +3781,15 @@ def _fit_datapoint_records(obj: dict, tz: Optional[tzinfo]) -> Optional[list[dic
 
 
 def _json_records(obj: Any, tz: Optional[tzinfo] = None) -> list[dict]:
+    """Return the json records.
+
+    Args:
+        obj (Any): The obj.
+        tz (Optional[tzinfo]): Time zone to use. Optional.
+
+    Returns:
+        list[dict]: The json records.
+    """
     if isinstance(obj, list):
         return [x for x in obj if isinstance(x, dict)]
     if isinstance(obj, dict):
@@ -2975,7 +3811,16 @@ def _json_records(obj: Any, tz: Optional[tzinfo] = None) -> list[dict]:
 def _parse_steps_text(name: str, text: str, tz: Optional[tzinfo]) -> tuple[dict[str, int], int]:
     """Parse one CSV/JSON export's text. *name* is the file name: a day in it
     (``2026-09-01.csv``) stands in for the date when the rows carry only a
-    time of day, which is how Google Fit's per-day files are laid out."""
+    time of day, which is how Google Fit's per-day files are laid out.
+
+    Args:
+        name (str): Name to use.
+        text (str): The text to work on.
+        tz (Optional[tzinfo]): Time zone to use.
+
+    Returns:
+        tuple[dict[str, int], int]: The parsed steps text.
+    """
     if name.lower().endswith(".json"):
         records = _json_records(json.loads(text), tz)
     else:
@@ -3015,7 +3860,12 @@ def _merge_days(into: dict[str, int], more: dict[str, int]) -> None:
     """Combine day totals from several files of one export. The same day
     appearing in two files (Takeout ships both an all-days CSV and per-day
     files) is the same walking counted twice, so the larger figure is kept
-    rather than the sum."""
+    rather than the sum.
+
+    Args:
+        into (dict[str, int]): The into.
+        more (dict[str, int]): The more.
+    """
     for day, steps in more.items():
         into[day] = max(into.get(day, 0), steps)
 
@@ -3029,7 +3879,16 @@ def _parse_health_connect_db(path: Path, tz: Optional[tzinfo]) -> tuple[dict[str
     zone it was recorded in; otherwise *tz* is used. Where it has
     ``app_info_id``, records are totalled per app per day and the day takes the
     largest app total, so a phone and a watch both counting the same walk
-    aren't added together. An unrecognised database yields ({}, 0)."""
+    aren't added together. An unrecognised database yields ({}, 0).
+
+    Args:
+        path (Path): Filesystem path to work on.
+        tz (Optional[tzinfo]): Where the table has ``start_zone_offset`` (seconds) each record is placed on
+            the day in the zone it was recorded in; otherwise *tz* is used.
+
+    Returns:
+        tuple[dict[str, int], int]: The parsed health connect db.
+    """
     con = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
     try:
         names = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
@@ -3072,7 +3931,15 @@ def _parse_steps_zip(path: Path, tz: Optional[tzinfo]) -> tuple[dict[str, int], 
     """Read a Takeout or Health Connect ``.zip`` without extracting it: CSV and
     JSON members are read in memory, a database member into a private temp
     file. Member names are never used as paths. Oversized members and anything
-    past the member cap are skipped; a corrupt archive raises."""
+    past the member cap are skipped; a corrupt archive raises.
+
+    Args:
+        path (Path): Filesystem path to work on.
+        tz (Optional[tzinfo]): Time zone to use.
+
+    Returns:
+        tuple[dict[str, int], int]: The parsed steps zip.
+    """
     days: dict[str, int] = {}
     skipped = 0
     budget = _MAX_IMPORT_ARCHIVE_BYTES
@@ -3124,6 +3991,13 @@ def _parse_steps_file(path: Path, tz: Optional[tzinfo] = None) -> tuple[dict[str
     * A ``.zip`` of any of the above.
 
     *tz* places epoch timestamps on a local day (UTC when not given).
+
+    Args:
+        path (Path): Filesystem path to work on.
+        tz (Optional[tzinfo]): *tz* places epoch timestamps on a local day (UTC when not given). Optional.
+
+    Returns:
+        tuple[dict[str, int], int]: The parsed steps file.
     """
     suffix = path.suffix.lower()
     if suffix == ".zip":

@@ -1,6 +1,6 @@
 # modules/hephaestus/scrapers.py
 """
-Pluggable site-specific scrapers for Hephaestus (backlog #105).
+Pluggable site-specific scrapers for Hephaestus.
 
 Generic page scraping returns the first 500 characters of a page's visible
 text, which is useless for a results table or a job board. A scraper knows one
@@ -42,9 +42,23 @@ class SiteScraper:
     name: str = "scraper"
 
     def matches(self, url: str) -> bool:  # pragma: no cover - interface
+        """Return the matches.
+
+        Args:
+            url (str): URL to fetch or open.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return False
 
     def scrape(self, url: str, browser: Any) -> Optional[str]:  # pragma: no cover - interface
+        """Scrape the ``SiteScraper``.
+
+        Args:
+            url (str): URL to fetch or open.
+            browser (Any): Browser to use.
+        """
         return None
 
 
@@ -55,6 +69,15 @@ class SelectorScraper(SiteScraper):
         self, name: str, selector: str, *, url_contains: str = "",
         url_regex: str = "", max_items: int = 20,
     ) -> None:
+        """Initialise the ``SelectorScraper``.
+
+        Args:
+            name (str): Name to use.
+            selector (str): Config-driven scraper: every element matching *selector*, one per line.
+            url_contains (str): The url contains. Defaults to ``''``.
+            url_regex (str): The url regex. Defaults to ``''``.
+            max_items (int): Maximum number of items to return. Defaults to ``20``.
+        """
         if not name or not selector:
             raise ValueError("a scraper needs a name and a selector")
         if not url_contains and not url_regex:
@@ -66,12 +89,29 @@ class SelectorScraper(SiteScraper):
         self.max_items = max(1, min(int(max_items), 200))
 
     def matches(self, url: str) -> bool:
+        """Return the matches.
+
+        Args:
+            url (str): URL to fetch or open.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         low = (url or "").lower()
         if self.url_contains and self.url_contains in low:
             return True
         return bool(self._regex and self._regex.search(url or ""))
 
     def scrape(self, url: str, browser: Any) -> Optional[str]:
+        """Scrape the ``SelectorScraper``.
+
+        Args:
+            url (str): URL to fetch or open.
+            browser (Any): Browser to use.
+
+        Returns:
+            Optional[str]: The result of scrape.
+        """
         fetch = getattr(browser, "fetch_elements", None)
         if not callable(fetch):
             return None
@@ -89,21 +129,51 @@ class ScraperRegistry:
     """Ordered collection; the first scraper whose ``matches`` is true wins."""
 
     def __init__(self) -> None:
+        """Initialise the ``ScraperRegistry``."""
         self._scrapers: list[SiteScraper] = []
 
     def register(self, scraper: SiteScraper) -> None:
+        """Register the ``ScraperRegistry``.
+
+        Args:
+            scraper (SiteScraper): The scraper.
+
+        Raises:
+            ValueError: If ``any((s.name == scraper.name for s in self._scrapers))``.
+        """
         if any(s.name == scraper.name for s in self._scrapers):
             raise ValueError(f"duplicate scraper name {scraper.name!r}")
         self._scrapers.append(scraper)
 
     @property
     def names(self) -> list[str]:
+        """The names.
+
+        Returns:
+            list[str]: The names.
+        """
         return [s.name for s in self._scrapers]
 
     def get(self, name: str) -> Optional[SiteScraper]:
+        """Return the value.
+
+        Args:
+            name (str): Name to use.
+
+        Returns:
+            Optional[SiteScraper]: The requested value.
+        """
         return next((s for s in self._scrapers if s.name == name), None)
 
     def find(self, url: str) -> Optional[SiteScraper]:
+        """Find the ``ScraperRegistry``.
+
+        Args:
+            url (str): URL to fetch or open.
+
+        Returns:
+            Optional[SiteScraper]: The requested value.
+        """
         for s in self._scrapers:
             try:
                 if s.matches(url):
@@ -114,7 +184,11 @@ class ScraperRegistry:
 
     def load_config(self, entries: Any) -> None:
         """Register selector scrapers from the ``hephaestus.scrapers`` list.
-        A bad entry is logged and skipped so it can't stop Hestia booting."""
+        A bad entry is logged and skipped so it can't stop Hestia booting.
+
+        Args:
+            entries (Any): The entries.
+        """
         for entry in entries or []:
             try:
                 self.register(SelectorScraper(
@@ -128,7 +202,14 @@ class ScraperRegistry:
 
     def load_plugins(self, directory: Any) -> int:
         """Import every ``*.py`` in *directory* and register what it exports.
-        Returns how many scrapers were added. Failures are logged and skipped."""
+        Returns how many scrapers were added. Failures are logged and skipped.
+
+        Args:
+            directory (Any): Import every ``*.py`` in *directory* and register what it exports.
+
+        Returns:
+            int: The plugins.
+        """
         if not directory:
             return 0
         path = Path(str(directory))

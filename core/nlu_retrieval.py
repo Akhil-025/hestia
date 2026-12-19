@@ -1,7 +1,7 @@
 """
 core/nlu_retrieval.py
 
-Per-query example retrieval for the NLU prompt (Hardening Plan, Phase 1.2-1.4).
+Per-query example retrieval for the NLU prompt.
 
 The legacy prompt prepends ~100k chars (392 examples) to every call. Here the
 examples live in ``config/nlu_examples.yaml`` and only the most similar few are
@@ -27,6 +27,14 @@ _STOP = frozenset("a an the to of for my me i is it and or in on at with please"
 
 
 def tokenize(text: str) -> List[str]:
+    """Tokenize.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        List[str]: The result of tokenize.
+    """
     toks = [t for t in _TOKEN_RE.findall((text or "").lower())]
     toks = [t for t in toks if t not in _STOP and len(t) > 1]
     # add bigrams: "take note", "my name" carry intent that unigrams lose
@@ -34,10 +42,19 @@ def tokenize(text: str) -> List[str]:
 
 
 class ExampleRetriever:
+    """Example retriever."""
     def __init__(self, path: str | Path | None = "config/nlu_examples.yaml",
                  examples: Optional[List[dict]] = None,
                  notes: Optional[Dict[str, str]] = None,
                  valid_intents: Optional[Iterable[str]] = None):
+        """Initialise the ``ExampleRetriever``.
+
+        Args:
+            path (str | Path | None): Filesystem path to work on. Defaults to ``'config/nlu_examples.yaml'``.
+            examples (Optional[List[dict]]): The examples. Optional.
+            notes (Optional[Dict[str, str]]): Notes text. Optional.
+            valid_intents (Optional[Iterable[str]]): The valid intents. Optional.
+        """
         if examples is None:
             examples, notes = self._load(path)
         valid = frozenset(valid_intents) if valid_intents is not None else None
@@ -51,6 +68,14 @@ class ExampleRetriever:
 
     @staticmethod
     def _load(path):
+        """Load the ``ExampleRetriever``.
+
+        Args:
+            path: Filesystem path to work on.
+
+        Returns:
+            The requested value.
+        """
         try:
             import yaml
             with open(path, "r", encoding="utf-8") as fh:
@@ -70,9 +95,15 @@ class ExampleRetriever:
             return [], {}
 
     def __len__(self) -> int:
+        """Return the number of items.
+
+        Returns:
+            int: The item count.
+        """
         return len(self.examples)
 
     def _build(self) -> None:
+        """Build the ``ExampleRetriever``."""
         docs = [Counter(tokenize(e["utterance"])) for e in self.examples]
         df: Counter = Counter()
         for d in docs:
@@ -82,11 +113,27 @@ class ExampleRetriever:
         self._vecs = [self._vec(d) for d in docs]
 
     def _vec(self, counts: Counter) -> Dict[str, float]:
+        """Return the vec.
+
+        Args:
+            counts (Counter): The counts.
+
+        Returns:
+            Dict[str, float]: The vec.
+        """
         v = {t: (1 + math.log(c)) * self._idf.get(t, 1.0) for t, c in counts.items()}
         norm = math.sqrt(sum(x * x for x in v.values())) or 1.0
         return {t: x / norm for t, x in v.items()}
 
     def _scores(self, text: str) -> List[tuple]:
+        """Return the scores.
+
+        Args:
+            text (str): The text to work on.
+
+        Returns:
+            List[tuple]: The scores.
+        """
         q = self._vec(Counter(tokenize(text)))
         if not q:
             return []
@@ -99,12 +146,31 @@ class ExampleRetriever:
         return out
 
     def top(self, text: str, k: int = 8) -> List[dict]:
+        """Return the top.
+
+        Args:
+            text (str): The text to work on.
+            k (int): How many items to return. Defaults to ``8``.
+
+        Returns:
+            List[dict]: The top.
+        """
         return [self.examples[i] for _, i in self._scores(text)[:k]]
 
     def candidate_intents(self, text: str, k: int = 12,
                           extra: Sequence[str] = ()) -> List[str]:
         """Top-k distinct intents by best example score; ``extra`` (e.g. the
-        classifier's guesses) are always included, as is ``chat``."""
+        classifier's guesses) are always included, as is ``chat``.
+
+        Args:
+            text (str): The text to work on.
+            k (int): How many items to return. Defaults to ``12``.
+            extra (Sequence[str]): Top-k distinct intents by best example score; ``extra`` (e.g. Defaults to
+                ``()``.
+
+        Returns:
+            List[str]: The candidate intents.
+        """
         best: Dict[str, float] = defaultdict(float)
         for s, i in self._scores(text)[:60]:
             it = self.examples[i]["intent"]
@@ -121,6 +187,15 @@ class ExampleRetriever:
         return out
 
     def notes_for(self, examples: Sequence[dict], max_chars: int = 1200) -> str:
+        """Return the notes for.
+
+        Args:
+            examples (Sequence[dict]): The examples.
+            max_chars (int): Maximum chars. Defaults to ``1200``.
+
+        Returns:
+            str: The notes for.
+        """
         seen, parts, used = set(), [], 0
         for e in examples:
             sec = e.get("section")
@@ -136,6 +211,15 @@ class ExampleRetriever:
 
     @staticmethod
     def format_examples(examples: Sequence[dict], with_response: bool) -> str:
+        """Format examples as text.
+
+        Args:
+            examples (Sequence[dict]): The examples.
+            with_response (bool): If True, with response.
+
+        Returns:
+            str: The formatted examples.
+        """
         lines = []
         for e in examples:
             obj = {"intent": e["intent"], "entities": e.get("entities") or {}}

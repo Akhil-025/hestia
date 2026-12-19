@@ -35,6 +35,11 @@ from modules.iris.iris_engine import IrisEngine
 
 
 def make_engine():
+    """Build a engine.
+
+    Returns:
+        The engine.
+    """
     return IrisEngine()
 
 
@@ -45,6 +50,7 @@ def make_engine():
 # ---------------------------------------------------------------------------
 
 def test_search_stripped_and_prefixed_both_produce_a_response():
+    """Check that it search stripped and prefixed both produce a response."""
     iris = make_engine()
     for intent in ("search", "iris_search", "query", "iris_query"):
         r = iris.handle(intent, {"raw_query": "some query"}, {})
@@ -52,6 +58,7 @@ def test_search_stripped_and_prefixed_both_produce_a_response():
 
 
 def test_ingest_stripped_and_prefixed_both_produce_a_response():
+    """Check that ingest stripped and prefixed both produce a response."""
     iris = make_engine()
     for intent in ("ingest", "iris_ingest"):
         r = iris.handle(intent, {}, {})
@@ -60,6 +67,7 @@ def test_ingest_stripped_and_prefixed_both_produce_a_response():
 
 
 def test_analyse_stripped_and_prefixed_both_produce_a_response():
+    """Check that analyse stripped and prefixed both produce a response."""
     iris = make_engine()
     for intent in ("analyse", "iris_analyse"):
         r = iris.handle(intent, {}, {})
@@ -67,6 +75,7 @@ def test_analyse_stripped_and_prefixed_both_produce_a_response():
 
 
 def test_status_stripped_and_prefixed_both_produce_a_response():
+    """Check that status stripped and prefixed both produce a response."""
     iris = make_engine()
     for intent in ("status", "iris_status"):
         r = iris.handle(intent, {}, {})
@@ -75,6 +84,7 @@ def test_status_stripped_and_prefixed_both_produce_a_response():
 
 
 def test_unknown_intent_still_falls_through_gracefully():
+    """Check behaviour with unknown intent still falls through gracefully."""
     iris = make_engine()
     r = iris.handle("totally_unknown_intent", {}, {})
     assert r["confidence"] == 0.0
@@ -86,10 +96,11 @@ def test_unknown_intent_still_falls_through_gracefully():
 # ---------------------------------------------------------------------------
 
 def test_zero_results_reported_at_low_confidence():
+    """Check that zero results reported at low confidence."""
     iris = make_engine()
     r = iris.handle("search", {"raw_query": "some gibberish query that wont match xyz123"}, {})
     assert r["confidence"] == 0.3
-    assert r["response"] == "No matching media found."
+    assert r["response"].startswith("No matching media found.")
 
 
 if __name__ == "__main__":

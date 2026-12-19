@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Build tests/golden/eval_set.yaml (Hardening Plan, Phase 6.3): 300-500 labelled
+Build tests/golden/eval_set.yaml: 300-500 labelled
 utterances covering clean, typo, Hinglish, ambiguous, conversational and
 adversarial (false-write trap) cases. Deterministic (fixed seed) so diffs are
 reviewable. Sources: config/nlu_examples.yaml, config/intent_aliases.yaml and
@@ -47,6 +47,15 @@ GOLDEN_MORE = [
 
 
 def typo(s: str, rng: random.Random) -> str:
+    """Return the typo.
+
+    Args:
+        s (str): The s.
+        rng (random.Random): Random number generator.
+
+    Returns:
+        str: The typo.
+    """
     words = s.split()
     cand = [i for i, w in enumerate(words) if len(w) > 4 and w.isalpha()]
     if not cand:
@@ -59,6 +68,11 @@ def typo(s: str, rng: random.Random) -> str:
 
 
 def main() -> int:
+    """Return the main.
+
+    Returns:
+        int: The main.
+    """
     import yaml
     from core.intent_aliases import IntentAliasResolver
     from modules.hecate.intent_registry import ALL_INTENTS
@@ -66,6 +80,15 @@ def main() -> int:
     cases, seen = [], set()
 
     def add(utt, intent, cat, layer, **extra):
+        """Add.
+
+        Args:
+            utt: The utt.
+            intent: Intent name.
+            cat: The cat.
+            layer: The layer.
+            **extra: Extra keyword arguments, passed through.
+        """
         key = (utt.lower(), intent)
         if key in seen:
             return

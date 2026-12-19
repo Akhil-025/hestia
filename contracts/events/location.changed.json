@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type_name": "location.changed",
+  "owner": "mnemosyne",
+  "topic": "mnemosyne.location_changed",
+  "schema_version": 1,
+  "sensitivity": "private",
+  "description": "The device reported a new GPS-grade position.",
+  "payload": {
+    "type": "object",
+    "required": [
+      "lat",
+      "lon"
+    ],
+    "properties": {
+      "lat": {
+        "type": "number"
+      },
+      "lon": {
+        "type": "number"
+      },
+      "source": {
+        "type": "string"
+      },
+      "label": {
+        "type": "string"
+      }
+    }
+  }
+}

@@ -1,5 +1,5 @@
 """
-core/clarify.py  (Hardening Plan, Phase 6.5)
+core/clarify.py
 
 Targeted clarification instead of a generic "I didn't understand". Only fires
 when the utterance is genuinely ambiguous between a small, known set of
@@ -21,7 +21,14 @@ _SOURCE_WORD_RE = re.compile(
 def ambiguous_search_question(text: str) -> Optional[str]:
     """Question for a bare "search X" naming no source, else None. Deterministic,
     so it runs before the model (which guessed pluto_forecast_spending for
-    "search taxes")."""
+    "search taxes").
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        Optional[str]: The ambiguous search question.
+    """
     m = _BARE_SEARCH_RE.match(text or "")
     if m and not _SOURCE_WORD_RE.search(text or ""):
         return (f"Where should I look for \"{m.group('q')}\" — the web, your "
@@ -31,7 +38,16 @@ def ambiguous_search_question(text: str) -> Optional[str]:
 
 def clarification_for(text: str, intent: str, confidence: float) -> Optional[str]:
     """A clarifying question, or None. Called when the classifier fell back to
-    chat / low confidence."""
+    chat / low confidence.
+
+    Args:
+        text (str): The text to work on.
+        intent (str): Intent name.
+        confidence (float): The confidence.
+
+    Returns:
+        Optional[str]: The clarification for.
+    """
     if intent != "chat" and confidence >= 0.5:
         return None
     m = _BARE_SEARCH_RE.match(text or "")

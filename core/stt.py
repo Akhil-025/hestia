@@ -1,13 +1,45 @@
 # core/stt.py
 
+import logging
 import threading
 import time
 import sys
 from typing import Callable, Optional
 import numpy as np
-import sounddevice as sd
-import webrtcvad
-from faster_whisper import WhisperModel
+# Voice libraries are optional (text mode works without them): import them if they are there, and say clearly
+# what is missing only when this voice component is actually built. sounddevice raises OSError, not
+# ImportError, when the PortAudio library itself is missing.
+_VOICE_IMPORT_ERRORS: list[str] = []
+try:
+    import sounddevice as sd
+except (ImportError, OSError) as _exc:  # noqa: BLE001
+    sd = None  # type: ignore[assignment]
+    _VOICE_IMPORT_ERRORS.append(f"sounddevice: {_exc}")
+try:
+    import webrtcvad
+except (ImportError, OSError) as _exc:  # noqa: BLE001
+    webrtcvad = None  # type: ignore[assignment]
+    _VOICE_IMPORT_ERRORS.append(f"webrtcvad: {_exc}")
+try:
+    from faster_whisper import WhisperModel
+except (ImportError, OSError) as _exc:  # noqa: BLE001
+    WhisperModel = None  # type: ignore[assignment]
+    _VOICE_IMPORT_ERRORS.append(f"faster_whisper: {_exc}")
+
+
+def _require_voice_libraries(component: str) -> None:
+    """Require voice libraries.
+
+    Args:
+        component (str): The component.
+
+    Raises:
+        RuntimeError: If ``_VOICE_IMPORT_ERRORS``.
+    """
+    if _VOICE_IMPORT_ERRORS:
+        raise RuntimeError(f"{component} needs the optional voice libraries; missing: "
+                           + "; ".join(_VOICE_IMPORT_ERRORS) + " (pip install -r requirements.txt)")
+
 from core.noise_filter import NoiseFilter
 
 
@@ -19,17 +51,20 @@ def _cuda_available() -> bool:
     ctranslate2 was built with CUDA support, and vice versa isn't needed at
     all — ctranslate2 doesn't require torch). Falls back to torch, then to
     "no GPU" if neither is importable or usable.
+
+    Returns:
+        bool: True if so, otherwise False.
     """
     try:
         import ctranslate2
         return ctranslate2.get_cuda_device_count() > 0
     except Exception:
-        pass
+        logging.getLogger(__name__).debug("ignored error in _cuda_available", exc_info=True)
     try:
         import torch
         return bool(torch.cuda.is_available())
     except Exception:
-        pass
+        logging.getLogger(__name__).debug("ignored error in _cuda_available", exc_info=True)
     return False
 
 
@@ -41,6 +76,13 @@ def _resolve_device(device: str, compute_type: str) -> tuple[str, str]:
       WhisperModel(...) raise and crash startup.
     - float16/bfloat16 compute types aren't supported on CPU, so they're
       downgraded to int8 whenever the resolved device is cpu.
+
+    Args:
+        device (str): The device.
+        compute_type (str): The compute type.
+
+    Returns:
+        tuple[str, str]: The result of resolve device.
     """
     requested_device = device
 
@@ -85,7 +127,17 @@ class HestiaSTT:
         device: "cuda", "cpu", or "auto". "cuda" degrades gracefully to
         "cpu" when no usable GPU is detected, rather than raising — see
         _resolve_device().
+
+        Args:
+            model_size (str): The model size. Defaults to ``'base.en'``.
+            device (str): "cuda", "cpu", or "auto". "cuda" degrades gracefully to. Defaults to ``'cuda'``.
+            compute_type (str): The compute type. Defaults to ``'int8'``.
+            samplerate (int): The samplerate. Defaults to ``16000``.
+            noise_filter (bool): If True, noise filter. Defaults to ``True``.
+            silence_frames (int): Number of consecutive non-speech 30ms VAD frames that. Defaults to ``33``.
+            vad_aggressiveness (int): Webrtcvad's 0-3 scale (higher = stricter, fewer. Defaults to ``2``.
         """
+        _require_voice_libraries("HestiaSTT")
         self.samplerate = samplerate
         self.silence_frames = silence_frames
         import os
@@ -110,7 +162,8 @@ class HestiaSTT:
         self.vad = webrtcvad.Vad(max(0, min(3, int(vad_aggressiveness))))  # 0–3 (higher = stricter)
         self.noise_filter = NoiseFilter(enabled=noise_filter)
 
-    def listen_once(self, max_duration: int = 10, on_partial: Optional[Callable[[str], None]] = None) -> str:
+    def listen_once(self, max_duration: int = 10, on_partial: Optional[Callable[[str], None]] = None,
+                    start_timeout: Optional[float] = None) -> str:
         """Record an utterance with VAD, apply noise filter, and transcribe.
 
         on_partial: optional callback invoked with a best-effort partial
@@ -122,8 +175,20 @@ class HestiaSTT:
         after silence is detected, same as before. Pass None (the
         default) to skip spinning up the extra background thread
         entirely — existing callers are unaffected.
+
+        Args:
+            max_duration (int): Maximum duration. Defaults to ``10``.
+            on_partial (Optional[Callable[[str], None]]): Optional callback invoked with a best-effort
+                partial.
+            start_timeout (Optional[float]): The start timeout. Optional.
+
+        Returns:
+            str: The result of listen once.
         """
-        audio = self._record_until_silence(max_duration, on_partial=on_partial)
+        kwargs = {"on_partial": on_partial}
+        if start_timeout is not None:          # only conversation mode passes it; older callers see no change
+            kwargs["start_timeout"] = start_timeout
+        audio = self._record_until_silence(max_duration, **kwargs)
 
         if audio is None or len(audio) == 0:
             return ""
@@ -131,11 +196,15 @@ class HestiaSTT:
         return self.transcribe_audio(audio)
 
     # The raw audio of the last utterance, kept in memory only until the voice
-    # loop collects it for speaker identification (backlog #177).
+    # loop collects it for speaker identification.
     _last_audio = None
 
     def take_last_audio(self):
-        """Return and clear the last utterance's audio (None if there is none)."""
+        """Return and clear the last utterance's audio (None if there is none).
+
+        Returns:
+            The result of take last audio.
+        """
         audio, self._last_audio = self._last_audio, None
         return audio
 
@@ -150,6 +219,12 @@ class HestiaSTT:
         directly instead of going through listen_once(), which would open
         a *second*, fresh microphone stream and miss whatever audio
         arrived in the gap before that stream started.
+
+        Args:
+            audio (np.ndarray): Audio samples.
+
+        Returns:
+            str: The result of transcribe audio.
         """
         if audio is None or len(audio) == 0:
             return ""
@@ -158,9 +233,23 @@ class HestiaSTT:
         return self._transcribe(audio)
 
     def _record_until_silence(
-        self, max_duration: int, on_partial: Optional[Callable[[str], None]] = None
+        self, max_duration: int, on_partial: Optional[Callable[[str], None]] = None,
+        start_timeout: Optional[float] = None,
     ) -> np.ndarray:
-        """Record audio until silence or timeout, return float32 array normalized to [-1, 1]."""
+        """Record audio until silence or timeout, return float32 array normalized to [-1, 1].
+
+        start_timeout (conversation mode): give up with nothing if no speech has started within this many
+        seconds; once speech starts, max_duration applies as usual.
+
+        Args:
+            max_duration (int): Maximum duration.
+            on_partial (Optional[Callable[[str], None]]): The on partial. Optional.
+            start_timeout (Optional[float]): Give up with nothing if no speech has started within this many.
+                Optional.
+
+        Returns:
+            np.ndarray: The result of record until silence.
+        """
         frames = []
         silence_counter = 0
         speech_started = False
@@ -211,6 +300,9 @@ class HestiaSTT:
                             print("[Timeout reached]")
                             break
 
+                        if start_timeout is not None and not speech_started and time.time() - start_time > start_timeout:
+                            break
+
             except Exception as e:
                 print(f"Recording error: {e}", file=sys.stderr)
                 return np.array([], dtype="float32")
@@ -246,6 +338,12 @@ class HestiaSTT:
         Runs on a separate thread so it never blocks the tight audio-read
         loop in _record_until_silence(); never raises — a transcription
         error here is skipped and does not affect the real recording.
+
+        Args:
+            frames (list): The frames.
+            stop_event (threading.Event): The stop event.
+            on_partial (Callable[[str], None]): The on partial.
+            interval (float): The interval. Defaults to ``1.2``.
         """
         last_len = 0
         min_samples = int(self.samplerate * 0.3)
@@ -265,7 +363,14 @@ class HestiaSTT:
                 continue
 
     def _transcribe(self, audio: np.ndarray) -> str:
-        """Transcribe audio array using Whisper."""
+        """Transcribe audio array using Whisper.
+
+        Args:
+            audio (np.ndarray): Audio samples.
+
+        Returns:
+            str: The result of transcribe.
+        """
         try:
             segments, _ = self.model.transcribe(
                 audio,

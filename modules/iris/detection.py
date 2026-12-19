@@ -1,5 +1,5 @@
 """
-modules/iris/detection.py  (backlog #77: live object detection, scoped down)
+modules/iris/detection.py  (live object detection, scoped down)
 
 What this is: "what's on my desk?" and "watch the camera for 20 seconds and
 tell me what comes and goes", using a small YOLO model over the 80 everyday
@@ -54,6 +54,7 @@ class DetectorUnavailable(RuntimeError):
 
 @dataclass
 class Detection:
+    """Detection record."""
     label: str
     confidence: float
     box: tuple = (0.0, 0.0, 0.0, 0.0)    # x1, y1, x2, y2 as fractions of the frame
@@ -63,6 +64,12 @@ class YoloDetector:
     """Lazily loaded YOLO model. Constructing it costs nothing."""
 
     def __init__(self, model_name: str = "yolov8n.pt", confidence: float = 0.4) -> None:
+        """Initialise the ``YoloDetector``.
+
+        Args:
+            model_name (str): The model name. Defaults to ``'yolov8n.pt'``.
+            confidence (float): The confidence. Defaults to ``0.4``.
+        """
         self.model_name = model_name
         self.confidence = confidence
         self._model = None
@@ -70,14 +77,25 @@ class YoloDetector:
 
     @property
     def unavailable_reason(self) -> Optional[str]:
+        """The unavailable reason.
+
+        Returns:
+            Optional[str]: The unavailable reason.
+        """
         self._ensure_loaded()
         return self._failed
 
     @property
     def available(self) -> bool:
+        """The available.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return self.unavailable_reason is None
 
     def _ensure_loaded(self) -> None:
+        """Ensure loaded."""
         if self._model is not None or self._failed:
             return
         try:
@@ -91,7 +109,17 @@ class YoloDetector:
             self._failed = f"couldn't load model {self.model_name!r}: {exc}"
 
     def detect(self, image: Any) -> list[Detection]:
-        """Objects in *image* (a file path or an OpenCV frame)."""
+        """Objects in *image* (a file path or an OpenCV frame).
+
+        Args:
+            image (Any): Objects in *image* (a file path or an OpenCV frame).
+
+        Returns:
+            list[Detection]: The result of detect.
+
+        Raises:
+            DetectorUnavailable: If ``reason``.
+        """
         reason = self.unavailable_reason
         if reason:
             raise DetectorUnavailable(reason)
@@ -118,11 +146,25 @@ class Camera:
     """A webcam, opened for the length of a ``with`` block and always released."""
 
     def __init__(self, index: int = 0, cv2_module: Any = None) -> None:
+        """Initialise the ``Camera``.
+
+        Args:
+            index (int): The index. Defaults to ``0``.
+            cv2_module (Any): The cv2 module. Optional.
+        """
         self.index = index
         self._cv2 = cv2_module
         self._cap = None
 
     def __enter__(self) -> "Camera":
+        """Enter the context.
+
+        Returns:
+            'Camera': The context object.
+
+        Raises:
+            CameraUnavailable: If ``not cap.isOpened()``.
+        """
         cv2 = self._cv2
         if cv2 is None:
             try:
@@ -137,10 +179,20 @@ class Camera:
         return self
 
     def read(self) -> Any:
+        """Read the ``Camera``.
+
+        Returns:
+            Any: The requested value.
+        """
         ok, frame = self._cap.read()
         return frame if ok else None
 
     def __exit__(self, *exc: Any) -> None:
+        """Leave the context, cleaning up.
+
+        Args:
+            *exc (Any): Extra positional arguments, passed through.
+        """
         if self._cap is not None:
             self._cap.release()
             self._cap = None
@@ -155,7 +207,21 @@ def camera_frames(
 ) -> Iterator[tuple[float, Any]]:
     """``(seconds_since_start, frame)`` roughly every *interval* seconds for
     *seconds* seconds, always including one frame at t=0. Frames the camera
-    fails to deliver are skipped."""
+    fails to deliver are skipped.
+
+    Args:
+        camera (Any): The camera.
+        seconds (float): ``(seconds_since_start, frame)`` roughly every *interval* seconds for *seconds*
+            seconds, always including one frame at t=0.
+        interval (float): ``(seconds_since_start, frame)`` roughly every *interval* seconds for *seconds*
+            seconds, always including one frame at t=0. Defaults to ``DEFAULT_INTERVAL``.
+        clock (Callable[[], float]): Clock function returning the current time. Defaults to
+            ``time.monotonic``.
+        sleep (Callable[[float], None]): The sleep. Defaults to ``time.sleep``.
+
+    Yields:
+        tuple[float: Each item in turn.
+    """
     seconds = max(0.0, min(float(seconds), MAX_WATCH_SECONDS))
     interval = max(0.05, float(interval))
     start = clock()
@@ -171,6 +237,7 @@ def camera_frames(
 
 @dataclass
 class WatchResult:
+    """Watch result record."""
     frames: int = 0
     seconds: float = 0.0
     max_count: dict = field(default_factory=dict)     # label -> most seen at once
@@ -192,6 +259,16 @@ def analyse_stream(
     row, so one flickering detection doesn't generate events. The time given
     for an event is that of the first frame of the streak. Stops at the first
     detector failure and reports it in ``error`` with what was gathered so far.
+
+    Args:
+        detector (Any): Run *detector* over *frames* and report what was seen and what changed.
+        frames (Iterable[tuple[float, Any]]): Run *detector* over *frames* and report what was seen and what
+            changed.
+        min_confidence (float): Minimum confidence. Defaults to ``0.4``.
+        stable_frames (int): The stable frames. Defaults to ``STABLE_FRAMES``.
+
+    Returns:
+        WatchResult: The result of analyse stream.
     """
     res = WatchResult()
     present: dict[str, bool] = {}
@@ -232,7 +309,15 @@ def analyse_stream(
 
 
 def summarise(result: WatchResult, watched: bool = True) -> str:
-    """Plain-language description of a WatchResult."""
+    """Plain-language description of a WatchResult.
+
+    Args:
+        result (WatchResult): Result to inspect.
+        watched (bool): If True, watched. Defaults to ``True``.
+
+    Returns:
+        str: The text.
+    """
     if result.error and result.frames == 0:
         return f"I couldn't run detection: {result.error}."
     if result.frames == 0:
@@ -257,7 +342,14 @@ def summarise(result: WatchResult, watched: bool = True) -> str:
 
 
 def objects_json(detections: Iterable[Detection]) -> str:
-    """The value stored in the ``objects`` column: {"laptop": 1, "cup": 2}."""
+    """The value stored in the ``objects`` column: {"laptop": 1, "cup": 2}.
+
+    Args:
+        detections (Iterable[Detection]): The detections.
+
+    Returns:
+        str: The objects json.
+    """
     import json
     counts: dict[str, int] = {}
     for d in detections:
@@ -266,6 +358,14 @@ def objects_json(detections: Iterable[Detection]) -> str:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
+    """Return the main.
+
+    Args:
+        argv (Optional[list[str]]): Command-line arguments (defaults to ``sys.argv``).
+
+    Returns:
+        int: The main.
+    """
     p = argparse.ArgumentParser(description="Live object detection from the camera.")
     p.add_argument("--seconds", type=float, default=DEFAULT_WATCH_SECONDS)
     p.add_argument("--interval", type=float, default=DEFAULT_INTERVAL)
@@ -281,6 +381,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     try:
         with Camera(args.camera) as cam:
             def live() -> Iterator[tuple[float, Any]]:
+                """Helper used by ``main``: live.
+
+                Yields:
+                    tuple[float: Each item in turn.
+                """
                 for t, frame in camera_frames(cam, args.seconds, args.interval):
                     dets = detector.detect(frame)
                     seen = ", ".join(sorted({d.label for d in dets})) or "nothing recognised"

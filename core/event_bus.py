@@ -59,6 +59,7 @@ class _Subscription:
     one_shot: bool = field(default=False, compare=False)
 
     def __post_init__(self) -> None:
+        """Validate and normalise fields after dataclass initialisation."""
         self._sort_key = -self.priority
 
 
@@ -93,14 +94,12 @@ class EventBus:
         self,
         error_handler: Optional[Callable[[str, BaseException], None]] = None,
     ) -> None:
-        """
-        Parameters
-        ----------
-        error_handler:
-            Optional callable ``(event_name, exception) -> None`` invoked
-            whenever a callback raises.  If *None*, exceptions are logged
-            at ERROR level.  In sync mode the exception is also re-raised
-            as a ``CallbackError`` after all callbacks have been attempted.
+        """Initialise the ``EventBus``.
+
+        Args:
+            error_handler: Optional callable ``(event_name, exception) -> None`` invoked whenever a callback
+                raises.  If *None*, exceptions are logged at ERROR level.  In sync mode the exception is also
+                re-raised as a ``CallbackError`` after all callbacks have been attempted.
         """
         self._subscriptions: dict[str, list[_Subscription]] = {}
         self._lock = threading.RLock()
@@ -120,26 +119,17 @@ class EventBus:
         priority: int = _DEFAULT_PRIORITY,
         one_shot: bool = False,
     ) -> None:
-        """
-        Subscribe *callback* to *event*.
+        """Subscribe *callback* to *event*.
 
-        Parameters
-        ----------
-        event:
-            The event name, or ``"*"`` to receive all events.
-        callback:
-            Any callable; receives a single positional argument (the payload).
-        priority:
-            Higher values fire earlier.  Default is 0.
-        one_shot:
-            If ``True``, the subscription is removed after the first firing.
+        Args:
+            event: The event name, or ``"*"`` to receive all events.
+            callback: Any callable; receives a single positional argument (the payload).
+            priority: Higher values fire earlier.  Default is 0.
+            one_shot: If ``True``, the subscription is removed after the first firing.
 
-        Raises
-        ------
-        ValueError
-            If *event* is an empty string.
-        TypeError
-            If *callback* is not callable.
+        Raises:
+            ValueError: If *event* is an empty string.
+            TypeError: If *callback* is not callable.
         """
         _validate_event(event)
         _validate_callback(callback)
@@ -166,19 +156,26 @@ class EventBus:
         *,
         priority: int = _DEFAULT_PRIORITY,
     ) -> None:
-        """Convenience wrapper for ``on(..., one_shot=True)``."""
+        """Convenience wrapper for ``on(..., one_shot=True)``.
+
+        Args:
+            event (str): The event to handle.
+            callback (Callable[..., Any]): Function to call.
+            priority (int): The priority. Defaults to ``_DEFAULT_PRIORITY``.
+        """
         self.on(event, callback, priority=priority, one_shot=True)
 
     def off(self, event: str, callback: Callable[..., Any]) -> None:
-        """
-        Unregister *callback* from *event*.
+        """Unregister *callback* from *event*.
 
         No-ops silently if the callback is not registered.
 
-        Raises
-        ------
-        ValueError
-            If *event* is an empty string.
+        Args:
+            event (str): Unregister *callback* from *event*.
+            callback (Callable[..., Any]): Unregister *callback* from *event*.
+
+        Raises:
+            ValueError: If *event* is an empty string.
         """
         _validate_event(event)
 
@@ -201,13 +198,10 @@ class EventBus:
             )
 
     def clear(self, event: Optional[str] = None) -> None:
-        """
-        Remove all subscriptions for *event*, or for every event if *None*.
+        """Remove all subscriptions for *event*, or for every event if *None*.
 
-        Parameters
-        ----------
-        event:
-            Target event name, or ``None`` to clear everything.
+        Args:
+            event: Target event name, or ``None`` to clear everything.
         """
         with self._lock:
             if event is None:
@@ -226,16 +220,17 @@ class EventBus:
     # ------------------------------------------------------------------
 
     def emit(self, event: str, data: Any = None) -> None:
-        """
-        Fire all callbacks for *event* asynchronously (one daemon thread each).
+        """Fire all callbacks for *event* asynchronously (one daemon thread each).
 
         Wildcard subscribers registered with ``"*"`` are also notified.
         One-shot subscriptions are removed before the thread is spawned.
 
-        Raises
-        ------
-        ValueError
-            If *event* is an empty string.
+        Args:
+            event (str): Fire all callbacks for *event* asynchronously (one daemon thread each).
+            data (Any): Input data. Optional.
+
+        Raises:
+            ValueError: If *event* is an empty string.
         """
         _validate_event(event)
         callbacks = self._collect(event, remove_one_shots=True)
@@ -244,16 +239,16 @@ class EventBus:
             self._spawn(event, cb, data)
 
     def emit_sync(self, event: str, data: Any = None) -> None:
-        """
-        Fire all callbacks for *event* synchronously in the caller's thread.
+        """Fire all callbacks for *event* synchronously in the caller's thread.
 
-        Raises
-        ------
-        ValueError
-            If *event* is an empty string.
-        CallbackError
-            If one or more callbacks raised and no custom error handler is set.
-            All callbacks are attempted before the error is raised.
+        Args:
+            event (str): Fire all callbacks for *event* synchronously in the caller's thread.
+            data (Any): Input data. Optional.
+
+        Raises:
+            ValueError: If *event* is an empty string.
+            CallbackError: If one or more callbacks raised and no custom error handler is set. All callbacks
+                are attempted before the error is raised.
         """
         _validate_event(event)
         callbacks = self._collect(event, remove_one_shots=True)
@@ -277,20 +272,36 @@ class EventBus:
     # ------------------------------------------------------------------
 
     def listeners_for(self, event: str) -> list[Callable[..., Any]]:
-        """Return a snapshot of callbacks registered for *event*."""
+        """Return a snapshot of callbacks registered for *event*.
+
+        Args:
+            event (str): Return a snapshot of callbacks registered for *event*.
+
+        Returns:
+            list[Callable[..., Any]]: The listeners for.
+        """
         _validate_event(event)
         with self._lock:
             return [s.callback for s in self._subscriptions.get(event, [])]
 
     @property
     def events(self) -> list[str]:
-        """Return a snapshot of all event names that have at least one subscriber."""
+        """Return a snapshot of all event names that have at least one subscriber.
+
+        Returns:
+            list[str]: The events.
+        """
         with self._lock:
             return [e for e, subs in self._subscriptions.items() if subs]
 
     def subscriber_count(self, event: Optional[str] = None) -> int:
-        """
-        Return the number of subscriptions for *event*, or the total if *None*.
+        """Return the number of subscriptions for *event*, or the total if *None*.
+
+        Args:
+            event (Optional[str]): Return the number of subscriptions for *event*, or the total if *None*.
+
+        Returns:
+            int: The subscriber count.
         """
         with self._lock:
             if event is not None:
@@ -304,12 +315,19 @@ class EventBus:
     def _collect(
         self, event: str, *, remove_one_shots: bool
     ) -> list[Callable[..., Any]]:
-        """
-        Return a deduplicated, ordered list of callbacks for *event* plus
+        """Return a deduplicated, ordered list of callbacks for *event* plus
         wildcard subscribers.
 
         One-shot subscriptions are atomically removed from the registry
         before the list is returned.
+
+        Args:
+            event (str): Return a deduplicated, ordered list of callbacks for *event* plus wildcard
+                subscribers.
+            remove_one_shots (bool): If True, remove one shots.
+
+        Returns:
+            list[Callable[..., Any]]: The requested value.
         """
         with self._lock:
             callbacks: list[Callable[..., Any]] = []
@@ -333,7 +351,15 @@ class EventBus:
         return callbacks
 
     def _spawn(self, event: str, callback: Callable[..., Any], data: Any) -> None:
+        """Spawn.
+
+        Args:
+            event (str): The event to handle.
+            callback (Callable[..., Any]): Function to call.
+            data (Any): Input data.
+        """
         def _run() -> None:
+            """Run."""
             try:
                 callback(data)
             except Exception as exc:
@@ -342,11 +368,17 @@ class EventBus:
         self._executor.submit(_run)
 
     def shutdown(self) -> None:
+       """Shutdown."""
        self._executor.shutdown(wait=True)  
 
     @staticmethod
     def _default_error_handler(event: str, exc: BaseException) -> None:
-        """Log the exception; do not swallow it in sync paths."""
+        """Log the exception; do not swallow it in sync paths.
+
+        Args:
+            event (str): The event to handle.
+            exc (BaseException): The exception that was raised.
+        """
         logger.error(
             "Unhandled exception in callback for event %r: %s",
             event,
@@ -360,17 +392,40 @@ class EventBus:
 # ---------------------------------------------------------------------------
 
 def _validate_event(event: str) -> None:
+    """Validate event.
+
+    Args:
+        event (str): The event to handle.
+
+    Raises:
+        ValueError: If ``not event or not event.strip()``.
+    """
     if not event or not event.strip():
         raise ValueError("Event name must be a non-empty string.")
 
 
 def _validate_callback(callback: Callable[..., Any]) -> None:
+    """Validate callback.
+
+    Args:
+        callback (Callable[..., Any]): Function to call.
+
+    Raises:
+        TypeError: If ``not callable(callback)``.
+    """
     if not callable(callback):
         raise TypeError(f"callback must be callable, got {type(callback).__name__!r}.")
 
 
 def _callback_name(callback: Callable[..., Any]) -> str:
-    """Return a human-readable name for *callback* for use in log messages."""
+    """Return a human-readable name for *callback* for use in log messages.
+
+    Args:
+        callback (Callable[..., Any]): Return a human-readable name for *callback* for use in log messages.
+
+    Returns:
+        str: The callback name.
+    """
     return getattr(callback, "__qualname__", None) or repr(callback)
 
 

@@ -5,26 +5,26 @@ Cross-cutting observability for a single Hestia process. Four concerns,
 deliberately kept in one small module because they all answer the same
 question — "what did Hestia just do, and why?":
 
-1. Request IDs (backlog #17)
+1. Request IDs
    A short id generated once per query in ``Hestia.process_text`` and
    attached to a ``contextvars.ContextVar``. Every log record emitted while
    that query is in flight carries it (see ``RequestIdFilter``), so one
    query's full trace across ``core/``, ``modules/`` and ``api.py`` can be
    grepped in one shot:  ``grep 'req=a1b2c3d4' hestia.log``.
 
-2. Routing log (backlog #5)
+2. Routing log
    Every intent classification + routing decision appended as one JSON
    object per line to a size-rotating file (default ``logs/routing.jsonl``).
    JSONL rather than free text because the point of keeping it is later
    analysis — confusion matrices, low-confidence review, per-intent
    accuracy — all of which want to be read by a script, not a human.
 
-3. Decision ring buffer (backlog #3)
+3. Decision ring buffer
    The last N routing records held in memory so a "why did you route this
    there?" query can be answered conversationally without re-reading the
    log file. Bounded, so it can never grow without limit.
 
-4. Feedback log (backlog #259)
+4. Feedback log
    An explicit "that was wrong" record, written to its own JSONL file so a
    user correction is a labelled data point rather than a complaint that
    vanishes into the chat history.
@@ -83,19 +83,31 @@ _request_id: contextvars.ContextVar[str] = contextvars.ContextVar(
 
 
 def new_request_id() -> str:
-    """Generate, set as current, and return a fresh short request id."""
+    """Generate, set as current, and return a fresh short request id.
+
+    Returns:
+        str: The request id.
+    """
     rid = uuid.uuid4().hex[:8]
     _request_id.set(rid)
     return rid
 
 
 def current_request_id() -> str:
-    """Return the in-flight request id, or ``"-"`` outside any request."""
+    """Return the in-flight request id, or ``"-"`` outside any request.
+
+    Returns:
+        str: The current request id.
+    """
     return _request_id.get()
 
 
 def set_request_id(rid: str) -> None:
-    """Adopt an externally supplied request id (e.g. an HTTP header)."""
+    """Adopt an externally supplied request id (e.g. an HTTP header).
+
+    Args:
+        rid (str): The rid.
+    """
     _request_id.set(rid or "-")
 
 
@@ -110,6 +122,14 @@ class RequestIdFilter(logging.Filter):
     """
 
     def filter(self, record: logging.LogRecord) -> bool:
+        """Filter the ``RequestIdFilter``.
+
+        Args:
+            record (logging.LogRecord): The record to work on.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         if not hasattr(record, "request_id"):
             record.request_id = current_request_id()
         return True
@@ -130,6 +150,12 @@ class _JsonlLog:
     """
 
     def __init__(self, filename: str, logger_name: str) -> None:
+        """Initialise the ``_JsonlLog``.
+
+        Args:
+            filename (str): Name of the file.
+            logger_name (str): The logger name.
+        """
         self._log = logging.getLogger(logger_name)
         self._log.propagate = False
         self._log.setLevel(logging.INFO)
@@ -147,7 +173,7 @@ class _JsonlLog:
             try:
                 existing.close()
             except Exception:  # pragma: no cover - handler-specific
-                pass
+                logging.getLogger(__name__).debug("ignored error in __init__", exc_info=True)
             self._log.removeHandler(existing)
 
         try:
@@ -168,9 +194,19 @@ class _JsonlLog:
 
     @property
     def enabled(self) -> bool:
+        """The enabled.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return self._enabled
 
     def write(self, record: dict[str, Any]) -> None:
+        """Write the ``_JsonlLog``.
+
+        Args:
+            record (dict[str, Any]): The record to work on.
+        """
         if not self._enabled:
             return
         try:
@@ -190,8 +226,7 @@ class _JsonlLog:
 # ---------------------------------------------------------------------------
 
 def _read_jsonl_since(path: Path, cutoff_ts: float) -> list[dict[str, Any]]:
-    """
-    Read *path* as JSONL, returning records whose ``ts`` field parses to a
+    """Read *path* as JSONL, returning records whose ``ts`` field parses to a
     timestamp at or after *cutoff_ts*.
 
     Shared by every log-window query in this module
@@ -205,6 +240,15 @@ def _read_jsonl_since(path: Path, cutoff_ts: float) -> list[dict[str, Any]]:
     `Diagnostics.low_confidence_since`'s docstring for why that's a
     documented approximation rather than a bug for realistic personal-use
     volume.
+
+    Args:
+        path (Path): Read *path* as JSONL, returning records whose ``ts`` field parses to a timestamp at or
+            after *cutoff_ts*.
+        cutoff_ts (float): Read *path* as JSONL, returning records whose ``ts`` field parses to a timestamp at
+            or after *cutoff_ts*.
+
+    Returns:
+        list[dict[str, Any]]: The jsonl since.
     """
     out: list[dict[str, Any]] = []
     try:
@@ -240,6 +284,11 @@ class Diagnostics:
     """
 
     def __init__(self, orchestrator: Any = None) -> None:
+        """Initialise the ``Diagnostics``.
+
+        Args:
+            orchestrator (Any): The Hestia orchestrator. Optional.
+        """
         self._orchestrator = orchestrator
         self._ring: Deque[dict[str, Any]] = deque(maxlen=_RING_SIZE)
         self._lock = threading.Lock()
@@ -249,13 +298,15 @@ class Diagnostics:
     # -- wiring --------------------------------------------------------
 
     def bind_orchestrator(self, orchestrator: Any) -> None:
-        """
-        Attach the orchestrator after construction.
+        """Attach the orchestrator after construction.
 
         Needed because ``Diagnostics`` is created before the orchestrator
         exists (the routing log has to be ready for the very first query),
         while ``modules_status`` needs the orchestrator to enumerate
         modules.
+
+        Args:
+            orchestrator (Any): The Hestia orchestrator.
         """
         self._orchestrator = orchestrator
 
@@ -273,13 +324,25 @@ class Diagnostics:
         source: str = "nlu",
         checked: Optional[list] = None,
     ) -> dict[str, Any]:
-        """
-        Log one classification+routing decision and return the record.
+        """Log one classification+routing decision and return the record.
 
         Called once per query from ``Hestia.process_text``. ``source``
         distinguishes a real LLM classification from a cache hit, an alias
         match, or a dry run, so analysis scripts can exclude the cheap
         paths when measuring the model itself.
+
+        Args:
+            query (str): The user's query.
+            intent (str): Intent name.
+            confidence (float): The confidence.
+            module (str): The module to work with.
+            reason (str): The reason. Defaults to ``''``.
+            latency_ms (float): The latency ms. Defaults to ``0.0``.
+            source (str): Where the data came from. Defaults to ``'nlu'``.
+            checked (Optional[list]): The checked. Optional.
+
+        Returns:
+            dict[str, Any]: The result of record classification.
         """
         record = {
             "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -288,7 +351,7 @@ class Diagnostics:
             "intent": intent,
             "confidence": round(float(confidence or 0.0), 3),
             "module": module,
-            # backlog #27: which Unicode script the query was written in
+            # Which Unicode script the query was written in
             # (see core/language_detect.py). Lets a future accuracy
             # breakdown ask "is classification worse for Devanagari input"
             # from the log alone, without re-running anything.
@@ -297,7 +360,7 @@ class Diagnostics:
             "latency_ms": round(float(latency_ms or 0.0), 1),
             "source": source,
         }
-        # Backlog #162: what Hecate examined, in order. Stored as plain
+        # What Hecate examined, in order. Stored as plain
         # strings so the JSONL log stays greppable and a record from before
         # this field existed simply lacks the key.
         if checked:
@@ -305,17 +368,39 @@ class Diagnostics:
         with self._lock:
             self._ring.append(record)
         self._routing_log.write(record)
+        rect = getattr(self, "_rectifier", None)
+        if rect is not None:
+            rect.observe(record)          # a quick rephrase marks the previous answer doubtful (core/self_improve.py)
         return record
+
+    def attach_rectifier(self, rectifier) -> None:
+        """Attach rectifier.
+
+        Args:
+            rectifier: The rectifier.
+        """
+        self._rectifier = rectifier
 
     # -- 3. "why did you route this there?" ----------------------------
 
     def last_decision(self) -> Optional[dict[str, Any]]:
-        """Most recent routing record, or None if nothing routed yet."""
+        """Most recent routing record, or None if nothing routed yet.
+
+        Returns:
+            Optional[dict[str, Any]]: The last decision.
+        """
         with self._lock:
             return dict(self._ring[-1]) if self._ring else None
 
     def recent_decisions(self, limit: int = 10) -> list[dict[str, Any]]:
-        """Up to *limit* most recent routing records, newest last."""
+        """Up to *limit* most recent routing records, newest last.
+
+        Args:
+            limit (int): Up to *limit* most recent routing records, newest last. Defaults to ``10``.
+
+        Returns:
+            list[dict[str, Any]]: The recent decisions.
+        """
         with self._lock:
             items = list(self._ring)
         if limit > 0:
@@ -323,12 +408,14 @@ class Diagnostics:
         return [dict(i) for i in items]
 
     def explain_last(self) -> str:
-        """
-        Human-readable explanation of the previous routing decision.
+        """Human-readable explanation of the previous routing decision.
 
         Deliberately returns prose rather than a dict: this is what the
         ``explain_routing`` intent speaks back, and it's read aloud in
         voice mode as often as it's read on screen.
+
+        Returns:
+            str: The text.
         """
         # [-2], not [-1]: by the time this runs, the "why did you route
         # that" query has itself been classified and recorded, so [-1] is
@@ -361,14 +448,16 @@ class Diagnostics:
         return " ".join(parts)
 
     def audit_last(self) -> str:
-        """
-        The ordered list of everything Hecate examined before the previous
-        answer (backlog #162: "what did you check before answering that?").
+        """The ordered list of everything Hecate examined before the previous
+        answer ("what did you check before answering that?").
 
         Where ``explain_last`` says *where* a query went and the one-line
         reason, this lists each check in the order it ran, including the ones
         that did not decide anything — that is the part you want when a
         routing looks wrong ("did it even consider my documents?").
+
+        Returns:
+            str: The result of audit last.
         """
         with self._lock:
             items = list(self._ring)
@@ -397,11 +486,16 @@ class Diagnostics:
     # -- 4. feedback ---------------------------------------------------
 
     def record_feedback(self, note: str = "") -> str:
-        """
-        Log an explicit user correction against the previous decision.
+        """Log an explicit user correction against the previous decision.
 
         Returns the confirmation string the ``report_mistake`` intent
         speaks back.
+
+        Args:
+            note (str): Note text. Defaults to ``''``.
+
+        Returns:
+            str: The result of record feedback.
         """
         target = None
         with self._lock:
@@ -432,7 +526,11 @@ class Diagnostics:
         )
 
     def feedback_count(self) -> int:
-        """Number of feedback records on disk (0 if the log is unwritable)."""
+        """Number of feedback records on disk (0 if the log is unwritable).
+
+        Returns:
+            int: The feedback count.
+        """
         path = _DEFAULT_LOG_DIR / "feedback.jsonl"
         try:
             with path.open("r", encoding="utf-8") as fh:
@@ -440,15 +538,14 @@ class Diagnostics:
         except OSError:
             return 0
 
-    # -- nightly low-confidence review (backlog #6) ---------------------
+    # -- nightly low-confidence review ---------------------
 
     _REVIEW_QUEUE_FILE = "review_queue.jsonl"
 
     def low_confidence_since(
         self, hours: float = 24.0, threshold: float = 0.6
     ) -> list[dict[str, Any]]:
-        """
-        Routing records from the last *hours* with confidence below
+        """Routing records from the last *hours* with confidence below
         *threshold*, read straight from ``logs/routing.jsonl``.
 
         Reads the log file rather than the in-memory ring buffer
@@ -460,6 +557,15 @@ class Diagnostics:
         volume, so this is a documented approximation, not a bug: if the
         file happens to have rotated mid-window, the oldest part of the
         window is silently missed rather than the call failing.
+
+        Args:
+            hours (float): Routing records from the last *hours* with confidence below *threshold*, read
+                straight from ``logs/routing.jsonl``. Defaults to ``24.0``.
+            threshold (float): Routing records from the last *hours* with confidence below *threshold*, read
+                straight from ``logs/routing.jsonl``. Defaults to ``0.6``.
+
+        Returns:
+            list[dict[str, Any]]: The low confidence since.
         """
         path = _DEFAULT_LOG_DIR / "routing.jsonl"
         cutoff = datetime.now(timezone.utc).timestamp() - hours * 3600
@@ -471,18 +577,24 @@ class Diagnostics:
     def write_review_queue(
         self, hours: float = 24.0, threshold: float = 0.6
     ) -> int:
-        """
-        Append yesterday's low-confidence classifications to
+        """Append yesterday's low-confidence classifications to
         ``logs/review_queue.jsonl`` for manual labelling, deduplicated
         against what's already queued by request id.
 
-        Called once a day by ``core.heartbeat.HestiaHeartbeat`` (backlog
-        #6) rather than exposing this only as something you'd have to
+        Called once a day by ``core.heartbeat.HestiaHeartbeat``
+        rather than exposing this only as something you'd have to
         remember to run — "surfaces them for you to manually label" only
         works if surfacing doesn't depend on remembering to ask. Returns
         the number of NEW entries appended (0 is not an error — it means
         classification was confident all day, which is the goal, not a
         failure of this method).
+
+        Args:
+            hours (float): Duration in hours. Defaults to ``24.0``.
+            threshold (float): Threshold to compare against. Defaults to ``0.6``.
+
+        Returns:
+            int: The result of write review queue.
         """
         candidates = self.low_confidence_since(hours=hours, threshold=threshold)
         if not candidates:
@@ -522,9 +634,11 @@ class Diagnostics:
         return len(new_entries)
 
     def review_queue_summary(self) -> str:
-        """
-        Prose summary of the review queue, for the heartbeat's log line
+        """Prose summary of the review queue, for the heartbeat's log line
         and for a future "review my low-confidence queue" intent to speak.
+
+        Returns:
+            str: The result of review queue summary.
         """
         queue_path = _DEFAULT_LOG_DIR / self._REVIEW_QUEUE_FILE
         try:
@@ -539,19 +653,18 @@ class Diagnostics:
             f"in logs/{self._REVIEW_QUEUE_FILE}."
         )
 
-    # -- per-intent accuracy tracking (backlog #30) ---------------------
+    # -- per-intent accuracy tracking ---------------------
 
     _MIN_SAMPLES_FOR_ACCURACY = 3
 
     def per_intent_accuracy(
         self, days: float = 7.0, min_samples: int = _MIN_SAMPLES_FOR_ACCURACY
     ) -> dict[str, dict[str, Any]]:
-        """
-        Per-intent accuracy estimate over the last *days*, derived from
+        """Per-intent accuracy estimate over the last *days*, derived from
         two logs that already exist for other reasons: `routing.jsonl`
         supplies how many times each intent was classified at all, and
         `feedback.jsonl` supplies how many of those were explicitly
-        flagged wrong via the `report_mistake` intent (backlog #259) — an
+        flagged wrong via the `report_mistake` intent — an
         explicit correction, not a guess at silent dissatisfaction.
 
         This is an ESTIMATE, not ground truth, and the name says so:
@@ -567,6 +680,13 @@ class Diagnostics:
         Reads ONLY the current routing/feedback log files, same documented
         approximation as `low_confidence_since` — see that method's
         docstring for why.
+
+        Args:
+            days (float): Number of days. Defaults to ``7.0``.
+            min_samples (int): Minimum samples. Defaults to ``_MIN_SAMPLES_FOR_ACCURACY``.
+
+        Returns:
+            dict[str, dict[str, Any]]: The per intent accuracy.
         """
         cutoff = datetime.now(timezone.utc).timestamp() - days * 86400
 
@@ -601,12 +721,19 @@ class Diagnostics:
         min_samples: int = _MIN_SAMPLES_FOR_ACCURACY,
         top_n: int = 5,
     ) -> list[tuple[str, dict[str, Any]]]:
-        """
-        The *top_n* lowest-accuracy intents over the window, worst first.
+        """The *top_n* lowest-accuracy intents over the window, worst first.
 
         Ties broken by sample count descending — a 70% estimate from 20
         samples is a more useful thing to look at than a 70% estimate
         from 3, even though the estimate itself is identical.
+
+        Args:
+            days (float): Number of days. Defaults to ``7.0``.
+            min_samples (int): Minimum samples. Defaults to ``_MIN_SAMPLES_FOR_ACCURACY``.
+            top_n (int): The *top_n* lowest-accuracy intents over the window, worst first. Defaults to ``5``.
+
+        Returns:
+            list[tuple[str, dict[str, Any]]]: The worst performing intents.
         """
         accuracy = self.per_intent_accuracy(days=days, min_samples=min_samples)
         ranked = sorted(
@@ -616,10 +743,15 @@ class Diagnostics:
         return ranked[:top_n]
 
     def weekly_accuracy_summary(self, days: float = 7.0) -> str:
-        """
-        Prose report for the heartbeat's weekly job and its log line —
+        """Prose report for the heartbeat's weekly job and its log line —
         the worst-performing intents in the window, or an honest "not
         enough data" / "nothing flagged" when there's nothing to show.
+
+        Args:
+            days (float): Number of days. Defaults to ``7.0``.
+
+        Returns:
+            str: The weekly accuracy summary.
         """
         accuracy = self.per_intent_accuracy(days=days)
         if not accuracy:
@@ -643,11 +775,10 @@ class Diagnostics:
             )
         return "\n".join(lines)
 
-    # -- module status (backlog #8) ------------------------------------
+    # -- module status ------------------------------------
 
     def module_status(self) -> dict[str, dict[str, Any]]:
-        """
-        One place reporting every registered module's health.
+        """One place reporting every registered module's health.
 
         Several modules already expose ``available()`` / ``ready()``
         individually (Athena's RAG index, Iris's embedder, Pluto's market
@@ -660,6 +791,9 @@ class Diagnostics:
           ``degraded``  — the module is registered but reports not ready
           ``unknown``   — the module exposes no health method at all
           ``error``     — asking it raised
+
+        Returns:
+            dict[str, dict[str, Any]]: The module status.
         """
         orch = self._orchestrator
         if orch is None:
@@ -719,7 +853,11 @@ class Diagnostics:
         return out
 
     def status_summary(self) -> str:
-        """Prose version of ``module_status`` for the spoken/chat reply."""
+        """Prose version of ``module_status`` for the spoken/chat reply.
+
+        Returns:
+            str: The status summary.
+        """
         status = self.module_status()
         if not status:
             return "I can't see the module registry from here."
@@ -753,19 +891,30 @@ class Timer:
     """
 
     def __init__(self) -> None:
+        """Initialise the ``Timer``."""
         self.ms: float = 0.0
         self._start: float = 0.0
 
     def __enter__(self) -> "Timer":
+        """Enter the context.
+
+        Returns:
+            'Timer': The context object.
+        """
         self._start = time.perf_counter()
         return self
 
     def __exit__(self, *exc: Any) -> None:
+        """Leave the context, cleaning up.
+
+        Args:
+            *exc (Any): Extra positional arguments, passed through.
+        """
         self.ms = (time.perf_counter() - self._start) * 1000.0
 
 
 # ---------------------------------------------------------------------------
-# Per-stage latency (Hardening Plan, Phase 6.1)
+# Per-stage latency
 # ---------------------------------------------------------------------------
 # Stages: fast (regex fast-paths), slots, alias, cache, classifier, nlu (LLM),
 # module, response. Budgets are TARGETS to compare against, not hard limits.
@@ -779,6 +928,11 @@ class StageTimings:
     """Thread-safe rolling per-stage latency samples with p50/p95 summaries."""
 
     def __init__(self, max_samples: int = 500) -> None:
+        """Initialise the ``StageTimings``.
+
+        Args:
+            max_samples (int): Maximum samples. Defaults to ``500``.
+        """
         import collections
         import threading
         self._lock = threading.Lock()
@@ -787,17 +941,37 @@ class StageTimings:
             lambda: collections.deque(maxlen=self._max))
 
     def record(self, stage: str, ms: float) -> None:
+        """Record the ``StageTimings``.
+
+        Args:
+            stage (str): The stage.
+            ms (float): The ms.
+        """
         with self._lock:
             self._samples[stage].append(float(ms))
 
     @staticmethod
     def _pct(sorted_vals: list[float], p: float) -> float:
+        """Return the pct.
+
+        Args:
+            sorted_vals (list[float]): The sorted vals.
+            p (float): The p.
+
+        Returns:
+            float: The pct.
+        """
         if not sorted_vals:
             return 0.0
         i = min(len(sorted_vals) - 1, max(0, int(round(p * (len(sorted_vals) - 1)))))
         return sorted_vals[i]
 
     def summary(self) -> dict[str, dict[str, float]]:
+        """Return the summary.
+
+        Returns:
+            dict[str, dict[str, float]]: The summary.
+        """
         with self._lock:
             snap = {k: sorted(v) for k, v in self._samples.items()}
         out = {}
@@ -810,12 +984,18 @@ class StageTimings:
         return out
 
     def format(self) -> str:
+        """Format the value as text.
+
+        Returns:
+            str: The formatted text.
+        """
         rows = [f"{s:<18} n={d['n']:<5} p50={d['p50']:>8}ms p95={d['p95']:>8}ms"
                 + ("  OVER BUDGET" if d["over_budget"] else "")
                 for s, d in sorted(self.summary().items())]
         return "\n".join(rows) or "(no samples yet)"
 
     def reset(self) -> None:
+        """Reset the ``StageTimings``."""
         with self._lock:
             self._samples.clear()
 

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type_name": "reminder.fired",
+  "owner": "chronos",
+  "topic": "chronos.reminder_fired",
+  "schema_version": 1,
+  "sensitivity": "normal",
+  "description": "A reminder came due and was announced.",
+  "payload": {
+    "type": "object",
+    "required": [
+      "text"
+    ],
+    "properties": {
+      "reminder_id": {
+        "type": "integer"
+      },
+      "text": {
+        "type": "string"
+      },
+      "late": {
+        "type": "boolean"
+      }
+    }
+  }
+}

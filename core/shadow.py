@@ -1,7 +1,7 @@
 """
 core/shadow.py
 
-Shadow mode for new intent handlers (backlog #16): route to the new handler
+Shadow mode for new intent handlers: route to the new handler
 but also run the old path, log both outputs, and diff them before switching.
 
 A rule names one NLU intent, the *candidate* handler (module + intent) that is
@@ -70,11 +70,28 @@ _WS = re.compile(r"\s+")
 
 
 def _norm(text: str) -> str:
+    """Return the norm.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        str: The norm.
+    """
     return _WS.sub(" ", (text or "").lower()).strip()
 
 
 def compare_replies(a: str, b: str, similarity: float = DEFAULT_SIMILARITY) -> dict:
-    """Compare two reply strings. ``agree`` is identical-or-similar."""
+    """Compare two reply strings. ``agree`` is identical-or-similar.
+
+    Args:
+        a (str): The a.
+        b (str): The b.
+        similarity (float): The similarity. Defaults to ``DEFAULT_SIMILARITY``.
+
+    Returns:
+        dict: The result of compare replies.
+    """
     na, nb = _norm(a), _norm(b)
     if na == nb:
         return {"identical": True, "similarity": 1.0, "agree": True}
@@ -84,6 +101,7 @@ def compare_replies(a: str, b: str, similarity: float = DEFAULT_SIMILARITY) -> d
 
 @dataclass
 class ShadowRule:
+    """Shadow rule record."""
     name: str
     intent: str
     candidate_module: str
@@ -99,6 +117,12 @@ class ShadowRules:
     """Validated rules from config; invalid ones are kept in ``rejected``."""
 
     def __init__(self, rules: Optional[list] = None, enabled: bool = True) -> None:
+        """Initialise the ``ShadowRules``.
+
+        Args:
+            rules (Optional[list]): Rules to apply. Optional.
+            enabled (bool): If True, enabled. Defaults to ``True``.
+        """
         self.enabled = enabled
         self._by_intent: dict[str, ShadowRule] = {}
         self.rejected: list[str] = []
@@ -107,10 +131,23 @@ class ShadowRules:
 
     @classmethod
     def from_config(cls, cfg: Optional[dict]) -> "ShadowRules":
+        """Build an instance from config.
+
+        Args:
+            cfg (Optional[dict]): Configuration mapping.
+
+        Returns:
+            'ShadowRules': The from config.
+        """
         cfg = cfg or {}
         return cls(cfg.get("rules") or [], enabled=bool(cfg.get("enabled", False)))
 
     def _add(self, raw: Any) -> None:
+        """Add the ``ShadowRules``.
+
+        Args:
+            raw (Any): The raw.
+        """
         if not isinstance(raw, dict):
             self.rejected.append(f"not a mapping: {raw!r}")
             return
@@ -141,12 +178,25 @@ class ShadowRules:
         self._by_intent[rule.intent] = rule
 
     def rule_for(self, intent: str) -> Optional[ShadowRule]:
+        """Return the rule for.
+
+        Args:
+            intent (str): Intent name.
+
+        Returns:
+            Optional[ShadowRule]: The rule for.
+        """
         if not self.enabled:
             return None
         return self._by_intent.get((intent or "").strip().lower())
 
     @property
     def rules(self) -> list[ShadowRule]:
+        """The rules.
+
+        Returns:
+            list[ShadowRule]: The rules.
+        """
         return list(self._by_intent.values())
 
 
@@ -155,6 +205,14 @@ class ShadowRecorder:
 
     def __init__(self, rules: ShadowRules, log_path: "str | Path" = "logs/shadow.jsonl",
                  runner: Optional[Callable] = None, synchronous: bool = False) -> None:
+        """Initialise the ``ShadowRecorder``.
+
+        Args:
+            rules (ShadowRules): Rules to apply.
+            log_path ('str | Path'): Path of the log. Defaults to ``'logs/shadow.jsonl'``.
+            runner (Optional[Callable]): The runner. Optional.
+            synchronous (bool): If True, synchronous. Defaults to ``False``.
+        """
         self.rules = rules
         self.log_path = Path(log_path)
         self._runner = runner            # (module, intent, entities, context) -> dict | None
@@ -164,6 +222,7 @@ class ShadowRecorder:
         self._open_log()
 
     def _open_log(self) -> None:
+        """Open log."""
         try:
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
             handler = logging.handlers.RotatingFileHandler(
@@ -178,6 +237,11 @@ class ShadowRecorder:
             logger.debug("Shadow log unavailable: %s", exc)
 
     def set_runner(self, runner: Callable) -> None:
+        """Set runner.
+
+        Args:
+            runner (Callable): The runner.
+        """
         self._runner = runner
 
     # -- recording --------------------------------------------------------
@@ -185,8 +249,21 @@ class ShadowRecorder:
     def observe(self, rule: ShadowRule, *, query: str, entities: dict, context: dict,
                 served_by: str, served_target: tuple, served_text: str,
                 served_ms: float, other_target: tuple) -> None:
-        """Run *other_target* off-path and record how it compares to what was served."""
+        """Run *other_target* off-path and record how it compares to what was served.
+
+        Args:
+            rule (ShadowRule): The rule to apply.
+            query (str): The user's query.
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+            served_by (str): The served by.
+            served_target (tuple): The served target.
+            served_text (str): The served text.
+            served_ms (float): The served ms.
+            other_target (tuple): Run *other_target* off-path and record how it compares to what was served.
+        """
         def _work() -> None:
+            """Helper used by ``observe``: work."""
             t0 = time.perf_counter()
             text, error = "", None
             try:
@@ -219,6 +296,11 @@ class ShadowRecorder:
             threading.Thread(target=_work, daemon=True, name="ShadowCompare").start()
 
     def _write(self, record: dict) -> None:
+        """Write the ``ShadowRecorder``.
+
+        Args:
+            record (dict): The record to work on.
+        """
         if self._log is None:
             return
         try:
@@ -230,6 +312,11 @@ class ShadowRecorder:
     # -- reporting --------------------------------------------------------
 
     def records(self) -> list[dict]:
+        """Return the records.
+
+        Returns:
+            list[dict]: The records.
+        """
         out = []
         try:
             with self.log_path.open("r", encoding="utf-8") as fh:
@@ -243,7 +330,11 @@ class ShadowRecorder:
         return out
 
     def report(self) -> dict[str, dict]:
-        """Per-rule statistics from the log."""
+        """Per-rule statistics from the log.
+
+        Returns:
+            dict[str, dict]: The result of report.
+        """
         by_rule: dict[str, list[dict]] = {}
         for rec in self.records():
             by_rule.setdefault(rec.get("rule", "?"), []).append(rec)
@@ -270,11 +361,25 @@ class ShadowRecorder:
         return out
 
     def disagreements(self, rule: Optional[str] = None, limit: int = 10) -> list[dict]:
+        """Return the disagreements.
+
+        Args:
+            rule (Optional[str]): The rule to apply. Optional.
+            limit (int): Maximum number of items to return. Defaults to ``10``.
+
+        Returns:
+            list[dict]: The disagreements.
+        """
         rows = [r for r in self.records()
                 if not r.get("agree") and (rule is None or r.get("rule") == rule)]
         return rows[-limit:]
 
     def summary(self) -> str:
+        """Return the summary.
+
+        Returns:
+            str: The summary.
+        """
         rep = self.report()
         if not self.rules.rules and not rep and not self.rules.rejected:
             return "No shadow rules are configured."

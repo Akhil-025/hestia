@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type_name": "receipt.detected",
+  "owner": "iris",
+  "topic": "iris.receipt_detected",
+  "schema_version": 1,
+  "sensitivity": "private",
+  "description": "Iris read a photo that looks like a receipt or bill; Pluto offers to log it.",
+  "payload": {
+    "type": "object",
+    "required": [
+      "path",
+      "text"
+    ],
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      }
+    }
+  }
+}

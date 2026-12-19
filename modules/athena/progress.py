@@ -1,7 +1,7 @@
 """
 modules/athena/progress.py
 
-Live progress for a document ingestion run (backlog #70).
+Live progress for a document ingestion run.
 
 ``IngestionProgress`` is a small, thread-safe record the ingest loop updates
 after every file, so a web request can ask "how far along is it?" while the
@@ -18,11 +18,14 @@ _MAX_ERRORS_KEPT = 20
 
 
 class IngestionProgress:
+    """Ingestion progress."""
     def __init__(self) -> None:
+        """Initialise the ``IngestionProgress``."""
         self._lock = threading.Lock()
         self._reset_locked()
 
     def _reset_locked(self) -> None:
+        """Reset locked."""
         self.running = False
         self.total = 0
         self.done = 0
@@ -36,6 +39,11 @@ class IngestionProgress:
     # -- writer side (the ingest loop) -----------------------------------
 
     def start(self, total: int) -> None:
+        """Start the ``IngestionProgress``.
+
+        Args:
+            total (int): The total.
+        """
         with self._lock:
             self._reset_locked()
             self.running = True
@@ -43,16 +51,33 @@ class IngestionProgress:
             self.started_at = time.time()
 
     def begin_file(self, name: str) -> None:
+        """Begin file.
+
+        Args:
+            name (str): Name to use.
+        """
         with self._lock:
             self.current = name
 
     def file_done(self, name: str, status: str) -> None:
+        """File done.
+
+        Args:
+            name (str): Name to use.
+            status (str): Status value.
+        """
         with self._lock:
             self.done += 1
             if status == "failed" and len(self.failed) < _MAX_ERRORS_KEPT:
                 self.failed.append(name)
 
     def finish(self, result: Optional[dict] = None, error: Optional[str] = None) -> None:
+        """Finish the ``IngestionProgress``.
+
+        Args:
+            result (Optional[dict]): Result to inspect. Optional.
+            error (Optional[str]): The error. Optional.
+        """
         with self._lock:
             self.running = False
             self.current = None
@@ -63,7 +88,11 @@ class IngestionProgress:
     # -- reader side -----------------------------------------------------
 
     def snapshot(self) -> dict[str, Any]:
-        """A consistent copy, safe to JSON-encode."""
+        """A consistent copy, safe to JSON-encode.
+
+        Returns:
+            dict[str, Any]: The result of snapshot.
+        """
         with self._lock:
             now = time.time()
             elapsed = None

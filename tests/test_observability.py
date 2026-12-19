@@ -1,8 +1,8 @@
 # tests/test_observability.py
 """
 Tests for core/observability.py — request IDs, the routing log, the
-decision ring buffer, feedback logging, and module status aggregation
-(backlog #3, #5, #8, #17, #259).
+decision ring buffer, feedback logging, and module status aggregation.
+
 
 Every test redirects the JSONL logs into a tmp_path via the
 HESTIA_LOG_DIR env var, reloading the module so the module-level log
@@ -24,7 +24,15 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 @pytest.fixture
 def obs(tmp_path, monkeypatch):
-    """core.observability reloaded with its log dir pointed at tmp_path."""
+    """core.observability reloaded with its log dir pointed at tmp_path.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+        monkeypatch: Pytest fixture for patching attributes and environment variables.
+
+    Yields:
+        The prepared obs.
+    """
     monkeypatch.setenv("HESTIA_LOG_DIR", str(tmp_path))
     import core.observability as module
 
@@ -42,31 +50,58 @@ def obs(tmp_path, monkeypatch):
 
 
 def _read_jsonl(path):
+    """Read jsonl.
+
+    Args:
+        path: Filesystem path to work on.
+
+    Returns:
+        The jsonl.
+    """
     with open(path, "r", encoding="utf-8") as fh:
         return [json.loads(line) for line in fh if line.strip()]
 
 
 # ---------------------------------------------------------------------------
-# Request IDs (#17)
+# Request IDs
 # ---------------------------------------------------------------------------
 
 def test_request_id_defaults_to_placeholder_outside_a_request(obs):
-    # A fresh contextvar must not raise or invent an id — log records
-    # emitted at startup have no request to belong to.
+    """A fresh contextvar must not raise or invent an id — log records emitted at startup have no
+    request to belong to.
+
+    Args:
+        obs: The obs.
+    """
     assert obs.current_request_id() == "-"
 
 
 def test_new_request_id_is_set_and_returned(obs):
+    """Check that new request id is set and returned.
+
+    Args:
+        obs: The obs.
+    """
     rid = obs.new_request_id()
     assert rid == obs.current_request_id()
     assert len(rid) == 8
 
 
 def test_new_request_id_differs_per_call(obs):
+    """Check that new request id differs per call.
+
+    Args:
+        obs: The obs.
+    """
     assert obs.new_request_id() != obs.new_request_id()
 
 
 def test_set_request_id_adopts_external_value(obs):
+    """Check that it set request id adopts external value.
+
+    Args:
+        obs: The obs.
+    """
     obs.set_request_id("abc123")
     assert obs.current_request_id() == "abc123"
     # Falsy values fall back to the placeholder rather than an empty string,
@@ -76,6 +111,11 @@ def test_set_request_id_adopts_external_value(obs):
 
 
 def test_filter_stamps_request_id_onto_records(obs):
+    """Check that filter stamps request id onto records.
+
+    Args:
+        obs: The obs.
+    """
     obs.new_request_id()
     record = logging.LogRecord("x", logging.INFO, __file__, 1, "msg", (), None)
     assert obs.RequestIdFilter().filter(record) is True
@@ -83,8 +123,12 @@ def test_filter_stamps_request_id_onto_records(obs):
 
 
 def test_filter_does_not_overwrite_an_existing_request_id(obs):
-    # A record forwarded from another context (e.g. an API request handled
-    # on a worker thread) already carries its own id.
+    """A record forwarded from another context (e.g. an API request handled on a worker thread) already
+    carries its own id.
+
+    Args:
+        obs: The obs.
+    """
     record = logging.LogRecord("x", logging.INFO, __file__, 1, "msg", (), None)
     record.request_id = "preset00"
     obs.RequestIdFilter().filter(record)
@@ -92,10 +136,16 @@ def test_filter_does_not_overwrite_an_existing_request_id(obs):
 
 
 # ---------------------------------------------------------------------------
-# Routing log (#5)
+# Routing log
 # ---------------------------------------------------------------------------
 
 def test_record_classification_writes_one_json_line(obs, tmp_path):
+    """Check that it record classification writes one json line.
+
+    Args:
+        obs: The obs.
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     diag = obs.Diagnostics()
     diag.record_classification(
         query="log my sleep",
@@ -115,6 +165,12 @@ def test_record_classification_writes_one_json_line(obs, tmp_path):
 
 
 def test_record_classification_appends_rather_than_truncating(obs, tmp_path):
+    """Check that it record classification appends rather than truncating.
+
+    Args:
+        obs: The obs.
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     diag = obs.Diagnostics()
     for i in range(3):
         diag.record_classification(
@@ -124,6 +180,12 @@ def test_record_classification_appends_rather_than_truncating(obs, tmp_path):
 
 
 def test_record_classification_truncates_very_long_queries(obs, tmp_path):
+    """Check that it record classification truncates very long queries.
+
+    Args:
+        obs: The obs.
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     diag = obs.Diagnostics()
     diag.record_classification(
         query="x" * 5000, intent="chat", confidence=0.5, module="core"
@@ -133,6 +195,12 @@ def test_record_classification_truncates_very_long_queries(obs, tmp_path):
 
 
 def test_record_classification_carries_the_request_id(obs, tmp_path):
+    """Check that it record classification carries the request id.
+
+    Args:
+        obs: The obs.
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     diag = obs.Diagnostics()
     rid = obs.new_request_id()
     diag.record_classification(query="q", intent="chat", confidence=0.5, module="core")
@@ -140,7 +208,11 @@ def test_record_classification_carries_the_request_id(obs, tmp_path):
 
 
 def test_record_classification_tolerates_none_confidence(obs):
-    # nlu_result.get("confidence") is genuinely absent on some error paths.
+    """Nlu_result.get("confidence") is genuinely absent on some error paths.
+
+    Args:
+        obs: The obs.
+    """
     diag = obs.Diagnostics()
     record = diag.record_classification(
         query="q", intent="chat", confidence=None, module="core", latency_ms=None
@@ -150,8 +222,13 @@ def test_record_classification_tolerates_none_confidence(obs):
 
 
 def test_record_classification_includes_the_script_field(obs, tmp_path):
-    # backlog #27 — lets a future accuracy breakdown ask "is
-    # classification worse for Devanagari input" from the log alone.
+    """Lets a future accuracy breakdown ask "is classification worse for Devanagari input" from the log
+    alone.
+
+    Args:
+        obs: The obs.
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     diag = obs.Diagnostics()
     diag.record_classification(
         query="मौसम कैसा है", intent="get_weather", confidence=0.8, module="chronos"
@@ -160,6 +237,12 @@ def test_record_classification_includes_the_script_field(obs, tmp_path):
 
 
 def test_record_classification_script_field_for_english(obs, tmp_path):
+    """Check that it record classification script field for english.
+
+    Args:
+        obs: The obs.
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     diag = obs.Diagnostics()
     diag.record_classification(
         query="what's the weather", intent="get_weather", confidence=0.8, module="chronos"
@@ -168,7 +251,12 @@ def test_record_classification_script_field_for_english(obs, tmp_path):
 
 
 def test_unwritable_log_dir_does_not_raise(tmp_path, monkeypatch):
-    # Observability must never be the reason a query fails.
+    """Observability must never be the reason a query fails.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+        monkeypatch: Pytest fixture for patching attributes and environment variables.
+    """
     blocker = tmp_path / "blocked"
     blocker.write_text("not a directory")
     monkeypatch.setenv("HESTIA_LOG_DIR", str(blocker / "sub"))
@@ -184,18 +272,33 @@ def test_unwritable_log_dir_does_not_raise(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Ring buffer and explanations (#3)
+# Ring buffer and explanations
 # ---------------------------------------------------------------------------
 
 def test_last_decision_is_none_before_anything_is_routed(obs):
+    """Check that last decision is none before anything is routed.
+
+    Args:
+        obs: The obs.
+    """
     assert obs.Diagnostics().last_decision() is None
 
 
 def test_explain_last_is_honest_when_nothing_routed_yet(obs):
+    """Check that explain last is honest when nothing routed yet.
+
+    Args:
+        obs: The obs.
+    """
     assert "haven't routed anything" in obs.Diagnostics().explain_last()
 
 
 def test_ring_buffer_is_bounded(obs):
+    """Check that ring buffer is bounded.
+
+    Args:
+        obs: The obs.
+    """
     diag = obs.Diagnostics()
     for i in range(obs._RING_SIZE + 25):
         diag.record_classification(
@@ -205,6 +308,11 @@ def test_ring_buffer_is_bounded(obs):
 
 
 def test_recent_decisions_returns_newest_last(obs):
+    """Check that recent decisions returns newest last.
+
+    Args:
+        obs: The obs.
+    """
     diag = obs.Diagnostics()
     for i in range(5):
         diag.record_classification(
@@ -215,6 +323,11 @@ def test_recent_decisions_returns_newest_last(obs):
 
 
 def test_recent_decisions_returns_copies(obs):
+    """Check that recent decisions returns copies.
+
+    Args:
+        obs: The obs.
+    """
     diag = obs.Diagnostics()
     diag.record_classification(query="q", intent="chat", confidence=0.5, module="core")
     diag.recent_decisions()[0]["intent"] = "mutated"
@@ -222,6 +335,11 @@ def test_recent_decisions_returns_copies(obs):
 
 
 def test_explain_last_describes_the_previous_decision(obs):
+    """Check that explain last describes the previous decision.
+
+    Args:
+        obs: The obs.
+    """
     diag = obs.Diagnostics()
     diag.record_classification(
         query="i spent 200 on lunch",
@@ -239,9 +357,12 @@ def test_explain_last_describes_the_previous_decision(obs):
 
 
 def test_explain_last_skips_the_explain_query_itself(obs):
-    # The "why did you route that" query is itself classified and logged
-    # before CoreModule answers it, so [-1] is the question, not the
-    # decision being asked about.
+    """The "why did you route that" query is itself classified and logged before CoreModule answers it,
+    so [-1] is the question, not the decision being asked about.
+
+    Args:
+        obs: The obs.
+    """
     diag = obs.Diagnostics()
     diag.record_classification(
         query="log my workout", intent="apollo_log_workout",
@@ -257,6 +378,11 @@ def test_explain_last_skips_the_explain_query_itself(obs):
 
 
 def test_explain_last_mentions_a_non_nlu_source(obs):
+    """Check that explain last mentions a non nlu source.
+
+    Args:
+        obs: The obs.
+    """
     diag = obs.Diagnostics()
     diag.record_classification(
         query="log my sleep", intent="apollo_track_sleep", confidence=0.92,
@@ -266,10 +392,16 @@ def test_explain_last_mentions_a_non_nlu_source(obs):
 
 
 # ---------------------------------------------------------------------------
-# Feedback (#259)
+# Feedback
 # ---------------------------------------------------------------------------
 
 def test_record_feedback_attaches_to_the_previous_decision(obs, tmp_path):
+    """Check that it record feedback attaches to the previous decision.
+
+    Args:
+        obs: The obs.
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     diag = obs.Diagnostics()
     diag.record_classification(
         query="log my sleep", intent="apollo_log_workout",
@@ -285,6 +417,12 @@ def test_record_feedback_attaches_to_the_previous_decision(obs, tmp_path):
 
 
 def test_record_feedback_skips_the_report_query_itself(obs, tmp_path):
+    """Check that it record feedback skips the report query itself.
+
+    Args:
+        obs: The obs.
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     diag = obs.Diagnostics()
     diag.record_classification(
         query="log my sleep", intent="apollo_log_workout",
@@ -299,11 +437,21 @@ def test_record_feedback_skips_the_report_query_itself(obs, tmp_path):
 
 
 def test_record_feedback_with_no_prior_turn_says_so(obs):
+    """Check that it record feedback with no prior turn says so.
+
+    Args:
+        obs: The obs.
+    """
     message = obs.Diagnostics().record_feedback("that was wrong")
     assert "don't have a previous query" in message
 
 
 def test_feedback_count_reflects_written_records(obs):
+    """Check that feedback count reflects written records.
+
+    Args:
+        obs: The obs.
+    """
     diag = obs.Diagnostics()
     assert diag.feedback_count() == 0
     diag.record_classification(query="q", intent="chat", confidence=0.5, module="core")
@@ -313,11 +461,20 @@ def test_feedback_count_reflects_written_records(obs):
 
 
 # ---------------------------------------------------------------------------
-# Module status (#8)
+# Module status
 # ---------------------------------------------------------------------------
 
 class _FakeModule:
+    """Fake module used in place of the real one."""
     def __init__(self, name, probe=None, value=True, raises=False):
+        """Initialise the instance.
+
+        Args:
+            name: Name to use.
+            probe: The probe. Optional.
+            value (bool): The value to work on. Defaults to ``True``.
+            raises (bool): If True, raises. Defaults to ``False``.
+        """
         self.name = name
         self._value = value
         self._raises = raises
@@ -327,25 +484,54 @@ class _FakeModule:
             self.available = self._probe
 
     def _probe(self):
+        """Probe the ``_FakeModule``.
+
+        Returns:
+            The result of probe.
+
+        Raises:
+            RuntimeError: If ``self._raises``.
+        """
         if self._raises:
             raise RuntimeError("postgres pool exhausted")
         return self._value
 
 
 class _FakeOrchestrator:
+    """Fake orchestrator used in place of the real one."""
     def __init__(self, modules):
+        """Initialise the instance.
+
+        Args:
+            modules: The modules.
+        """
         self._modules = {m.name: m for m in modules}
 
     @property
     def registered_modules(self):
+        """The registered modules.
+
+        Returns:
+            The registered modules.
+        """
         return list(self._modules)
 
 
 def test_module_status_empty_without_an_orchestrator(obs):
+    """Check that module status empty without an orchestrator.
+
+    Args:
+        obs: The obs.
+    """
     assert obs.Diagnostics().module_status() == {}
 
 
 def test_module_status_normalises_ready_and_available(obs):
+    """Check that module status normalises ready and available.
+
+    Args:
+        obs: The obs.
+    """
     diag = obs.Diagnostics(
         _FakeOrchestrator([
             _FakeModule("athena", probe="ready", value=True),
@@ -359,6 +545,11 @@ def test_module_status_normalises_ready_and_available(obs):
 
 
 def test_module_status_reports_degraded_for_a_false_probe(obs):
+    """Check that module status reports degraded for a false probe.
+
+    Args:
+        obs: The obs.
+    """
     diag = obs.Diagnostics(
         _FakeOrchestrator([_FakeModule("athena", probe="ready", value=False)])
     )
@@ -366,8 +557,12 @@ def test_module_status_reports_degraded_for_a_false_probe(obs):
 
 
 def test_module_status_reports_unknown_when_no_probe_exists(obs):
-    # Most modules expose neither method; claiming "ready" for them would
-    # be a fabricated health signal.
+    """Most modules expose neither method; claiming "ready" for them would be a fabricated health
+    signal.
+
+    Args:
+        obs: The obs.
+    """
     diag = obs.Diagnostics(_FakeOrchestrator([_FakeModule("core")]))
     entry = diag.module_status()["core"]
     assert entry["state"] == "unknown"
@@ -375,6 +570,11 @@ def test_module_status_reports_unknown_when_no_probe_exists(obs):
 
 
 def test_module_status_isolates_a_raising_probe(obs):
+    """Check that module status isolates a raising probe.
+
+    Args:
+        obs: The obs.
+    """
     diag = obs.Diagnostics(
         _FakeOrchestrator([
             _FakeModule("pluto", probe="available", raises=True),
@@ -389,15 +589,31 @@ def test_module_status_isolates_a_raising_probe(obs):
 
 
 def test_module_status_survives_an_orchestrator_that_raises(obs):
+    """Check that module status survives an orchestrator that raises.
+
+    Args:
+        obs: The obs.
+    """
     class _Broken:
+        """Broken."""
         @property
         def registered_modules(self):
+            """The registered modules.
+
+            Raises:
+                RuntimeError: When this point is reached.
+            """
             raise RuntimeError("boom")
 
     assert obs.Diagnostics(_Broken()).module_status() == {}
 
 
 def test_status_summary_groups_modules_by_state(obs):
+    """Check that status summary groups modules by state.
+
+    Args:
+        obs: The obs.
+    """
     diag = obs.Diagnostics(
         _FakeOrchestrator([
             _FakeModule("athena", probe="ready", value=True),
@@ -413,8 +629,12 @@ def test_status_summary_groups_modules_by_state(obs):
 
 
 def test_bind_orchestrator_after_construction(obs):
-    # Diagnostics is built before the orchestrator exists (the routing log
-    # has to be ready for the first query), so late binding must work.
+    """Diagnostics is built before the orchestrator exists (the routing log has to be ready for the
+    first query), so late binding must work.
+
+    Args:
+        obs: The obs.
+    """
     diag = obs.Diagnostics()
     assert diag.module_status() == {}
     diag.bind_orchestrator(_FakeOrchestrator([_FakeModule("core")]))
@@ -422,19 +642,41 @@ def test_bind_orchestrator_after_construction(obs):
 
 
 # ---------------------------------------------------------------------------
-# Per-intent accuracy tracking (#30)
+# Per-intent accuracy tracking
 # ---------------------------------------------------------------------------
 
 def _feedback_record(ts, intent, note="wrong"):
+    """Return the feedback record.
+
+    Args:
+        ts: The ts.
+        intent: Intent name.
+        note (str): Note text. Defaults to ``'wrong'``.
+
+    Returns:
+        The feedback record.
+    """
     return {"ts": ts, "request_id": "r", "note": note, "intent": intent}
 
 
 def _write_feedback_line(tmp_path, record):
+    """Write feedback line.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+        record: The record to work on.
+    """
     with open(tmp_path / "feedback.jsonl", "a", encoding="utf-8") as fh:
         fh.write(json.dumps(record) + "\n")
 
 
 def test_per_intent_accuracy_excludes_intents_below_min_samples(obs, tmp_path):
+    """Check that per intent accuracy excludes intents below min samples.
+
+    Args:
+        obs: The obs.
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc)
     _write_routing_line(tmp_path, _record(now.isoformat(), 0.9, "a"))
@@ -445,6 +687,12 @@ def test_per_intent_accuracy_excludes_intents_below_min_samples(obs, tmp_path):
 
 
 def test_per_intent_accuracy_reports_full_accuracy_with_no_feedback(obs, tmp_path):
+    """Check that per intent accuracy reports full accuracy with no feedback.
+
+    Args:
+        obs: The obs.
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc)
     for i in range(3):
@@ -457,6 +705,12 @@ def test_per_intent_accuracy_reports_full_accuracy_with_no_feedback(obs, tmp_pat
 
 
 def test_per_intent_accuracy_reflects_flagged_mistakes(obs, tmp_path):
+    """Check that per intent accuracy reflects flagged mistakes.
+
+    Args:
+        obs: The obs.
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc)
     for i in range(4):
@@ -472,6 +726,12 @@ def test_per_intent_accuracy_reflects_flagged_mistakes(obs, tmp_path):
 
 
 def test_per_intent_accuracy_tracks_multiple_intents_independently(obs, tmp_path):
+    """Check that per intent accuracy tracks multiple intents independently.
+
+    Args:
+        obs: The obs.
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc)
     for i in range(3):
@@ -490,6 +750,12 @@ def test_per_intent_accuracy_tracks_multiple_intents_independently(obs, tmp_path
 
 
 def test_per_intent_accuracy_excludes_records_outside_the_window(obs, tmp_path):
+    """Check that per intent accuracy excludes records outside the window.
+
+    Args:
+        obs: The obs.
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     from datetime import datetime, timezone, timedelta
     old = datetime.now(timezone.utc) - timedelta(days=30)
     for i in range(5):
@@ -500,6 +766,12 @@ def test_per_intent_accuracy_excludes_records_outside_the_window(obs, tmp_path):
 
 
 def test_worst_performing_intents_sorted_worst_first(obs, tmp_path):
+    """Check that worst performing intents sorted worst first.
+
+    Args:
+        obs: The obs.
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc)
     for i in range(4):
@@ -521,6 +793,12 @@ def test_worst_performing_intents_sorted_worst_first(obs, tmp_path):
 
 
 def test_worst_performing_intents_respects_top_n(obs, tmp_path):
+    """Check that worst performing intents respects top n.
+
+    Args:
+        obs: The obs.
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc)
     for intent_name in ("a", "b", "c"):
@@ -533,11 +811,22 @@ def test_worst_performing_intents_respects_top_n(obs, tmp_path):
 
 
 def test_weekly_accuracy_summary_reports_no_data(obs):
+    """Check that weekly accuracy summary reports no data.
+
+    Args:
+        obs: The obs.
+    """
     summary = obs.Diagnostics().weekly_accuracy_summary()
     assert "not enough" in summary.lower()
 
 
 def test_weekly_accuracy_summary_reports_no_mistakes(obs, tmp_path):
+    """Check that weekly accuracy summary reports no mistakes.
+
+    Args:
+        obs: The obs.
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc)
     for i in range(3):
@@ -547,6 +836,12 @@ def test_weekly_accuracy_summary_reports_no_mistakes(obs, tmp_path):
 
 
 def test_weekly_accuracy_summary_lists_worst_intents(obs, tmp_path):
+    """Check that weekly accuracy summary lists worst intents.
+
+    Args:
+        obs: The obs.
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc)
     for i in range(3):
@@ -559,15 +854,31 @@ def test_weekly_accuracy_summary_lists_worst_intents(obs, tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Nightly low-confidence review (#6)
+# Nightly low-confidence review
 # ---------------------------------------------------------------------------
 
 def _write_routing_line(tmp_path, record):
+    """Write routing line.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+        record: The record to work on.
+    """
     with open(tmp_path / "routing.jsonl", "a", encoding="utf-8") as fh:
         fh.write(json.dumps(record) + "\n")
 
 
 def _record(ts, confidence, request_id="r1"):
+    """Record.
+
+    Args:
+        ts: The ts.
+        confidence: The confidence.
+        request_id (str): Identifier of the request. Defaults to ``'r1'``.
+
+    Returns:
+        The result of record.
+    """
     return {
         "ts": ts, "request_id": request_id, "query": "q",
         "intent": "chat", "confidence": confidence, "module": "core",
@@ -576,6 +887,12 @@ def _record(ts, confidence, request_id="r1"):
 
 
 def test_low_confidence_since_returns_recent_low_confidence_records(obs, tmp_path):
+    """Check that low confidence since returns recent low confidence records.
+
+    Args:
+        obs: The obs.
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc)
     _write_routing_line(tmp_path, _record(now.isoformat(), 0.3, "low"))
@@ -586,6 +903,12 @@ def test_low_confidence_since_returns_recent_low_confidence_records(obs, tmp_pat
 
 
 def test_low_confidence_since_excludes_entries_outside_the_window(obs, tmp_path):
+    """Check that low confidence since excludes entries outside the window.
+
+    Args:
+        obs: The obs.
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     from datetime import datetime, timezone, timedelta
     old = datetime.now(timezone.utc) - timedelta(hours=48)
     _write_routing_line(tmp_path, _record(old.isoformat(), 0.3, "old"))
@@ -594,10 +917,21 @@ def test_low_confidence_since_excludes_entries_outside_the_window(obs, tmp_path)
 
 
 def test_low_confidence_since_with_no_log_file_returns_empty(obs):
+    """Check that low confidence since with no log file returns empty.
+
+    Args:
+        obs: The obs.
+    """
     assert obs.Diagnostics().low_confidence_since() == []
 
 
 def test_low_confidence_since_skips_malformed_lines(obs, tmp_path):
+    """Check that low confidence since skips malformed lines.
+
+    Args:
+        obs: The obs.
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     with open(tmp_path / "routing.jsonl", "a", encoding="utf-8") as fh:
         fh.write("not json at all\n")
     diag = obs.Diagnostics()
@@ -605,6 +939,12 @@ def test_low_confidence_since_skips_malformed_lines(obs, tmp_path):
 
 
 def test_write_review_queue_appends_new_entries(obs, tmp_path):
+    """Check that it write review queue appends new entries.
+
+    Args:
+        obs: The obs.
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc)
     _write_routing_line(tmp_path, _record(now.isoformat(), 0.3, "a"))
@@ -616,6 +956,12 @@ def test_write_review_queue_appends_new_entries(obs, tmp_path):
 
 
 def test_write_review_queue_deduplicates_by_request_id(obs, tmp_path):
+    """Check that it write review queue deduplicates by request id.
+
+    Args:
+        obs: The obs.
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc)
     _write_routing_line(tmp_path, _record(now.isoformat(), 0.3, "a"))
@@ -627,6 +973,12 @@ def test_write_review_queue_deduplicates_by_request_id(obs, tmp_path):
 
 
 def test_write_review_queue_returns_zero_when_nothing_qualifies(obs, tmp_path):
+    """Check that it write review queue returns zero when nothing qualifies.
+
+    Args:
+        obs: The obs.
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc)
     _write_routing_line(tmp_path, _record(now.isoformat(), 0.95, "a"))
@@ -635,10 +987,21 @@ def test_write_review_queue_returns_zero_when_nothing_qualifies(obs, tmp_path):
 
 
 def test_review_queue_summary_reports_zero_when_empty(obs):
+    """Check that review queue summary reports zero when empty.
+
+    Args:
+        obs: The obs.
+    """
     assert "No low-confidence" in obs.Diagnostics().review_queue_summary()
 
 
 def test_review_queue_summary_reports_a_count(obs, tmp_path):
+    """Check that review queue summary reports a count.
+
+    Args:
+        obs: The obs.
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc)
     _write_routing_line(tmp_path, _record(now.isoformat(), 0.3, "a"))
@@ -653,12 +1016,22 @@ def test_review_queue_summary_reports_a_count(obs, tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_timer_measures_a_non_negative_interval(obs):
+    """Check that timer measures a non negative interval.
+
+    Args:
+        obs: The obs.
+    """
     with obs.Timer() as t:
         sum(range(1000))
     assert t.ms >= 0.0
 
 
 def test_timer_records_elapsed_even_when_the_body_raises(obs):
+    """Check that timer records elapsed even when the body raises.
+
+    Args:
+        obs: The obs.
+    """
     t = obs.Timer()
     with pytest.raises(ValueError):
         with t:

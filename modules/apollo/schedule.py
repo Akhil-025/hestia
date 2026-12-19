@@ -1,7 +1,7 @@
 """
 modules/apollo/schedule.py
 
-Pure timing logic for Apollo's proactive features (backlog #115, #118, #120).
+Pure timing logic for Apollo's proactive features.
 Nothing here reads the clock or the database: callers pass ``now`` and the
 persisted state in, and get a decision (and the new state) back.
 """
@@ -14,7 +14,15 @@ DEFAULT_WATER_GOAL_ML = 2000.0
 
 
 def parse_hhmm(text: Any, default_min: int) -> int:
-    """'07:30' -> 450. Falls back to *default_min* on anything malformed."""
+    """'07:30' -> 450. Falls back to *default_min* on anything malformed.
+
+    Args:
+        text (Any): The text to work on.
+        default_min (int): Falls back to *default_min* on anything malformed.
+
+    Returns:
+        int: The parsed hhmm.
+    """
     try:
         h, m = str(text).strip().split(":")
         h, m = int(h), int(m)
@@ -27,7 +35,17 @@ def parse_hhmm(text: Any, default_min: int) -> int:
 
 def expected_fraction(now_min: int, wake_min: int, sleep_min: int) -> float:
     """Fraction of the daily target expected by *now_min* (linear over the
-    waking window; 0 before waking, 1 after bedtime)."""
+    waking window; 0 before waking, 1 after bedtime).
+
+    Args:
+        now_min (int): Fraction of the daily target expected by *now_min* (linear over the waking window; 0
+            before waking, 1 after bedtime).
+        wake_min (int): The wake min.
+        sleep_min (int): The sleep min.
+
+    Returns:
+        float: The expected fraction.
+    """
     if sleep_min <= wake_min:
         return 1.0
     if now_min <= wake_min:
@@ -40,7 +58,18 @@ def expected_fraction(now_min: int, wake_min: int, sleep_min: int) -> float:
 def hydration_status(
     total_ml: float, goal_ml: float, now_min: int, wake_min: int, sleep_min: int
 ) -> dict[str, Any]:
-    """Actual intake vs the pace needed to reach *goal_ml* by bedtime."""
+    """Actual intake vs the pace needed to reach *goal_ml* by bedtime.
+
+    Args:
+        total_ml (float): The total ml.
+        goal_ml (float): Actual intake vs the pace needed to reach *goal_ml* by bedtime.
+        now_min (int): The now min.
+        wake_min (int): The wake min.
+        sleep_min (int): The sleep min.
+
+    Returns:
+        dict[str, Any]: The hydration status.
+    """
     if now_min < wake_min or now_min >= sleep_min:
         phase = "quiet"
     else:
@@ -72,6 +101,17 @@ def nudge_decision(
     Only nudges when the user is *behind* pace by at least ``threshold_ml``,
     inside waking hours (quiet hours never nudge), no more than ``daily_cap``
     per day, and not within ``cooldown_min`` of the previous nudge.
+
+    Args:
+        status (dict[str, Any]): Status value.
+        state (dict[str, Any]): Current state.
+        now (datetime): Current time (injectable for tests).
+        threshold_ml (float): The threshold ml. Defaults to ``400.0``.
+        cooldown_min (int): The cooldown min. Defaults to ``90``.
+        daily_cap (int): The daily cap. Defaults to ``4``.
+
+    Returns:
+        tuple[bool, str, dict[str, Any]]: The result of nudge decision.
     """
     today = now.date().isoformat()
     count = int(state.get("count", 0)) if state.get("date") == today else 0
@@ -97,6 +137,14 @@ def nudge_decision(
 
 
 def iso_week_key(d: date) -> str:
+    """Return the iso week key.
+
+    Args:
+        d (date): The d.
+
+    Returns:
+        str: The iso week key.
+    """
     year, week, _ = d.isocalendar()
     return f"{year}-W{week:02d}"
 
@@ -108,6 +156,15 @@ def weekly_due(
 
     Using "on or after" (not "on") means a machine that was off on Sunday
     still sends the summary when it comes back, rather than skipping a week.
+
+    Args:
+        now (datetime): Current time (injectable for tests).
+        last_key (Optional[str]): The last key.
+        weekday (int): True once per ISO week, on/after *weekday* at/after *hour*. Defaults to ``6``.
+        hour (int): True once per ISO week, on/after *weekday* at/after *hour*. Defaults to ``18``.
+
+    Returns:
+        bool: True if so, otherwise False.
     """
     if last_key == iso_week_key(now.date()):
         return False
@@ -117,7 +174,16 @@ def weekly_due(
 
 
 def every_n_days_due(today: date, last_iso: Optional[str], n: int) -> bool:
-    """Cadence check for reminders. ``n <= 0`` means off."""
+    """Cadence check for reminders. ``n <= 0`` means off.
+
+    Args:
+        today (date): Today's date (injectable for tests).
+        last_iso (Optional[str]): The last iso.
+        n (int): How many items to return.
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
     if n <= 0:
         return False
     if not last_iso:

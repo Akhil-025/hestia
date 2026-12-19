@@ -1,7 +1,7 @@
 """
 modules/pluto/explain.py
 
-Plain-language rendering of a quant-score breakdown (backlog #145).
+Plain-language rendering of a quant-score breakdown.
 
 ``MarketIntelligenceManager.generate_quant_score`` returns a number plus, since
 this change, a ``breakdown`` describing how the number was built. This module
@@ -27,6 +27,14 @@ from typing import Any, Optional
 
 
 def _lean(signal: float) -> str:
+    """Return the lean.
+
+    Args:
+        signal (float): The signal.
+
+    Returns:
+        str: The lean.
+    """
     if signal > 0.1:
         return "bullish"
     if signal < -0.1:
@@ -35,6 +43,14 @@ def _lean(signal: float) -> str:
 
 
 def _fmt_raw(component: dict) -> str:
+    """Format raw as text.
+
+    Args:
+        component (dict): The component.
+
+    Returns:
+        str: The formatted raw.
+    """
     raw = component.get("raw")
     if raw is None:
         return "n/a"
@@ -43,7 +59,15 @@ def _fmt_raw(component: dict) -> str:
 
 
 def render_score_breakdown(ticker: str, quant: dict) -> str:
-    """Multi-line explanation of one ``generate_quant_score`` result."""
+    """Multi-line explanation of one ``generate_quant_score`` result.
+
+    Args:
+        ticker (str): Ticker symbol.
+        quant (dict): The quant.
+
+    Returns:
+        str: The score breakdown.
+    """
     method = quant.get("method")
     score = quant.get("score")
     reliability = quant.get("reliability", 0.0)
@@ -99,7 +123,21 @@ def heuristic_breakdown(momentum_pct: Optional[float], momentum_signal: float,
                         rsi: Optional[float], rsi_signal: float,
                         weights: tuple[float, float, float],
                         score: float) -> dict:
-    """Assemble the heuristic's breakdown dict. Pure arithmetic; no scoring decisions."""
+    """Assemble the heuristic's breakdown dict. Pure arithmetic; no scoring decisions.
+
+    Args:
+        momentum_pct (Optional[float]): The momentum pct.
+        momentum_signal (float): The momentum signal.
+        trend_pct (Optional[float]): The trend pct.
+        trend_signal (float): The trend signal.
+        rsi (Optional[float]): The rsi.
+        rsi_signal (float): The rsi signal.
+        weights (tuple[float, float, float]): The weights.
+        score (float): The score.
+
+    Returns:
+        dict: The heuristic breakdown.
+    """
     w_m, w_t, w_r = weights
     rows = [
         ("momentum", "Momentum (avg of last 5 daily returns)", momentum_pct, "%/day", momentum_signal, w_m),

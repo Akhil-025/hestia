@@ -2,6 +2,7 @@
 
 import logging
 from modules.base import BaseModule
+from .platform_intents import PLATFORM_INTENTS, PlatformIntentsMixin
 from core.ollama_client import generate, generate_stream
 import platform, datetime, re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -10,7 +11,15 @@ logger = logging.getLogger(__name__)
 
 
 def _safe_int(value, default: int) -> int:
-    """Coerce *value* to int, falling back to *default* if that fails."""
+    """Coerce *value* to int, falling back to *default* if that fails.
+
+    Args:
+        value: Coerce *value* to int, falling back to *default* if that fails.
+        default (int): Coerce *value* to int, falling back to *default* if that fails.
+
+    Returns:
+        int: The safe int.
+    """
     if value is None:
         return default
     try:
@@ -19,35 +28,57 @@ def _safe_int(value, default: int) -> int:
         return default
 
 
-class CoreModule(BaseModule):
+class CoreModule(PlatformIntentsMixin, BaseModule):
+    """Core module."""
     name = "core"
 
     _INTENTS = {
-        "save_name", "take_note", "get_notes", "delete_notes",
-        "get_history", "set_preference",
+        # Notes, your name and preferences are Mnemosyne's (modules/mnemosyne/notes.py).
+        "get_history",
         "get_system_info", "get_user_info", "chat",
-        # Diagnostics (backlog #3, #8, #259). Answered from the injected
+        # Diagnostics. Answered from the injected
         # Diagnostics object (core/observability.py) rather than from any
         # module-specific state, so "are your modules up?" still works
         # when the module being asked about is the broken one.
         "modules_status", "explain_routing", "report_mistake",
-        # Backlog #162: the step-by-step audit trail of what Hecate checked.
+        # The slow-burn problems (backups, disk, libraries, overdue tax figures): core/status.py.
+        "system_health",
+        # What is stored about the user, by module (counts and dates only): core/data_inventory.py.
+        "data_inventory",
+        # One inbox across modules (core/inbox.py); undo destructive actions (core/undo.py).
+        "attention_inbox", "attention_inbox_clear", "undo_last", "undo_list",
+        # One number for the day, from the modules that offer daily_score_parts.
+        "daily_score",
+        # Self-improvement (core/self_improve.py, core/self_check.py)
+        "self_check", "learning_report", "forget_learned",
+        # /shortcuts (core/shortcuts.py)
+        "shortcut_save", "shortcut_list", "shortcut_delete",
+        # The step-by-step audit trail of what Hecate checked.
         "audit_routing",
-        # Backlog #158: the multi-module "conference". The convening itself
+        # The multi-module "conference". The convening itself
         # is done by the orchestrator (which holds the modules); this module
         # only answers when there was nothing to convene.
         "conference",
-        # Backlog #160: "what if I cancel X / stop Y". Also convened by the
+        # "what if I cancel X / stop Y". Also convened by the
         # orchestrator; this module only answers when it isn't attached.
         "what_if",
-        # Confidence-weighted fallback (backlog #2). Hecate assigns this
+        # Confidence-weighted fallback. Hecate assigns this
         # when a recognised intent's own NLU confidence is too low to act
         # on blindly; it is never emitted by the NLU/prompt directly.
         "clarify_intent",
-    }
+    } | PLATFORM_INTENTS   # plans, autonomy, rules and alert ranking (modules/hestia/platform_intents.py)
 
     def __init__(self, memory, ollama_cfg: dict, llm=None, timezone_name: str = "UTC",
                  diagnostics=None):
+        """Initialise the ``CoreModule``.
+
+        Args:
+            memory: Memory engine to use.
+            ollama_cfg (dict): Ollama settings (``model``, ``host``, ``port``).
+            llm: Language-model client. Optional.
+            timezone_name (str): The timezone name. Defaults to ``'UTC'``.
+            diagnostics: The diagnostics. Optional.
+        """
         self._memory = memory
         self._ollama = ollama_cfg
         self._llm_instance = llm  # HestiaLLM | None — preferred path
@@ -66,6 +97,12 @@ class CoreModule(BaseModule):
         # wired up" reply instead of raising — CoreModule is constructed
         # in tests without it.
         self._diagnostics = diagnostics
+        # Set by main.py after the orchestrator exists (attach_inbox); None means the inbox isn't wired.
+        self._inbox_store = None
+        self._inbox_providers = None
+        self._score_providers = None
+        self._rectifier = None          # core.self_improve.Rectifier, attached by main.py
+        self._self_check_fn = None      # () -> core.self_check.Report
         try:
             self._tz = ZoneInfo(timezone_name)
         except (ZoneInfoNotFoundError, KeyError):
@@ -75,9 +112,27 @@ class CoreModule(BaseModule):
             self._tz = ZoneInfo("UTC")
 
     def can_handle(self, intent: str) -> bool:
+        """Return whether this module handles *intent*.
+
+        Args:
+            intent (str): Intent name.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return intent in self._INTENTS
 
     def handle(self, intent: str, entities: dict, context: dict) -> dict:
+        """Handle the ``CoreModule``.
+
+        Args:
+            intent (str): Intent name.
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         raw = entities.get("raw_query", "")
 
         if intent == "chat":
@@ -110,6 +165,42 @@ class CoreModule(BaseModule):
         if intent == "modules_status":
             return self._modules_status()
 
+        if intent == "system_health":
+            return self._system_health()
+
+        if intent == "data_inventory":
+            return self._data_inventory()
+
+        if intent in PLATFORM_INTENTS:
+            return self._platform(intent, entities, raw)
+
+        if intent == "attention_inbox":
+            return self._inbox()
+
+        if intent == "attention_inbox_clear":
+            return self._inbox_clear()
+
+        if intent == "undo_last":
+            return self._undo_last(entities)
+
+        if intent == "undo_list":
+            return self._undo_list()
+
+        if intent == "daily_score":
+            return self._daily_score()
+
+        if intent == "self_check":
+            return self._self_check()
+
+        if intent in ("shortcut_save", "shortcut_list", "shortcut_delete"):
+            return self._shortcuts(intent, entities, raw)
+
+        if intent == "learning_report":
+            return self._learning_report()
+
+        if intent == "forget_learned":
+            return self._forget_learned(entities, raw)
+
         if intent == "explain_routing":
             return self._explain_routing()
 
@@ -131,12 +222,16 @@ class CoreModule(BaseModule):
         return {"response": "", "data": {}, "confidence": 0.0}
 
     def get_context(self) -> dict:
+        """Return the context.
+
+        Returns:
+            dict: The context.
+        """
         return {}
 
     # ───── handlers ─────
 
-    # -- Diagnostics (backlog #3, #8, #259) --------------------------------
-    #
+    # -- Diagnostics --------------------------------
     # All three read from the injected Diagnostics object and touch no
     # other module. They exist as intents (rather than as CLI flags only)
     # because the moment you actually want them is mid-conversation, when
@@ -147,8 +242,285 @@ class CoreModule(BaseModule):
         "Diagnostics aren't wired up in this session, so I can't answer that."
     )
 
+    def _system_health(self) -> dict:
+        """Backups, databases, libraries, disk, tax figures, the NLU prompt and module performance, in a few sentences
+        (core/status.py). No Ollama probe: if Hestia is answering, it is running, and a probe would only slow the reply.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        try:
+            from core import status
+            checks = status.collect(probe_network=False)
+            return {"response": status.spoken_summary(checks), "data": status.public_view(checks), "confidence": 0.95}
+        except Exception:
+            logger.exception("system_health failed.")
+            return {"response": "I couldn't run the health check just now.", "data": {}, "confidence": 0.2}
+
+    def attach_inbox(self, store, providers_fn) -> None:
+        """*store*: core.inbox.InboxStore. *providers_fn*: returns {module: inbox_items callable}.
+
+        Args:
+            store: Core.inbox.InboxStore. *providers_fn*: returns {module: inbox_items callable}.
+            providers_fn: *providers_fn*: returns {module: inbox_items callable}.
+        """
+        self._inbox_store = store
+        self._inbox_providers = providers_fn
+
+    def _inbox(self) -> dict:
+        """Everything that wants attention, from every module that offers inbox items, plus alerts
+        held during focus mode. What is shown is marked seen.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        if self._inbox_store is None:
+            return {"response": "The inbox isn't set up in this session.", "data": {}, "confidence": 0.3}
+        from core import inbox
+        errors = inbox.refresh(self._inbox_store, self._inbox_providers() if self._inbox_providers else {})
+        items = self._inbox_store.unseen(limit=50)
+        text = inbox.format_inbox(items)
+        if errors:
+            text += f"\n(Couldn't check {', '.join(sorted(errors))} just now.)"
+        self._inbox_store.mark_seen(i["id"] for i in items[:12])
+        return {"response": text, "data": {"items": items, "errors": errors}, "confidence": 0.95}
+
+    def attach_daily_score(self, providers_fn) -> None:
+        """Attach daily score.
+
+        Args:
+            providers_fn: Callback for providers.
+        """
+        self._score_providers = providers_fn
+
+    def _daily_score(self) -> dict:
+        """A weighted average of what each module scores about today (habits, water, spending), with
+        the parts shown. Only computed when asked; never volunteered.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        providers = self._score_providers() if self._score_providers else {}
+        parts: list[dict] = []
+        for module, fn in providers.items():
+            try:
+                for p in fn() or []:
+                    score = max(0, min(100, int(p.get("score", 0))))
+                    weight = max(0.0, float(p.get("weight", 1)))
+                    if weight > 0:
+                        parts.append({"module": module, "name": str(p.get("name") or module), "score": score,
+                                      "weight": weight, "detail": str(p.get("detail") or "")})
+            except Exception:
+                logger.warning("daily_score: %s failed", module, exc_info=True)
+        if not parts:
+            return {"response": "There's nothing to score yet today: no habits, water goal or budgets set up.",
+                    "data": {"parts": []}, "confidence": 0.8}
+        total = round(sum(p["score"] * p["weight"] for p in parts) / sum(p["weight"] for p in parts))
+        bits = [f"{p['name']} {p['score']} ({p['detail']})" if p["detail"] else f"{p['name']} {p['score']}"
+                for p in parts]
+        return {"response": f"Today's score: {total}/100. " + "; ".join(bits) + ".",
+                "data": {"score": total, "parts": parts}, "confidence": 0.95}
+
+    def _shortcuts(self, intent: str, entities: dict, raw: str) -> dict:
+        """Return the shortcuts.
+
+        Args:
+            intent (str): Intent name.
+            entities (dict): Entities the NLU extracted for this request.
+            raw (str): The raw.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        from core.shortcuts import Shortcuts, parse_save
+        store = Shortcuts(getattr(self, "_shortcuts_path", "data/shortcuts.json"))
+        if intent == "shortcut_list":
+            items = store.all()
+            if not items:
+                return {"response": "No shortcuts yet. Save one with \"save shortcut /standup: what needs my attention "
+                                    "then what's on my calendar today\", then just type or say /standup.",
+                        "data": {}, "confidence": 0.9}
+            lines = [f"/{n} - {v['command'][:90]}" + (f" (used {v['uses']}×)" if v.get("uses") else "")
+                     for n, v in sorted(items.items())]
+            return {"response": "Your shortcuts:\n" + "\n".join(lines), "data": {"shortcuts": items}, "confidence": 0.95}
+        if intent == "shortcut_delete":
+            import re as _re
+            m = _re.search(r"/?([a-z][a-z0-9_-]{0,30})\s*(?:shortcut)?\s*$", (entities.get("name") or raw or "").strip(), _re.I)
+            name = (entities.get("name") or (m.group(1) if m else "")).lstrip("/")
+            if not name or not store.delete(name):
+                return {"response": f"I don't have a shortcut called /{name}." if name else "Which shortcut?",
+                        "data": {}, "confidence": 0.6}
+            return {"response": f"Deleted /{name}.", "data": {"name": name}, "confidence": 0.95}
+        parsed = parse_save(raw or "")
+        name = (entities.get("name") or (parsed[0] if parsed else "")).lstrip("/")
+        command = entities.get("command") or (parsed[1] if parsed else "")
+        if not name or not command:
+            return {"response": "Say it like: save shortcut /brief: top tech news today then what's on my calendar. "
+                                "Use {input} where the words after the name should go.", "data": {"needs_clarification": True},
+                    "confidence": 0.5}
+        try:
+            state = store.save(name, command)
+        except ValueError as exc:
+            return {"response": f"Can't save that: {exc}.", "data": {}, "confidence": 0.6}
+        return {"response": f"Shortcut /{name} {state}: {command}. Type or say \"/{name}\" (or \"run my {name} shortcut\") to run it.",
+                "data": {"name": name, "command": command}, "confidence": 0.95}
+
+    def attach_self_improvement(self, rectifier, self_check_fn) -> None:
+        """*rectifier*: core.self_improve.Rectifier. *self_check_fn*: () -> core.self_check.Report.
+
+        Args:
+            rectifier: Core.self_improve.Rectifier. *self_check_fn*: () -> core.self_check.Report.
+            self_check_fn: *self_check_fn*: () -> core.self_check.Report.
+        """
+        self._rectifier = rectifier
+        self._self_check_fn = self_check_fn
+
+    def _self_check(self) -> dict:
+        """Return the self check.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        if self._self_check_fn is None:
+            return {"response": "Self-checking isn't set up in this session.", "data": {}, "confidence": 0.3}
+        try:
+            report = self._self_check_fn()
+        except Exception:
+            logger.exception("self_check failed.")
+            return {"response": "The self-check itself failed; the details are in the log.", "data": {}, "confidence": 0.3}
+        return {"response": report.summary(), "data": report.to_dict(), "confidence": 0.95}
+
+    def _learning_report(self) -> dict:
+        """Return the learning report.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        if self._rectifier is None:
+            return {"response": "Learning from corrections isn't set up in this session.", "data": {}, "confidence": 0.3}
+        s = self._rectifier.summary()
+        if not s["corrections"] and not s["shortcuts"]:
+            return {"response": "Nothing learned yet. When I get something wrong, say \"that was wrong, I meant ...\" "
+                                "and I'll learn the right answer.", "data": s, "confidence": 0.9}
+        text = f"I've learned from {s['corrections']} correction{'s' if s['corrections'] != 1 else ''}"
+        if s["shortcuts"]:
+            items = list(s["shortcuts"].items())
+            text += f", and {len(items)} became shortcuts: " + "; ".join(
+                f"\"{p}\" -> {i.replace('_', ' ')}" for p, i in items[:6]) + ("; ..." if len(items) > 6 else "")
+        text += "."
+        if s["doubted"]:
+            text += f" {s['doubted']} earlier answer{'s were' if s['doubted'] != 1 else ' was'} marked doubtful " \
+                    "because you rephrased."
+        return {"response": text, "data": s, "confidence": 0.95}
+
+    def _forget_learned(self, entities: dict, raw: str) -> dict:
+        """Forget learned.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            raw (str): The raw.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        if self._rectifier is None:
+            return {"response": "Learning from corrections isn't set up in this session.", "data": {}, "confidence": 0.3}
+        import re as _re
+        phrase = str(entities.get("phrase") or entities.get("text") or "").strip()
+        if not phrase:
+            m = _re.search(r"(?:shortcut|learned|learnt)\s+(?:for|about)\s+[\"']?(.+?)[\"']?\s*$", raw or "", _re.I)
+            phrase = m.group(1) if m else ""
+        if not phrase:
+            return {"response": "Which shortcut? Say \"forget the shortcut for <phrase>\".", "data": {}, "confidence": 0.5}
+        intent = self._rectifier.forget(phrase)
+        if intent is None:
+            return {"response": f"I don't have a learned shortcut for \"{phrase}\".", "data": {}, "confidence": 0.7}
+        return {"response": f"Forgotten: \"{phrase}\" no longer goes straight to {intent.replace('_', ' ')}.",
+                "data": {"phrase": phrase, "intent": intent}, "confidence": 0.95}
+
+    def inbox_items(self) -> list[dict]:
+        """Problems the last self-check couldn't fix.
+
+        Returns:
+            list[dict]: The inbox items.
+        """
+        try:
+            from core.self_check import last_report
+            rep = last_report()
+        except Exception:
+            return []
+        if not rep:
+            return []
+        day = str(rep.get("ran_at", ""))[:10]
+        return [{"key": f"selfcheck:{day}:{i}", "kind": "self_check", "title": f["text"][:200],
+                 "detail": f"self-check, {f['area']}", "priority": 2 if f["severity"] == "error" else 1}
+                for i, f in enumerate(rep.get("findings", [])) if f["severity"] != "info" and not f["fixed"]][:10]
+
+    def _inbox_clear(self) -> dict:
+        """Return the inbox clear.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        if self._inbox_store is None:
+            return {"response": "The inbox isn't set up in this session.", "data": {}, "confidence": 0.3}
+        n = self._inbox_store.mark_all_seen()
+        return {"response": f"Cleared {n} item{'s' if n != 1 else ''} from your inbox." if n else
+                "Your inbox was already clear.", "data": {"cleared": n}, "confidence": 0.95}
+
+    def _undo_last(self, entities: dict) -> dict:
+        """Put back what the most recent destructive action removed (core/undo.py).
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        from core.undo import UNDO
+        module = str(entities.get("module") or "").strip().lower() or None
+        result = UNDO.undo_last(module)
+        return {"response": result["text"], "data": result, "confidence": 0.95 if result["ok"] else 0.6}
+
+    def _undo_list(self) -> dict:
+        """Undo list.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        from core.undo import UNDO
+        import time as _time
+        entries = UNDO.available()
+        if not entries:
+            return {"response": "There's nothing to undo right now.", "data": {"entries": []}, "confidence": 0.9}
+        now = _time.time()
+        parts = [f"{e.summary()} in {e.module}, {max(1, round((now - e.created) / 60))} min ago" for e in entries[:5]]
+        return {"response": "You can undo: " + "; ".join(parts) + ". Say \"undo that\" for the most recent.",
+                "data": {"entries": [{"module": e.module, "intent": e.intent, "label": e.label} for e in entries]},
+                "confidence": 0.95}
+
+    def _data_inventory(self) -> dict:
+        """Every database, vector store and file Hestia keeps, grouped by module, as counts and
+        dates (never contents). Read-only.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        try:
+            from core import data_inventory
+            stores = data_inventory.collect()
+            return {"response": data_inventory.spoken_summary(stores), "data": data_inventory.to_json(stores),
+                    "confidence": 0.95}
+        except Exception:
+            logger.exception("data_inventory failed.")
+            return {"response": "I couldn't list your stored data just now.", "data": {}, "confidence": 0.2}
+
     def _modules_status(self) -> dict:
-        """One-shot health report across every registered module (#8)."""
+        """One-shot health report across every registered module.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if self._diagnostics is None:
             return {"response": self._NO_DIAGNOSTICS, "data": {}, "confidence": 0.3}
         try:
@@ -164,7 +536,11 @@ class CoreModule(BaseModule):
         return {"response": summary, "data": {"modules": data}, "confidence": 0.95}
 
     def _explain_routing(self) -> dict:
-        """Explain where the *previous* query was routed, and why (#3)."""
+        """Explain where the *previous* query was routed, and why.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if self._diagnostics is None:
             return {"response": self._NO_DIAGNOSTICS, "data": {}, "confidence": 0.3}
         try:
@@ -180,7 +556,11 @@ class CoreModule(BaseModule):
         return {"response": explanation, "data": data, "confidence": 0.95}
 
     def _audit_routing(self) -> dict:
-        """List every check Hecate ran before the previous answer (#162)."""
+        """List every check Hecate ran before the previous answer.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if self._diagnostics is None:
             return {"response": self._NO_DIAGNOSTICS, "data": {}, "confidence": 0.3}
         try:
@@ -200,12 +580,19 @@ class CoreModule(BaseModule):
         }
 
     def _conference_unavailable(self, entities: dict, raw: str) -> dict:
-        """Reached only when no conference could be convened (#158).
+        """Reached only when no conference could be convened.
 
         A real conference never lands here: the orchestrator replaces this
         reply with the merged one. Getting here means Hecate found fewer than
         two modules with a stake in the topic, or the conference layer isn't
         attached. Say so plainly and say what would help.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            raw (str): The raw.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         return {
             "response": (
@@ -219,8 +606,15 @@ class CoreModule(BaseModule):
         }
 
     def _what_if_unavailable(self, raw: str) -> dict:
-        """Reached only if the what-if layer isn't attached (#160); a normal
-        run replaces this reply with the projection."""
+        """Reached only if the what-if layer isn't attached; a normal
+        run replaces this reply with the projection.
+
+        Args:
+            raw (str): The raw.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         return {
             "response": (
                 "I can't run that projection right now. The what-if layer "
@@ -231,9 +625,8 @@ class CoreModule(BaseModule):
         }
 
     def _clarify_intent(self, entities: dict, raw: str) -> dict:
-        """
-        Ask rather than guess when the NLU recognised something concrete
-        but wasn't confident about it (backlog #2).
+        """Ask rather than guess when the NLU recognised something concrete
+        but wasn't confident about it.
 
         Deliberately does NOT try to name the guessed intent or module in
         the question — surfacing "did you mean pluto_log_expense?" isn't a
@@ -242,6 +635,13 @@ class CoreModule(BaseModule):
         confidence score) is exactly what explain_routing and the routing
         log already exist to surface for debugging; this handler's only
         job is to give the user an easy way to just say it more plainly.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            raw (str): The raw.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         return {
             "response": (
@@ -254,17 +654,32 @@ class CoreModule(BaseModule):
         }
 
     def _report_mistake(self, entities: dict, raw: str) -> dict:
-        """
-        Log an explicit correction against the previous turn (#259).
+        """Log an explicit correction against the previous turn.
 
         The note is whatever the user said beyond the trigger phrase, so
         "that was wrong, I meant my sleep log" keeps the useful half. The
         record is a labelled data point for the eval set, not just a
         logged complaint — see scripts/eval_intents.py.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            raw (str): The raw.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         if self._diagnostics is None:
             return {"response": self._NO_DIAGNOSTICS, "data": {}, "confidence": 0.3}
         note = str(entities.get("note") or entities.get("detail") or raw or "")
+        target = None
+        if self._rectifier is not None:
+            try:
+                for rec in reversed(self._diagnostics.recent_decisions(10)):
+                    if rec.get("intent") not in ("report_mistake", None):
+                        target = rec
+                        break
+            except Exception:
+                logger.debug("report_mistake: no recent decisions to learn from.", exc_info=True)
         try:
             message = self._diagnostics.record_feedback(note)
         except Exception:
@@ -274,12 +689,62 @@ class CoreModule(BaseModule):
                 "data": {},
                 "confidence": 0.2,
             }
-        return {"response": message, "data": {"note": note}, "confidence": 0.95}
+        data = {"note": note}
+        # Rectification: learn what was right, not only that it was wrong.
+        if self._rectifier is not None and target is not None:
+            try:
+                lesson = self._rectifier.learn(target.get("query", ""), target.get("intent", ""), note)
+                message = lesson.message
+                data.update(learned=lesson.learned, correct_intent=lesson.correct_intent, promoted=lesson.promoted)
+            except Exception:
+                logger.exception("report_mistake: learning from the correction failed.")
+        return {"response": message, "data": data, "confidence": 0.95}
 
+
+    def _chat_prompt(self, query: str, extra: str = "") -> str:
+        """The chat prompt, grounded in what Hestia remembers (Mnemosyne.personal_context): the user's name, facts
+        relevant to this question, facts marked important, and the last few exchanges. Without memory it is the
+        original one-line prompt.
+
+        Args:
+            query (str): The user's query.
+            extra (str): The extra. Defaults to ``''``.
+
+        Returns:
+            str: The chat prompt.
+        """
+        personal = ""
+        mem = getattr(self, "_memory", None)
+        if mem is not None and hasattr(mem, "personal_context"):
+            try:
+                personal = mem.personal_context(query)
+            except Exception:
+                logger.debug("personal_context failed", exc_info=True)
+        if not personal and not extra:
+            return f"You are Hestia. Answer concisely in 1-2 sentences.\n\nQuestion: {query}"
+        try:
+            from datetime import datetime as _dt
+            now = _dt.now(getattr(self, "_tz", None)).strftime("%A %d %B %Y, %H:%M")
+        except Exception:
+            now = ""
+        return ("You are Hestia, the user's personal assistant" + (f". It is {now}" if now else "") + ".\n"
+                "Use the personal context below only when it is relevant to the question, naturally and without reciting "
+                "it. Never invent personal details; if asked about something you don't know about the user, say so.\n"
+                + (f"\n{personal}\n" if personal else "")
+                + (f"\nRelevant context:\n{extra}\n" if extra else "")
+                + f"\nAnswer concisely in 1-3 sentences unless asked for more.\nUser: {query}\nHestia:")
 
     def _chat(self, query: str) -> dict:
+        """Return the chat.
+
+        Args:
+            query (str): The user's query.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         try:
-            prompt = f"You are Hestia. Answer concisely in 1-2 sentences.\n\nQuestion: {query}"
+            prompt = self._chat_prompt(query)
             if self._llm_instance is not None:
                 text = self._llm_instance.generate(prompt)
             else:
@@ -324,8 +789,7 @@ class CoreModule(BaseModule):
             return {"response": "I'm not sure about that.", "data": {}, "confidence": 0.3}
 
     def stream_chat(self, query: str, context_block: str = ""):
-        """
-        Generator counterpart to _chat(), used by the voice loop's
+        """Generator counterpart to _chat(), used by the voice loop's
         streaming path (see HestiaOrchestrator.try_stream_chat and
         Hestia.process_voice_turn in main.py) so TTS can start speaking
         the first sentence of the reply while Ollama is still generating
@@ -354,12 +818,24 @@ class CoreModule(BaseModule):
         further text rather than raising — the caller is left with
         whatever was spoken/queued so far, the same way a truncated
         network response would look.
+
+        Args:
+            query (str): The user's query.
+            context_block (str): *context_block*, when given, is pre-formatted secondary-module context (see
+                HestiaOrchestrator._build_context_block) folded straight into the prompt. Defaults to ``''``.
+
+        Yields:
+            Each item in turn.
         """
-        extra = f"Relevant context:\n{context_block}\n\n" if context_block else ""
-        prompt = (
-            f"You are Hestia. {extra}"
-            f"Answer concisely in 1-2 sentences.\n\nQuestion: {query}"
-        )
+        mem = getattr(self, "_memory", None)
+        if mem is not None and hasattr(mem, "personal_context"):
+            prompt = self._chat_prompt(query, context_block)
+        else:
+            extra = f"Relevant context:\n{context_block}\n\n" if context_block else ""
+            prompt = (
+                f"You are Hestia. {extra}"
+                f"Answer concisely in 1-2 sentences.\n\nQuestion: {query}"
+            )
         try:
             if self._llm_instance is not None and hasattr(self._llm_instance, "generate_stream"):
                 yield from self._llm_instance.generate_stream(prompt)
@@ -375,6 +851,11 @@ class CoreModule(BaseModule):
             return
 
     def _sys_info(self) -> dict:
+        """Return the sys info.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         return {
             "response": (
                 f"Running on {platform.system()} {platform.release()}, "
@@ -386,10 +867,16 @@ class CoreModule(BaseModule):
         }
 
     def _save_name(self, entities: dict) -> dict:
-        # `entities.get("name", "")` only covers a *missing* key; the NLU
-        # can also emit the key with an explicit null (entities={"name": None}),
-        # and "".strip() on None raises AttributeError. `or ""` covers both,
-        # matching the defensive pattern used throughout modules/hermes.
+        """`entities.get("name", "")` only covers a *missing* key; the NLU can also emit the key with an
+        explicit null (entities={"name": None}), and "".strip() on None raises AttributeError. `or ""`
+        covers both, matching the defensive pattern used throughout modules/hermes.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         name = (entities.get("name") or "").strip().title()
         if not name:
             return {"response": "I didn't catch your name.", "data": {}, "confidence": 0.0}
@@ -398,6 +885,15 @@ class CoreModule(BaseModule):
         return {"response": f"Got it! I'll remember you as {name}.", "data": {}, "confidence": 0.9}
 
     def _take_note(self, entities: dict, raw: str) -> dict:
+        """Take note. Kept for older callers; Mnemosyne answers ``take_note`` now.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            raw (str): The raw.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         note = (
             entities.get("content")
             or entities.get("text")
@@ -419,7 +915,6 @@ class CoreModule(BaseModule):
         # Do NOT call self._memory.learn() here.
         # The orchestrator's interaction_logged bus event persists this naturally
         # to interaction_log, which is where _get_notes reads from.
-        #
         # The response text below (not just entities["data"]) is what actually
         # ends up in interaction_log.hestia_response, so it has to carry the
         # parsed note content — otherwise _get_notes has nothing but the raw
@@ -436,6 +931,14 @@ class CoreModule(BaseModule):
     _NOTE_PREFIX_RE = re.compile(r'^Note saved:\s*', re.IGNORECASE)
 
     def _get_notes(self, entities: dict | None = None) -> dict:
+        """Return the notes. Kept for older callers; Mnemosyne answers ``get_notes`` now.
+
+        Args:
+            entities (dict | None): Entities the NLU extracted for this request. Optional.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         entities = entities or {}
         # NLU sometimes extracts a "topic" (e.g. "query my notes on machine
         # learning" -> {"topic": "machine learning"}). Previously this was
@@ -454,6 +957,14 @@ class CoreModule(BaseModule):
             return {"response": "No notes saved yet.", "data": {}, "confidence": 0.9}
 
         def _content(n: dict) -> str:
+            """Helper used by ``_get_notes``: content.
+
+            Args:
+                n (dict): How many items to return.
+
+            Returns:
+                str: The content.
+            """
             resp = n.get("response") or ""
             if self._NOTE_PREFIX_RE.match(resp):
                 return self._NOTE_PREFIX_RE.sub('', resp).strip()
@@ -480,14 +991,19 @@ class CoreModule(BaseModule):
         return {"response": body, "data": {"notes": contents[:10]}, "confidence": 0.9}
 
     def _delete_notes(self, entities: dict) -> dict:
-        """
-        Delete every saved note.
+        """Delete every saved note. Kept for older callers; Mnemosyne answers ``delete_notes`` now.
 
         Gated by the orchestrator's confirmation mechanism (see
         HestiaOrchestrator._resolve_pending): this wipes ALL notes in one
         shot with no undo, so the first call only reports how many notes
         would be deleted and asks for confirmation. Only a confirmed
         second call actually deletes anything.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         try:
             note_count = self._memory.db.get_interaction_stats().get("notes", 0)
@@ -526,11 +1042,38 @@ class CoreModule(BaseModule):
         }
 
     def _get_history(self, entities: dict) -> dict:
-        # int() raises on a non-numeric NLU extraction (e.g. "a few"); that
-        # would otherwise surface to the user as the orchestrator's generic
-        # "something went wrong" instead of just falling back to a sane
-        # default, so coerce defensively rather than trusting the entity.
+        """Int() raises on a non-numeric NLU extraction (e.g. "a few"); that would otherwise surface to the
+        user as the orchestrator's generic "something went wrong" instead of just falling back to a sane
+        default, so coerce defensively rather than trusting the entity.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         limit = _safe_int(entities.get("limit"), default=5)
+
+        when = " ".join(str(entities.get(k) or "") for k in ("time", "date", "when", "day")).lower()
+        when += " " + str(entities.get("raw_query") or "").lower()
+        day_offset = 1 if re.search(r"\byesterday\b|\blast night\b", when) else (
+            0 if re.search(r"\btoday\b|\bthis morning\b", when) else None)
+        if day_offset is not None:
+            tz = datetime.datetime.now().astimezone().tzinfo
+            start_local = (datetime.datetime.now(tz).replace(hour=0, minute=0, second=0, microsecond=0)
+                           - datetime.timedelta(days=day_offset))
+            end_local = start_local + datetime.timedelta(days=1)
+            fmt = "%Y-%m-%d %H:%M:%S"
+            utc = datetime.timezone.utc
+            recent = self._memory.db.get_interactions_in_window(
+                start_local.astimezone(utc).strftime(fmt), end_local.astimezone(utc).strftime(fmt),
+                ["take_note", "set_reminder"], max(limit, 20))
+            label = "yesterday" if day_offset else "today"
+            if not recent:
+                return {"response": f"I have no conversation logged for {label}.",
+                        "data": {}, "confidence": 0.9}
+            body = f"Here's what we talked about {label}:\n" + "\n".join(f"- {r['query']}" for r in recent)
+            return {"response": body, "data": {"history": recent}, "confidence": 0.9}
 
         recent = self._memory.db.get_recent_interactions_excluding(
             limit, ["take_note", "set_reminder"]
@@ -565,6 +1108,15 @@ class CoreModule(BaseModule):
     _NAME_QUERY_RE = re.compile(r"\b(?:name|naam)\b", re.IGNORECASE)
 
     def _get_user_info(self, entities: dict, raw: str = "") -> dict:
+        """Return the user info.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+            raw (str): The raw. Defaults to ``''``.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         key = (entities.get("key") or "").strip().lower()
 
         if key in self._DATE_KEYS:
@@ -618,6 +1170,14 @@ class CoreModule(BaseModule):
             return {"response": "I don't have that information yet.", "data": {}, "confidence": 0.3}
 
         def _label(k: str) -> str:
+            """Label.
+
+            Args:
+                k (str): How many items to return.
+
+            Returns:
+                str: The result of label.
+            """
             return k.replace("_", " ").strip()
 
         # Hide module-generated artefacts (e.g. orpheus_poem_* stores whole
@@ -631,6 +1191,14 @@ class CoreModule(BaseModule):
         return {"response": body, "data": {"facts": facts}, "confidence": 0.8}
 
     def _set_preference(self, entities: dict) -> dict:
+        """Set preference. Kept for older callers; Mnemosyne answers ``set_preference`` now.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         key = entities.get("key", "")
         value = entities.get("value", "")
 

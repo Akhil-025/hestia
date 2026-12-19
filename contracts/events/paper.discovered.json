@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type_name": "paper.discovered",
+  "owner": "athena",
+  "topic": "athena.paper_discovered",
+  "schema_version": 1,
+  "sensitivity": "normal",
+  "description": "New papers on followed topics were downloaded into the library.",
+  "payload": {
+    "type": "object",
+    "required": [
+      "count",
+      "titles"
+    ],
+    "properties": {
+      "count": {
+        "type": "integer"
+      },
+      "titles": {
+        "type": "array"
+      },
+      "digest": {
+        "type": "string"
+      },
+      "sources": {
+        "type": "array"
+      }
+    }
+  }
+}

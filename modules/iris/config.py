@@ -21,6 +21,7 @@ _HESTIA_ROOT = _MODULE_DIR.parent.parent
 # ── Config Dataclass ───────────────────────────────────
 @dataclass
 class IrisConfig:
+    """Iris config record."""
     db_path: str
     source_dir: str
     output_dir: str
@@ -36,34 +37,40 @@ class IrisConfig:
     # genuinely different photos; raise it to be stricter about what counts
     # as "duplicate enough to skip", lower it to only catch closer matches.
     perceptual_hash_threshold: int = 12
-    # backlog #80: warn (never silently stop) before ingesting a folder
+    # Warn (never silently stop) before ingesting a folder
     # that would push total ingested media past this many bytes. None (the
     # default) disables the guard entirely — most people don't want a
     # quota until they've hit a real storage problem once.
     storage_quota_bytes: Optional[int] = None
-    # backlog #71: optional relevance cut-offs for semantic search. CLIP always
+    # Optional relevance cut-offs for semantic search. CLIP always
     # returns the nearest photos, however poor a match they are; these drop the
     # poor ones. Cosine *distance*, lower = closer. None (default) = off, since
     # sensible values depend on your library and have to be tuned (see
     # modules/iris/embeddings.py, filter_hits).
     semantic_max_distance: Optional[float] = None
     semantic_relative_margin: Optional[float] = None
-    # backlog #75: frames sampled per video
+    # Frames sampled per video
     video_frames: int = 4
-    # backlog #72: face grouping. OFF by default: face embeddings are biometric.
+    # Face grouping. OFF by default: face embeddings are biometric.
     faces_enabled: bool = False
     face_detector_model: str = ""
     face_recognizer_model: str = ""
     face_match_threshold: float = 0.45
     face_min_cluster_size: int = 2
     face_min_size: int = 40
-    # backlog #77: camera object detection. OFF by default: it opens the webcam.
+    # Camera object detection. OFF by default: it opens the webcam.
     camera_enabled: bool = False
     camera_index: int = 0
+    # Read text in photos (Tesseract if installed, else the vision model) during analysis, for photos that look
+    # like they contain text; and place names from GPS (offline package, or online only if you allow it).
+    ocr_on_analyse: bool = True
+    ocr_lang: str = "eng"
+    places_online: bool = False
     detector_model: str = "yolov8n.pt"
     detector_confidence: float = 0.4
 
     def __post_init__(self):
+        """Validate and normalise fields after dataclass initialisation."""
         Path(self.output_dir).mkdir(parents=True, exist_ok=True)
         Path(self.cache_dir).mkdir(parents=True, exist_ok=True)
         Path(self.chroma_dir).mkdir(parents=True, exist_ok=True)
@@ -76,6 +83,14 @@ _config: Optional[IrisConfig] = None
 
 # ── Loader ─────────────────────────────────────────────
 def get_config(path: str = "config/laptop_config.yaml") -> IrisConfig:
+    """Return the config.
+
+    Args:
+        path (str): Filesystem path to work on. Defaults to ``'config/laptop_config.yaml'``.
+
+    Returns:
+        IrisConfig: The config.
+    """
     global _config
 
     if _config is not None:
@@ -114,6 +129,9 @@ def get_config(path: str = "config/laptop_config.yaml") -> IrisConfig:
         face_min_cluster_size=int((iris_cfg.get("faces") or {}).get("min_cluster_size", 2)),
         face_min_size=int((iris_cfg.get("faces") or {}).get("min_face_size", 40)),
         camera_enabled=bool((iris_cfg.get("camera") or {}).get("enabled", False)),
+        ocr_on_analyse=bool((iris_cfg.get("ocr") or {}).get("on_analyse", True)),
+        ocr_lang=str((iris_cfg.get("ocr") or {}).get("lang", "eng")),
+        places_online=bool((iris_cfg.get("places") or {}).get("online", False)),
         camera_index=int((iris_cfg.get("camera") or {}).get("index", 0)),
         detector_model=str((iris_cfg.get("camera") or {}).get("model", "yolov8n.pt")),
         detector_confidence=float((iris_cfg.get("camera") or {}).get("confidence", 0.4)),
@@ -124,5 +142,10 @@ def get_config(path: str = "config/laptop_config.yaml") -> IrisConfig:
 
 # ── Override hook (optional) ───────────────────────────
 def set_config(config: IrisConfig) -> None:
+    """Set config.
+
+    Args:
+        config (IrisConfig): Configuration mapping.
+    """
     global _config
     _config = config

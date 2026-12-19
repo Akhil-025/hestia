@@ -20,6 +20,7 @@ _HESTIA_ROOT = _MODULE_DIR.parent.parent     # hestia/
 
 @dataclass
 class MnemosyneConfig:
+    """Mnemosyne config record."""
     db_path: str = str(_HESTIA_ROOT / "data" / "mnemosyne" / "mnemosyne.db")
     chroma_dir: str = str(_HESTIA_ROOT / "data" / "mnemosyne" / "chroma_db")
     summarise_every_n: int = 20  # compress after every 20 interactions
@@ -28,7 +29,7 @@ class MnemosyneConfig:
     embedding_model: str = "all-MiniLM-L6-v2"
 
     def __post_init__(self):
-        # Ensure the parent directory for db_path exists
+        """Ensure the parent directory for db_path exists."""
         db_dir = Path(self.db_path).parent
         db_dir.mkdir(parents=True, exist_ok=True)
         # Ensure chroma_dir exists
@@ -38,11 +39,21 @@ class MnemosyneConfig:
 _config: Optional[MnemosyneConfig] = None
 
 def get_config() -> MnemosyneConfig:
+    """Return the config.
+
+    Returns:
+        MnemosyneConfig: The config.
+    """
     global _config
     if _config is None:
         _config = MnemosyneConfig()
     return _config
 
 def set_config(config: MnemosyneConfig) -> None:
+    """Set config.
+
+    Args:
+        config (MnemosyneConfig): Configuration mapping.
+    """
     global _config
     _config = config

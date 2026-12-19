@@ -18,7 +18,7 @@ import os
 import sys
 import tempfile
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -30,20 +30,53 @@ from modules.artemis.tracker import (
     HabitNotFoundError,
 )
 
+def _tracker_today() -> date:
+    """Today on the tracker's clock. These trackers use their default timezone, UTC, so the machine's local date
+    (_tracker_today()) is a day ahead between local midnight and UTC midnight (00:00-05:30 in India).
+
+    Returns:
+        date: The tracker today.
+    """
+    return datetime.now(timezone.utc).date()
+
 
 class FakeLLM:
     """Deterministic stand-in for HestiaLLM; never touches the network."""
     def generate(self, prompt: str) -> str:
+        """Generate the ``FakeLLM``.
+
+        Args:
+            prompt (str): Prompt sent to the language model.
+
+        Returns:
+            str: The generated result.
+        """
         return "You're building real momentum — keep it up."
 
 
 class EmptyLLM:
     """Simulates an LLM/Ollama outage: always returns an empty string."""
     def generate(self, prompt: str) -> str:
+        """Generate the ``EmptyLLM``.
+
+        Args:
+            prompt (str): Prompt sent to the language model.
+
+        Returns:
+            str: The generated result.
+        """
         return ""
 
 
 def make_engine(llm=None) -> ArtemisEngine:
+    """Build a engine.
+
+    Args:
+        llm: Language-model client. Optional.
+
+    Returns:
+        ArtemisEngine: The engine.
+    """
     tmp = tempfile.NamedTemporaryFile(suffix=".json", delete=False)
     tmp.close()
     os.unlink(tmp.name)  # ArtemisTracker creates it fresh
@@ -56,6 +89,7 @@ def make_engine(llm=None) -> ArtemisEngine:
 # ---------------------------------------------------------------------------
 
 def test_remove_habit_deletes_it():
+    """Check that it remove habit deletes it."""
     e = make_engine()
     e.handle("add_habit", {"name": "meditate"}, {})
     result = e.handle("remove_habit", {"name": "meditate"}, {})
@@ -64,6 +98,7 @@ def test_remove_habit_deletes_it():
 
 
 def test_remove_habit_not_found():
+    """Check that it remove habit not found."""
     e = make_engine()
     result = e.handle("remove_habit", {"name": "nope"}, {})
     assert result["confidence"] == 0.6
@@ -71,12 +106,14 @@ def test_remove_habit_not_found():
 
 
 def test_remove_habit_missing_name():
+    """Check that it remove habit missing name."""
     e = make_engine()
     result = e.handle("remove_habit", {}, {})
     assert "specify a habit name" in result["response"]
 
 
 def test_remove_goal_deletes_it():
+    """Check that it remove goal deletes it."""
     e = make_engine()
     e.handle("add_goal", {"name": "ship it"}, {})
     result = e.handle("remove_goal", {"name": "ship it"}, {})
@@ -85,12 +122,14 @@ def test_remove_goal_deletes_it():
 
 
 def test_remove_goal_not_found():
+    """Check that it remove goal not found."""
     e = make_engine()
     result = e.handle("remove_goal", {"name": "nope"}, {})
     assert result["confidence"] == 0.6
 
 
 def test_abandon_goal_marks_status_without_deleting():
+    """Check that abandon goal marks status without deleting."""
     e = make_engine()
     e.handle("add_goal", {"name": "learn guitar"}, {})
     result = e.handle("abandon_goal", {"name": "learn guitar"}, {})
@@ -100,12 +139,14 @@ def test_abandon_goal_marks_status_without_deleting():
 
 
 def test_abandon_goal_not_found():
+    """Check that abandon goal not found."""
     e = make_engine()
     result = e.handle("abandon_goal", {"name": "nope"}, {})
     assert result["confidence"] == 0.6
 
 
 def test_abandoned_goal_excluded_from_active_list():
+    """Check that abandoned goal excluded from active list."""
     e = make_engine()
     e.handle("add_goal", {"name": "learn guitar"}, {})
     e.handle("abandon_goal", {"name": "learn guitar"}, {})
@@ -116,8 +157,9 @@ def test_abandoned_goal_excluded_from_active_list():
 
 
 def test_tracker_still_supports_direct_deletion_apis():
-    # The tracker's own delete methods (which the engine now routes to)
-    # keep raising their typed not-found errors when called directly.
+    """The tracker's own delete methods (which the engine now routes to) keep raising their typed
+    not-found errors when called directly.
+    """
     tracker = ArtemisTracker(Path(tempfile.mktemp(suffix=".json")))
     try:
         tracker.remove_habit("ghost")
@@ -136,15 +178,17 @@ def test_tracker_still_supports_direct_deletion_apis():
 # ---------------------------------------------------------------------------
 
 def test_complete_habit_tracks_total_completions():
+    """Check that complete habit tracks total completions."""
     e = make_engine()
     e.handle("add_habit", {"name": "run"}, {})
-    today = date.today()
+    today = _tracker_today()
     e.tracker.complete_habit("run", today=today - timedelta(days=1))
     result = e.handle("complete_habit", {"name": "run"}, {})
     assert result["data"]["total_completions"] == 2
 
 
 def test_complete_habit_same_day_is_idempotent_and_reports_already_done():
+    """Check that complete habit same day is idempotent and reports already done."""
     e = make_engine()
     e.handle("add_habit", {"name": "run"}, {})
     e.handle("complete_habit", {"name": "run"}, {})
@@ -155,9 +199,10 @@ def test_complete_habit_same_day_is_idempotent_and_reports_already_done():
 
 
 def test_best_streak_persists_after_a_broken_streak():
+    """Check that best streak persists after a broken streak."""
     e = make_engine()
     e.handle("add_habit", {"name": "run"}, {})
-    today = date.today()
+    today = _tracker_today()
     # Build a 3-day streak ending 5 days ago, then break it and start fresh.
     e.tracker.complete_habit("run", today=today - timedelta(days=7))
     e.tracker.complete_habit("run", today=today - timedelta(days=6))
@@ -169,9 +214,10 @@ def test_best_streak_persists_after_a_broken_streak():
 
 
 def test_new_best_streak_flagged():
+    """Test new best streak flagged."""
     e = make_engine()
     e.handle("add_habit", {"name": "run"}, {})
-    today = date.today()
+    today = _tracker_today()
     e.tracker.complete_habit("run", today=today - timedelta(days=1))
     result = e.handle("complete_habit", {"name": "run"}, {})
     assert result["data"]["streak"] == 2
@@ -181,22 +227,25 @@ def test_new_best_streak_flagged():
 
 
 def test_milestone_callout_at_7_days():
+    """Check that milestone callout at 7 days."""
     assert "7-day milestone" in _milestone_callout(7, is_new_best=True)
 
 
 def test_milestone_callout_empty_for_non_milestone_non_best():
+    """Check that milestone callout empty for non milestone non best."""
     assert _milestone_callout(3, is_new_best=False) == ""
 
 
 def test_milestone_callout_no_new_best_spam_on_day_one():
-    # Every fresh habit trivially sets a "best" of 1 — shouldn't announce it.
+    """Every fresh habit trivially sets a "best" of 1 — shouldn't announce it."""
     assert "New best" not in _milestone_callout(1, is_new_best=True)
 
 
 def test_consistency_pct_reflects_history_not_just_current_streak():
+    """Check that consistency pct reflects history not just current streak."""
     e = make_engine()
     e.handle("add_habit", {"name": "run"}, {})
-    today = date.today()
+    today = _tracker_today()
     # Habit "created" 9 days ago (via created_at manipulation isn't exposed,
     # so approximate via direct tracker completions across a wider window).
     for i in range(9, -1, -2):  # every other day for 10 days: 5 completions
@@ -211,6 +260,7 @@ def test_consistency_pct_reflects_history_not_just_current_streak():
 # ---------------------------------------------------------------------------
 
 def test_add_goal_with_due_date_and_priority():
+    """Check that add goal with due date and priority."""
     e = make_engine()
     result = e.handle(
         "add_goal",
@@ -225,18 +275,21 @@ def test_add_goal_with_due_date_and_priority():
 
 
 def test_add_goal_invalid_due_date_returns_clarification():
+    """Check that add goal invalid due date returns clarification."""
     e = make_engine()
     result = e.handle("add_goal", {"name": "ship it", "due_date": "not-a-date"}, {})
     assert result["confidence"] == 0.5
 
 
 def test_add_goal_invalid_priority_returns_clarification():
+    """Check that add goal invalid priority returns clarification."""
     e = make_engine()
     result = e.handle("add_goal", {"name": "ship it", "priority": "urgent!"}, {})
     assert result["confidence"] == 0.5
 
 
 def test_update_goal_can_set_due_date_and_priority_without_progress():
+    """Check that it update goal can set due date and priority without progress."""
     e = make_engine()
     e.handle("add_goal", {"name": "ship it"}, {})
     result = e.handle(
@@ -251,6 +304,7 @@ def test_update_goal_can_set_due_date_and_priority_without_progress():
 
 
 def test_update_goal_still_supports_progress_only():
+    """Check that it update goal still supports progress only."""
     e = make_engine()
     e.handle("add_goal", {"name": "ship it"}, {})
     result = e.handle("update_goal", {"name": "ship it", "progress": 40}, {})
@@ -258,6 +312,7 @@ def test_update_goal_still_supports_progress_only():
 
 
 def test_update_goal_missing_everything_asks_for_progress():
+    """Check that it update goal missing everything asks for progress."""
     e = make_engine()
     e.handle("add_goal", {"name": "ship it"}, {})
     result = e.handle("update_goal", {"name": "ship it"}, {})
@@ -269,8 +324,9 @@ def test_update_goal_missing_everything_asks_for_progress():
 # ---------------------------------------------------------------------------
 
 def test_at_risk_goal_close_to_deadline_with_low_progress():
+    """Check that at risk goal close to deadline with low progress."""
     e = make_engine()
-    today = date.today()
+    today = _tracker_today()
     due_soon = (today + timedelta(days=2)).isoformat()
     e.handle("add_goal", {"name": "ship it", "due_date": due_soon}, {})
     e.handle("update_goal", {"name": "ship it", "progress": 10}, {})
@@ -280,8 +336,9 @@ def test_at_risk_goal_close_to_deadline_with_low_progress():
 
 
 def test_goal_not_at_risk_when_progress_is_high():
+    """Check that goal not at risk when progress is high."""
     e = make_engine()
-    today = date.today()
+    today = _tracker_today()
     due_soon = (today + timedelta(days=2)).isoformat()
     e.handle("add_goal", {"name": "ship it", "due_date": due_soon}, {})
     e.handle("update_goal", {"name": "ship it", "progress": 90}, {})
@@ -290,8 +347,9 @@ def test_goal_not_at_risk_when_progress_is_high():
 
 
 def test_goal_not_at_risk_when_deadline_is_far_away():
+    """Check that goal not at risk when deadline is far away."""
     e = make_engine()
-    today = date.today()
+    today = _tracker_today()
     due_later = (today + timedelta(days=60)).isoformat()
     e.handle("add_goal", {"name": "ship it", "due_date": due_later}, {})
     result = e.handle("get_at_risk_goals", {}, {})
@@ -299,6 +357,7 @@ def test_goal_not_at_risk_when_deadline_is_far_away():
 
 
 def test_goal_without_due_date_is_never_at_risk():
+    """Check that goal without due date is never at risk."""
     e = make_engine()
     e.handle("add_goal", {"name": "someday goal"}, {})
     result = e.handle("get_at_risk_goals", {}, {})
@@ -306,8 +365,9 @@ def test_goal_without_due_date_is_never_at_risk():
 
 
 def test_overdue_goal_is_at_risk():
+    """Check that overdue goal is at risk."""
     e = make_engine()
-    today = date.today()
+    today = _tracker_today()
     overdue = (today - timedelta(days=3)).isoformat()
     e.handle("add_goal", {"name": "late thing", "due_date": overdue}, {})
     result = e.handle("get_at_risk_goals", {}, {})
@@ -315,6 +375,7 @@ def test_overdue_goal_is_at_risk():
 
 
 def test_no_at_risk_goals_message():
+    """Check behaviour with no at risk goals message."""
     e = make_engine()
     e.handle("add_goal", {"name": "someday goal"}, {})
     result = e.handle("get_at_risk_goals", {}, {})
@@ -326,6 +387,7 @@ def test_no_at_risk_goals_message():
 # ---------------------------------------------------------------------------
 
 def test_get_motivation_uses_fake_llm():
+    """Check that it get motivation uses fake llm."""
     e = make_engine()
     e.handle("add_habit", {"name": "meditate"}, {})
     result = e.handle("get_motivation", {}, {})
@@ -334,6 +396,7 @@ def test_get_motivation_uses_fake_llm():
 
 
 def test_get_motivation_falls_back_when_llm_empty():
+    """Check that it get motivation falls back when llm empty."""
     e = make_engine(llm=EmptyLLM())
     e.handle("add_habit", {"name": "meditate"}, {})
     result = e.handle("get_motivation", {}, {})
@@ -344,6 +407,7 @@ def test_get_motivation_falls_back_when_llm_empty():
 
 
 def test_get_motivation_with_no_data_asks_to_add_something():
+    """Check that it get motivation with no data asks to add something."""
     e = make_engine()
     result = e.handle("get_motivation", {}, {})
     assert "don't have any habits or goals" in result["response"]
@@ -354,6 +418,7 @@ def test_get_motivation_with_no_data_asks_to_add_something():
 # ---------------------------------------------------------------------------
 
 def test_productivity_summary_includes_llm_coaching():
+    """Check that productivity summary includes llm coaching."""
     e = make_engine()
     e.handle("add_habit", {"name": "meditate"}, {})
     e.handle("complete_habit", {"name": "meditate"}, {})
@@ -362,6 +427,7 @@ def test_productivity_summary_includes_llm_coaching():
 
 
 def test_productivity_summary_falls_back_when_llm_down():
+    """Check that productivity summary falls back when llm down."""
     e = make_engine(llm=EmptyLLM())
     e.handle("add_habit", {"name": "meditate"}, {})
     result = e.handle("productivity_summary", {}, {})
@@ -371,8 +437,9 @@ def test_productivity_summary_falls_back_when_llm_down():
 
 
 def test_productivity_summary_flags_at_risk_goals():
+    """Check that productivity summary flags at risk goals."""
     e = make_engine()
-    today = date.today()
+    today = _tracker_today()
     due_soon = (today + timedelta(days=1)).isoformat()
     e.handle("add_goal", {"name": "ship it", "due_date": due_soon}, {})
     result = e.handle("productivity_summary", {}, {})
@@ -381,10 +448,13 @@ def test_productivity_summary_flags_at_risk_goals():
 
 
 def test_productivity_summary_data_includes_overdue_goals():
+    """Check that productivity summary data includes overdue goals."""
     e = make_engine()
-    today = date.today()
+    today = _tracker_today()
     overdue = (today - timedelta(days=1)).isoformat()
-    e.handle("add_goal", {"name": "late thing", "due_date": overdue}, {})
+    # The engine discards a due date that is already in the past when a goal is added (by design), so an overdue
+    # goal can only arise after the fact. Give the tracker the past date directly, as time passing would.
+    e.tracker.add_goal("late thing", due_date=overdue)
     result = e.handle("productivity_summary", {}, {})
     assert "late thing" in result["data"]["overdue_goals"]
 
@@ -394,10 +464,23 @@ def test_productivity_summary_data_includes_overdue_goals():
 # ---------------------------------------------------------------------------
 
 def test_tracker_error_on_remove_habit_returns_graceful_response(monkeypatch):
+    """Check that tracker error on remove habit returns graceful response.
+
+    Args:
+        monkeypatch: Pytest fixture for patching attributes and environment variables.
+    """
     e = make_engine()
     e.handle("add_habit", {"name": "meditate"}, {})
 
     def boom(name):
+        """Stand-in for ``boom`` used by this test.
+
+        Args:
+            name: Name to use.
+
+        Raises:
+            TrackerError: When this point is reached.
+        """
         from modules.artemis.tracker import TrackerError
         raise TrackerError("disk on fire")
 
@@ -408,6 +491,7 @@ def test_tracker_error_on_remove_habit_returns_graceful_response(monkeypatch):
 
 
 def test_unknown_intent_handled_gracefully():
+    """Check behaviour with unknown intent handled gracefully."""
     e = make_engine()
     result = e.handle("not_a_real_intent", {}, {})
     assert result["confidence"] == 0.5

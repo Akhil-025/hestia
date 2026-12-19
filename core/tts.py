@@ -1,5 +1,6 @@
 # core/tts.py
 
+import logging
 import os
 import re
 import sys
@@ -8,14 +9,40 @@ import queue
 import subprocess
 from typing import Optional
 
-import pyttsx3
-import sounddevice as sd
+# Voice libraries are optional (text mode works without them): import them if they are there, and say clearly
+# what is missing only when this voice component is actually built. sounddevice raises OSError, not
+# ImportError, when the PortAudio library itself is missing.
+_VOICE_IMPORT_ERRORS: list[str] = []
+try:
+    import pyttsx3
+except (ImportError, OSError) as _exc:  # noqa: BLE001
+    pyttsx3 = None  # type: ignore[assignment]
+    _VOICE_IMPORT_ERRORS.append(f"pyttsx3: {_exc}")
+try:
+    import sounddevice as sd
+except (ImportError, OSError) as _exc:  # noqa: BLE001
+    sd = None  # type: ignore[assignment]
+    _VOICE_IMPORT_ERRORS.append(f"sounddevice: {_exc}")
+
+
+def _require_voice_libraries(component: str) -> None:
+    """Require voice libraries.
+
+    Args:
+        component (str): The component.
+
+    Raises:
+        RuntimeError: If ``_VOICE_IMPORT_ERRORS``.
+    """
+    if _VOICE_IMPORT_ERRORS:
+        raise RuntimeError(f"{component} needs the optional voice libraries; missing: "
+                           + "; ".join(_VOICE_IMPORT_ERRORS) + " (pip install -r requirements.txt)")
+
 
 
 # ----------------------------------------------------------------------
-# Streaming sentence splitter (backlog #172)
+# Streaming sentence splitter
 # ----------------------------------------------------------------------
-#
 # speak_stream() has to decide, while text is still arriving, how much of it
 # is safe to start speaking. Splitting on ". " alone has three failure modes
 # that make streaming TTS sound worse than waiting would:
@@ -47,7 +74,15 @@ _CLAUSE_BREAK_RE = re.compile(r"[,;:](?=\s)")
 
 def _is_abbreviation(segment: str) -> bool:
     """True if *segment* (text before a lone period) ends in an abbreviation
-    or a single-letter initial, so that period isn't a sentence end."""
+    or a single-letter initial, so that period isn't a sentence end.
+
+    Args:
+        segment (str): True if *segment* (text before a lone period) ends in an abbreviation or a
+            single-letter initial, so that period isn't a sentence end.
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
     words = segment.split()
     if not words:
         return False
@@ -64,6 +99,12 @@ def split_speakable(buffer: str) -> tuple[list[str], str]:
     (skipping abbreviations and initials) and line breaks. The remainder is
     the trailing text that isn't safe to speak yet, except that an over-long
     remainder is cut at its last clause break so speech can begin.
+
+    Args:
+        buffer (str): Split streamed *buffer* into (complete sentences, unfinished remainder).
+
+    Returns:
+        tuple[list[str], str]: The result of split speakable.
     """
     sentences: list[str] = []
     start = 0
@@ -108,7 +149,7 @@ class HestiaTTS:
             Intended for barge-in/interruption handling.
 
     Both speak() and speak_stream() accept an optional ``voice=`` naming one
-    of the configured voice profiles (backlog #170), so health replies, money
+    of the configured voice profiles, so health replies, money
     replies and casual chat can sound different. An unknown or missing name
     just uses the base voice.
     """
@@ -136,8 +177,9 @@ class HestiaTTS:
                 Every field is optional; a profile only overrides what it sets.
             echo_reference: Optional core.echo_cancel.EchoReference. When given
                 (Piper only), every chunk played is also pushed to it so
-                barge-in can cancel Hestia's own voice out of the mic (#175).
+                barge-in can cancel Hestia's own voice out of the mic.
         """
+        _require_voice_libraries("HestiaTTS")
 
         self.rate = rate
         self.volume = max(0.0, min(volume, 1.0))
@@ -233,7 +275,7 @@ class HestiaTTS:
             print("TTS engine: pyttsx3")
 
         # --------------------------------------------------------------
-        # Named voice profiles (#170)
+        # Named voice profiles
         # --------------------------------------------------------------
 
         self._profiles: dict = self._build_profiles(profiles_cfg)
@@ -258,15 +300,31 @@ class HestiaTTS:
 
     @property
     def engine(self) -> str:
-        """The active engine: "piper" or "pyttsx3"."""
+        """The active engine: "piper" or "pyttsx3".
+
+        Returns:
+            str: The engine.
+        """
         return self._engine
 
     @property
     def voice_profiles(self) -> list:
-        """Names of the configured voice profiles."""
+        """Names of the configured voice profiles.
+
+        Returns:
+            list: The voice profiles.
+        """
         return sorted(self._profiles)
 
     def has_voice(self, name: Optional[str]) -> bool:
+        """Return whether there is voice.
+
+        Args:
+            name (Optional[str]): Name to use.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return bool(name) and name in self._profiles
 
     def _build_profiles(self, voices: Optional[dict]) -> dict:
@@ -276,6 +334,12 @@ class HestiaTTS:
         file that doesn't exist, keeps the rest of its settings and falls back
         to the base voice for the missing part (with a warning) rather than
         failing startup over a cosmetic feature.
+
+        Args:
+            voices (Optional[dict]): Resolve the ``voices`` config into ready-to-use profile dicts.
+
+        Returns:
+            dict: The profiles.
         """
         profiles: dict = {}
         for name, spec in (voices or {}).items():
@@ -323,17 +387,27 @@ class HestiaTTS:
         return profiles
 
     def _profile(self, voice: Optional[str]) -> dict:
-        """Settings for *voice*, or {} (= base voice) if unknown/None."""
+        """Settings for *voice*, or {} (= base voice) if unknown/None.
+
+        Args:
+            voice (Optional[str]): Settings for *voice*, or {} (= base voice) if unknown/None.
+
+        Returns:
+            dict: The result of profile.
+        """
         if voice and voice in self._profiles:
             return self._profiles[voice]
         return {}
 
     def speak(self, text: str, voice: Optional[str] = None) -> None:
-        """
-        Queue text for speech, optionally in a named voice profile.
+        """Queue text for speech, optionally in a named voice profile.
 
         This starts a new speech generation, cancelling anything from
         the previous generation.
+
+        Args:
+            text (str): The text to work on.
+            voice (Optional[str]): The voice. Optional.
         """
 
         if not text or not text.strip():
@@ -346,8 +420,7 @@ class HestiaTTS:
         self._queue.put((gen, text, voice))
 
     def speak_stream(self, chunks, voice: Optional[str] = None) -> None:
-        """
-        Speak streamed text as sentences become available.
+        """Speak streamed text as sentences become available.
 
         Example:
 
@@ -365,6 +438,10 @@ class HestiaTTS:
 
         This method runs in the calling thread. If the source iterator
         blocks on network I/O, call this from a background thread.
+
+        Args:
+            chunks: Text chunks.
+            voice (Optional[str]): The voice. Optional.
         """
 
         gen = self._bump_generation()
@@ -429,7 +506,7 @@ class HestiaTTS:
             try:
                 engine.stop()
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("ignored error in stop", exc_info=True)
 
         # Kill active Piper process.
         proc = self._active_piper_proc
@@ -439,7 +516,7 @@ class HestiaTTS:
             try:
                 proc.kill()
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("ignored error in stop", exc_info=True)
 
     def wait_until_done(self) -> None:
         """
@@ -449,18 +526,25 @@ class HestiaTTS:
         self._queue.join()
 
     def set_rate(self, rate: int) -> None:
-        """Set pyttsx3 speech rate."""
+        """Set pyttsx3 speech rate.
+
+        Args:
+            rate (int): Rate (as a fraction unless noted).
+        """
 
         self.rate = rate
 
     def set_volume(self, volume: float) -> None:
-        """Set speech volume from 0.0 to 1.0."""
+        """Set speech volume from 0.0 to 1.0.
+
+        Args:
+            volume (float): The volume.
+        """
 
         self.volume = max(0.0, min(volume, 1.0))
 
     def synthesize_wav_bytes(self, text: str, voice: Optional[str] = None) -> bytes:
-        """
-        Render `text` to a standalone WAV byte string and return it,
+        """Render `text` to a standalone WAV byte string and return it,
         instead of speaking it through local speakers.
 
         For callers that want audio *data* back — notably the web UI's
@@ -470,6 +554,13 @@ class HestiaTTS:
         stop()/barge-in and won't interrupt (or be interrupted by) the
         normal local voice loop. Safe to call from a different thread
         than the one running the worker loop.
+
+        Args:
+            text (str): The text to work on.
+            voice (Optional[str]): The voice. Optional.
+
+        Returns:
+            bytes: The result of synthesize wav bytes.
         """
 
         if not text or not text.strip():
@@ -489,7 +580,15 @@ class HestiaTTS:
     def _synthesize_pyttsx3_wav(self, text: str, voice: Optional[str] = None) -> bytes:
         """Render via a throwaway pyttsx3 engine using save_to_file(),
         which writes audio to disk instead of playing it — unlike
-        say()/runAndWait(), used everywhere else in this class."""
+        say()/runAndWait(), used everywhere else in this class.
+
+        Args:
+            text (str): The text to work on.
+            voice (Optional[str]): The voice. Optional.
+
+        Returns:
+            bytes: The result of synthesize pyttsx3 wav.
+        """
 
         import tempfile
 
@@ -524,7 +623,18 @@ class HestiaTTS:
     def _synthesize_piper_wav(self, text: str, voice: Optional[str] = None) -> bytes:
         """Run Piper once, synchronously, and wrap its headerless raw PCM
         output in a WAV container (Piper's --output-raw is 16-bit mono
-        PCM at 22050Hz, same as _speak_piper's playback stream)."""
+        PCM at 22050Hz, same as _speak_piper's playback stream).
+
+        Args:
+            text (str): The text to work on.
+            voice (Optional[str]): The voice. Optional.
+
+        Returns:
+            bytes: The result of synthesize piper wav.
+
+        Raises:
+            RuntimeError: If ``proc.returncode != 0``.
+        """
 
         import io
         import wave
@@ -556,6 +666,11 @@ class HestiaTTS:
 
     def _bump_generation(self) -> int:
 
+        """Bump generation.
+
+        Returns:
+            int: The result of bump generation.
+        """
         with self._gen_lock:
             self._generation += 1
 
@@ -563,6 +678,11 @@ class HestiaTTS:
 
     def _current_generation(self) -> int:
 
+        """Return the current generation.
+
+        Returns:
+            int: The current generation.
+        """
         with self._gen_lock:
             return self._generation
 
@@ -626,8 +746,12 @@ class HestiaTTS:
     # ==================================================================
 
     def _speak_blocking(self, text: str, gen: int, voice: Optional[str] = None) -> None:
-        """
-        Execute speech using the selected engine.
+        """Execute speech using the selected engine.
+
+        Args:
+            text (str): The text to work on.
+            gen (int): The gen.
+            voice (Optional[str]): The voice. Optional.
         """
 
         if self._engine == "piper":
@@ -659,10 +783,14 @@ class HestiaTTS:
     # ==================================================================
 
     def _speak_pyttsx3(self, text: str, gen: int, voice: Optional[str] = None) -> None:
-        """
-        Speak using pyttsx3.
+        """Speak using pyttsx3.
 
         A fresh engine is created for each utterance.
+
+        Args:
+            text (str): The text to work on.
+            gen (int): The gen.
+            voice (Optional[str]): The voice. Optional.
         """
 
         engine = None
@@ -696,7 +824,7 @@ class HestiaTTS:
                 try:
                     engine.stop()
                 except Exception:
-                    pass
+                    logging.getLogger(__name__).debug("ignored error in _speak_pyttsx3", exc_info=True)
 
                 return
 
@@ -726,18 +854,25 @@ class HestiaTTS:
                 try:
                     engine.stop()
                 except Exception:
-                    pass
+                    logging.getLogger(__name__).debug("ignored error in _speak_pyttsx3", exc_info=True)
 
     # ==================================================================
     # PIPER
     # ==================================================================
 
     def _speak_piper(self, text: str, gen: int, voice: Optional[str] = None) -> None:
-        """
-        Speak using Piper TTS.
+        """Speak using Piper TTS.
 
         Audio is streamed in small chunks so stop() can interrupt
         playback instead of waiting for the entire utterance.
+
+        Args:
+            text (str): The text to work on.
+            gen (int): The gen.
+            voice (Optional[str]): The voice. Optional.
+
+        Raises:
+            RuntimeError: If ``not cancelled and proc.returncode != 0``.
         """
 
         if gen != self._current_generation():
@@ -799,12 +934,12 @@ class HestiaTTS:
 
                 stream.write(chunk)
 
-                # Tell the echo canceller what just went to the speakers (#175).
+                # Tell the echo canceller what just went to the speakers.
                 if self._echo_reference is not None:
                     try:
                         self._echo_reference.push(chunk, 22050)
                     except Exception:
-                        pass
+                        logging.getLogger(__name__).debug("ignored error in _speak_piper", exc_info=True)
 
         finally:
 
@@ -815,12 +950,12 @@ class HestiaTTS:
                 try:
                     stream.stop()
                 except Exception:
-                    pass
+                    logging.getLogger(__name__).debug("ignored error in _speak_piper", exc_info=True)
 
                 try:
                     stream.close()
                 except Exception:
-                    pass
+                    logging.getLogger(__name__).debug("ignored error in _speak_piper", exc_info=True)
 
             # Kill Piper if it is still running.
             if proc.poll() is None:
@@ -828,12 +963,12 @@ class HestiaTTS:
                 try:
                     proc.kill()
                 except Exception:
-                    pass
+                    logging.getLogger(__name__).debug("ignored error in _speak_piper", exc_info=True)
 
             try:
                 proc.wait()
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("ignored error in _speak_piper", exc_info=True)
 
         if not cancelled and proc.returncode != 0:
 
@@ -843,8 +978,8 @@ class HestiaTTS:
 
 
 class NullTTS:
-    """Silent stand-in used when no speech engine could be started
-    (backlog #179), so the rest of Hestia can keep calling ``self.tts``
+    """Silent stand-in used when no speech engine could be started,
+    so the rest of Hestia can keep calling ``self.tts``
     without None-checks and a broken audio stack never takes the assistant
     down with it. Replies are still logged by the pipeline, so typed use
     sees everything; nothing is spoken.
@@ -857,28 +992,68 @@ class NullTTS:
     voice_profiles: list = []
 
     def speak(self, text: str, voice: Optional[str] = None) -> None:
+        """Speak the ``NullTTS``.
+
+        Args:
+            text (str): The text to work on.
+            voice (Optional[str]): The voice. Optional.
+        """
         return None
 
     def speak_stream(self, chunks, voice: Optional[str] = None) -> None:
-        # Must still drain the iterator: callers (main._speak_streaming) tap
-        # it to collect the full response text as a side effect.
+        """Must still drain the iterator: callers (main._speak_streaming) tap it to collect the full
+        response text as a side effect.
+
+        Args:
+            chunks: Text chunks.
+            voice (Optional[str]): The voice. Optional.
+        """
         for _ in chunks:
             pass
 
     def stop(self) -> None:
+        """Stop the ``NullTTS``."""
         return None
 
     def wait_until_done(self) -> None:
+        """Wait until done."""
         return None
 
     def set_rate(self, rate: int) -> None:
+        """Set rate.
+
+        Args:
+            rate (int): Rate (as a fraction unless noted).
+        """
         return None
 
     def set_volume(self, volume: float) -> None:
+        """Set volume.
+
+        Args:
+            volume (float): The volume.
+        """
         return None
 
     def has_voice(self, name: Optional[str]) -> bool:
+        """Return whether there is voice.
+
+        Args:
+            name (Optional[str]): Name to use.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return False
 
     def synthesize_wav_bytes(self, text: str, voice: Optional[str] = None) -> bytes:
+        """Synthesize wav bytes.
+
+        Args:
+            text (str): The text to work on.
+            voice (Optional[str]): The voice. Optional.
+
+        Returns:
+            bytes: The result of synthesize wav bytes.
+        """
         return b""

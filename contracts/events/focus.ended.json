@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type_name": "focus.ended",
+  "owner": "artemis",
+  "topic": "artemis.focus_ended",
+  "schema_version": 1,
+  "sensitivity": "normal",
+  "description": "A focus session ended (stopped or ran out).",
+  "payload": {
+    "type": "object",
+    "required": [],
+    "properties": {
+      "minutes": {
+        "type": "number"
+      },
+      "task": {
+        "type": "string"
+      }
+    }
+  }
+}

@@ -1,5 +1,6 @@
 # audit_secrets.py
 
+import logging
 import argparse
 import hashlib
 import os
@@ -31,7 +32,7 @@ ALLOWLIST = {
 Secret = namedtuple('Secret', ['file', 'line', 'type', 'confidence', 'preview', 'fingerprint'],
                     defaults=[''])
 
-# Backlog #197: a line carrying this marker is skipped (use sparingly, and
+# A line carrying this marker is skipped (use sparingly, and
 # only for values that are public by design).
 IGNORE_MARKER = 'audit: ignore'
 DEFAULT_BASELINE = '.secrets_baseline.json'
@@ -60,21 +61,56 @@ PATTERNS = [
 
 
 def fingerprint_for(filepath: str, secret_type: str, line: str) -> str:
+    """Return the fingerprint for.
+
+    Args:
+        filepath (str): Path of the file to work on.
+        secret_type (str): The secret type.
+        line (str): One line of text.
+
+    Returns:
+        str: The fingerprint for.
+    """
     norm = filepath.replace('\\', '/')
     raw = f"{norm}|{secret_type}|{line.strip()}"
     return hashlib.sha1(raw.encode('utf-8', 'ignore')).hexdigest()[:16]
 
 
 def is_allowed_file(filename: str) -> bool:
+    """Return whether allowed file.
+
+    Args:
+        filename (str): Name of the file.
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
     return any(filename.endswith(ext) for ext in ALLOWED_EXTENSIONS)
 
 def is_allowlisted(key: str, value: str) -> bool:
+    """Return whether allowlisted.
+
+    Args:
+        key (str): Lookup key.
+        value (str): The value to work on.
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
     for k, vals in ALLOWLIST.items():
         if k in key.lower() and value in vals:
             return True
     return False
 
 def shannon_entropy(data: str) -> float:
+    """Return the shannon entropy.
+
+    Args:
+        data (str): Input data.
+
+    Returns:
+        float: The shannon entropy.
+    """
     if not data:
         return 0.0
     entropy = 0.0
@@ -85,6 +121,14 @@ def shannon_entropy(data: str) -> float:
     return entropy
 
 def scan_file(filepath: str) -> List[Secret]:
+    """Scan file.
+
+    Args:
+        filepath (str): Path of the file to work on.
+
+    Returns:
+        List[Secret]: The result of scan file.
+    """
     secrets = []
     try:
         with open(filepath, 'r', encoding='utf-8', errors='ignore') as f:
@@ -107,10 +151,18 @@ def scan_file(filepath: str) -> List[Secret]:
                         secrets.append(Secret(filepath, i, 'High-Entropy String', 'low', preview,
                                               fingerprint_for(filepath, 'High-Entropy String', line)))
     except Exception:
-        pass  # Ignore unreadable files
+        logging.getLogger(__name__).debug("ignored error in scan_file", exc_info=True)
     return secrets
 
 def scan_directory(root: str) -> List[Secret]:
+    """Scan directory.
+
+    Args:
+        root (str): Root directory to start from.
+
+    Returns:
+        List[Secret]: The result of scan directory.
+    """
     results = []
     for dirpath, dirnames, filenames in os.walk(root):
         # Ignore unwanted folders
@@ -135,6 +187,12 @@ def in_scan_scope(path: str) -> bool:
 
     Per-file mode follows the same scope, so pre-commit and CI agree: tests/
     (full of deliberate fake secrets) and root docs are not scanned.
+
+    Args:
+        path (str): Filesystem path to work on.
+
+    Returns:
+        bool: True if so, otherwise False.
     """
     norm = os.path.normpath(path).replace('\\', '/')
     if norm.startswith('./'):
@@ -148,7 +206,14 @@ def in_scan_scope(path: str) -> bool:
 
 
 def scan_paths(paths: Iterable[str]) -> List[Secret]:
-    """Scan just these files (what pre-commit passes: the staged files)."""
+    """Scan just these files (what pre-commit passes: the staged files).
+
+    Args:
+        paths (Iterable[str]): The paths.
+
+    Returns:
+        List[Secret]: The result of scan paths.
+    """
     results: List[Secret] = []
     for path in paths:
         if in_scan_scope(path) and os.path.isfile(path) and is_allowed_file(path):
@@ -157,6 +222,11 @@ def scan_paths(paths: Iterable[str]) -> List[Secret]:
 
 
 def scan_repo() -> List[Secret]:
+    """Scan repo.
+
+    Returns:
+        List[Secret]: The result of scan repo.
+    """
     all_secrets: List[Secret] = []
     for folder in SCAN_FOLDERS:
         if os.path.isdir(folder):
@@ -172,7 +242,14 @@ def scan_repo() -> List[Secret]:
 
 
 def load_baseline(path: Optional[str]) -> Set[str]:
-    """Fingerprints of findings already reviewed and accepted."""
+    """Fingerprints of findings already reviewed and accepted.
+
+    Args:
+        path (Optional[str]): Filesystem path to work on.
+
+    Returns:
+        Set[str]: The baseline.
+    """
     if not path or not os.path.isfile(path):
         return set()
     try:
@@ -184,6 +261,12 @@ def load_baseline(path: Optional[str]) -> Set[str]:
 
 
 def write_baseline(path: str, secrets: List[Secret]) -> None:
+    """Write baseline.
+
+    Args:
+        path (str): Filesystem path to work on.
+        secrets (List[Secret]): The secrets.
+    """
     accepted = [{'fingerprint': s.fingerprint, 'file': s.file.replace('\\', '/'),
                  'type': s.type, 'confidence': s.confidence}
                 for s in secrets if s.fingerprint]
@@ -195,7 +278,16 @@ def write_baseline(path: str, secrets: List[Secret]) -> None:
 
 
 def blocking(secrets: List[Secret], fail_on: str, baseline: Set[str]) -> List[Secret]:
-    """Findings at or above ``fail_on`` that the baseline has not accepted."""
+    """Findings at or above ``fail_on`` that the baseline has not accepted.
+
+    Args:
+        secrets (List[Secret]): The secrets.
+        fail_on (str): Findings at or above ``fail_on`` that the baseline has not accepted.
+        baseline (Set[str]): The baseline.
+
+    Returns:
+        List[Secret]: The blocking.
+    """
     if fail_on == 'none':
         return []
     threshold = CONFIDENCE_RANK[fail_on]
@@ -204,8 +296,13 @@ def blocking(secrets: List[Secret], fail_on: str, baseline: Set[str]) -> List[Se
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Build parser.
+
+    Returns:
+        argparse.ArgumentParser: The parser.
+    """
     ap = argparse.ArgumentParser(
-        description="Scan Hestia for committed secrets (backlog #197).",
+        description="Scan Hestia for committed secrets.",
         epilog="With no paths the whole repo is scanned. pre-commit passes the staged "
                "files; CI runs it with --fail-on high.")
     ap.add_argument('paths', nargs='*', help="files to scan instead of the whole repo")
@@ -221,6 +318,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    """Return the main.
+
+    Args:
+        argv (Optional[List[str]]): Command-line arguments (defaults to ``sys.argv``).
+
+    Returns:
+        int: The main.
+    """
     args = build_parser().parse_args(argv)
     all_secrets = scan_paths(args.paths) if args.paths else scan_repo()
 

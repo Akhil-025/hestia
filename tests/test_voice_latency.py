@@ -1,7 +1,7 @@
 # tests/test_voice_latency.py
 """
 Latency regression budget for the part of the voice round trip that is
-Hestia's own code (backlog #211).
+Hestia's own code.
 
 The models (speech-to-text, the LLM behind the NLU, speech synthesis) cost
 hundreds of milliseconds to seconds and vary by machine; they are measured on
@@ -41,15 +41,35 @@ CONCURRENT_TURNS_BUDGET_S = 10.0   # 8 threads x 25 turns
 
 @pytest.fixture(autouse=True)
 def _no_sleep(monkeypatch):
+    """Provide no sleep for the tests.
+
+    Args:
+        monkeypatch: Pytest fixture for patching attributes and environment variables.
+    """
     monkeypatch.setattr(nlu_module.time, "sleep", lambda *_: None)
 
 
 def _pipeline():
+    """Return the pipeline.
+
+    Returns:
+        The pipeline.
+    """
     p = Pipeline(ScriptedModel.intent("read_email"))
     return p
 
 
 def _timed_turns(p, n, prefix="any new mail"):
+    """Return the timed turns.
+
+    Args:
+        p: The p.
+        n: How many items to return.
+        prefix (str): The prefix. Defaults to ``'any new mail'``.
+
+    Returns:
+        The timed turns.
+    """
     out = []
     for i in range(n):
         start = time.perf_counter()
@@ -59,6 +79,7 @@ def _timed_turns(p, n, prefix="any new mail"):
 
 
 def test_turn_overhead_is_inside_the_budget():
+    """Check that it turn overhead is inside the budget."""
     p = _pipeline()
     _timed_turns(p, 5)                      # warm-up
     samples = _timed_turns(p, 200)
@@ -68,6 +89,7 @@ def test_turn_overhead_is_inside_the_budget():
 
 
 def test_turns_do_not_get_slower_as_a_session_goes_on():
+    """Check that it turns do not get slower as a session goes on."""
     p = _pipeline()
     _timed_turns(p, 5)
     early = percentile(_timed_turns(p, 50, "first batch"), 50)
@@ -78,16 +100,23 @@ def test_turns_do_not_get_slower_as_a_session_goes_on():
 
 
 def test_the_context_window_stays_bounded():
+    """Check that the context window stays bounded."""
     p = _pipeline()
     _timed_turns(p, 400)
     assert len(p.orch._ctx.recent_intents) < 50
 
 
 def test_concurrent_turns_all_complete_without_errors():
+    """Check that concurrent turns all complete without errors."""
     p = _pipeline()
     errors, replies = [], []
 
     def worker(k):
+        """Stand-in for ``worker`` used by this test.
+
+        Args:
+            k: How many items to return.
+        """
         for i in range(25):
             try:
                 replies.append(p.orch.dispatch(f"mail {k}-{i}", {"intent": "read_email", "entities": {}, "confidence": 0.95}))
@@ -114,6 +143,16 @@ def test_a_slow_module_does_not_stop_other_modules_answering():
     original = p.chronos.handle
 
     def slow(intent, entities, context):
+        """Stand-in for ``slow`` used by this test.
+
+        Args:
+            intent: Intent name.
+            entities: Entities the NLU extracted for this request.
+            context: Conversation context (recent turns, user details and similar).
+
+        Returns:
+            Response dict with the reply text under ``response``.
+        """
         gate.wait(timeout=5)
         return original(intent, entities, context)
     p.chronos.handle = slow
@@ -131,6 +170,7 @@ def test_a_slow_module_does_not_stop_other_modules_answering():
 
 
 def test_splitting_a_very_long_reply_into_speakable_chunks_is_fast():
+    """Check that splitting a very long reply into speakable chunks is fast."""
     text = ("This is a sentence that goes on for a little while, Dr. Smith said. " * 300)
     start = time.perf_counter()
     chunks, rest = split_speakable(text)
@@ -139,6 +179,7 @@ def test_splitting_a_very_long_reply_into_speakable_chunks_is_fast():
 
 
 def test_splitting_pathological_input_does_not_backtrack():
+    """Check that splitting pathological input does not backtrack."""
     for text in ("." * 20000, "a" * 20000, ". " * 10000, "Dr. " * 5000, "!?" * 10000):
         start = time.perf_counter()
         split_speakable(text)
@@ -158,6 +199,11 @@ def test_boundary_regex_matches_exactly_what_the_old_quadratic_one_did():
     @settings(max_examples=500, deadline=None)
     @given(st.lists(alphabet, max_size=40).map("".join))
     def check(text):
+        """Stand-in for ``check`` used by this test.
+
+        Args:
+            text: The text to work on.
+        """
         assert [m.span() for m in _BOUNDARY_RE.finditer(text)] == [m.span() for m in old.finditer(text)]
         assert [m.groups() for m in _BOUNDARY_RE.finditer(text)] == [m.groups() for m in old.finditer(text)]
 

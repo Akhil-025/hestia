@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type_name": "risk.raised",
+  "owner": "oracle",
+  "topic": "oracle.risk_raised",
+  "schema_version": 1,
+  "sensitivity": "private",
+  "description": "The Oracle sees a cross-domain risk (such as burnout); owning modules decide what to do.",
+  "payload": {
+    "type": "object",
+    "required": [
+      "kind",
+      "level"
+    ],
+    "properties": {
+      "kind": {
+        "type": "string"
+      },
+      "level": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      }
+    }
+  }
+}

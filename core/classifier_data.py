@@ -1,7 +1,7 @@
 """
 core/classifier_data.py
 
-Training data for the trained intent classifier (backlog #4): where the
+Training data for the trained intent classifier: where the
 labelled queries come from, and how it is scored.
 
 Sources, in the order they are trusted
@@ -51,7 +51,14 @@ LABEL_WEIGHT = 3.0
 MIN_LOG_CONFIDENCE = 0.8
 
 def normalise(text: str) -> str:
-    """Comparison key: lower-cased, numbers collapsed, whitespace collapsed."""
+    """Comparison key: lower-cased, numbers collapsed, whitespace collapsed.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        str: The cleaned value.
+    """
     return " ".join(_normalise(text).split())
 
 
@@ -63,7 +70,14 @@ _USER_LINE = re.compile(r"^User:\s*(.+?)\s*$")
 # ---------------------------------------------------------------------------
 
 def prompt_examples(path: "str | Path" = DEFAULT_PROMPT_PATH) -> list[Example]:
-    """``User:`` / JSON pairs from the NLU prompt file."""
+    """``User:`` / JSON pairs from the NLU prompt file.
+
+    Args:
+        path ('str | Path'): Filesystem path to work on. Defaults to ``DEFAULT_PROMPT_PATH``.
+
+    Returns:
+        list[Example]: The result of prompt examples.
+    """
     try:
         lines = Path(path).read_text(encoding="utf-8").splitlines()
     except OSError:
@@ -86,7 +100,14 @@ def prompt_examples(path: "str | Path" = DEFAULT_PROMPT_PATH) -> list[Example]:
 
 
 def alias_examples(path: "str | Path" = DEFAULT_ALIAS_PATH) -> list[Example]:
-    """Every phrase in the alias file, as a training example."""
+    """Every phrase in the alias file, as a training example.
+
+    Args:
+        path ('str | Path'): Filesystem path to work on. Defaults to ``DEFAULT_ALIAS_PATH``.
+
+    Returns:
+        list[Example]: The alias examples.
+    """
     try:
         import yaml
         data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
@@ -106,6 +127,14 @@ def alias_examples(path: "str | Path" = DEFAULT_ALIAS_PATH) -> list[Example]:
 
 
 def _read_jsonl(path: Path) -> list[dict]:
+    """Read jsonl.
+
+    Args:
+        path (Path): Filesystem path to work on.
+
+    Returns:
+        list[dict]: The jsonl.
+    """
     rows: list[dict] = []
     try:
         with path.open("r", encoding="utf-8") as fh:
@@ -125,7 +154,14 @@ def _read_jsonl(path: Path) -> list[dict]:
 
 
 def label_examples(path: "str | Path" = DEFAULT_LABELS_PATH) -> list[Example]:
-    """Hand-labelled queries (``{"query": ..., "intent": ...}`` per line)."""
+    """Hand-labelled queries (``{"query": ..., "intent": ...}`` per line).
+
+    Args:
+        path ('str | Path'): Filesystem path to work on. Defaults to ``DEFAULT_LABELS_PATH``.
+
+    Returns:
+        list[Example]: The result of label examples.
+    """
     out: list[Example] = []
     for rec in _read_jsonl(Path(path)):
         q, intent = rec.get("query"), rec.get("intent")
@@ -136,7 +172,16 @@ def label_examples(path: "str | Path" = DEFAULT_LABELS_PATH) -> list[Example]:
 
 def add_label(query: str, intent: str,
               path: "str | Path" = DEFAULT_LABELS_PATH) -> bool:
-    """Append one hand label. False (and nothing written) for an unknown intent."""
+    """Append one hand label. False (and nothing written) for an unknown intent.
+
+    Args:
+        query (str): The user's query.
+        intent (str): Intent name.
+        path ('str | Path'): Filesystem path to work on. Defaults to ``DEFAULT_LABELS_PATH``.
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
     query = (query or "").strip()
     if not query or intent not in ALL_INTENTS:
         return False
@@ -150,7 +195,16 @@ def add_label(query: str, intent: str,
 def log_examples(routing_log: "str | Path" = "logs/routing.jsonl",
                  feedback_log: "str | Path" = "logs/feedback.jsonl",
                  min_confidence: float = MIN_LOG_CONFIDENCE) -> list[Example]:
-    """Confident past LLM classifications that weren't flagged as wrong."""
+    """Confident past LLM classifications that weren't flagged as wrong.
+
+    Args:
+        routing_log ('str | Path'): The routing log. Defaults to ``'logs/routing.jsonl'``.
+        feedback_log ('str | Path'): The feedback log. Defaults to ``'logs/feedback.jsonl'``.
+        min_confidence (float): Minimum confidence. Defaults to ``MIN_LOG_CONFIDENCE``.
+
+    Returns:
+        list[Example]: The result of log examples.
+    """
     wrong = {
         (normalise(r.get("query", "")), r.get("intent", ""))
         for r in _read_jsonl(Path(feedback_log))
@@ -173,6 +227,14 @@ def log_examples(routing_log: "str | Path" = "logs/routing.jsonl",
 
 
 def feedback_count(feedback_log: "str | Path" = "logs/feedback.jsonl") -> int:
+    """Return the feedback count.
+
+    Args:
+        feedback_log ('str | Path'): The feedback log. Defaults to ``'logs/feedback.jsonl'``.
+
+    Returns:
+        int: The feedback count.
+    """
     return len(_read_jsonl(Path(feedback_log)))
 
 
@@ -181,7 +243,14 @@ def feedback_count(feedback_log: "str | Path" = "logs/feedback.jsonl") -> int:
 # ---------------------------------------------------------------------------
 
 def golden_cases(path: "str | Path" = DEFAULT_GOLDEN_PATH):
-    """Scored cases from ``hestia_test_prompts.md`` (module- and intent-level)."""
+    """Scored cases from ``hestia_test_prompts.md`` (module- and intent-level).
+
+    Args:
+        path ('str | Path'): Filesystem path to work on. Defaults to ``DEFAULT_GOLDEN_PATH``.
+
+    Returns:
+        The golden cases.
+    """
     from scripts.eval_intents import parse_golden_dataset
     try:
         return [c for c in parse_golden_dataset(path) if c.kind in ("module", "intent")]
@@ -190,7 +259,14 @@ def golden_cases(path: "str | Path" = DEFAULT_GOLDEN_PATH):
 
 
 def held_out_queries(path: "str | Path" = DEFAULT_GOLDEN_PATH) -> set[str]:
-    """Normalised text of EVERY quoted prompt in the golden file."""
+    """Normalised text of EVERY quoted prompt in the golden file.
+
+    Args:
+        path ('str | Path'): Filesystem path to work on. Defaults to ``DEFAULT_GOLDEN_PATH``.
+
+    Returns:
+        set[str]: The held out queries.
+    """
     try:
         text = Path(path).read_text(encoding="utf-8")
     except OSError:
@@ -219,7 +295,25 @@ def collect_examples(
 
     ``augment`` adds variants (typos, polite openers, Hinglish tails) for intents
     with fewer than ``augment_target`` examples, see ``core/classifier_augment.py``.
-    The golden prompts are always passed to it as forbidden."""
+    The golden prompts are always passed to it as forbidden.
+
+    Args:
+        prompt_path ('str | Path'): Path of the prompt. Defaults to ``DEFAULT_PROMPT_PATH``.
+        alias_path ('str | Path'): Path of the alias. Defaults to ``DEFAULT_ALIAS_PATH``.
+        labels_path ('str | Path'): Path of the labels. Defaults to ``DEFAULT_LABELS_PATH``.
+        routing_log ('str | Path'): The routing log. Defaults to ``'logs/routing.jsonl'``.
+        feedback_log ('str | Path'): The feedback log. Defaults to ``'logs/feedback.jsonl'``.
+        golden_path ('str | Path'): Path of the golden. Defaults to ``DEFAULT_GOLDEN_PATH``.
+        hold_out_golden (bool): If True, hold out golden. Defaults to ``True``.
+        augment (bool): ``augment`` adds variants (typos, polite openers, Hinglish tails) for intents with
+            fewer than ``augment_target`` examples, see ``core/classifier_augment.py``. Defaults to ``False``.
+        augment_target (int): ``augment`` adds variants (typos, polite openers, Hinglish tails) for intents
+            with fewer than ``augment_target`` examples, see ``core/classifier_augment.py``. Defaults to
+            ``6``.
+
+    Returns:
+        list[Example]: The examples.
+    """
     held = held_out_queries(golden_path) if hold_out_golden else set()
     ordered = (
         label_examples(labels_path)
@@ -244,7 +338,14 @@ def collect_examples(
 
 
 def make_examples_fn(**kwargs) -> Callable[[], list[Example]]:
-    """A zero-argument callable for ``ClassifierService(examples_fn=...)``."""
+    """A zero-argument callable for ``ClassifierService(examples_fn=...)``.
+
+    Args:
+        **kwargs: Extra keyword arguments, passed through.
+
+    Returns:
+        Callable[[], list[Example]]: The examples fn.
+    """
     return lambda: collect_examples(**kwargs)
 
 
@@ -259,6 +360,13 @@ def evaluate_on_golden(service, cases: Optional[Iterable] = None) -> dict:
     right (module-level for Section 1 cases, exact intent for Section 2). A
     model that declines is not counted wrong: declining hands the query to the
     existing tiers, which is the designed behaviour.
+
+    Args:
+        service: The service.
+        cases (Optional[Iterable]): The cases. Optional.
+
+    Returns:
+        dict: The result of evaluate on golden.
     """
     cases = list(cases) if cases is not None else golden_cases()
     answered = right = 0
@@ -299,7 +407,16 @@ GATE_MIN_PRECISION = 0.90          # ... and never below this in absolute terms
 
 def wilson_interval(right: int, answered: int, z: float = 1.96) -> tuple[float, float]:
     """95% confidence interval for ``right / answered`` (Wilson score). With ~60
-    answered cases it is wide, which is the point of printing it."""
+    answered cases it is wide, which is the point of printing it.
+
+    Args:
+        right (int): The right.
+        answered (int): The answered.
+        z (float): The z. Defaults to ``1.96``.
+
+    Returns:
+        tuple[float, float]: The wilson interval.
+    """
     if answered <= 0:
         return (0.0, 0.0)
     p = right / answered
@@ -318,6 +435,13 @@ def gate_decision(baseline: dict, candidate: dict) -> tuple[bool, list[str]]:
     Returns ``(passed, reasons)``; reasons always explain the verdict. This is a
     safety net against a worse model, not proof of a better one: the golden set
     is small.
+
+    Args:
+        baseline (dict): Should *candidate* (an ``evaluate_on_golden`` result) replace *baseline*?
+        candidate (dict): Should *candidate* (an ``evaluate_on_golden`` result) replace *baseline*?
+
+    Returns:
+        tuple[bool, list[str]]: The gate decision.
     """
     reasons: list[str] = []
     n = int(candidate.get("cases", 0))

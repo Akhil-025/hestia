@@ -1,5 +1,5 @@
 """
-scripts/hash_web_password.py - make a value for ``webui.password_hash`` (#186).
+scripts/hash_web_password.py - make a value for ``webui.password_hash``.
 
     python scripts/hash_web_password.py
 
@@ -19,6 +19,11 @@ MIN_LENGTH = 8
 
 
 def main() -> int:
+    """Return the main.
+
+    Returns:
+        int: The main.
+    """
     try:
         from werkzeug.security import generate_password_hash
     except ImportError:

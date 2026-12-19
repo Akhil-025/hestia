@@ -1,7 +1,7 @@
 # tests/test_iris_duplicates_and_captions.py
 """
-Tests for whole-library duplicate scanning (backlog #73) and manual
-caption/tag correction (backlog #78).
+Tests for whole-library duplicate scanning and manual
+caption/tag correction.
 """
 import os
 import sys
@@ -15,10 +15,29 @@ from modules.iris.ingestion import DuplicateDetector
 
 
 def make_db(tmp_path):
+    """Build a db.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+
+    Returns:
+        The db.
+    """
     return IrisDB(str(tmp_path / "iris.db"))
 
 
 def insert(db, path, file_hash, phash="samehash0000"):
+    """Insert.
+
+    Args:
+        db: Database handle.
+        path: Filesystem path to work on.
+        file_hash: The file hash.
+        phash (str): The phash. Defaults to ``'samehash0000'``.
+
+    Returns:
+        The result of insert.
+    """
     return db.insert_file(path, file_hash, perceptual_hash=phash, file_size=100, file_type="image", mime_type="image/jpeg")
 
 
@@ -27,6 +46,11 @@ def insert(db, path, file_hash, phash="samehash0000"):
 # ---------------------------------------------------------------------------
 
 def test_exact_duplicates_are_grouped(tmp_path):
+    """Check that exact duplicates are grouped.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     db = make_db(tmp_path)
     insert(db, "a.jpg", "samehash", "p1")
     insert(db, "b.jpg", "samehash", "p2")
@@ -39,6 +63,11 @@ def test_exact_duplicates_are_grouped(tmp_path):
 
 
 def test_files_with_unique_hashes_are_not_grouped(tmp_path):
+    """Check that files with unique hashes are not grouped.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     db = make_db(tmp_path)
     insert(db, "a.jpg", "hash1", "p1")
     insert(db, "b.jpg", "hash2", "p2")
@@ -48,6 +77,11 @@ def test_files_with_unique_hashes_are_not_grouped(tmp_path):
 
 
 def test_three_way_exact_duplicate_is_one_group_of_three(tmp_path):
+    """Check that three way exact duplicate is one group of three.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     db = make_db(tmp_path)
     for name in ("a.jpg", "b.jpg", "c.jpg"):
         insert(db, name, "samehash", f"p_{name}")
@@ -62,8 +96,12 @@ def test_three_way_exact_duplicate_is_one_group_of_three(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_near_duplicates_within_threshold_are_grouped(tmp_path):
-    # Needs the `imagehash` library (a real dependency — requirements.txt)
-    # to compute Hamming distance; not installed in every sandbox.
+    """Needs the `imagehash` library (a real dependency — requirements.txt) to compute Hamming
+    distance; not installed in every sandbox.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     pytest.importorskip("imagehash")
     db = make_db(tmp_path)
     # Identical hashes but different file_hash — these should be caught
@@ -78,6 +116,11 @@ def test_near_duplicates_within_threshold_are_grouped(tmp_path):
 
 
 def test_perceptually_distant_files_are_not_grouped(tmp_path):
+    """Check that perceptually distant files are not grouped.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     pytest.importorskip("imagehash")
     db = make_db(tmp_path)
     insert(db, "a.jpg", "hash1", "0000000000000000:0000000000000000")
@@ -88,6 +131,11 @@ def test_perceptually_distant_files_are_not_grouped(tmp_path):
 
 
 def test_a_file_already_in_an_exact_group_is_not_also_in_a_near_group(tmp_path):
+    """Check that a file already in an exact group is not also in a near group.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     pytest.importorskip("imagehash")
     db = make_db(tmp_path)
     insert(db, "a.jpg", "samehash", "0000000000000000:0000000000000000")
@@ -101,6 +149,11 @@ def test_a_file_already_in_an_exact_group_is_not_also_in_a_near_group(tmp_path):
 
 
 def test_groups_are_sorted_largest_first(tmp_path):
+    """Check that it groups are sorted largest first.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     db = make_db(tmp_path)
     for name in ("a.jpg", "b.jpg", "c.jpg"):
         insert(db, name, "hash_big", f"p_{name}")
@@ -112,12 +165,22 @@ def test_groups_are_sorted_largest_first(tmp_path):
 
 
 def test_empty_library_returns_no_groups(tmp_path):
+    """Check behaviour with empty library returns no groups.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     db = make_db(tmp_path)
     detector = DuplicateDetector(db)
     assert detector.find_all_duplicate_groups() == []
 
 
 def test_single_file_library_returns_no_groups(tmp_path):
+    """Check that single file library returns no groups.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     db = make_db(tmp_path)
     insert(db, "a.jpg", "hash1", "p1")
     detector = DuplicateDetector(db)
@@ -125,10 +188,15 @@ def test_single_file_library_returns_no_groups(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Manual caption/tag correction (#78)
+# Manual caption/tag correction
 # ---------------------------------------------------------------------------
 
 def test_correct_caption_updates_the_caption(tmp_path):
+    """Check that correct caption updates the caption.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     db = make_db(tmp_path)
     file_id = insert(db, "a.jpg", "hash1", "p1")
     ok = db.correct_caption(file_id, caption="A sunset over the ocean")
@@ -138,6 +206,11 @@ def test_correct_caption_updates_the_caption(tmp_path):
 
 
 def test_correct_caption_marks_source_as_user(tmp_path):
+    """Check that correct caption marks source as user.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     db = make_db(tmp_path)
     file_id = insert(db, "a.jpg", "hash1", "p1")
     db.correct_caption(file_id, caption="Fixed caption")
@@ -146,6 +219,11 @@ def test_correct_caption_marks_source_as_user(tmp_path):
 
 
 def test_correct_caption_can_update_tags_only(tmp_path):
+    """Check that correct caption can update tags only.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     db = make_db(tmp_path)
     file_id = insert(db, "a.jpg", "hash1", "p1")
     db.correct_caption(file_id, tags="beach,sunset,ocean")
@@ -154,6 +232,11 @@ def test_correct_caption_can_update_tags_only(tmp_path):
 
 
 def test_correct_caption_can_update_both_at_once(tmp_path):
+    """Check that correct caption can update both at once.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     db = make_db(tmp_path)
     file_id = insert(db, "a.jpg", "hash1", "p1")
     db.correct_caption(file_id, caption="New caption", tags="new,tags")
@@ -163,17 +246,32 @@ def test_correct_caption_can_update_both_at_once(tmp_path):
 
 
 def test_correct_caption_with_neither_field_returns_false(tmp_path):
+    """Check that correct caption with neither field returns false.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     db = make_db(tmp_path)
     file_id = insert(db, "a.jpg", "hash1", "p1")
     assert db.correct_caption(file_id) is False
 
 
 def test_correct_caption_for_unknown_file_returns_false(tmp_path):
+    """Check that correct caption for unknown file returns false.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     db = make_db(tmp_path)
     assert db.correct_caption(99999, caption="x") is False
 
 
 def test_default_caption_source_is_ai(tmp_path):
+    """Check that default caption source is ai.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     db = make_db(tmp_path)
     file_id = insert(db, "a.jpg", "hash1", "p1")
     row = db.get_file(file_id)
@@ -185,6 +283,11 @@ def test_default_caption_source_is_ai(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_correct_caption_intent_success(tmp_path):
+    """Test correct caption intent success.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     from modules.iris.iris_engine import IrisEngine
     engine = IrisEngine.__new__(IrisEngine)
     engine.db = make_db(tmp_path)
@@ -196,6 +299,11 @@ def test_correct_caption_intent_success(tmp_path):
 
 
 def test_correct_caption_intent_missing_fields(tmp_path):
+    """Check that correct caption intent missing fields.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     from modules.iris.iris_engine import IrisEngine
     engine = IrisEngine.__new__(IrisEngine)
     engine.db = make_db(tmp_path)
@@ -205,6 +313,11 @@ def test_correct_caption_intent_missing_fields(tmp_path):
 
 
 def test_correct_caption_intent_unknown_file(tmp_path):
+    """Check that correct caption intent unknown file.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     from modules.iris.iris_engine import IrisEngine
     engine = IrisEngine.__new__(IrisEngine)
     engine.db = make_db(tmp_path)
@@ -214,6 +327,11 @@ def test_correct_caption_intent_unknown_file(tmp_path):
 
 
 def test_find_duplicates_intent_end_to_end(tmp_path):
+    """Check that it find duplicates intent end to end.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     from modules.iris.iris_engine import IrisEngine
     from modules.iris.ingestion import FileIngestor
     from modules.iris.config import IrisConfig

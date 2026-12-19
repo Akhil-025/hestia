@@ -15,7 +15,7 @@ Design notes
   Selenium crash never propagates to the orchestrator.
 - Entity extraction and validation are delegated to pure module-level
   helpers so they can be unit-tested without an engine instance.
-- Everything added for backlog #101-#110 is optional and off unless wired in
+- Everything added is optional and off unless wired in
   (monitor store, scrapers, form profiles, repo roots, politeness delay), so
   an engine built the old way, ``HephaestusEngine(browser, app_map)``, behaves
   exactly as before.
@@ -49,6 +49,7 @@ from modules.hephaestus.monitor import (
 )
 from modules.hephaestus.repo_summary import build_review_prompt, format_summary, summarize_repo
 from modules.hephaestus.scrapers import ScraperRegistry
+from modules.hephaestus import techkit
 
 logger = logging.getLogger(__name__)
 
@@ -73,12 +74,48 @@ _NO_MONITORING = (
 
 # Intents that don't drive the browser, so they work even when it's absent.
 _BROWSERLESS_INTENTS: frozenset[str] = frozenset(
-    {"open_app", "list_watches", "stop_watching", "summarize_repo"}
+    {"open_app", "list_watches", "stop_watching", "summarize_repo", "price_history",
+     # The workshop (techkit.py): the machine, the network, your code and small dev tools. No browser needed.
+     "system_status", "machine_status", "site_check", "port_check", "repo_health", "large_files", "dev_tool",
+     "explain_error",
+     # The engineering workshop (mech/): design calcs, FEM, CAD, meshing, CFD, manufacturing, 3D printing.
+     "eng_calc", "fluids_calc", "mfg_calc", "unit_convert", "material_info", "fem_solve", "cad_inspect", "cad_generate", "mesh_part", "cfd_check", "print_part", "gcode_check", "eng_tools",
+     "design_history", "design_compare", "design_revert",
+     # Everything about the object in the last photo Iris identified
+     "analyse_object",
+     # Navigator (nav/): cited web answers, your browser's tabs, the web agent, background tasks.
+     "ask_web", "deep_research", "fact_check", "page_ask", "browser_tabs", "history_search", "compare_pages", "video_summary", "text_tool", "web_agent", "agent_continue", "web_tasks", "task_cancel", "connect_browser"}
 )
+
+# intent -> Navigator method
+_NAV_HANDLERS: dict[str, str] = {
+    "ask_web": "ask", "deep_research": "deep_research", "fact_check": "fact_check", "page_ask": "page",
+    "browser_tabs": "tabs", "history_search": "history", "compare_pages": "compare", "video_summary": "video",
+    "text_tool": "text_tool", "web_agent": "agent", "agent_continue": "agent_continue", "web_tasks": "task_list",
+    "task_cancel": "task_cancel", "connect_browser": "connect",
+}
+
+# intent -> (Workshop method, calculator domain)
+_ENG_HANDLERS: dict[str, tuple[str, Optional[str]]] = {
+    "eng_calc": ("calc", "mech"), "fluids_calc": ("calc", "fluids"), "mfg_calc": ("calc", "mfg"),
+    "unit_convert": ("convert", None), "material_info": ("material", None), "fem_solve": ("fem", None),
+    "cad_inspect": ("cad_inspect", None), "cad_generate": ("cad_generate", None), "mesh_part": ("mesh", None),
+    "cfd_check": ("cfd_check", None), "print_part": ("print_part", None), "gcode_check": ("gcode", None),
+    "eng_tools": ("tools", None),
+    # Design versions (mech/designs.py): every generated part is a numbered version of a named design.
+    "design_history": ("design_history", None), "design_compare": ("design_compare", None),
+    "design_revert": ("design_revert", None),
+}
 
 # Text the browser agent returns *instead of* page content when it fails. Only
 # relevant to agents without fetch_text(): a monitor must never record one of
 # these as the page's new content.
+_TECH_HANDLERS: dict[str, str] = {
+    "system_status": "_system_status", "machine_status": "_system_status", "site_check": "_site_check", "port_check": "_port_check",
+    "repo_health": "_repo_health", "large_files": "_large_files", "dev_tool": "_dev_tool",
+    "explain_error": "_explain_error",
+}
+
 _AGENT_ERROR_TEXTS: frozenset[str] = frozenset({
     "Browser is not available.",
     "I couldn't read that page.",
@@ -147,16 +184,16 @@ class HephaestusEngine(BaseModule):
     ``open_app``
         Launch a native desktop application (not browser automation).
     ``watch_page`` / ``list_watches`` / ``stop_watching`` / ``check_watches``
-        Scheduled page monitoring (#101, #109): record a baseline, re-check on
+        Scheduled page monitoring: record a baseline, re-check on
         the heartbeat, and speak up only about meaningful changes.
     ``fill_form``
-        Fill (and optionally submit) a saved form (#102), behind the usual
+        Fill (and optionally submit) a saved form, behind the usual
         say-yes confirmation. Forms come from ``hephaestus.forms`` in config or
         are saved by voice: ``action: save`` with a name and a page URL reads
         the page's fields (nothing is typed), ``action: list`` and
         ``action: forget`` manage them.
     ``summarize_repo``
-        Structure/health summary of a local code folder (#110); with
+        Structure/health summary of a local code folder; with
         ``review: true`` (and ``hephaestus.repo_review.enabled``) a local-LLM
         review of the files the scan flagged is added.
 
@@ -179,10 +216,10 @@ class HephaestusEngine(BaseModule):
         dedicated worker thread; sharing the chat browser would break whichever
         thread didn't launch it. Falls back to ``browser_agent``.
     scrapers:
-        ``ScraperRegistry`` of site-specific scrapers (#105).
+        ``ScraperRegistry`` of site-specific scrapers.
     forms:
         ``{name: {"url", "fields": {selector: value}, "submit_selector"}}``
-        profiles for ``fill_form`` (#102). Invalid entries are dropped.
+        profiles for ``fill_form``. Invalid entries are dropped.
     forms_store_path:
         JSON file where forms saved by voice are kept so they survive a
         restart. Without it they last until Hestia stops. Forms in ``forms``
@@ -199,7 +236,7 @@ class HephaestusEngine(BaseModule):
         Optional allow-list of folders ``summarize_repo`` may scan. Empty
         means any folder.
     min_host_interval:
-        Seconds to leave between two requests to the same site (#106).
+        Seconds to leave between two requests to the same site.
         0 disables the delay.
     quiet_hours:
         ``(start_hour, end_hour)`` during which monitor alerts are held back
@@ -221,6 +258,46 @@ class HephaestusEngine(BaseModule):
             "check_watches",
             "fill_form",
             "summarize_repo",
+            "price_history",
+            "system_status",
+            "machine_status",       # the same check under a name that can't be mistaken for Hestia's own health
+            "site_check",
+            "port_check",
+            "repo_health",
+            "large_files",
+            "dev_tool",
+            "explain_error",
+            "eng_calc",
+            "fluids_calc",
+            "mfg_calc",
+            "unit_convert",
+            "material_info",
+            "fem_solve",
+            "cad_inspect",
+            "cad_generate",
+            "mesh_part",
+            "cfd_check",
+            "print_part",
+            "gcode_check",
+            "eng_tools",
+            "design_history",
+            "design_compare",
+            "design_revert",
+            "analyse_object",
+            "ask_web",
+            "deep_research",
+            "fact_check",
+            "page_ask",
+            "browser_tabs",
+            "history_search",
+            "compare_pages",
+            "video_summary",
+            "text_tool",
+            "web_agent",
+            "agent_continue",
+            "web_tasks",
+            "task_cancel",
+            "connect_browser",
         }
     )
 
@@ -237,6 +314,8 @@ class HephaestusEngine(BaseModule):
         llm: Any = None,
         repo_review: Optional[dict] = None,
         repo_roots: Optional[list[str]] = None,
+        engineering: Optional[dict] = None,
+        navigator: Optional[dict] = None,
         min_host_interval: float = 0.0,
         quiet_hours: Optional[tuple[int, int]] = None,
         clock: Callable[[], float] = time.monotonic,
@@ -244,6 +323,45 @@ class HephaestusEngine(BaseModule):
         now_fn: Optional[Callable[[], datetime]] = None,
         local_now_fn: Optional[Callable[[], datetime]] = None,
     ) -> None:
+        """Initialise the ``HephaestusEngine``.
+
+        Args:
+            browser_agent (Any): A ``HestiaBrowserAgent`` instance (or compatible duck-typed object). Injected
+                by the orchestrator at startup. Optional.
+            app_map (Optional[dict[str, str]]): Optional override/extension of the built-in desktop-app name →
+                executable map used by ``open_app``. Merged over the defaults so a deployment only needs to
+                specify the apps it wants to add or change (e.g. a user-specific Spotify install path).
+            monitor_store (Optional[MonitorStore]): ``MonitorStore`` backing the watch intents. Without one
+                they reply that watching isn't set up. Optional.
+            monitor_browser (Any): A *separate* browser agent for monitors. Playwright's sync API is tied to
+                the thread that started it, so monitor fetches always run on one dedicated worker thread;
+                sharing the chat browser would break whichever thread didn't launch it. Falls back to
+                ``browser_agent``. Optional.
+            scrapers (Optional[ScraperRegistry]): ``ScraperRegistry`` of site-specific scrapers. Optional.
+            forms (Optional[dict[str, dict]]): ``{name: {"url", "fields": {selector: value},
+                "submit_selector"}}`` profiles for ``fill_form``. Invalid entries are dropped. Optional.
+            forms_store_path (Optional[str]): JSON file where forms saved by voice are kept so they survive a
+                restart. Without it they last until Hestia stops. Forms in ``forms`` always win over a saved
+                one with the same name and can't be changed or forgotten by voice. Optional.
+            llm (Any): Object with ``generate(prompt, options=None) -> str`` (``HestiaLLM``) used only for the
+                optional code review.
+            repo_review (Optional[dict]): ``{"enabled": bool, "max_chars": int, "max_files": int}``. Off by
+                default: a review sends short excerpts of flagged files to the configured model, which the
+                plain scan never does.
+            repo_roots (Optional[list[str]]): Optional allow-list of folders ``summarize_repo`` may scan.
+                Empty means any folder.
+            engineering (Optional[dict]): The engineering. Optional.
+            navigator (Optional[dict]): The navigator. Optional.
+            min_host_interval (float): Seconds to leave between two requests to the same site. 0 disables the
+                delay. Defaults to ``0.0``.
+            quiet_hours (Optional[tuple[int, int]]): ``(start_hour, end_hour)`` during which monitor alerts
+                are held back and delivered afterwards; may wrap midnight, e.g. ``(23, 7)``. Optional.
+            clock (Callable[[], float]): Clock function returning the current time. Defaults to
+                ``time.monotonic``.
+            sleep (Callable[[float], None]): The sleep. Defaults to ``time.sleep``.
+            now_fn (Optional[Callable[[], datetime]]): Callback for now. Optional.
+            local_now_fn (Optional[Callable[[], datetime]]): Callback for local now. Optional.
+        """
         self._browser = browser_agent
         self._monitor_store = monitor_store
         self._monitor_browser = monitor_browser or browser_agent
@@ -262,6 +380,10 @@ class HephaestusEngine(BaseModule):
         self._review_chars = _bounded_int(review_cfg.get("max_chars"), _DEFAULT_REVIEW_CHARS, 1000, 20000)
         self._review_files = _bounded_int(review_cfg.get("max_files"), _DEFAULT_REVIEW_FILES, 1, 10)
         self._repo_roots = [os.path.realpath(os.path.expanduser(r)) for r in (repo_roots or [])]
+        self._engineering_cfg = dict(engineering or {})
+        self._workshop = None
+        self._navigator_cfg = dict(navigator or {})
+        self._nav = None
         self._min_host_interval = max(0.0, float(min_host_interval or 0.0))
         self._quiet_hours = _clean_quiet_hours(quiet_hours)
         self._clock = clock
@@ -294,16 +416,31 @@ class HephaestusEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def can_handle(self, intent: str) -> bool:
+        """Return whether this module handles *intent*.
+
+        Args:
+            intent (str): Intent name.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return intent in self._INTENTS
 
     def handle(self, intent: str, entities: dict, context: dict) -> dict:
-        """
-        Dispatch an intent to the appropriate handler.
+        """Dispatch an intent to the appropriate handler.
 
         Returns a "not available" response when the browser agent is absent
         — except for the intents in ``_BROWSERLESS_INTENTS`` (``open_app``
         launches a native process; listing/stopping watches and summarising a
         local folder never touch the browser). Never raises.
+
+        Args:
+            intent (str): Intent name.
+            entities (dict): Entities the NLU extracted for this request.
+            context (dict): Conversation context (recent turns, user details and similar).
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         if intent not in _BROWSERLESS_INTENTS and not self._is_ready():
             logger.warning("handle(%r): browser agent not ready.", intent)
@@ -317,7 +454,42 @@ class HephaestusEngine(BaseModule):
             )
             return _err("Something went wrong in the browser module.")
 
+    def inbox_items(self) -> list[dict]:
+        """Watched pages that changed and haven't been announced yet, plus a nearly full disk.
+        Read-only.
+
+        Returns:
+            list[dict]: The inbox items.
+        """
+        items: list[dict] = []
+        if getattr(self, "_nav", None) is not None:
+            try:
+                items += self._nav.inbox_items()
+            except Exception:
+                logger.debug("navigator inbox failed", exc_info=True)
+        try:
+            import shutil as _sh
+            du = _sh.disk_usage(os.path.expanduser("~"))
+            pct = du.used / du.total * 100 if du.total else 0
+            if pct >= 90:
+                items.append({"key": f"disk:{int(pct)}", "kind": "system", "priority": 2 if pct >= 97 else 1,
+                              "title": f"Disk {pct:.0f}% full ({techkit.human_bytes(du.free)} free). "
+                                       "Ask \"what's using my disk\"."})
+        except OSError:
+            pass
+        store = getattr(self, "_monitor_store", None)
+        if store is None or not hasattr(store, "pending_alerts"):
+            return items
+        return items + [{"key": f"watch:{a['id']}", "kind": "watch",
+                         "title": str(a.get("text") or "A watched page changed"),
+                         "priority": 1} for a in store.pending_alerts()[:20]]
+
     def get_context(self) -> dict:
+        """Return the context.
+
+        Returns:
+            dict: The context.
+        """
         ctx: dict[str, Any] = {"hephaestus_available": self._is_ready()}
         if self._monitor_store is not None:
             try:
@@ -346,7 +518,11 @@ class HephaestusEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _is_ready(self) -> bool:
-        """Return True when the browser agent is present and operational."""
+        """Return True when the browser agent is present and operational.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return self._browser is not None
 
     # ------------------------------------------------------------------
@@ -354,7 +530,15 @@ class HephaestusEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _dispatch(self, intent: str, entities: dict) -> dict:
-        """Route a validated intent to its handler."""
+        """Route a validated intent to its handler.
+
+        Args:
+            intent (str): Intent name.
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if intent == "check_flight":
             return self._check_flight(entities)
         if intent == "search_web":
@@ -369,6 +553,8 @@ class HephaestusEngine(BaseModule):
             return self._watch_page(entities)
         if intent == "list_watches":
             return self._list_watches()
+        if intent == "price_history":
+            return self._price_history(entities)
         if intent == "stop_watching":
             return self._stop_watching(entities)
         if intent == "check_watches":
@@ -377,14 +563,274 @@ class HephaestusEngine(BaseModule):
             return self._fill_form(entities)
         if intent == "summarize_repo":
             return self._summarize_repo(entities)
+        if intent in _TECH_HANDLERS:
+            return getattr(self, _TECH_HANDLERS[intent])(entities)
+        if intent in _ENG_HANDLERS:
+            return self._engineering(intent, entities)
+        if intent == "analyse_object":
+            return self._analyse_object(entities)
+        if intent in _NAV_HANDLERS:
+            return self._navigate(intent, entities)
         return _err(_UNHANDLED)
+
+    # ------------------------------------------------------------------
+    # The workshop (techkit.py)
+    # ------------------------------------------------------------------
+
+    def _allowed_path(self, raw: str) -> tuple[Optional[str], Optional[dict]]:
+        """Resolve a folder the user named; (path, None) or (None, error reply). Same rule as summarize_repo:
+        inside repo_roots when those are configured.
+
+        Args:
+            raw (str): The raw.
+
+        Returns:
+            tuple[Optional[str], Optional[dict]]: The allowed path.
+        """
+        if not raw:
+            return None, _clarify("Which folder? Give me its path.")
+        path = os.path.realpath(os.path.expanduser(raw.strip().strip("\"'")))
+        if not os.path.isdir(path):
+            return None, _err(f"I couldn't find a folder at {raw!r}.")
+        if self._repo_roots and not any(
+            path == r or path.startswith(r.rstrip(os.sep) + os.sep) for r in self._repo_roots
+        ):
+            return None, _err("That folder is outside the places I'm allowed to scan.")
+        return path, None
+
+    def _get_nav(self):
+        """Return the nav.
+
+        Returns:
+            The nav.
+        """
+        if getattr(self, "_nav", None) is None:
+            from modules.hephaestus.nav.navigator import Navigator
+            cfg = getattr(self, "_navigator_cfg", {})
+            self._nav = Navigator(cfg, llm=getattr(self, "_llm", None), browser_agent=getattr(self, "_browser", None),
+                                  data_dir=cfg.get("data_dir", "data"))
+        return self._nav
+
+    def start_background_tasks(self) -> None:
+        """Called at start-up: recurring web tasks keep running after a restart (only if any were ever created)."""
+        cfg = getattr(self, "_navigator_cfg", {})
+        if getattr(self, "_nav", None) is None and os.path.exists(os.path.join(cfg.get("data_dir", "data"), "web_tasks.db")):
+            try:
+                self._get_nav()
+            except Exception:
+                logger.warning("Navigator failed to start; web tasks start on first use.", exc_info=True)
+
+    def _navigate(self, intent: str, entities: dict) -> dict:
+        """Cited web answers, tabs, history, the web agent and background tasks (modules/hephaestus/nav).
+
+        Args:
+            intent (str): Intent name.
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        nav = self._get_nav()
+        res = getattr(nav, _NAV_HANDLERS[intent])(entities, str(entities.get("raw_query") or ""))
+        if res.get("needs_confirmation"):
+            return res
+        if res.get("data", {}).get("needs_clarification"):
+            return {"response": res["response"], "data": res["data"], "confidence": res.get("confidence", 0.5)}
+        return _ok(res["response"], data=res.get("data"), confidence=res.get("confidence", 0.9))
+
+    def _engineering(self, intent: str, entities: dict) -> dict:
+        """The engineering workshop (modules/hephaestus/mech). Built on first use: it imports numpy.
+
+        Args:
+            intent (str): Intent name.
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        if self._workshop is None:
+            from modules.hephaestus.mech.workshop import Workshop
+            self._workshop = Workshop(self._engineering_cfg, self._repo_roots)
+        method, domain = _ENG_HANDLERS[intent]
+        raw = str(entities.get("raw_query") or "")
+        fn = getattr(self._workshop, method)
+        res = fn(entities, raw, domain) if method == "calc" else fn(entities, raw)
+        if res.get("data", {}).get("needs_clarification"):
+            return {"response": res["response"], "data": res["data"], "confidence": res.get("confidence", 0.5)}
+        return _ok(res["response"], data=res.get("data"), confidence=res.get("confidence", 0.9))
+
+    def _analyse_object(self, entities: dict) -> dict:
+        """Everything about the object in the last photo Iris identified; corrections in the request are applied
+        first ("it's 6 mm thick and 7075").
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        from modules.hephaestus.mech import objects as ob
+        if self._workshop is None:
+            from modules.hephaestus.mech.workshop import Workshop
+            self._workshop = Workshop(self._engineering_cfg, self._repo_roots)
+        ob.configure(self._workshop.output_dir / "objects", self._workshop.print_base,
+                     (self._engineering_cfg or {}).get("object_costs"))
+        obs = entities.get("part_observation")
+        if isinstance(obs, dict):
+            from core.part_observation import PartObservation
+            spec = ob.spec_from_identification(PartObservation.from_dict(obs).to_identification())
+            ob.remember(spec)
+        else:
+            spec = ob.last()
+        if spec is None:
+            return _clarify("Show me the object first: attach a photo with the 📎 button in chat, or say "
+                            "\"identify <path to the photo>\". Then I'll work out everything about it.")
+        changed = ob.apply_text(spec, str(entities.get("raw_query") or ""))
+        res = ob.run(spec)
+        head = ("Updated: " + ", ".join(changed) + ".\n") if changed else ""
+        return _ok(head + res["text"], data={**res["data"], "files": res["files"], "missing": res["missing"]},
+                   confidence=0.9)
+
+    def _system_status(self, entities: dict) -> dict:
+        """Return the system status.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        info = techkit.system_status()
+        self._last_system_warnings = info.get("warnings") or []
+        return _ok(techkit.format_status(info), data=info, confidence=0.9)
+
+    def _site_check(self, entities: dict) -> dict:
+        """Return the site check.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        target = _extract(entities, "url", "site", "website", "domain", "host")
+        if not target:
+            m = re.search(r"((?:https?://)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:/\S*)?)",
+                          str(entities.get("raw_query") or ""), re.I)
+            target = m.group(1) if m else ""
+        if not target:
+            return _clarify("Which site should I check?")
+        r = techkit.site_check(target)
+        return _ok(techkit.format_site(r), data=r, confidence=0.9)
+
+    def _port_check(self, entities: dict) -> dict:
+        """Return the port check.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        raw = str(entities.get("raw_query") or "")
+        port = _extract(entities, "port")
+        if not port:
+            m = re.search(r"\bport\s*(\d{1,5})\b|:(\d{1,5})\b|\b(\d{2,5})\b", raw, re.I)
+            port = next((g for g in (m.groups() if m else ()) if g), "")
+        if not str(port).isdigit() or not 0 < int(port) < 65536:
+            return _clarify("Which port? (1-65535)")
+        host = _extract(entities, "host", "server", "domain") or ""
+        if not host:
+            m = re.search(r"\b(?:on|at)\s+((?:[a-z0-9-]+\.)+[a-z]{2,}|\d{1,3}(?:\.\d{1,3}){3}|localhost)\b", raw, re.I)
+            host = m.group(1) if m else "localhost"
+        r = techkit.port_check(host, int(port))
+        return _ok(techkit.format_port(r), data=r, confidence=0.9)
+
+    def _repo_health(self, entities: dict) -> dict:
+        """Return the repo health.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        raw = _extract(entities, "path", "repo", "folder", "directory", "project")
+        if not raw and len(self._repo_roots) == 1:
+            raw = self._repo_roots[0]
+        path, err = self._allowed_path(raw)
+        if err:
+            return err
+        r = techkit.repo_health(path)
+        return _ok(techkit.format_repo(r), data=r, confidence=0.9)
+
+    def _large_files(self, entities: dict) -> dict:
+        """Return the large files.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        raw = _extract(entities, "path", "folder", "directory", "repo", "project")
+        if not raw:
+            raw = self._repo_roots[0] if len(self._repo_roots) == 1 else "~"
+        path, err = self._allowed_path(raw)
+        if err:
+            return err
+        r = techkit.large_files(path)
+        return _ok(techkit.format_large(r), data=r, confidence=0.85)
+
+    def _dev_tool(self, entities: dict) -> dict:
+        """Return the dev tool.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        text = _extract(entities, "text", "input", "value") or str(entities.get("raw_query") or "")
+        op = _extract(entities, "tool", "operation", "op") or None
+        try:
+            r = techkit.dev_tool(text) if not op else techkit.dev_tool(text, op=op, value=_extract(entities, "value", "input") or None)
+        except LookupError:
+            return _clarify(techkit.DEV_TOOL_HELP + " What should I do?")
+        except (ValueError, OverflowError) as exc:
+            return _ok(f"Can't do that: {exc}.", data={"error": str(exc)}, confidence=0.8)
+        return _ok(r["text"], data={"op": r["op"], "result": r["result"]}, confidence=0.9)
+
+    def _explain_error(self, entities: dict) -> dict:
+        """Explain error.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        text = _extract(entities, "error", "traceback", "text", "message") or str(entities.get("raw_query") or "")
+        text = re.sub(r"^\s*(?:what does this error mean|explain (?:this )?(?:error|traceback)|why (?:does|did) "
+                      r"(?:this|it) (?:fail|crash)|help with this error)[:?\s]*", "", text, flags=re.I)
+        if not text.strip():
+            return _clarify("Paste the error or traceback and I'll explain it.")
+        r = techkit.explain_error(text)
+        return _ok(techkit.format_error(r), data=r, confidence=0.85 if r["recognised"] else 0.5)
 
     # ------------------------------------------------------------------
     # Private – intent handlers
     # ------------------------------------------------------------------
 
     def _check_flight(self, entities: dict) -> dict:
-        """Look up real-time flight status by flight number."""
+        """Look up real-time flight status by flight number.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         flight = _extract(entities, "flight_number", "flight", "query", "raw_query")
         if not flight:
             return _clarify(
@@ -406,7 +852,14 @@ class HephaestusEngine(BaseModule):
         return _ok(result.strip(), confidence=0.9)
 
     def _search_web(self, entities: dict) -> dict:
-        """Run a web search and return a summarised result."""
+        """Run a web search and return a summarised result.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         query = _extract(entities, "query", "topic", "raw_query")
         # An alias/classifier hit carries only raw_query ("search the web for
         # latest iPhone price"); search for the subject, not the command.
@@ -435,8 +888,7 @@ class HephaestusEngine(BaseModule):
         return _ok(result.strip(), confidence=0.85)
 
     def _browser_action(self, entities: dict) -> dict:
-        """
-        Execute a browser action: navigate to a URL or search by query.
+        """Execute a browser action: navigate to a URL or search by query.
 
         Resolution order
         ----------------
@@ -445,6 +897,12 @@ class HephaestusEngine(BaseModule):
         2. If a ``query`` / ``topic`` / ``raw_query`` is present, perform
            a web search.
         3. Otherwise ask for clarification.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         action = (entities.get("action") or "").strip().lower()
         url = (entities.get("url") or "").strip()
@@ -470,7 +928,14 @@ class HephaestusEngine(BaseModule):
         )
 
     def _open_url(self, url: str) -> dict:
-        """Navigate the browser to *url* and return the agent's response."""
+        """Navigate the browser to *url* and return the agent's response.
+
+        Args:
+            url (str): Navigate the browser to *url* and return the agent's response.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if not _looks_like_url(url):
             logger.warning("_open_url: %r does not look like a URL.", url)
             return _clarify(
@@ -492,8 +957,7 @@ class HephaestusEngine(BaseModule):
         return _ok(result.strip(), confidence=0.9)
 
     def _scrape_page(self, entities: dict) -> dict:
-        """
-        Fetch and extract readable text.
+        """Fetch and extract readable text.
 
         Resolution order
         -----------------
@@ -501,6 +965,12 @@ class HephaestusEngine(BaseModule):
         2. Otherwise, if a ``query``/``topic`` is present, search for it and
            scrape the top result (e.g. "scrape wikipedia for Alan Turing").
         3. Otherwise ask for clarification.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
         """
         url = (entities.get("url") or "").strip()
         query = _extract(entities, "query", "topic", "raw_query")
@@ -535,7 +1005,14 @@ class HephaestusEngine(BaseModule):
         )
 
     def _open_app(self, entities: dict) -> dict:
-        """Launch a native desktop application by name (not browser automation)."""
+        """Launch a native desktop application by name (not browser automation).
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         app_name = _extract(entities, "app", "app_name", "application", "name")
         if not app_name:
             # Last-resort fallback: NLU sometimes omits the app entity
@@ -553,6 +1030,18 @@ class HephaestusEngine(BaseModule):
         # Rather than reporting "Unknown application: google.com", detect
         # the URL shape here and redirect to the browser instead, same as
         # if browser_action had been picked correctly in the first place.
+        if app_name.strip().lower() not in self._app_map and not _looks_like_url(app_name):
+            # The NLU often trims "google.com" down to "google". Recover the
+            # real domain from the user's own words, or from a known-site name.
+            raw_q = (entities.get("raw_query") or "").lower()
+            dom = re.search(r"\b((?:[a-z0-9-]+\.)+(?:com|org|net|in|io|co|edu|gov|ai|app|dev))\b", raw_q)
+            known = {"google": "google.com", "youtube": "youtube.com", "gmail": "mail.google.com",
+                     "github": "github.com", "wikipedia": "wikipedia.org", "linkedin": "linkedin.com",
+                     "chatgpt": "chatgpt.com", "reddit": "reddit.com", "ieee": "ieee.org"}
+            site = dom.group(1) if dom else known.get(app_name.strip().lower())
+            if site:
+                app_name = site
+
         if app_name.strip().lower() not in self._app_map and _looks_like_url(app_name):
             logger.info(
                 "_open_app: %r looks like a URL, not an app; redirecting to browser_action.",
@@ -589,13 +1078,20 @@ class HephaestusEngine(BaseModule):
         return _ok(f"Opening {app_name}.", data={"app": app_name}, confidence=0.9)
 
     # ------------------------------------------------------------------
-    # Page monitoring (#101 scheduled checks, #109 change detection)
+    # Page monitoring (scheduled checks, change detection)
     # ------------------------------------------------------------------
 
     def _watch_page(self, entities: dict) -> dict:
         """Start watching a page: read it once now, store the baseline, and let
         the heartbeat re-check it. Refuses unreadable or unsafe pages up front
-        rather than leaving a watch that can never work."""
+        rather than leaving a watch that can never work.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         store = self._monitor_store
         if store is None:
             return _err(_NO_MONITORING)
@@ -692,6 +1188,11 @@ class HephaestusEngine(BaseModule):
                                          "interval_minutes": interval}, confidence=0.9)
 
     def _list_watches(self) -> dict:
+        """List watches.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         store = self._monitor_store
         if store is None:
             return _err(_NO_MONITORING)
@@ -721,7 +1222,68 @@ class HephaestusEngine(BaseModule):
             confidence=0.9,
         )
 
+    def _price_history(self, entities: dict) -> dict:
+        """Lowest, highest, current and the trend for a price-tracked watch, from every check that found a price.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        store = self._monitor_store
+        if store is None:
+            return _err(_NO_MONITORING)
+        priced = [m for m in store.list() if m["track_price"]]
+        if not priced:
+            return _ok("You're not tracking any prices. Say \"watch the price of <page>\" to start.", confidence=0.85)
+        target = _extract(entities, "name", "label", "url", "page", "query")
+        raw = str(entities.get("raw_query") or "").lower()
+        if target:
+            ids = {m["id"] for m in store.find(target)}
+            matches = [m for m in priced if m["id"] in ids]
+        else:
+            matches = [m for m in priced if m["name"].lower() in raw] or (priced if len(priced) == 1 else [])
+        if not matches:
+            return _clarify("Which one? You're tracking prices on: " + ", ".join(m["name"] for m in priced) + ".")
+        if len(matches) > 1:
+            return _clarify("That matches more than one: " + ", ".join(m["name"] for m in matches) + ". Which one?")
+        m = matches[0]
+        hist = store.price_history(m["id"])
+        if not hist:
+            return _ok(f"I haven't found a price on {m['name']} yet; it's checked "
+                       f"{_describe_interval(m['interval_minutes'])}.", confidence=0.8)
+        cur = m["currency"] or hist[-1]["currency"]
+        prices = [h["price"] for h in hist]
+        now_p, low, high = prices[-1], min(prices), max(prices)
+        low_at = next(h["checked_at"] for h in hist if h["price"] == low)[:10]
+        text = (f"{m['name']}: now {format_price(now_p, cur)}; lowest {format_price(low, cur)} (on {low_at}), "
+                f"highest {format_price(high, cur)}, over {len(prices)} check{'s' if len(prices) != 1 else ''} "
+                f"since {hist[0]['checked_at'][:10]}.")
+        if len(prices) >= 2 and prices[0] > 0:
+            change = (now_p - prices[0]) / prices[0] * 100
+            if abs(change) >= 0.5:
+                text += f" That's {abs(change):.0f}% {'down' if change < 0 else 'up'} since tracking started."
+            else:
+                text += " Unchanged since tracking started."
+        if now_p == low and len(set(prices)) > 1:
+            text += " It's at its lowest right now."
+        if m["target_price"] is not None:
+            gap = now_p - m["target_price"]
+            text += (f" Below your target of {format_price(m['target_price'], cur)}." if gap <= 0 else
+                     f" {format_price(gap, cur)} above your target of {format_price(m['target_price'], cur)}.")
+        return _ok(text, data={"name": m["name"], "history": hist, "low": low, "high": high, "now": now_p},
+                   confidence=0.95)
+
     def _stop_watching(self, entities: dict) -> dict:
+        """Stop watching.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         store = self._monitor_store
         if store is None:
             return _err(_NO_MONITORING)
@@ -746,7 +1308,14 @@ class HephaestusEngine(BaseModule):
         return _ok(f"Okay, I've stopped watching {m['name']}.", data={"name": m["name"]}, confidence=0.9)
 
     def _check_watches(self, entities: dict) -> dict:
-        """Check watched pages right now instead of waiting for the heartbeat."""
+        """Check watched pages right now instead of waiting for the heartbeat.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         store = self._monitor_store
         if store is None:
             return _err(_NO_MONITORING)
@@ -770,12 +1339,16 @@ class HephaestusEngine(BaseModule):
                    data={"checked": checked}, confidence=0.9)
 
     def check_web_monitors(self) -> Optional[str]:
-        """Heartbeat hook (#101): re-check whatever is due, return text to speak.
+        """Heartbeat hook: re-check whatever is due, return text to speak.
 
         Cadence lives here (each monitor has its own interval), so calling this
         on every tick is safe. Alerts raised during quiet hours are kept and
         delivered on the first tick after they end. Returns ``None`` when there
-        is nothing to say. Never raises."""
+        is nothing to say. Never raises.
+
+        Returns:
+            Optional[str]: The result of check web monitors.
+        """
         store = self._monitor_store
         if store is None or self._monitor_browser is None:
             return None
@@ -791,6 +1364,14 @@ class HephaestusEngine(BaseModule):
     # -- monitor internals ------------------------------------------------
 
     def _run_checks(self, monitors: list[dict]) -> int:
+        """Run checks.
+
+        Args:
+            monitors (list[dict]): The monitors.
+
+        Returns:
+            int: The result of run checks.
+        """
         done = 0
         try:
             for m in monitors:
@@ -804,6 +1385,11 @@ class HephaestusEngine(BaseModule):
         return done
 
     def _check_monitor(self, m: dict) -> None:
+        """Check monitor.
+
+        Args:
+            m (dict): The m.
+        """
         store = self._monitor_store
         now = self._now()
         try:
@@ -835,7 +1421,14 @@ class HephaestusEngine(BaseModule):
             store.add_alert(m["id"], f"{m['name']}: {alert}", now)
 
     def _fetch_monitor_snapshot(self, m: dict) -> Optional[str]:
-        """Page text for one monitor, or ``None`` on any failure."""
+        """Page text for one monitor, or ``None`` on any failure.
+
+        Args:
+            m (dict): The m.
+
+        Returns:
+            Optional[str]: The monitor snapshot.
+        """
         browser = self._monitor_browser
         url = m["url"]
         self._polite_wait(url)
@@ -855,7 +1448,14 @@ class HephaestusEngine(BaseModule):
         return None if (not text or text in _AGENT_ERROR_TEXTS) else text
 
     def _run_in_monitor_thread(self, fn: Callable[[], Any]) -> Any:
-        """Run *fn* on the single monitor worker thread (see class docs)."""
+        """Run *fn* on the single monitor worker thread (see class docs).
+
+        Args:
+            fn (Callable[[], Any]): Run *fn* on the single monitor worker thread (see class docs).
+
+        Returns:
+            Any: Response dict with the reply text under ``response``.
+        """
         with self._pool_lock:
             if self._pool is None:
                 self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="hephaestus-monitor")
@@ -877,6 +1477,14 @@ class HephaestusEngine(BaseModule):
             logger.debug("monitor browser close raised; ignoring.", exc_info=True)
 
     def _deliver_alerts(self, *, respect_quiet: bool) -> Optional[str]:
+        """Deliver alerts.
+
+        Args:
+            respect_quiet (bool): If True, respect quiet.
+
+        Returns:
+            Optional[str]: The result of deliver alerts.
+        """
         store = self._monitor_store
         if respect_quiet and self._in_quiet_hours():
             return None
@@ -890,6 +1498,11 @@ class HephaestusEngine(BaseModule):
         return " ".join(texts)
 
     def _in_quiet_hours(self) -> bool:
+        """Return the in quiet hours.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         if not self._quiet_hours:
             return False
         start, end = self._quiet_hours
@@ -897,8 +1510,12 @@ class HephaestusEngine(BaseModule):
         return start <= hour < end if start < end else (hour >= start or hour < end)
 
     def _polite_wait(self, url: str) -> None:
-        """Space out requests to the same site (#106). Slots are reserved under
-        a lock, so two threads hitting one host queue instead of racing."""
+        """Space out requests to the same site. Slots are reserved under
+        a lock, so two threads hitting one host queue instead of racing.
+
+        Args:
+            url (str): URL to fetch or open.
+        """
         if self._min_host_interval <= 0:
             return
         host = host_of(url)
@@ -914,7 +1531,7 @@ class HephaestusEngine(BaseModule):
             self._sleep(wait)
 
     # ------------------------------------------------------------------
-    # Form filling (#102)
+    # Form filling
     # ------------------------------------------------------------------
 
     def _fill_form(self, entities: dict) -> dict:
@@ -925,7 +1542,14 @@ class HephaestusEngine(BaseModule):
         only describes what would happen (host and field count, never the
         values) and the orchestrator asks for a yes before the second call
         touches the browser. Nothing is submitted unless the saved profile
-        has a ``submit_selector``."""
+        has a ``submit_selector``.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         action = _extract(entities, "action", "form_action").lower()
         if action in _FORM_SAVE_ACTIONS:
             return self._save_form(entities)
@@ -958,6 +1582,15 @@ class HephaestusEngine(BaseModule):
         missing: list[str] = []
         for selector, template in profile["fields"].items():
             def _fill(m, _missing=missing):
+                """Fill.
+
+                Args:
+                    m: The m.
+                    _missing: The missing. Defaults to ``missing``.
+
+                Returns:
+                    The result of fill.
+                """
                 name = m.group(1)
                 if name not in values:
                     if name not in _missing:
@@ -1001,6 +1634,11 @@ class HephaestusEngine(BaseModule):
                    confidence=0.85)
 
     def _list_forms(self) -> dict:
+        """List forms.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if not self._forms:
             return _ok("No forms are saved yet.", data={"forms": []}, confidence=0.9)
         names = [f["label"] for f in self._forms.values()]
@@ -1008,7 +1646,7 @@ class HephaestusEngine(BaseModule):
                    data={"forms": names}, confidence=0.9)
 
     def _save_form(self, entities: dict) -> dict:
-        """Save a form by voice (#102) without anyone speaking a selector.
+        """Save a form by voice without anyone speaking a selector.
 
         The page is opened read-only and its text fields are listed; each one
         becomes a ``{placeholder}`` asked for when the form is filled, unless
@@ -1016,7 +1654,14 @@ class HephaestusEngine(BaseModule):
         text. Password, card, ID and one-time-code fields are never offered.
         The saved form has no submit button unless ``submit`` is true, so
         nothing is sent without that being asked for. Filling a saved form
-        still needs a spoken yes."""
+        still needs a spoken yes.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         name = re.sub(r"\s+", " ", _extract(entities, "form", "form_name", "name")).strip()[:40]
         raw_url = _extract(entities, "url", "link", "page", "address")
         if not name:
@@ -1088,6 +1733,14 @@ class HephaestusEngine(BaseModule):
         }, confidence=0.9)
 
     def _forget_form(self, entities: dict) -> dict:
+        """Forget form.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         query = _extract(entities, "form", "form_name", "name", "query", "raw_query").lower()
         if not query:
             return _clarify("Which saved form should I forget?")
@@ -1107,7 +1760,11 @@ class HephaestusEngine(BaseModule):
 
     def _persist_saved_forms(self) -> bool:
         """Write voice-saved forms to ``forms_store_path`` (atomically).
-        Returns False when there is nowhere to write or the write failed."""
+        Returns False when there is nowhere to write or the write failed.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         path = self._forms_store_path
         if not path:
             return False
@@ -1129,10 +1786,18 @@ class HephaestusEngine(BaseModule):
             return False
 
     # ------------------------------------------------------------------
-    # Repository summary (#110)
+    # Repository summary
     # ------------------------------------------------------------------
 
     def _summarize_repo(self, entities: dict) -> dict:
+        """Summarize repo.
+
+        Args:
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         raw = _extract(entities, "path", "repo", "folder", "directory", "project")
         if not raw:
             return _clarify("Which folder should I look at? Give me its path.")
@@ -1154,9 +1819,18 @@ class HephaestusEngine(BaseModule):
         return self._review_repo(path, summary, text)
 
     def _review_repo(self, path: str, summary: dict, text: str) -> dict:
-        """Add a local-model review to the scan (#110). Opt-in twice: the
+        """Add a local-model review to the scan. Opt-in twice: the
         ``repo_review.enabled`` setting and ``review`` in the request. Any
-        reason it can't run is said out loud and the scan is still returned."""
+        reason it can't run is said out loud and the scan is still returned.
+
+        Args:
+            path (str): Filesystem path to work on.
+            summary (dict): The summary.
+            text (str): The text to work on.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
         if not self._review_enabled:
             return _ok(text + " I can also review the code with the model, but that is turned "
                        "off; set hephaestus.repo_review.enabled to true to allow it.",
@@ -1183,7 +1857,6 @@ class HephaestusEngine(BaseModule):
     # ------------------------------------------------------------------
     # Reusable helpers for OTHER modules to call directly
     # ------------------------------------------------------------------
-    #
     # These are plain methods a god can call on an injected HephaestusEngine
     # instance to get web content without going through Hecate/NLU/intent
     # routing — e.g. Dionysus wanting "cheap restaurants nearby" doesn't
@@ -1192,10 +1865,20 @@ class HephaestusEngine(BaseModule):
     def scrape_url(self, url: str) -> str:
         """Fetch *url* and return its readable text content.
 
-        A registered site scraper (#105) is tried first and its output is
+        A registered site scraper is tried first and its output is
         returned in full (up to ``_SCRAPER_TEXT_CAP`` chars); if none matches,
         or it can't read the page, the generic scraper runs. Requests to the
-        same site are spaced by ``min_host_interval`` (#106).
+        same site are spaced by ``min_host_interval``.
+
+        Args:
+            url (str): Fetch *url* and return its readable text content.
+
+        Returns:
+            str: The result of scrape url.
+
+        Raises:
+            BrowserAgentError: When the wrapped operation fails.
+            HephaestusError: If ``not self._is_ready()``.
         """
         if not self._is_ready():
             raise HephaestusError("Browser automation is not available.")
@@ -1220,14 +1903,26 @@ class HephaestusEngine(BaseModule):
         return (text or "").strip()
 
     def search_and_summarize(self, query: str, max_results: int = 3) -> list[dict[str, str]]:
-        """
-        Search the web for *query* and return up to *max_results* results,
+        """Search the web for *query* and return up to *max_results* results,
         each scraped for a short text summary.
 
         Returns a list of ``{"title": ..., "url": ..., "summary": ...}``
         dicts (``url``/``summary`` may be empty if unavailable — the browser
         agent's search only guarantees titles; scraping each result page is
         best-effort and failures are skipped rather than raised).
+
+        Args:
+            query (str): Search the web for *query* and return up to *max_results* results, each scraped for a
+                short text summary.
+            max_results (int): Search the web for *query* and return up to *max_results* results, each scraped
+                for a short text summary. Defaults to ``3``.
+
+        Returns:
+            list[dict[str, str]]: The and summarize.
+
+        Raises:
+            BrowserAgentError: When the wrapped operation fails.
+            HephaestusError: If ``not self._is_ready()``.
         """
         if not self._is_ready():
             raise HephaestusError("Browser automation is not available.")
@@ -1258,8 +1953,7 @@ class HephaestusEngine(BaseModule):
 # ---------------------------------------------------------------------------
 
 def _launch_app(target: str) -> None:
-    """
-    Launch a native application by executable name or path.
+    """Launch a native application by executable name or path.
 
     Windows: relies on PATH resolution (``os.startfile`` / bare exe name
     via Popen) so a name like ``"chrome.exe"`` works without a hardcoded
@@ -1269,10 +1963,11 @@ def _launch_app(target: str) -> None:
     see main.py — but the fallback keeps this module importable/testable
     elsewhere).
 
-    Raises
-    ------
-    FileNotFoundError
-        If the executable cannot be found.
+    Args:
+        target (str): The target to act on.
+
+    Raises:
+        FileNotFoundError: If the executable cannot be found.
     """
     system = platform.system()
     if system == "Windows":
@@ -1286,14 +1981,29 @@ def _launch_app(target: str) -> None:
 
 def _split_titles(joined: str) -> list[str]:
     """Fallback for browser agents without search_web_results(): split the
-    legacy ``" | "``-joined title string search_web() returns."""
+    legacy ``" | "``-joined title string search_web() returns.
+
+    Args:
+        joined (str): The joined.
+
+    Returns:
+        list[str]: The result of split titles.
+    """
     if not joined or joined.startswith("No results") or joined.startswith("Search failed"):
         return []
     return [t.strip() for t in joined.split(" | ") if t.strip()]
 
 
 def _extract(entities: dict, *keys: str) -> str:
-    """Return the first non-empty string value found under any of *keys*."""
+    """Return the first non-empty string value found under any of *keys*.
+
+    Args:
+        entities (dict): Entities the NLU extracted for this request.
+        *keys (str): Return the first non-empty string value found under any of *keys*.
+
+    Returns:
+        str: The parsed value.
+    """
     for key in keys:
         value = entities.get(key)
         if value and str(value).strip():
@@ -1302,14 +2012,19 @@ def _extract(entities: dict, *keys: str) -> str:
 
 
 def _looks_like_url(value: str) -> bool:
-    """
-    Return True if *value* plausibly represents a URL.
+    """Return True if *value* plausibly represents a URL.
 
     Accepts:
     - Strings starting with ``http://`` or ``https://``
     - Strings starting with ``www.``
     - Strings containing a dot followed by a known TLD token
       (lightweight heuristic, not RFC-compliant)
+
+    Args:
+        value (str): Return True if *value* plausibly represents a URL.
+
+    Returns:
+        bool: True if so, otherwise False.
     """
     lower = value.lower()
     if lower.startswith(("http://", "https://", "www.")):
@@ -1324,14 +2039,40 @@ def _ok(
     data: Optional[dict[str, Any]] = None,
     confidence: float = 0.9,
 ) -> dict[str, Any]:
+    """Return the ok.
+
+    Args:
+        response (str): Response to inspect.
+        data (Optional[dict[str, Any]]): Input data. Optional.
+        confidence (float): The confidence. Defaults to ``0.9``.
+
+    Returns:
+        dict[str, Any]: Response dict with the reply text under ``response``.
+    """
     return {"response": response, "data": data or {}, "confidence": confidence}
 
 
 def _err(response: str) -> dict[str, Any]:
+    """Return the err.
+
+    Args:
+        response (str): Response to inspect.
+
+    Returns:
+        dict[str, Any]: Response dict with the reply text under ``response``.
+    """
     return {"response": response, "data": {}, "confidence": 0.0}
 
 
 def _clarify(question: str) -> dict[str, Any]:
+    """Return the clarify.
+
+    Args:
+        question (str): The user's question.
+
+    Returns:
+        dict[str, Any]: Response dict with the reply text under ``response``.
+    """
     return {
         "response": question,
         "data": {"needs_clarification": True},
@@ -1348,7 +2089,14 @@ _INTERVAL_UNITS = {"minute": 1, "min": 1, "hour": 60, "hr": 60, "day": 24 * 60, 
 
 
 def _parse_price_value(raw: Any) -> Optional[float]:
-    """'₹50,000', 'Rs. 499.50', '$20' or a bare number -> float, else None."""
+    """'₹50,000', 'Rs. 499.50', '$20' or a bare number -> float, else None.
+
+    Args:
+        raw (Any): The raw.
+
+    Returns:
+        Optional[float]: The parsed price value.
+    """
     m = re.search(r"\d[\d,]*(?:\.\d+)?", str(raw))
     if not m:
         return None
@@ -1359,13 +2107,28 @@ def _parse_price_value(raw: Any) -> Optional[float]:
 
 
 def _truthy(value: Any) -> bool:
+    """Return the truthy.
+
+    Args:
+        value (Any): The value to work on.
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
     if isinstance(value, str):
         return value.strip().lower() in {"1", "true", "yes", "y", "on"}
     return bool(value)
 
 
 def _as_list(value: Any) -> list[str]:
-    """Entity that may be a list or a comma/\"and\"-separated string."""
+    """Entity that may be a list or a comma/"and"-separated string.
+
+    Args:
+        value (Any): The value to work on.
+
+    Returns:
+        list[str]: The as list.
+    """
     if not value:
         return []
     if isinstance(value, (list, tuple)):
@@ -1376,12 +2139,28 @@ def _as_list(value: Any) -> list[str]:
 
 
 def _join_words(words: list[str]) -> str:
+    """Join words.
+
+    Args:
+        words (list[str]): Words to work on.
+
+    Returns:
+        str: The result of join words.
+    """
     if len(words) <= 1:
         return "".join(words)
     return ", ".join(words[:-1]) + " or " + words[-1]
 
 
 def _default_watch_name(url: str) -> str:
+    """Default watch name.
+
+    Args:
+        url (str): URL to fetch or open.
+
+    Returns:
+        str: The result of default watch name.
+    """
     host = host_of(url).removeprefix("www.")
     path = url.split("://", 1)[-1].split("/", 1)[1:] or [""]
     tail = path[0].split("?")[0].strip("/").split("/")[-1]
@@ -1389,7 +2168,14 @@ def _default_watch_name(url: str) -> str:
 
 
 def _parse_interval_minutes(entities: dict) -> Optional[int]:
-    """Minutes between checks. ``None`` = not specified; ``0`` = unparseable."""
+    """Minutes between checks. ``None`` = not specified; ``0`` = unparseable.
+
+    Args:
+        entities (dict): Entities the NLU extracted for this request.
+
+    Returns:
+        Optional[int]: The parsed interval minutes.
+    """
     for key, factor in (("interval_minutes", 1), ("interval_hours", 60), ("interval_days", 1440)):
         raw = entities.get(key)
         if raw not in (None, ""):
@@ -1415,6 +2201,14 @@ def _parse_interval_minutes(entities: dict) -> Optional[int]:
 
 
 def _describe_interval(minutes: int) -> str:
+    """Describe interval.
+
+    Args:
+        minutes (int): Duration in minutes.
+
+    Returns:
+        str: The text.
+    """
     if minutes % (7 * 24 * 60) == 0:
         n = minutes // (7 * 24 * 60)
         return "weekly" if n == 1 else f"every {n} weeks"
@@ -1428,6 +2222,14 @@ def _describe_interval(minutes: int) -> str:
 
 
 def _clean_quiet_hours(value: Any) -> Optional[tuple[int, int]]:
+    """Clean quiet hours.
+
+    Args:
+        value (Any): The value to work on.
+
+    Returns:
+        Optional[tuple[int, int]]: The cleaned quiet hours.
+    """
     try:
         start, end = int(value[0]), int(value[1])
     except (TypeError, ValueError, IndexError, KeyError):
@@ -1439,13 +2241,31 @@ def _clean_quiet_hours(value: Any) -> Optional[tuple[int, int]]:
 
 def _truthy(value: Any) -> bool:
     """True for True or a spoken-ish yes ("yes", "true", "review it"); False
-    for None, False and anything else."""
+    for None, False and anything else.
+
+    Args:
+        value (Any): The value to work on.
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
     if isinstance(value, bool):
         return value
     return str(value or "").strip().lower() in {"true", "yes", "y", "1", "on", "submit", "review"}
 
 
 def _bounded_int(value: Any, default: int, low: int, high: int) -> int:
+    """Return the bounded int.
+
+    Args:
+        value (Any): The value to work on.
+        default (int): Value to fall back to.
+        low (int): The low.
+        high (int): The high.
+
+    Returns:
+        int: The bounded int.
+    """
     try:
         return max(low, min(int(value), high))
     except (TypeError, ValueError):
@@ -1453,13 +2273,28 @@ def _bounded_int(value: Any, default: int, low: int, high: int) -> int:
 
 
 def _form_key(name: Any) -> str:
-    """Normalise a spoken field name the way saved field keys are made."""
+    """Normalise a spoken field name the way saved field keys are made.
+
+    Args:
+        name (Any): Name to use.
+
+    Returns:
+        str: The form key.
+    """
     return re.sub(r"[^a-z0-9]+", "_", str(name or "").lower()).strip("_")
 
 
 def _match_given(given: dict[str, str], key: str) -> Optional[str]:
     """The value spoken for a field, matching its key exactly or by one
-    containing the other (``email`` for ``email_address``); None if none."""
+    containing the other (``email`` for ``email_address``); None if none.
+
+    Args:
+        given (dict[str, str]): The given.
+        key (str): Lookup key.
+
+    Returns:
+        Optional[str]: The result of match given.
+    """
     if key in given:
         return given[key]
     for spoken, value in given.items():
@@ -1470,7 +2305,14 @@ def _match_given(given: dict[str, str], key: str) -> Optional[str]:
 
 def _load_saved_forms(path: Optional[str]) -> dict[str, dict]:
     """Read voice-saved forms back from *path*, validated like config forms.
-    A missing or unreadable file means no saved forms; it never stops startup."""
+    A missing or unreadable file means no saved forms; it never stops startup.
+
+    Args:
+        path (Optional[str]): Read voice-saved forms back from *path*, validated like config forms.
+
+    Returns:
+        dict[str, dict]: The saved forms.
+    """
     if not path:
         return {}
     try:
@@ -1486,7 +2328,17 @@ def _load_saved_forms(path: Optional[str]) -> dict[str, dict]:
 
 def _clean_forms(forms: Optional[dict]) -> dict[str, dict]:
     """Validate ``hephaestus.forms`` config. A bad profile is logged and
-    skipped; it must not stop the module (or Hestia) from starting."""
+    skipped; it must not stop the module (or Hestia) from starting.
+
+    Args:
+        forms (Optional[dict]): The forms.
+
+    Returns:
+        dict[str, dict]: The cleaned forms.
+
+    Raises:
+        ValueError: If ``problem or not label or (not isinstance(fields, dict)) or (not fields)``.
+    """
     out: dict[str, dict] = {}
     for name, cfg in (forms or {}).items():
         label = str(name).strip()

@@ -2,7 +2,7 @@
 modules/athena/bibliography.py
 
 Reading a paper's reference list and working out which of YOUR other
-documents each reference points at (backlog #60, cross-document citation
+documents each reference points at (cross-document citation
 graphs).
 
 Why this exists
@@ -45,7 +45,7 @@ from typing import Iterable, Optional
 
 # Bump when parsing/matching behaviour changes: cached parses carry this, so a
 # better parser re-reads every document once instead of trusting stale output.
-PARSER_VERSION = 1
+PARSER_VERSION = 2   # 2: full-name author lists, CoRR abs/ ids, author/year in filenames
 
 # ---------------------------------------------------------------------------
 # Small normalisers
@@ -59,18 +59,40 @@ _LIGATURES = str.maketrans({
 
 
 def fold(text: str) -> str:
-    """Lower-case, strip accents and ligatures. Keeps punctuation."""
+    """Lower-case, strip accents and ligatures. Keeps punctuation.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        str: The result of fold.
+    """
     text = (text or "").translate(_LIGATURES)
     text = unicodedata.normalize("NFKD", text)
     return "".join(c for c in text if not unicodedata.combining(c)).lower()
 
 
 def tokens(text: str) -> list[str]:
-    """Alphanumeric word tokens of ``fold(text)`` - the unit title matching works on."""
+    """Alphanumeric word tokens of ``fold(text)`` - the unit title matching works on.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        list[str]: The tokens.
+    """
     return re.findall(r"[a-z0-9]+", fold(text))
 
 
 def norm_title(text: str) -> str:
+    """Return the norm title.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        str: The norm title.
+    """
     return " ".join(tokens(text))
 
 
@@ -79,7 +101,8 @@ def norm_title(text: str) -> str:
 # ---------------------------------------------------------------------------
 
 _DOI_RE = re.compile(r"\b(10\.\d{4,9}/[^\s\"<>\]\[{}|\\^`]+)", re.I)
-_ARXIV_NEW_RE = re.compile(r"(?:arxiv\s*[:/]?\s*|arxiv\.org/(?:abs|pdf)/)(\d{4}\.\d{4,5})(?:v\d+)?", re.I)
+_ARXIV_NEW_RE = re.compile(
+    r"(?:arxiv\s*[:/]?\s*|arxiv\.org/(?:abs|pdf)/|\bcorr,?\s+abs/)(\d{4}\.\d{4,5})(?:v\d+)?", re.I)
 _ARXIV_OLD_RE = re.compile(
     r"(?:arxiv\s*[:/]?\s*|arxiv\.org/(?:abs|pdf)/)([a-z]+(?:-[a-z]+)*(?:\.[a-z]{2})?/\d{7})(?:v\d+)?", re.I)
 _ARXIV_FILENAME_RE = re.compile(r"(?<!\d)(\d{4}\.\d{4,5})(?:v\d+)?(?!\d)")
@@ -87,7 +110,14 @@ _YEAR_RE = re.compile(r"(?<![\d.])((?:19|20)\d{2})(?![\d])")
 
 
 def clean_doi(raw: str) -> str:
-    """A DOI as it should be compared: lower case, trailing punctuation removed."""
+    """A DOI as it should be compared: lower case, trailing punctuation removed.
+
+    Args:
+        raw (str): The raw.
+
+    Returns:
+        str: The cleaned doi.
+    """
     doi = (raw or "").strip().lower()
     doi = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", doi)
     # Prose punctuation glued to the end of a DOI is not part of it.
@@ -97,12 +127,27 @@ def clean_doi(raw: str) -> str:
 
 
 def find_doi(text: str) -> str:
+    """Find doi.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        str: The doi.
+    """
     m = _DOI_RE.search(text or "")
     return clean_doi(m.group(1)) if m else ""
 
 
 def find_arxiv_id(text: str) -> str:
-    """The first arXiv id in *text*, version suffix removed; '' if none."""
+    """The first arXiv id in *text*, version suffix removed; '' if none.
+
+    Args:
+        text (str): The first arXiv id in *text*, version suffix removed; '' if none.
+
+    Returns:
+        str: The arxiv id.
+    """
     m = _ARXIV_NEW_RE.search(text or "")
     if m:
         return m.group(1)
@@ -111,10 +156,15 @@ def find_arxiv_id(text: str) -> str:
 
 
 def arxiv_id_from_filename(file_name: str) -> str:
-    """
-    'arxiv_2301.01234.md' (what paper_monitor writes) or '1706.03762v5.pdf'
+    """'arxiv_2301.01234.md' (what paper_monitor writes) or '1706.03762v5.pdf'
     (what arXiv itself names a download). Old-style ids contain a slash, which
     paper_monitor writes as '_' ('arxiv_hep-th_9901001.md').
+
+    Args:
+        file_name (str): The file name.
+
+    Returns:
+        str: The arxiv id from filename.
     """
     stem = (file_name or "").rsplit(".", 1)[0] if "." in (file_name or "") else (file_name or "")
     m = re.match(r"(?i)^arxiv[_\-\s]*([a-z\-]+)[_/](\d{7})(?:v\d+)?$", stem)
@@ -127,7 +177,14 @@ def arxiv_id_from_filename(file_name: str) -> str:
 
 
 def year_from_arxiv_id(arxiv_id: str) -> Optional[int]:
-    """New-style ids start YYMM: '1706.03762' -> 2017. Old style: 'hep-th/9901001' -> 1999."""
+    """New-style ids start YYMM: '1706.03762' -> 2017. Old style: 'hep-th/9901001' -> 1999.
+
+    Args:
+        arxiv_id (str): Identifier of the arxiv.
+
+    Returns:
+        Optional[int]: The year from arxiv id.
+    """
     m = re.match(r"^(\d{2})(\d{2})\.\d{4,5}$", arxiv_id or "")
     if m and 1 <= int(m.group(2)) <= 12:
         yy = int(m.group(1))
@@ -153,11 +210,24 @@ class Reference:
     title_guess: str = ""
 
     def to_dict(self) -> dict:
+        """Convert to dict.
+
+        Returns:
+            dict: The value as dict.
+        """
         return {"raw": self.raw, "doi": self.doi, "arxiv_id": self.arxiv_id,
                 "years": list(self.years), "title_guess": self.title_guess}
 
     @classmethod
     def from_dict(cls, d: dict) -> "Reference":
+        """Build an instance from dict.
+
+        Args:
+            d (dict): The d.
+
+        Returns:
+            'Reference': The from dict.
+        """
         return cls(raw=d.get("raw", ""), doi=d.get("doi", ""), arxiv_id=d.get("arxiv_id", ""),
                    years=list(d.get("years") or []), title_guess=d.get("title_guess", ""))
 
@@ -174,11 +244,24 @@ class Identity:
     doi: str = ""
 
     def to_dict(self) -> dict:
+        """Convert to dict.
+
+        Returns:
+            dict: The value as dict.
+        """
         return {"title": self.title, "title_source": self.title_source, "authors": list(self.authors),
                 "year": self.year, "year_source": self.year_source, "arxiv_id": self.arxiv_id, "doi": self.doi}
 
     @classmethod
     def from_dict(cls, d: dict) -> "Identity":
+        """Build an instance from dict.
+
+        Args:
+            d (dict): The d.
+
+        Returns:
+            'Identity': The from dict.
+        """
         return cls(title=d.get("title", ""), title_source=d.get("title_source", "filename"),
                    authors=list(d.get("authors") or []), year=d.get("year"),
                    year_source=d.get("year_source", ""),
@@ -205,7 +288,14 @@ _AFTER_REFS_RE = re.compile(
 
 
 def text_before_references(text: str) -> str:
-    """*text* up to its first reference-list heading: the part that says who the document IS."""
+    """*text* up to its first reference-list heading: the part that says who the document IS.
+
+    Args:
+        text (str): *text* up to its first reference-list heading: the part that says who the document IS.
+
+    Returns:
+        str: The text before references.
+    """
     pos = 0
     for ln in (text or "").splitlines(keepends=True):
         if len(ln.strip()) <= 60 and _REF_HEADING_RE.match(ln.strip()):
@@ -215,13 +305,19 @@ def text_before_references(text: str) -> str:
 
 
 def has_reference_heading(text: str) -> bool:
-    """True if any line of *text* is a reference-list heading (used to find the right tail page)."""
+    """True if any line of *text* is a reference-list heading (used to find the right tail page).
+
+    Args:
+        text (str): True if any line of *text* is a reference-list heading (used to find the right tail page).
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
     return any(len(ln) <= 60 and _REF_HEADING_RE.match(ln) for ln in (text or "").splitlines())
 
 
 def find_reference_section(text: str, early_cutoff: bool = True) -> Optional[str]:
-    """
-    The text after the LAST reference-list heading, cut at a following
+    """The text after the LAST reference-list heading, cut at a following
     appendix-type heading. None when the document has no such heading.
 
     The last heading is used because "References" can also open a short
@@ -230,6 +326,13 @@ def find_reference_section(text: str, early_cutoff: bool = True) -> Optional[str
     ``early_cutoff`` is False - which is what a caller passes when *text* is
     already only the tail of the document, so "early in this text" means
     nothing.
+
+    Args:
+        text (str): The text to work on.
+        early_cutoff (bool): If True, early cutoff. Defaults to ``True``.
+
+    Returns:
+        Optional[str]: The reference section.
     """
     if not text:
         return None
@@ -275,7 +378,14 @@ _PAGE_NOISE_RE = re.compile(r"^\s*(?:page\s+)?\d{1,4}\s*$|^\s*-\s*\d{1,4}\s*-\s*
 
 
 def _is_increasing(nums: list[int]) -> bool:
-    """Mostly 1,2,3,... - tolerant of a few missed numbers, not of random digits."""
+    """Mostly 1,2,3,... - tolerant of a few missed numbers, not of random digits.
+
+    Args:
+        nums (list[int]): The nums.
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
     if len(nums) < 3:
         return False
     ups = sum(1 for a, b in zip(nums, nums[1:]) if b == a + 1)
@@ -283,7 +393,14 @@ def _is_increasing(nums: list[int]) -> bool:
 
 
 def _join_lines(lines: Iterable[str]) -> str:
-    """Re-join wrapped lines of one entry, repairing hyphenation at a line break."""
+    """Re-join wrapped lines of one entry, repairing hyphenation at a line break.
+
+    Args:
+        lines (Iterable[str]): Lines of text.
+
+    Returns:
+        str: The result of join lines.
+    """
     out = ""
     for ln in lines:
         ln = ln.strip()
@@ -301,12 +418,17 @@ def _join_lines(lines: Iterable[str]) -> str:
 
 
 def split_references(section: str) -> list[str]:
-    """
-    Split a reference section into one string per entry.
+    """Split a reference section into one string per entry.
 
     Handles ``[1] ...``, ``1. ...`` and author-year lists. Anything it cannot
     confidently split is returned as one entry per blank-line paragraph, or as
     nothing - never as a guess that merges two papers into one.
+
+    Args:
+        section (str): The section.
+
+    Returns:
+        list[str]: The result of split references.
     """
     if not section:
         return []
@@ -347,6 +469,15 @@ def split_references(section: str) -> list[str]:
 
 
 def _cut(text: str, marks: list) -> list[str]:
+    """Cut.
+
+    Args:
+        text (str): The text to work on.
+        marks (list): The marks.
+
+    Returns:
+        list[str]: The result of cut.
+    """
     entries = []
     for i, m in enumerate(marks):
         end = marks[i + 1].start() if i + 1 < len(marks) else len(text)
@@ -364,7 +495,14 @@ _QUOTED_TITLE_RE = re.compile(r"[\"“]([^\"”]{12,300})[\"”]")
 
 
 def _entry_years(text: str) -> list[int]:
-    """Plausible publication years in an entry, ignoring digits inside DOIs / arXiv ids / page ranges."""
+    """Plausible publication years in an entry, ignoring digits inside DOIs / arXiv ids / page ranges.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        list[int]: The entry years.
+    """
     cleaned = _DOI_RE.sub(" ", text)
     cleaned = _ARXIV_NEW_RE.sub(" ", cleaned)
     cleaned = re.sub(r"\b\d{4}\.\d{4,5}\b", " ", cleaned)
@@ -380,16 +518,60 @@ _VENUE_START_RE = re.compile(
     r"(?i)^(?:in\s|proc\b|proceedings|journal\b|conference|transactions|arxiv|ieee\b|acm\b|vol\b|pp\b)")
 
 
-def _author_like(seg: str) -> bool:
-    """A short segment that reads as an author list: 'Smith, J', 'et al', 'A. B. Jones'."""
-    words = seg.split()
-    if len(words) > 4:
+_NAME_PARTICLES = {"van", "von", "de", "der", "den", "da", "di", "du", "la", "le", "dos", "del", "bin", "al", "ter"}
+
+
+def _name_word(w: str) -> bool:
+    """Name word.
+
+    Args:
+        w (str): The w.
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
+    w = w.strip(".,'\u2019")
+    if not w:
         return False
-    return ("," in seg or "et al" in seg.lower()
-            or any(re.fullmatch(r"[A-Z]\.?", w) for w in words))
+    if w.lower() in _NAME_PARTICLES or re.fullmatch(r"[A-Z]\.?(?:-[A-Z]\.?)?", w):
+        return True
+    return w[0].isupper() and all(ch.isalpha() or ch in "-'\u2019" for ch in w)
+
+
+def _author_like(seg: str, first: bool = False) -> bool:
+    """A segment that reads as an author list: 'Smith, J', 'et al', 'A. B. Jones', and, for the first segment of
+    an entry, full-name lists such as 'Dzmitry Bahdanau, Kyunghyun Cho, and Yoshua Bengio'. (Full-name lists are
+    only accepted in first position, where authors come, because a Title Case title such as 'Rich Feature
+    Hierarchies and Semantic Segmentation' has the same shape.)
+
+    Args:
+        seg (str): The seg.
+        first (bool): If True, first. Defaults to ``False``.
+
+    Returns:
+        bool: True if so, otherwise False.
+    """
+    words = seg.split()
+    if "et al" in seg.lower():
+        return True
+    if len(words) <= 4 and ("," in seg or any(re.fullmatch(r"[A-Z]\.?", w) for w in words)):
+        return True
+    if not first:
+        return False
+    parts = [p.strip() for p in re.split(r",|\band\b|&", seg) if p.strip()]
+    return (len(parts) >= 2 and all(1 <= len(p.split()) <= 4 and all(_name_word(w) for w in p.split())
+                                    for p in parts))
 
 
 def _usable_title(t: str) -> str:
+    """Return the usable title.
+
+    Args:
+        t (str): The t.
+
+    Returns:
+        str: The usable title.
+    """
     t = t.strip(" .,;:")
     if len(t.split()) < 3 or _VENUE_START_RE.match(t) or re.search(r"\(\d{4}\)", t):
         return ""
@@ -397,11 +579,16 @@ def _usable_title(t: str) -> str:
 
 
 def guess_title(entry: str) -> str:
-    """
-    Best-effort title of a reference entry, used for DISPLAY and for grouping
+    """Best-effort title of a reference entry, used for DISPLAY and for grouping
     unresolved references. Link-making never relies on this: it matches the
     library document's own title against the whole entry instead. When no
     guess looks trustworthy the answer is '' rather than a venue or an author.
+
+    Args:
+        entry (str): The entry.
+
+    Returns:
+        str: The result of guess title.
     """
     m = _QUOTED_TITLE_RE.search(entry)
     if m:
@@ -413,8 +600,8 @@ def guess_title(entry: str) -> str:
         if t:
             return t
     # Authors. Title. Venue (year).  -> the first segment that is not an author list.
-    for seg in re.split(r"\.\s+(?=[A-Z\"\u201c])", entry):
-        if _author_like(seg):
+    for i, seg in enumerate(re.split(r"\.\s+(?=[A-Z\"\u201c])", entry)):
+        if _author_like(seg, first=(i == 0)):
             continue
         t = _usable_title(seg)
         if t:
@@ -423,18 +610,41 @@ def guess_title(entry: str) -> str:
 
 
 def parse_reference(entry: str) -> Reference:
+    """Parse reference.
+
+    Args:
+        entry (str): The entry.
+
+    Returns:
+        Reference: The parsed reference.
+    """
     entry = re.sub(r"\s+", " ", entry or "").strip()
     return Reference(raw=entry, doi=find_doi(entry), arxiv_id=find_arxiv_id(entry),
                      years=_entry_years(entry), title_guess=guess_title(entry))
 
 
 def parse_reference_section(section: str) -> list[Reference]:
-    """References of a section that has ALREADY been cut at its heading."""
+    """References of a section that has ALREADY been cut at its heading.
+
+    Args:
+        section (str): The section.
+
+    Returns:
+        list[Reference]: The parsed reference section.
+    """
     return [parse_reference(e) for e in split_references(section)]
 
 
 def parse_references(text: str, early_cutoff: bool = True) -> tuple[list[Reference], bool]:
-    """(references, found_a_reference_section) for a document's raw text."""
+    """(references, found_a_reference_section) for a document's raw text.
+
+    Args:
+        text (str): The text to work on.
+        early_cutoff (bool): If True, early cutoff. Defaults to ``True``.
+
+    Returns:
+        tuple[list[Reference], bool]: The parsed references.
+    """
     section = find_reference_section(text, early_cutoff=early_cutoff)
     if section is None:
         return [], False
@@ -462,7 +672,14 @@ _TEXT_YEAR_PATTERNS = [
 
 
 def year_from_text(text: str) -> Optional[int]:
-    """The publication year a first page states in a date-like context, else None."""
+    """The publication year a first page states in a date-like context, else None.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        Optional[int]: The year from text.
+    """
     head = _DOI_RE.sub(" ", (text or "")[:3500])
     for pat in _TEXT_YEAR_PATTERNS:
         m = pat.search(head)
@@ -472,10 +689,16 @@ def year_from_text(text: str) -> Optional[int]:
 
 
 def identity_from_markdown(text: str, file_name: str = "") -> Optional[Identity]:
-    """
-    The Markdown that mnemosyne's paper_monitor writes for each arXiv paper
+    """The Markdown that mnemosyne's paper_monitor writes for each arXiv paper
     ('# Title' then '- arXiv: ..', '- Authors: ..', '- Published: ..').
     None when the text does not look like one of those files.
+
+    Args:
+        text (str): The text to work on.
+        file_name (str): The file name. Defaults to ``''``.
+
+    Returns:
+        Optional[Identity]: The identity from markdown.
     """
     head = (text or "")[:4000]
     m = re.match(r"\s*#\s+(.+)", head)
@@ -500,13 +723,23 @@ def identity_from_first_page(
     pdf_title: str = "",
     pdf_author: str = "",
 ) -> Identity:
-    """
-    Identity of a document from its first page.
+    """Identity of a document from its first page.
 
     *lines* are ``(text, font_size)`` in reading order (``font_size`` 0 when
     the source has no sizes, e.g. a Word file). The title is, in order of
     trust: the largest-type block on the page; the file's own metadata title
     when it looks like a real title; the first reasonable line; the file name.
+
+    Args:
+        lines (list[tuple[str, float]]): *lines* are ``(text, font_size)`` in reading order (``font_size`` 0
+            when the source has no sizes, e.g.
+        page_text (str): The page text.
+        file_name (str): The file name. Defaults to ``''``.
+        pdf_title (str): The pdf title. Defaults to ``''``.
+        pdf_author (str): The pdf author. Defaults to ``''``.
+
+    Returns:
+        Identity: The identity from first page.
     """
     ident = Identity()
     # The arXiv stamp ("arXiv:1706.03762v5 [cs.CL] 6 Dec 2017") names THIS paper. A bare
@@ -561,16 +794,40 @@ def identity_from_first_page(
 
 
 def _tidy_title(title: str) -> str:
+    """Tidy title.
+
+    Args:
+        title (str): Title text.
+
+    Returns:
+        str: The result of tidy title.
+    """
     title = re.sub(r"\s+", " ", title).strip()
     return re.sub(r"(?<=\w)- (?=[a-z])", "", title)      # "inter- national" from a wrapped heading
 
 
 def identity_from_filename(file_name: str) -> Identity:
+    """Title (and year) from a file name. Handles the common 'Author_2017_Title_words.pdf' / 'Author - 2017 -
+    Title.pdf' layout: the author and year are taken off the front, so the title can be matched.
+
+    Args:
+        file_name (str): The file name.
+
+    Returns:
+        Identity: The identity from filename.
+    """
     stem = file_name.rsplit(".", 1)[0] if "." in file_name else file_name
     aid = arxiv_id_from_filename(file_name)
     year = year_from_arxiv_id(aid) if aid else None
-    return Identity(title=re.sub(r"[_\-]+", " ", stem).strip(), title_source="filename",
-                    arxiv_id=aid, year=year, year_source="arxiv" if year else "")
+    year_source = "arxiv" if year else ""
+    title = re.sub(r"[_\-]+", " ", stem).strip()
+    authors: list[str] = []
+    m = re.match(r"^([A-Z][A-Za-z'\u2019]+(?:\s+(?:et\s+al|and\s+[A-Z][A-Za-z'\u2019]+))?)\s+((?:19|20)\d{2})[a-z]?\s+(.{8,})$",
+                 title)
+    if m and not aid:
+        authors, year, year_source, title = [m.group(1)], int(m.group(2)), "filename", m.group(3).strip()
+    return Identity(title=title, title_source="filename", authors=authors,
+                    arxiv_id=aid, year=year, year_source=year_source)
 
 
 # ---------------------------------------------------------------------------
@@ -591,6 +848,7 @@ class LibraryDoc:
     title_set: frozenset = frozenset()
 
     def __post_init__(self) -> None:
+        """Validate and normalise fields after dataclass initialisation."""
         self.title_norm = norm_title(self.identity.title)
         words = self.title_norm.split()
         self.n_title_tokens = len(words)
@@ -608,6 +866,11 @@ class Link:
     year_mismatch: bool = False
 
     def to_dict(self) -> dict:
+        """Convert to dict.
+
+        Returns:
+            dict: The value as dict.
+        """
         return {"source": self.source, "target": self.target, "method": self.method,
                 "confidence": round(self.confidence, 2), "ref_index": self.ref_index,
                 "year_mismatch": self.year_mismatch}
@@ -615,20 +878,37 @@ class Link:
 
 @dataclass
 class MatchOutcome:
+    """Match outcome record."""
     links: list = field(default_factory=list)
     unresolved: dict = field(default_factory=dict)     # source key -> [Reference not matched to any library doc]
     ambiguous: list = field(default_factory=list)      # (source key, ref_index, [candidate keys])
 
 
 def _year_gap(doc_year: Optional[int], ref_years: list) -> Optional[int]:
-    """Smallest distance between the document's year and any year in the entry; None if either is unknown."""
+    """Smallest distance between the document's year and any year in the entry; None if either is unknown.
+
+    Args:
+        doc_year (Optional[int]): The doc year.
+        ref_years (list): The ref years.
+
+    Returns:
+        Optional[int]: The year gap.
+    """
     if not doc_year or not ref_years:
         return None
     return min(abs(doc_year - y) for y in ref_years)
 
 
 def _fuzzy_title_hit(title_toks: list[str], entry_toks: list[str]) -> float:
-    """Best similarity of the title against any same-length window of the entry (0 when hopeless)."""
+    """Best similarity of the title against any same-length window of the entry (0 when hopeless).
+
+    Args:
+        title_toks (list[str]): The title toks.
+        entry_toks (list[str]): The entry toks.
+
+    Returns:
+        float: The fuzzy title hit.
+    """
     n = len(title_toks)
     if n < MIN_TITLE_WORDS or len(entry_toks) < n - 1:
         return 0.0
@@ -645,7 +925,18 @@ def _fuzzy_title_hit(title_toks: list[str], entry_toks: list[str]) -> float:
 
 def _score_title(doc: LibraryDoc, ref: Reference, entry_toks: list[str], entry_set: frozenset,
                  entry_norm: str):
-    """(method, confidence, year_mismatch) for a title-based match, or None."""
+    """(method, confidence, year_mismatch) for a title-based match, or None.
+
+    Args:
+        doc (LibraryDoc): The document to work on.
+        ref (Reference): The ref.
+        entry_toks (list[str]): The entry toks.
+        entry_set (frozenset): The entry set.
+        entry_norm (str): The entry norm.
+
+    Returns:
+        The computed title.
+    """
     if doc.n_title_tokens < MIN_TITLE_WORDS:
         return None
     # Cheapest test first: most of the title's words must be in the entry at all.
@@ -681,12 +972,18 @@ def match_references(
     refs_by_doc: dict[str, list[Reference]],
     docs: Iterable[LibraryDoc],
 ) -> MatchOutcome:
-    """
-    Resolve every reference of every document against the library.
+    """Resolve every reference of every document against the library.
 
     ``refs_by_doc`` maps a document key to its parsed references; ``docs`` is
     the whole library (a document may be cited without having a reference list
     of its own, e.g. an arXiv abstract file).
+
+    Args:
+        refs_by_doc (dict[str, list[Reference]]): The refs by doc.
+        docs (Iterable[LibraryDoc]): Documents to work on.
+
+    Returns:
+        MatchOutcome: The result of match references.
     """
     docs = list(docs)
     by_doi = {d.identity.doi: d for d in docs if d.identity.doi}
@@ -744,10 +1041,15 @@ def match_references(
 # ---------------------------------------------------------------------------
 
 def reference_group_key(ref: Reference) -> str:
-    """
-    A key two entries share only when they are the same work: DOI, arXiv id,
+    """A key two entries share only when they are the same work: DOI, arXiv id,
     or an identical normalised title of at least four words. '' otherwise,
     which keeps weak guesses from merging different papers.
+
+    Args:
+        ref (Reference): The ref.
+
+    Returns:
+        str: The reference group key.
     """
     if ref.doi:
         return "doi:" + ref.doi

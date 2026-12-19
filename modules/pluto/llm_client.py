@@ -28,6 +28,7 @@ _latency_logger = logging.getLogger("hestia.llm_latency")
 
 
 class OutputFormat(str, Enum):
+    """Possible output format values."""
     TEXT = "text"
     JSON = "json"
 
@@ -40,6 +41,12 @@ class LLMClient:
         config: PlutoConfig,
         fallback_llm: Optional[Any] = None,
     ):
+        """Initialise the ``LLMClient``.
+
+        Args:
+            config (PlutoConfig): Configuration mapping.
+            fallback_llm (Optional[Any]): The fallback llm. Optional.
+        """
         self.config = config
         self.fallback_llm = fallback_llm
         self._ollama_base_url = f"http://{config.ollama_host}:{config.ollama_port}"
@@ -81,7 +88,15 @@ class LLMClient:
         return raw
 
     def _call_ollama(self, prompt: str, **kwargs) -> str:
-        """Call Ollama API."""
+        """Call Ollama API.
+
+        Args:
+            prompt (str): Prompt sent to the language model.
+            **kwargs: Extra keyword arguments, passed through.
+
+        Returns:
+            str: The result of call ollama.
+        """
         import requests
         url = f"{self._ollama_base_url}/api/generate"
         payload = {

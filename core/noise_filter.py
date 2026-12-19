@@ -2,7 +2,10 @@
 
 import logging
 import numpy as np
-import noisereduce as nr
+try:
+    import noisereduce as nr
+except ImportError:  # optional: without it the filter passes audio through unchanged
+    nr = None  # type: ignore[assignment]
 from typing import Optional
 
 logger = logging.getLogger(__name__)
@@ -18,18 +21,24 @@ class NoiseFilter:
         Initialize the noise filter.
 
         Args:
-            enabled: If False, filter() becomes a passthrough.
+            enabled: If False, filter() becomes a passthrough. Also a passthrough when noisereduce isn't installed.
         """
-        self._enabled = enabled
+        if enabled and nr is None:
+            logger.info("noisereduce is not installed; noise filtering is off.")
+        self._enabled = bool(enabled) and nr is not None
 
     @property
     def is_enabled(self) -> bool:
-        """Read-only property indicating whether filtering is active."""
+        """Read-only property indicating whether filtering is active.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return self._enabled
 
     def enable(self) -> None:
-        """Enable noise reduction."""
-        self._enabled = True
+        """Enable noise reduction (stays off if noisereduce isn't installed)."""
+        self._enabled = nr is not None
 
     def disable(self) -> None:
         """Disable noise reduction (passthrough mode)."""

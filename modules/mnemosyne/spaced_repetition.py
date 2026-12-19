@@ -1,8 +1,8 @@
 """
 modules/mnemosyne/spaced_repetition.py
 
-Spaced-repetition scheduling (SM-2) for facts tagged as study material
-(backlog #33).
+Spaced-repetition scheduling (SM-2) for facts tagged as study material.
+
 
 Design
 ------
@@ -49,13 +49,21 @@ _HARD_RATIO = 0.55
 
 
 def sm2_update(ease: float, interval_days: int, reps: int, quality: int) -> dict:
-    """
-    Apply one SM-2 review.
+    """Apply one SM-2 review.
 
     Returns ``{"ease", "interval_days", "reps", "lapsed"}``. A quality
     below 3 is a lapse: repetitions reset and the card comes back tomorrow
     (ease is still adjusted, so a card you keep failing gets reviewed more
     often than an easy one once it recovers).
+
+    Args:
+        ease (float): The ease.
+        interval_days (int): The interval days.
+        reps (int): The reps.
+        quality (int): The quality.
+
+    Returns:
+        dict: The sm2 update.
     """
     quality = max(0, min(5, int(quality)))
     ease = float(ease) if ease else _INITIAL_EASE
@@ -90,20 +98,34 @@ def sm2_update(ease: float, interval_days: int, reps: int, quality: int) -> dict
 
 
 def _norm(text: str) -> str:
+    """Return the norm.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        str: The norm.
+    """
     return " ".join(
         "".join(c if c.isalnum() or c.isspace() else " " for c in (text or "").lower()).split()
     )
 
 
 def grade_recall(answer: str, expected: str) -> int:
-    """
-    Auto-grade a free-text recall attempt into an SM-2 quality (0-5).
+    """Auto-grade a free-text recall attempt into an SM-2 quality (0-5).
 
     Deliberately simple and deterministic so it is predictable by voice:
     an (almost) exact match is "good" (or "easy" when it is exact), a
     partial match is "hard", anything else — or an explicit "I don't
     know" — is a lapse. The caller always reveals the expected answer, so
     a harsh grade is corrected in front of the user rather than hidden.
+
+    Args:
+        answer (str): The answer.
+        expected (str): The expected.
+
+    Returns:
+        int: The result of grade recall.
     """
     import difflib
 
@@ -124,6 +146,14 @@ def grade_recall(answer: str, expected: str) -> int:
 
 
 def _today(today: Optional[date]) -> date:
+    """Return the today.
+
+    Args:
+        today (Optional[date]): Today's date (injectable for tests).
+
+    Returns:
+        date: The today.
+    """
     return today or date.today()
 
 
@@ -147,6 +177,11 @@ class StudyStore:
     """SQLite-backed scheduling state for study cards."""
 
     def __init__(self, db_path: str) -> None:
+        """Initialise the ``StudyStore``.
+
+        Args:
+            db_path (str): Path of the SQLite database file.
+        """
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(db_path, check_same_thread=False)
@@ -160,7 +195,19 @@ class StudyStore:
         self, fact_key: str, subject: Optional[str] = None,
         today: Optional[date] = None,
     ) -> bool:
-        """Tag *fact_key* as study material. Returns False if already tagged."""
+        """Tag *fact_key* as study material. Returns False if already tagged.
+
+        Args:
+            fact_key (str): Tag *fact_key* as study material.
+            subject (Optional[str]): Subject line. Optional.
+            today (Optional[date]): Today's date (injectable for tests). Optional.
+
+        Returns:
+            bool: True if so, otherwise False.
+
+        Raises:
+            ValueError: If ``not fact_key``.
+        """
         if not fact_key:
             raise ValueError("add_card() requires a non-empty fact_key.")
         day = _today(today).isoformat()
@@ -177,6 +224,14 @@ class StudyStore:
             return cur.rowcount > 0
 
     def remove_card(self, fact_key: str) -> bool:
+        """Remove card.
+
+        Args:
+            fact_key (str): The fact key.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         with self._lock, self._conn:
             cur = self._conn.execute(
                 "DELETE FROM study_cards WHERE fact_key = ?", (fact_key,)
@@ -184,12 +239,28 @@ class StudyStore:
             return cur.rowcount > 0
 
     def get_card(self, fact_key: str) -> Optional[dict]:
+        """Return the card.
+
+        Args:
+            fact_key (str): The fact key.
+
+        Returns:
+            Optional[dict]: The card.
+        """
         row = self._conn.execute(
             "SELECT * FROM study_cards WHERE fact_key = ?", (fact_key,)
         ).fetchone()
         return dict(row) if row else None
 
     def list_cards(self, limit: int = 200) -> list[dict]:
+        """List cards.
+
+        Args:
+            limit (int): Maximum number of items to return. Defaults to ``200``.
+
+        Returns:
+            list[dict]: The cards.
+        """
         cur = self._conn.execute(
             "SELECT * FROM study_cards ORDER BY due_date ASC, fact_key ASC LIMIT ?",
             (limit,),
@@ -199,7 +270,15 @@ class StudyStore:
     # -- scheduling ------------------------------------------------------
 
     def due_cards(self, today: Optional[date] = None, limit: int = 50) -> list[dict]:
-        """Cards due on or before *today*, most overdue first."""
+        """Cards due on or before *today*, most overdue first.
+
+        Args:
+            today (Optional[date]): Cards due on or before *today*, most overdue first. Optional.
+            limit (int): Maximum number of items to return. Defaults to ``50``.
+
+        Returns:
+            list[dict]: The due cards.
+        """
         day = _today(today).isoformat()
         cur = self._conn.execute(
             """
@@ -215,10 +294,18 @@ class StudyStore:
     def review(
         self, fact_key: str, quality: int, today: Optional[date] = None
     ) -> Optional[dict]:
-        """
-        Record a review and reschedule. Returns the updated card, or None
+        """Record a review and reschedule. Returns the updated card, or None
         if *fact_key* isn't a study card (never raises for an unknown key —
         a misheard reference must not crash a review session).
+
+        Args:
+            fact_key (str): Returns the updated card, or None if *fact_key* isn't a study card (never raises
+                for an unknown key — a misheard reference must not crash a review session).
+            quality (int): The quality.
+            today (Optional[date]): Today's date (injectable for tests). Optional.
+
+        Returns:
+            Optional[dict]: The result of review.
         """
         card = self.get_card(fact_key)
         if card is None:
@@ -245,6 +332,14 @@ class StudyStore:
         return self.get_card(fact_key)
 
     def stats(self, today: Optional[date] = None) -> dict:
+        """Return the stats.
+
+        Args:
+            today (Optional[date]): Today's date (injectable for tests). Optional.
+
+        Returns:
+            dict: The stats.
+        """
         day = _today(today).isoformat()
         row = self._conn.execute(
             """

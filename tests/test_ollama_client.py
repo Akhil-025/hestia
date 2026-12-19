@@ -23,6 +23,15 @@ from core.ollama_client import generate, generate_stream
 
 
 def _mock_response(json_body, status_ok=True):
+    """Mock response.
+
+    Args:
+        json_body: The json body.
+        status_ok (bool): If True, status ok. Defaults to ``True``.
+
+    Returns:
+        The result of mock response.
+    """
     resp = MagicMock()
     resp.json.return_value = json_body
     if status_ok:
@@ -33,6 +42,7 @@ def _mock_response(json_body, status_ok=True):
 
 
 def test_generate_returns_response_text_on_success():
+    """Check that generate returns response text on success."""
     with patch(
         "core.ollama_client.requests.post",
         return_value=_mock_response({"response": "hello there"}),
@@ -46,6 +56,7 @@ def test_generate_returns_response_text_on_success():
 
 
 def test_generate_sends_model_and_prompt_in_body():
+    """Check that generate sends model and prompt in body."""
     with patch(
         "core.ollama_client.requests.post",
         return_value=_mock_response({"response": "ok"}),
@@ -61,6 +72,7 @@ def test_generate_sends_model_and_prompt_in_body():
 
 
 def test_generate_includes_fmt_and_options_when_provided():
+    """Check that generate includes fmt and options when provided."""
     schema = {"type": "object"}
     with patch(
         "core.ollama_client.requests.post",
@@ -74,6 +86,7 @@ def test_generate_includes_fmt_and_options_when_provided():
 
 
 def test_generate_returns_empty_string_on_connection_error():
+    """Check that generate returns empty string on connection error."""
     with patch(
         "core.ollama_client.requests.post",
         side_effect=requests.ConnectionError("refused"),
@@ -84,6 +97,7 @@ def test_generate_returns_empty_string_on_connection_error():
 
 
 def test_generate_returns_empty_string_on_timeout():
+    """Check that generate returns empty string on timeout."""
     with patch(
         "core.ollama_client.requests.post",
         side_effect=requests.Timeout("too slow"),
@@ -94,6 +108,7 @@ def test_generate_returns_empty_string_on_timeout():
 
 
 def test_generate_returns_empty_string_on_http_error_status():
+    """Check that generate returns empty string on http error status."""
     with patch(
         "core.ollama_client.requests.post",
         return_value=_mock_response({}, status_ok=False),
@@ -104,7 +119,7 @@ def test_generate_returns_empty_string_on_http_error_status():
 
 
 def test_generate_returns_empty_string_on_malformed_json_body():
-    # Response is JSON but missing the "response" key entirely.
+    """Response is JSON but missing the "response" key entirely."""
     resp = MagicMock()
     resp.raise_for_status.return_value = None
     resp.json.return_value = {"unexpected": "shape"}
@@ -115,6 +130,7 @@ def test_generate_returns_empty_string_on_malformed_json_body():
 
 
 def test_generate_passes_timeout_through_to_requests():
+    """Check that generate passes timeout through to requests."""
     with patch(
         "core.ollama_client.requests.post",
         return_value=_mock_response({"response": "ok"}),
@@ -133,27 +149,63 @@ class _FakeStreamingResponse:
     context manager, yielding pre-scripted raw lines from iter_lines()."""
 
     def __init__(self, lines, status_ok=True):
+        """Initialise the instance.
+
+        Args:
+            lines: Lines of text.
+            status_ok (bool): If True, status ok. Defaults to ``True``.
+        """
         self._lines = list(lines)
         self._status_ok = status_ok
 
     def __enter__(self):
+        """Enter the context.
+
+        Returns:
+            The context object.
+        """
         return self
 
     def __exit__(self, *exc):
+        """Leave the context, cleaning up.
+
+        Args:
+            *exc: Extra positional arguments, passed through.
+
+        Returns:
+            True to suppress the exception, otherwise False.
+        """
         return False
 
     def raise_for_status(self):
+        """Raise for status.
+
+        Raises:
+            requests.HTTPError: If ``not self._status_ok``.
+        """
         if not self._status_ok:
             raise requests.HTTPError("500")
 
     def iter_lines(self):
+        """Return the iter lines.
+
+        Returns:
+            The iter lines.
+        """
         return iter(self._lines)
 
 
 def _ndjson(*pieces):
     """Build the sequence of raw NDJSON lines Ollama's streaming endpoint
     sends: one {"response": piece, "done": false} per piece, followed by
-    a final {"response": "", "done": true}."""
+    a final {"response": "", "done": true}.
+
+    Args:
+        *pieces: Extra positional arguments, passed through.
+
+    Returns:
+        The ndjson.
+    """
     lines = [
         json.dumps({"response": piece, "done": False}).encode("utf-8")
         for piece in pieces
@@ -163,6 +215,7 @@ def _ndjson(*pieces):
 
 
 def test_generate_stream_yields_pieces_in_order():
+    """Check that generate stream yields pieces in order."""
     with patch(
         "core.ollama_client.requests.post",
         return_value=_FakeStreamingResponse(_ndjson("Hel", "lo ", "world")),
@@ -176,6 +229,7 @@ def test_generate_stream_yields_pieces_in_order():
 
 
 def test_generate_stream_stops_at_done_true_even_with_trailing_lines():
+    """Check that generate stream stops at done true even with trailing lines."""
     lines = _ndjson("first") + [
         json.dumps({"response": "should not appear", "done": False}).encode("utf-8")
     ]
@@ -189,6 +243,7 @@ def test_generate_stream_stops_at_done_true_even_with_trailing_lines():
 
 
 def test_generate_stream_skips_blank_lines():
+    """Check that generate stream skips blank lines."""
     lines = [b""] + _ndjson("a", "b")
     with patch(
         "core.ollama_client.requests.post",
@@ -200,6 +255,7 @@ def test_generate_stream_skips_blank_lines():
 
 
 def test_generate_stream_skips_malformed_json_lines():
+    """Check that generate stream skips malformed json lines."""
     lines = [b"{not json"] + _ndjson("ok")
     with patch(
         "core.ollama_client.requests.post",
@@ -211,6 +267,7 @@ def test_generate_stream_skips_malformed_json_lines():
 
 
 def test_generate_stream_yields_nothing_on_connection_error():
+    """Check that generate stream yields nothing on connection error."""
     with patch(
         "core.ollama_client.requests.post",
         side_effect=requests.ConnectionError("refused"),
@@ -221,8 +278,18 @@ def test_generate_stream_yields_nothing_on_connection_error():
 
 
 def test_generate_stream_yields_partial_output_before_a_mid_stream_failure():
+    """Check that generate stream yields partial output before a mid stream failure."""
     class _BreaksAfterFirstLine(_FakeStreamingResponse):
+        """Breaks after first line."""
         def iter_lines(self):
+            """Stand-in for ``iter_lines`` used by this test.
+
+            Yields:
+                Each item in turn.
+
+            Raises:
+                requests.ConnectionError: When this point is reached.
+            """
             yield self._lines[0]
             raise requests.ConnectionError("dropped")
 
@@ -236,6 +303,7 @@ def test_generate_stream_yields_partial_output_before_a_mid_stream_failure():
 
 
 def test_generate_stream_yields_nothing_on_http_error_status():
+    """Check that generate stream yields nothing on http error status."""
     with patch(
         "core.ollama_client.requests.post",
         return_value=_FakeStreamingResponse(_ndjson("ignored"), status_ok=False),
@@ -246,6 +314,7 @@ def test_generate_stream_yields_nothing_on_http_error_status():
 
 
 def test_generate_stream_includes_options_when_provided():
+    """Check that generate stream includes options when provided."""
     with patch(
         "core.ollama_client.requests.post",
         return_value=_FakeStreamingResponse(_ndjson("ok")),

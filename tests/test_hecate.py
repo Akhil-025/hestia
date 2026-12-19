@@ -31,6 +31,11 @@ from modules.hestia.orchestrator import HestiaOrchestrator
 
 
 def make_engine():
+    """Build a engine.
+
+    Returns:
+        The engine.
+    """
     return HecateEngine()
 
 
@@ -39,6 +44,7 @@ def make_engine():
 # ---------------------------------------------------------------------------
 
 def test_get_user_info_date_key_routes_to_core():
+    """Check that it get user info date key routes to core."""
     h = make_engine()
     nlu = {"intent": "get_user_info", "entities": {"key": "current_date"}, "confidence": 0.99}
     decision = h.decide("what is todays date", nlu, ["core", "mnemosyne", "chronos"])
@@ -46,6 +52,7 @@ def test_get_user_info_date_key_routes_to_core():
 
 
 def test_get_user_info_generic_fact_still_reachable():
+    """Check that it get user info generic fact still reachable."""
     h = make_engine()
     nlu = {"intent": "get_user_info", "entities": {"key": "user_name"}, "confidence": 0.99}
     decision = h.decide("what's my name", nlu, ["core", "mnemosyne"])
@@ -54,6 +61,7 @@ def test_get_user_info_generic_fact_still_reachable():
 
 
 def test_learn_fact_and_forget_fact_still_forced_to_mnemosyne():
+    """Check that learn fact and forget fact still forced to mnemosyne."""
     h = make_engine()
     for intent in ("learn_fact", "forget_fact"):
         nlu = {"intent": intent, "entities": {}, "confidence": 0.9}
@@ -66,6 +74,7 @@ def test_learn_fact_and_forget_fact_still_forced_to_mnemosyne():
 # ---------------------------------------------------------------------------
 
 def test_mnemosyne_trigger_carries_recall_intent():
+    """Check that mnemosyne trigger carries recall intent."""
     h = make_engine()
     nlu = {"intent": "chat", "entities": {}, "confidence": 0.95}
     decision = h.decide("do you remember my birthday", nlu, ["core", "mnemosyne"])
@@ -99,6 +108,7 @@ def test_remind_me_what_still_reaches_mnemosyne_recall():
 
 
 def test_athena_trigger_carries_search_intent():
+    """Check that athena trigger carries search intent."""
     h = make_engine()
     nlu = {"intent": "chat", "entities": {}, "confidence": 0.9}
     decision = h.decide("in my notes what did I write about heat transfer", nlu, ["core", "athena"])
@@ -131,6 +141,7 @@ def test_athena_ingest_intent_direct_routing():
 
 
 def test_iris_trigger_distinguishes_ingest_from_search():
+    """Check that iris trigger distinguishes ingest from search."""
     h = make_engine()
     nlu = {"intent": "chat", "entities": {}, "confidence": 0.9}
 
@@ -160,12 +171,31 @@ def test_tier1_and_tierx_routes_leave_intent_unset():
 # ---------------------------------------------------------------------------
 
 class _FakeCore(BaseModule):
+    """Fake core used in place of the real one."""
     name = "core"
 
     def can_handle(self, intent):
+        """Return whether this module handles *intent*.
+
+        Args:
+            intent: Intent name.
+
+        Returns:
+            True if so, otherwise False.
+        """
         return intent in {"chat", "get_user_info"}
 
     def handle(self, intent, entities, context):
+        """Handle the ``_FakeCore``.
+
+        Args:
+            intent: Intent name.
+            entities: Entities the NLU extracted for this request.
+            context: Conversation context (recent turns, user details and similar).
+
+        Returns:
+            Response dict with the reply text under ``response``.
+        """
         if intent == "get_user_info" and (entities.get("key") or "").lower() == "current_date":
             return {"response": "core: today's date", "data": {}, "confidence": 0.95}
         if intent == "chat":
@@ -174,18 +204,42 @@ class _FakeCore(BaseModule):
 
 
 class _FakeMnemosyne(BaseModule):
+    """Fake mnemosyne used in place of the real one."""
     name = "mnemosyne"
 
     def can_handle(self, intent):
+        """Return whether this module handles *intent*.
+
+        Args:
+            intent: Intent name.
+
+        Returns:
+            True if so, otherwise False.
+        """
         return intent in {"recall", "learn_fact", "forget_fact", "get_user_info"}
 
     def handle(self, intent, entities, context):
+        """Handle the ``_FakeMnemosyne``.
+
+        Args:
+            intent: Intent name.
+            entities: Entities the NLU extracted for this request.
+            context: Conversation context (recent turns, user details and similar).
+
+        Returns:
+            Response dict with the reply text under ``response``.
+        """
         if intent == "recall":
             return {"response": "mnemosyne: recalled memory", "data": {}, "confidence": 0.85}
         return {"response": f"mnemosyne: {intent}", "data": {}, "confidence": 0.9}
 
 
 def _build_orchestrator():
+    """Build orchestrator.
+
+    Returns:
+        The orchestrator.
+    """
     orch = HestiaOrchestrator()
     orch.register_hecate(HecateEngine())
     orch.register(_FakeCore())
@@ -194,6 +248,7 @@ def _build_orchestrator():
 
 
 def test_e2e_date_misclassification_answered_by_core():
+    """Check that e2e date misclassification answered by core."""
     orch = _build_orchestrator()
     resp = orch.dispatch(
         "what is todays date",
@@ -203,6 +258,7 @@ def test_e2e_date_misclassification_answered_by_core():
 
 
 def test_e2e_mnemosyne_trigger_reaches_mnemosyne_not_core_chat():
+    """Check that e2e mnemosyne trigger reaches mnemosyne not core chat."""
     orch = _build_orchestrator()
     resp = orch.dispatch(
         "do you remember my birthday",

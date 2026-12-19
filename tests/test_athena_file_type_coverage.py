@@ -1,6 +1,6 @@
 # tests/test_athena_file_type_coverage.py
 """
-File-type coverage checks in CI (backlog #67): a real, minimal fixture is
+File-type coverage checks in CI: a real, minimal fixture is
 generated at test time for every format `document_processor.py` claims to
 support, using that format's OWN writer library — python-docx for .docx,
 python-pptx for .pptx, EbookLib for .epub — rather than checked-in binary
@@ -41,6 +41,12 @@ _SAMPLE_TEXT = "The mitochondria is the powerhouse of the cell."
 
 @pytest.mark.parametrize("ext", [".txt", ".md"])
 def test_plain_text_formats_extract_real_content(tmp_path, ext):
+    """Check that plain text formats extract real content.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+        ext: The ext.
+    """
     path = tmp_path / f"notes{ext}"
     path.write_text(_SAMPLE_TEXT, encoding="utf-8")
     pages = extract_text_from_file(str(path))
@@ -53,6 +59,11 @@ def test_plain_text_formats_extract_real_content(tmp_path, ext):
 # ---------------------------------------------------------------------------
 
 def test_docx_extraction_with_a_real_generated_file(tmp_path):
+    """Check that docx extraction with a real generated file.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     docx = pytest.importorskip("docx")
     path = tmp_path / "notes.docx"
     doc = docx.Document()
@@ -69,6 +80,11 @@ def test_docx_extraction_with_a_real_generated_file(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_pptx_extraction_with_a_real_generated_file(tmp_path):
+    """Check that pptx extraction with a real generated file.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     pptx_lib = pytest.importorskip("pptx")
     path = tmp_path / "slides.pptx"
     prs = pptx_lib.Presentation()
@@ -84,6 +100,11 @@ def test_pptx_extraction_with_a_real_generated_file(tmp_path):
 
 
 def test_pptx_extraction_yields_one_page_per_slide(tmp_path):
+    """Check that pptx extraction yields one page per slide.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     pptx_lib = pytest.importorskip("pptx")
     path = tmp_path / "slides.pptx"
     prs = pptx_lib.Presentation()
@@ -102,6 +123,11 @@ def test_pptx_extraction_yields_one_page_per_slide(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_epub_extraction_with_a_real_generated_file(tmp_path):
+    """Check that epub extraction with a real generated file.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     pytest.importorskip("ebooklib")
     from ebooklib import epub
 
@@ -132,6 +158,11 @@ def test_epub_extraction_with_a_real_generated_file(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_pdf_extraction_with_a_real_generated_file(tmp_path):
+    """Check that pdf extraction with a real generated file.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     fitz = pytest.importorskip("fitz")
     if not hasattr(fitz, "Document") and not hasattr(fitz, "Page"):
         # This session's chromadb/torch/etc. stub setup (see
@@ -166,9 +197,9 @@ def test_pdf_extraction_with_a_real_generated_file(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_every_declared_supported_extension_has_coverage_above():
-    # .pdf is handled by pdf_processor.py, not document_processor.py, so
-    # it's outside SUPPORTED_EXTENSIONS but still covered by the test
-    # above — accounted for explicitly here.
+    """Pdf is handled by pdf_processor.py, not document_processor.py, so it's outside
+    SUPPORTED_EXTENSIONS but still covered by the test above — accounted for explicitly here.
+    """
     covered_elsewhere = {".pdf"}
     tested_extensions = {".txt", ".md", ".docx", ".pptx", ".epub"} | covered_elsewhere
     assert SUPPORTED_EXTENSIONS <= tested_extensions, (
@@ -183,6 +214,11 @@ def test_every_declared_supported_extension_has_coverage_above():
 # ---------------------------------------------------------------------------
 
 def test_get_supported_files_only_returns_known_extensions(tmp_path):
+    """Check that it get supported files only returns known extensions.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     (tmp_path / "notes.txt").write_text(_SAMPLE_TEXT, encoding="utf-8")
     (tmp_path / "image.png").write_bytes(b"\x89PNG\r\n")  # unsupported
     (tmp_path / "notes.md").write_text(_SAMPLE_TEXT, encoding="utf-8")
@@ -195,4 +231,9 @@ def test_get_supported_files_only_returns_known_extensions(tmp_path):
 
 
 def test_get_supported_files_on_an_empty_directory_returns_empty(tmp_path):
+    """Check that it get supported files on an empty directory returns empty.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     assert get_supported_files(str(tmp_path)) == []

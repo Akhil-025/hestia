@@ -1,7 +1,7 @@
 """
 core/travel_time.py
 
-Driving-time estimates between two place names, for backlog #95 (flag
+Driving-time estimates between two place names, (flag
 back-to-back calendar events that don't leave enough time to get between
 them).
 
@@ -52,6 +52,17 @@ GetJson = Callable[[str, dict, dict, float], Any]
 
 
 def _urllib_get_json(url: str, params: dict, headers: dict, timeout: float) -> Any:
+    """Return the urllib get json.
+
+    Args:
+        url (str): URL to fetch or open.
+        params (dict): The params.
+        headers (dict): The headers.
+        timeout (float): Timeout in seconds.
+
+    Returns:
+        Any: The urllib get json.
+    """
     full = f"{url}?{urllib.parse.urlencode(params)}" if params else url
     req = urllib.request.Request(full, headers=headers)
     with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 (fixed https hosts)
@@ -60,18 +71,33 @@ def _urllib_get_json(url: str, params: dict, headers: dict, timeout: float) -> A
 
 @dataclass(frozen=True)
 class TravelEstimate:
+    """Travel estimate record."""
     minutes: int
     source: str          # "osrm" | "google"
 
     def to_dict(self) -> dict[str, Any]:
+        """Convert to dict.
+
+        Returns:
+            dict[str, Any]: The value as dict.
+        """
         return {"minutes": self.minutes, "source": self.source}
 
 
 def _norm(place: str) -> str:
+    """Return the norm.
+
+    Args:
+        place (str): The place.
+
+    Returns:
+        str: The norm.
+    """
     return " ".join((place or "").lower().split())
 
 
 class TravelTimeEstimator:
+    """Travel time estimator."""
     def __init__(
         self,
         provider: str = "flat",
@@ -82,6 +108,17 @@ class TravelTimeEstimator:
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        """Initialise the ``TravelTimeEstimator``.
+
+        Args:
+            provider (str): Which provider to use. Defaults to ``'flat'``.
+            google_api_key (str): The google api key. Defaults to ``''``.
+            user_agent (str): The user agent. Defaults to ``'Hestia-assistant/1.0 (personal use)'``.
+            get_json (Optional[GetJson]): The get json. Optional.
+            sleep (Callable[[float], None]): The sleep. Defaults to ``time.sleep``.
+            clock (Callable[[], float]): Clock function returning the current time. Defaults to
+                ``time.monotonic``.
+        """
         provider = (provider or "flat").strip().lower()
         if provider not in PROVIDERS:
             logger.warning("Unknown travel provider %r; using 'flat'.", provider)
@@ -101,10 +138,23 @@ class TravelTimeEstimator:
 
     @property
     def enabled(self) -> bool:
+        """The enabled.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return self.provider != "flat"
 
     def estimate(self, origin: str, destination: str) -> Optional[TravelEstimate]:
-        """Driving minutes between two places, or ``None`` if unknown."""
+        """Driving minutes between two places, or ``None`` if unknown.
+
+        Args:
+            origin (str): The origin.
+            destination (str): The destination.
+
+        Returns:
+            Optional[TravelEstimate]: The computed value.
+        """
         o, d = _norm(origin), _norm(destination)
         if not self.enabled or not o or not d:
             return None
@@ -124,6 +174,14 @@ class TravelTimeEstimator:
         return result
 
     def _geocode(self, place: str) -> Optional[tuple[float, float]]:
+        """Return the geocode.
+
+        Args:
+            place (str): The place.
+
+        Returns:
+            Optional[tuple[float, float]]: The geocode.
+        """
         if place in self._geo_cache:
             return self._geo_cache[place]
         wait = _MIN_GEOCODE_INTERVAL - (self._clock() - self._last_geocode)
@@ -143,6 +201,15 @@ class TravelTimeEstimator:
         return point
 
     def _osrm(self, o: str, d: str) -> Optional[TravelEstimate]:
+        """Return the osrm.
+
+        Args:
+            o (str): The o.
+            d (str): The d.
+
+        Returns:
+            Optional[TravelEstimate]: The osrm.
+        """
         a, b = self._geocode(o), self._geocode(d)
         if a is None or b is None:
             return None
@@ -159,6 +226,15 @@ class TravelTimeEstimator:
         return TravelEstimate(int(math.ceil(seconds / 60)), "osrm")
 
     def _google(self, o: str, d: str) -> Optional[TravelEstimate]:
+        """Return the google.
+
+        Args:
+            o (str): The o.
+            d (str): The d.
+
+        Returns:
+            Optional[TravelEstimate]: The google.
+        """
         data = self._get(
             _GOOGLE,
             {"origins": o, "destinations": d, "mode": "driving", "key": self._key},

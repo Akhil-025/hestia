@@ -19,6 +19,7 @@ from core.llm import HestiaLLM
 
 
 def test_generate_forwards_host_port_model_from_constructor():
+    """Check that generate forwards host port model from constructor."""
     llm = HestiaLLM(host="192.168.1.10", port=11500, model="llama3")
 
     with patch("core.llm.generate", return_value="hi") as mock_generate:
@@ -36,6 +37,7 @@ def test_generate_forwards_host_port_model_from_constructor():
 
 
 def test_generate_forwards_fmt_and_options():
+    """Check that generate forwards fmt and options."""
     llm = HestiaLLM(host="127.0.0.1", port=11434, model="mistral")
     schema = {"type": "object"}
 
@@ -53,6 +55,7 @@ def test_generate_forwards_fmt_and_options():
 
 
 def test_generate_returns_whatever_the_underlying_client_returns():
+    """Check that generate returns whatever the underlying client returns."""
     llm = HestiaLLM(host="h", port=1, model="m")
     with patch("core.llm.generate", return_value=""):
         assert llm.generate("anything") == ""

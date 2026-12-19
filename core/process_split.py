@@ -1,7 +1,7 @@
 """
 core/process_split.py
 
-Split Hestia into three cooperating processes (backlog #20): a middle ground
+Split Hestia into three cooperating processes: a middle ground
 between the single-process monolith and a container-per-service design.
 
     voice  - microphone, wake word, speech-to-text, text-to-speech, barge-in.
@@ -98,13 +98,32 @@ _PROFILES = {
 
 def profile_for(role: str) -> RoleProfile:
     """The build profile for *role* (``voice``/``supervisor`` have none: they
-    don't construct a ``Hestia``)."""
+    don't construct a ``Hestia``).
+
+    Args:
+        role (str): The build profile for *role* (``voice``/``supervisor`` have none: they don't construct a
+            ``Hestia``).
+
+    Returns:
+        RoleProfile: The result of profile for.
+
+    Raises:
+        ValueError: If ``role not in _PROFILES``.
+    """
     if role not in _PROFILES:
         raise ValueError(f"role {role!r} does not build the assistant (known: {sorted(_PROFILES)})")
     return _PROFILES[role]
 
 
 def queue_path(config: dict) -> Path:
+    """Queue path.
+
+    Args:
+        config (dict): Configuration mapping.
+
+    Returns:
+        Path: The result of queue path.
+    """
     return Path(((config.get("processes") or {}).get("queue_path")) or DEFAULT_PATH)
 
 
@@ -116,18 +135,34 @@ class CoreQueryServer:
     """Answers ``rpc.query`` from the voice process with ``hestia.process_text``."""
 
     def __init__(self, queue: EventQueue, process_text: Callable[[str], str]) -> None:
+        """Initialise the ``CoreQueryServer``.
+
+        Args:
+            queue (EventQueue): The queue.
+            process_text (Callable[[str], str]): The process text.
+        """
         self._rpc = QueueRPC(queue, consumer="core.query")
         self._process_text = process_text
         self._worker: Optional[QueueWorker] = None
 
     def start(self) -> None:
+        """Start the ``CoreQueryServer``."""
         def _handler(body: dict) -> dict:
+            """Helper used by ``start``: handler.
+
+            Args:
+                body (dict): Body text.
+
+            Returns:
+                dict: Response dict with the reply text under ``response``.
+            """
             text = str(body.get("text") or "")
             return {"response": self._process_text(text) if text.strip() else ""}
         self._worker = self._rpc.serve(QUERY_RPC, _handler)
         self._worker.start()
 
     def stop(self) -> None:
+        """Stop the ``CoreQueryServer``."""
         if self._worker:
             self._worker.stop()
 
@@ -150,6 +185,20 @@ class VoiceFrontend:
                  stt_max_duration: float = 10, wake_timeout: float = 30,
                  min_input_len: int = 2, query_timeout: float = 120.0,
                  poll_interval: float = 0.1) -> None:
+        """Initialise the ``VoiceFrontend``.
+
+        Args:
+            stt: The stt.
+            tts: The tts.
+            wake_detector: The wake detector.
+            barge_in: The barge in.
+            queue (EventQueue): The queue.
+            stt_max_duration (float): The stt max duration. Defaults to ``10``.
+            wake_timeout (float): The wake timeout. Defaults to ``30``.
+            min_input_len (int): Minimum input len. Defaults to ``2``.
+            query_timeout (float): The query timeout. Defaults to ``120.0``.
+            poll_interval (float): The poll interval. Defaults to ``0.1``.
+        """
         self.stt, self.tts, self.wake, self.barge_in = stt, tts, wake_detector, barge_in
         self.queue = queue
         self.rpc = QueueRPC(queue, consumer="voice")
@@ -163,7 +212,11 @@ class VoiceFrontend:
     # -- speaking -----------------------------------------------------------
 
     def pump(self) -> int:
-        """Speak every utterance core has queued. Safe to call from any thread."""
+        """Speak every utterance core has queued. Safe to call from any thread.
+
+        Returns:
+            int: The pump.
+        """
         spoken = 0
         with self._say_lock:
             for ev in self.queue.consume("voice.say", [SAY_TOPIC]):
@@ -175,7 +228,14 @@ class VoiceFrontend:
         return spoken
 
     def _say(self, text: str, voice: Optional[str]) -> None:
+        """Say.
+
+        Args:
+            text (str): The text to work on.
+            voice (Optional[str]): The voice.
+        """
         def _speak() -> None:
+            """Speak."""
             if voice:
                 self.tts.speak(text, voice=voice)
             else:
@@ -196,6 +256,7 @@ class VoiceFrontend:
             logger.exception("Speaking failed.")
 
     def _background_pump(self) -> None:
+        """Background pump."""
         while not self._stop.is_set():
             try:
                 self.pump()
@@ -206,7 +267,14 @@ class VoiceFrontend:
     # -- the loop -------------------------------------------------------------
 
     def handle_text(self, text: str) -> str:
-        """Send one utterance to core and speak the answer. Returns the reply text."""
+        """Send one utterance to core and speak the answer. Returns the reply text.
+
+        Args:
+            text (str): The text to work on.
+
+        Returns:
+            str: The result of handle text.
+        """
         try:
             result = self.rpc.call(QUERY_RPC, {"text": text}, timeout=self.query_timeout)
             reply = (result or {}).get("response", "")
@@ -221,6 +289,14 @@ class VoiceFrontend:
         return reply
 
     def run(self, max_failures: int = 3) -> None:
+        """Run the ``VoiceFrontend``.
+
+        Args:
+            max_failures (int): Maximum failures. Defaults to ``3``.
+
+        Raises:
+            RuntimeError: If ``failures >= max_failures``.
+        """
         if self.stt is None or self.wake is None:
             raise RuntimeError("voice role needs working speech-to-text and wake-word detection")
         threading.Thread(target=self._background_pump, daemon=True, name="VoicePump").start()
@@ -255,13 +331,14 @@ class VoiceFrontend:
                 try:
                     self.wake.flush_audio_queue()
                 except Exception:
-                    pass
+                    logging.getLogger(__name__).debug("ignored error in run", exc_info=True)
         except KeyboardInterrupt:
             logger.info("Voice process interrupted.")
         finally:
             self._stop.set()
 
     def stop(self) -> None:
+        """Stop the ``VoiceFrontend``."""
         self._stop.set()
 
 
@@ -271,6 +348,7 @@ class VoiceFrontend:
 
 @dataclass
 class _Child:
+    """Child record."""
     role: str
     proc: Any = None
     starts: list = field(default_factory=list)   # monotonic start times
@@ -298,6 +376,23 @@ class Supervisor:
                  poll_interval: float = 1.0,
                  clock: Callable[[], float] = time.monotonic,
                  sleep: Callable[[float], None] = time.sleep) -> None:
+        """Initialise the ``Supervisor``.
+
+        Args:
+            roles (Sequence[str]): The roles. Defaults to ``('core', 'jobs', 'voice')``.
+            base_command (Optional[Sequence[str]]): The base command. Optional.
+            popen (Callable): ``popen`` and ``sleep`` are injectable so this is testable without launching
+                processes. Defaults to ``subprocess.Popen``.
+            max_restarts (int): * More than ``max_restarts`` starts inside ``window`` seconds marks the child
+                ``failed`` and stops restarting it; the others keep running. Defaults to ``5``.
+            window (float): * More than ``max_restarts`` starts inside ``window`` seconds marks the child
+                ``failed`` and stops restarting it; the others keep running. Defaults to ``300.0``.
+            poll_interval (float): The poll interval. Defaults to ``1.0``.
+            clock (Callable[[], float]): Clock function returning the current time. Defaults to
+                ``time.monotonic``.
+            sleep (Callable[[float], None]): ``popen`` and ``sleep`` are injectable so this is testable
+                without launching processes. Defaults to ``time.sleep``.
+        """
         bad = [r for r in roles if r not in ("core", "jobs", "voice")]
         if bad:
             raise ValueError(f"cannot supervise role(s) {bad}; use core, jobs, voice")
@@ -309,9 +404,22 @@ class Supervisor:
         self._thread: Optional[threading.Thread] = None
 
     def command_for(self, role: str) -> list[str]:
+        """Return the command for.
+
+        Args:
+            role (str): The role.
+
+        Returns:
+            list[str]: The command for.
+        """
         return self.base_command + ["--role", role]
 
     def _spawn(self, child: _Child) -> None:
+        """Spawn.
+
+        Args:
+            child (_Child): The child.
+        """
         now = self._clock()
         child.starts = [t for t in child.starts if now - t < self.window] + [now]
         child.proc = self._popen(self.command_for(child.role))
@@ -319,6 +427,7 @@ class Supervisor:
         logger.info("Started %s process (pid %s).", child.role, getattr(child.proc, "pid", "?"))
 
     def start(self) -> None:
+        """Start the ``Supervisor``."""
         for role in self.children:                 # core first: others depend on it
             self._spawn(self.children[role])
         self._thread = threading.Thread(target=self.monitor, daemon=True, name="Supervisor")
@@ -349,18 +458,24 @@ class Supervisor:
                 self._spawn(child)
 
     def monitor(self) -> None:
+        """Monitor the ``Supervisor``."""
         while not self._stop.is_set():
             self.check_once()
             self._stop.wait(self.poll_interval)
 
     def stop(self, grace: float = 10.0) -> None:
+        """Stop the ``Supervisor``.
+
+        Args:
+            grace (float): The grace. Defaults to ``10.0``.
+        """
         self._stop.set()
         for child in self.children.values():
             if child.proc is not None and child.proc.poll() is None:
                 try:
                     child.proc.terminate()
                 except Exception:
-                    pass
+                    logging.getLogger(__name__).debug("ignored error in stop", exc_info=True)
         deadline = self._clock() + grace
         for child in self.children.values():
             if child.proc is None:
@@ -371,19 +486,34 @@ class Supervisor:
                 try:
                     child.proc.kill()
                 except Exception:
-                    pass
+                    logging.getLogger(__name__).debug("ignored error in stop", exc_info=True)
             child.state = "stopped"
 
     def status(self) -> dict[str, dict]:
+        """Return the status.
+
+        Returns:
+            dict[str, dict]: The status.
+        """
         return {r: {"state": c.state, "pid": getattr(c.proc, "pid", None),
                     "starts": len(c.starts), "last_exit": c.last_exit}
                 for r, c in self.children.items()}
 
     def run_forever(self) -> int:
-        """Start everything and block until SIGINT/SIGTERM, then stop cleanly."""
+        """Start everything and block until SIGINT/SIGTERM, then stop cleanly.
+
+        Returns:
+            int: The result of run forever.
+        """
         done = threading.Event()
 
         def _handle(signum, _frame):
+            """Handle.
+
+            Args:
+                signum: The signum.
+                _frame: The frame.
+            """
             logger.info("Supervisor received %s; stopping children.", signal.Signals(signum).name)
             done.set()
 

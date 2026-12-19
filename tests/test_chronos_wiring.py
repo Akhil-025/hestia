@@ -1,6 +1,6 @@
 # tests/test_chronos_wiring.py
 """
-Wiring tests for the Chronos backlog (#81-#90): the heartbeat hand-off, the
+Wiring tests for Chronos: the heartbeat hand-off, the
 Mnemosyne location listener, the intent registry / prompt / alias entries
 and config validation.
 
@@ -28,6 +28,7 @@ NEW_INTENTS = (
 # -- heartbeat hand-off ------------------------------------------------------
 
 def test_heartbeat_fires_reminders_by_default():
+    """Check that heartbeat fires reminders by default."""
     mnemosyne = MagicMock()
     mnemosyne.get_due_reminders.return_value = [(1, "take the trash out")]
     hb = HestiaHeartbeat(interval=1800, mnemosyne=mnemosyne)
@@ -38,6 +39,7 @@ def test_heartbeat_fires_reminders_by_default():
 
 
 def test_heartbeat_leaves_reminders_to_chronos_when_disabled():
+    """Check that heartbeat leaves reminders to chronos when disabled."""
     mnemosyne = MagicMock()
     mnemosyne.get_due_reminders.return_value = [(1, "take the trash out")]
     hb = HestiaHeartbeat(interval=1800, mnemosyne=mnemosyne)
@@ -51,6 +53,11 @@ def test_heartbeat_leaves_reminders_to_chronos_when_disabled():
 
 @pytest.mark.parametrize("intent", NEW_INTENTS)
 def test_new_intents_route_to_chronos(intent):
+    """Check that new intents route to chronos.
+
+    Args:
+        intent: Intent name.
+    """
     assert intent in ALL_INTENTS
     assert module_for_intent(intent) == "chronos"
 
@@ -73,12 +80,19 @@ def test_new_intents_route_to_chronos(intent):
     ],
 )
 def test_aliases_resolve_new_intents(query, intent):
+    """Check that aliases resolve new intents.
+
+    Args:
+        query: The user's query.
+        intent: Intent name.
+    """
     resolver = IntentAliasResolver("config/intent_aliases.yaml")
     assert resolver.dropped == []
     assert resolver.resolve(query) == intent
 
 
 def test_remind_me_still_goes_to_set_reminder():
+    """Check that remind me still goes to set reminder."""
     resolver = IntentAliasResolver("config/intent_aliases.yaml")
     assert resolver.resolve("remind me to take my vitamins every weekday at 7am") == "set_reminder"
 
@@ -86,6 +100,7 @@ def test_remind_me_still_goes_to_set_reminder():
 # -- config validation -------------------------------------------------------
 
 def test_valid_chronos_config_passes():
+    """Check that valid chronos config passes."""
     from core.config_validation import validate_config
     cfg = {"database": {"path": "x.db"}, "chronos": {
         "timezone": "Asia/Kolkata", "scheduler_enabled": True,
@@ -97,6 +112,7 @@ def test_valid_chronos_config_passes():
 
 
 def test_wrongly_typed_chronos_option_is_reported():
+    """Check that wrongly typed chronos option is reported."""
     from core.config_validation import validate_config
     report = validate_config({"database": {"path": "x.db"},
                               "chronos": {"scheduler_enabled": "yes"}})

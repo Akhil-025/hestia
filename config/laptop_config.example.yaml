@@ -58,6 +58,38 @@ hephaestus:
   #     submit_selector: "button[type=submit]"
   # Folders "summarize the code in <path>" may scan. Empty = any folder.
   repo_roots: []
+  # Engineering workshop (modules/hephaestus/mech): calculators, FEM, CAD/mesh/CFD files, 3D printing. All optional.
+  engineering:
+    folders: []                  # where to look for "bracket.stl" when you give just a name, e.g. ["~/CAD", "~/sims"]
+    roots: []                    # if set, ONLY files inside these folders are read (plus output_dir)
+    output_dir: data/engineering # generated parts; repaired/oriented/sliced files go next to the original
+    printer_bed_mm: [220, 220, 250]
+    layer_height_mm: 0.2
+    infill_percent: 20
+    filament_diameter_mm: 1.75
+    filament_price_per_kg: 1000
+    currency: INR
+    # slicer_profile: ~/PrusaSlicer/my_printer.ini   # loaded before Hestia's layer/infill/temperature overrides
+    # tool_paths: {openscad: "C:/Program Files/OpenSCAD/openscad.exe", gmsh: ..., prusaslicer: ..., freecad: ...}
+    tool_timeout_s: 600
+    # Objects in photos: rough material prices (₹/kg) and CNC removal rates (cm³/min) by family, for the
+    # "to make it" estimates. Anything left out keeps the built-in figure.
+    # object_costs:
+    #   price_per_kg: {steel: 90, aluminium: 330, stainless: 300, brass: 650, polymer: 400}
+    #   removal_cm3_per_min: {steel: 6, aluminium: 20, stainless: 3}
+  # Navigator (modules/hephaestus/nav): cited web answers, your browser's tabs, the web agent, background tasks.
+  navigator:
+    cdp_url: http://127.0.0.1:9222   # your Chrome/Edge/Brave started with --remote-debugging-port=9222 (say "connect to my browser")
+    # searxng_url: http://localhost:8888   # your own SearXNG: the most private search; otherwise DuckDuckGo (+ Tavily/Brave keys)
+    search_region: in-en
+    read_browser_history: true      # "that article I read last week" searches your browsers' history files, read-only
+    # history_dirs: []              # extra browser profile folders
+    agent_browser: own              # own = private headless browser; yours = your connected browser (your logins)
+    agent_headless: true
+    agent_max_steps: 25
+    max_background_tasks: 2
+    # blocklist_file: ~/hosts.txt   # extra ad/tracker hosts (hosts file or EasyList ||domain^ lines)
+    data_dir: data
   # Where forms saved by voice ("save the form at <address> as <name>") are kept.
   # forms_store_path: "data/hephaestus_forms.json"
   # "review the code in <path>" asks your local model for a review of the files
@@ -68,7 +100,7 @@ hephaestus:
   #   max_chars: 6000
   #   max_files: 4
 
-# Encryption at rest (backlog #198). OFF by default.
+# Encryption at rest. OFF by default.
 # When on, the free text you write in health logs (the `notes` on workouts,
 # sleep, mood, weight, meals and pain) and the description of each expense is
 # stored encrypted (Fernet) in the SQLite files. Numbers, dates and categories
@@ -82,7 +114,7 @@ security:
   encrypt_at_rest: false
   # key_file: "C:/Users/YOUR_USERNAME/.hestia_data_key"   # alternative to HESTIA_DATA_KEY
 
-# Speaker identification for voice mode (backlog #177). OFF by default.
+# Speaker identification for voice mode. OFF by default.
 # Enrol your voice once:  python main.py --enroll-voice YourName
 # Then anyone Hestia does not recognise is a "guest" and gets only the policy
 # below. This is a convenience gate, NOT authentication: it is built on simple
@@ -111,7 +143,7 @@ webui:
   enabled: true
   host: "127.0.0.1"
   port: 5000
-  # Login (backlog #186). With a password set, the page asks for it and keeps
+  # Login. With a password set, the page asks for it and keeps
   # you signed in with a cookie; without one, anyone who can reach the port can
   # use the dashboard, which is only acceptable on 127.0.0.1. Binding to
   # 0.0.0.0 / a LAN address REQUIRES a password or api_key.
@@ -145,7 +177,7 @@ hermes:
   # places. travel_minutes is an estimate, not a route lookup.
   buffer_minutes: 10
   travel_minutes: 30
-  # Real driving times for that check instead of the flat allowance (#95).
+  # Real driving times for that check instead of the flat allowance.
   #   flat   (default) never contacts anyone.
   #   osrm   Nominatim + the public OSRM demo server. No key. Sends your event
   #          locations to those services; throttled and cached; no traffic.
@@ -155,16 +187,16 @@ hermes:
     provider: flat
     google_api_key: ""
   # Speak a once-a-day email digest from this time (24h "HH:MM"), via the
-  # heartbeat (#92). Skipped silently if nothing is unread or if the laptop was
+  # heartbeat. Skipped silently if nothing is unread or if the laptop was
   # asleep until more than 6 hours after this time. Leave unset to turn off.
   # digest_time: "08:30"
   state_path: "data/hermes_state.json"   # remembers the last digest date across restarts
-  # Let "archive the low priority ones" actually archive after you say yes (#99).
+  # Let "archive the low priority ones" actually archive after you say yes.
   # Needs the Gmail modify scope, so Google will ask you to approve once more
   # (delete data/google_token.json if it doesn't). Never deletes anything.
   allow_mailbox_changes: false
 
-# Todoist (#91). Create a token under Todoist > Settings > Integrations >
+# Todoist. Create a token under Todoist > Settings > Integrations >
 # Developer, then put it here or in the TODOIST_API_TOKEN environment variable
 # (the environment variable is safer: this file is easy to commit by accident).
 todoist:
@@ -198,7 +230,7 @@ tts:
   rate: 175
   volume: 1.0
   piper_model_path: "models/piper/en_US-lessac-medium.onnx"
-  # Optional distinct voices per kind of reply (backlog #170). Each profile
+  # Optional distinct voices per kind of reply. Each profile
   # overrides only what it sets: `voice_name` (a substring of an installed
   # pyttsx3 voice name), `piper_model_path`, `rate`, `volume`. Then say which
   # module speaks in which profile; modules not listed use `default`, and
@@ -237,6 +269,11 @@ wake_word:
 # the mic and trigger a false self-interruption. `min_rms` below is a
 # partial mitigation, not a fix — a headset (mic physically isolated
 # from the speaker output) is the reliable way to avoid this.
+# Conversation mode: after Hestia answers she keeps listening this many seconds for your reply, so you
+# don't need to say "Hestia" again mid-conversation. Silence, "thanks", "that's all" or "bye" end it. 0 = off.
+conversation:
+  follow_up_seconds: 6
+
 barge_in:
   enabled: true
   vad_aggressiveness: 2       # webrtcvad 0-3, higher = stricter
@@ -286,6 +323,10 @@ chronos:
   holiday_country: "IN"              # ISO code used for public-holiday lookups
   proactive_weather: false           # warn once each morning if rain threatens an outdoor plan
   exports_dir: "data/exports"        # where ICS exports are written
+  # Timers and countdowns are saved here (timers survive a restart); the meeting planner looks for a time
+  # inside everyone's working hours first.
+  data_dir: "data/chronos"
+  work_hours: [9, 18]
 
 # Writing (Metis + Orpheus) — all optional; defaults shown.
 writing:
@@ -339,14 +380,14 @@ consensus:
   enabled: true                      # kill switch; only appends a note on a few intents
 
 # "Weigh my budget against my sleep and goals": gathers a read-only view from 2-3 modules and
-# sets them side by side (backlog #158). Never writes anything and never picks a winner for you.
+# sets them side by side. Never writes anything and never picks a winner for you.
 conference:
   enabled: true
   llm_summary: true                  # a short LLM-written summary on top; false = plain deterministic summary
                                      # (the module views are always listed word for word underneath)
 
 # "What if I cancel Netflix / stop meditating / sleep an hour less": arithmetic on your own logged
-# data, with the working shown (backlog #160). Read-only; no Monte Carlo (that's Ares's simulate_outcomes).
+# data, with the working shown. Read-only; no Monte Carlo (that's Ares's simulate_outcomes).
 whatif:
   enabled: true
 
@@ -355,6 +396,69 @@ maintenance:
   enabled: true
   free_ratio_threshold: 0.2          # vacuum only when >=20% of a file is free pages
   min_interval_days: 7
+
+# Daily verified backups of every SQLite database under data/ (core/db_backup.py). Local-first means these files are the
+# only copy of your expenses, goals, bills and memories. Snapshots go to data/backups/<db>/ and are integrity-checked.
+# Restore with: python -m core.db_backup restore <backup> <target.db> --yes   (stop Hestia first)
+# Check that restore really works with:  python -m core.db_backup selftest
+backup:
+  enabled: true
+  keep: 7                            # newest snapshots kept per database
+  keep_weekly: 4                     # plus the newest of each of the last 4 weeks ...
+  keep_monthly: 6                    # ... and of the last 6 months, so an old mistake can still be undone
+  # mirror_dir: /media/usb/hestia    # ALSO copy each verified snapshot here (another disk); failures are spoken
+  start_hour: 2                      # first tick at/after this hour runs it (catches up if the laptop slept overnight)
+  # dir: data/backups                # change where snapshots go (best: another disk)
+  # extra_paths: []                  # databases outside data/ to include
+
+# Per-module call/error/latency counters (core/metrics.py), logged hourly. History: python -m core.metrics report
+metrics:
+  persist: true                      # also append the hourly line to data/metrics/ (30 days kept)
+  # dir: data/metrics
+  alerts:                            # one spoken/Telegram alert when a module keeps failing
+    enabled: true
+    threshold: 3                     # failures...
+    window_minutes: 10               # ...within this many minutes
+    cooldown_minutes: 60             # then stay quiet about that module for this long
+
+# Modules now react to each other through events. Artemis ticks off a habit when another module
+# logs the activity: a workout (Apollo) completes a habit with "gym", "workout", "exercise" or the workout type in
+# its name; logged words (Orpheus) complete "writing"/"journal"; finishing a book (Dionysus) completes "reading".
+# Override per habit, or set false to turn it off:
+# artemis:
+#   habit_links:
+#     "morning run": ["apollo.workout_logged"]
+#     "deep work": []
+
+# Hermes keeps email templates and reply follow-ups locally: hermes.store_path (default data/hermes/hermes.db).
+
+# Focus mode = do-not-disturb ("focus mode for 2 hours", "deep work mode", "do not disturb"): alerts are held and
+# kept in the inbox. Reminders still get through unless you turn that off here.
+focus:
+  allow_reminders: true
+  # Turn do-not-disturb on for the length of a focus session ("start a 25 minute focus session") and off
+  # when it ends, unless you had already turned it on yourself.
+  hold_notifications: true
+
+# One inbox across modules ("inbox", "what needs my attention", "clear my inbox").
+inbox:
+  db_path: data/inbox.db
+
+# Undo for destructive actions ("undo that", "what can I undo"): deleted notes, facts, habits, goals, bills...
+undo:
+  enabled: true
+  window_minutes: 30
+  max_entries: 20
+
+# Log housekeeping. Format and file are set by environment variables, because logging starts before this file is
+# read: HESTIA_LOG_FORMAT=json for one JSON object per line, HESTIA_LOG_FILE=logs/hestia.log for a rotating file
+# (HESTIA_LOG_MAX_MB, HESTIA_LOG_BACKUPS).
+logging:
+  dir: logs
+  retention_days: 30                 # files older than this are deleted daily (newest 3 of each kind always kept); 0 = keep all
+
+# Everything-export and checkpoints: python -m core.data_export export | checkpoint "label" | verify | restore
+# What Hestia stores about you, by module: python -m core.data_inventory  (or ask "what do you know about me")
 
 # LLM providers (priority order)
 llm:
@@ -382,10 +486,11 @@ nlu:
   # host: "127.0.0.1"
   # port: 11435
 
-  # --- Hardening Plan knobs. Every default below = previous behaviour. ---
+  # --- Routing and safety knobs. Every default below is the conservative choice. ---
   # Turn these on ONE AT A TIME and compare `python scripts/eval_golden.py
   # --live --json before.json` against after.json (needs Ollama).
-  # prompt_mode: "legacy"          # "retrieval": compact prompt + top-k examples
+  # prompt_mode: "retrieval"       # RECOMMENDED once nlu_prompt.txt is large (over ~60 KB): compact prompt + top-k examples.
+  #                                # "legacy" sends the whole file on every call; Hestia logs a warning when that is too big.
   # examples_path: "config/nlu_examples.yaml"   # rebuild: scripts/build_nlu_examples.py
   # top_k_examples: 8
   # candidate_k: 0                 # >0 narrows the schema's intent enum (try 25)
@@ -396,7 +501,7 @@ nlu:
   # classifier_first_threshold: null   # e.g. 0.92: trained classifier before the LLM
 
 hecate:
-  # Conversation session TTL, in seconds (backlog #12). A gap longer than
+  # Conversation session TTL, in seconds. A gap longer than
   # this since the last turn clears conversational context (recent
   # intents, extracted entities, time/memory context) so "add it to the
   # list" three hours after an unrelated conversation doesn't inherit that
@@ -431,11 +536,15 @@ telegram:
   # it from there directly. See that method's docstring for the full
   # rationale.
   allowed_chat_ids: [123456789]  # your Telegram chat id — message @userinfobot to get yours
+  # Answers appear at once and fill in as Hestia writes them; voice notes are answered with voice notes
+  # ("auto"), always ("on") or never ("off"); /voice in a chat changes it there. Voice replies need ffmpeg.
+  live_replies: true
+  voice_replies: auto
 
   # Everything below is optional. Leave it out and every allowed chat can do
   # everything, exactly as before.
 
-  # Per-chat roles (backlog #194). A chat with no entry here is "owner"
+  # Per-chat roles. A chat with no entry here is "owner"
   # (unrestricted). Chats listed in `roles` may talk to the bot even if they
   # are not in allowed_chat_ids. A role other than "owner" can only do what its
   # entry in `role_policies` allows; a role with no policy can do nothing.
@@ -460,21 +569,23 @@ telegram:
 athena:
   enabled: true
 
-mnemosyne:
-  enabled: true
+  # The whole laptop. Nothing is scanned until you say "scan my laptop"; after that the index is refreshed
+  # every auto_rescan_hours. It reads your home folder and every connected drive, skipping system, program, hidden
+  # and other users' folders, and anything that looks like a password, key or token. The index stays in
+  # data/athena/laptop_index.db on this machine.
+  laptop_scan:
+    roots: []                   # empty = home folder + every drive; or e.g. ["D:/", "~/Documents"]
+    extra_excludes: []          # folder names ("Games") or full paths ("D:/VMs") to leave out
+    include_network_drives: false
+    include_code: true          # .py .m .c ... read as text
+    index_all_names: true       # any file is findable by name (CAD files, videos); documents also by content
+    max_file_mb: 60             # bigger PDFs/Office files are found by name only
+    max_chars: 200000           # text kept per file
+    pause_on_battery: true
+    auto_rescan_hours: 24       # 0 = only when you ask
 
-  # Everything below is optional and OFF by default.
-
-  # Obsidian vault sync (backlog #39). Reading is always read-only. Hestia
-  # only ever CREATES new notes in <vault>/<subfolder>/ and never edits or
-  # overwrites existing ones; `writeback` is its own switch.
-  obsidian:
-    enabled: false
-    vault_path: "C:/Users/YOUR_USERNAME/Documents/MyVault"
-    subfolder: "Hestia"
-    writeback: false          # weekly digests and new-paper lists become notes
-
-  # arXiv monitoring (backlog #47). Add topics by voice: "watch arxiv for ...".
+  # Paper discovery (arXiv, IEEE). Add topics by voice: "watch arxiv for ...". Older configs that put this under
+  # mnemosyne.papers still work; Athena owns papers now and copies the old list across once.
   # New papers are written as markdown into Athena's documents folder
   # (<athena data_dir>/arxiv unless docs_dir is set) and indexed by its ingest.
   papers:
@@ -488,7 +599,21 @@ mnemosyne:
     #   daily_limit: 100        # our own ceiling; IEEE's is 200 calls/day (max accepted: 200)
     # docs_dir: "data/athena/documents/arxiv"
 
-  # Episodic clustering (backlog #43). Bag-of-words by default; embeddings are
+mnemosyne:
+  enabled: true
+
+  # Everything below is optional and OFF by default.
+
+  # Obsidian vault sync. Reading is always read-only. Hestia
+  # only ever CREATES new notes in <vault>/<subfolder>/ and never edits or
+  # overwrites existing ones; `writeback` is its own switch.
+  obsidian:
+    enabled: false
+    vault_path: "C:/Users/YOUR_USERNAME/Documents/MyVault"
+    subfolder: "Hestia"
+    writeback: false          # weekly digests and new-paper lists become notes
+
+  # Episodic clustering. Bag-of-words by default; embeddings are
   # more accurate but load the sentence-transformer model.
   episodes:
     use_embeddings: false
@@ -509,19 +634,19 @@ iris:
 
   # Optional. Semantic (CLIP) search always returns the nearest photos, however
   # poor a match. Cosine distance cut-offs (lower = closer); unset = off. Tune
-  # against your own library. (backlog #71)
+  # against your own library.
   # semantic:
   #   max_distance: 0.8
   #   relative_margin: 0.1
 
-  # Videos: frames sampled per video for captioning and embedding. (backlog #75)
+  # Videos: frames sampled per video for captioning and embedding.
   video:
     frames: 4
 
   # Face grouping, local-only. OFF by default: face embeddings are biometric
   # data stored in iris.db only; "iris_forget_faces" deletes all of it.
   # Needs OpenCV 4.5.4+ and two ONNX files from the opencv_zoo project
-  # (face_detection_yunet_*.onnx, face_recognition_sface_*.onnx). (backlog #72)
+  # (face_detection_yunet_*.onnx, face_recognition_sface_*.onnx).
   faces:
     enabled: false
     detector_model: ""
@@ -532,28 +657,54 @@ iris:
 
   # Camera object detection (YOLO, everyday objects only). OFF by default: it
   # opens the webcam, for one request at a time; frames are never saved. Needs
-  # `pip install ultralytics`. (backlog #77)
+  # `pip install ultralytics`.
   camera:
     enabled: false
     index: 0
     model: "yolov8n.pt"
     confidence: 0.4
 
+  # Text in photos: screenshots, receipts, documents, whiteboards and signs have their text read during
+  # analysis so "find the screenshot that says invoice" works. Uses Tesseract if installed (fast, private), else the
+  # vision model. "make the text in my photos searchable" reads the photos analysed before this existed.
+  ocr:
+    on_analyse: true
+    lang: "eng"              # Tesseract language packs, e.g. "eng+hin"
+
+  # Place names from photo GPS: "name the places in my photos", then "photos from Goa". Offline with
+  # `pip install reverse_geocoder` (recommended, nothing leaves your machine). online: true asks OpenStreetMap
+  # Nominatim instead (one request a second, results cached), which sends the coordinates out.
+  places:
+    online: false
+
 
 sync:
   enabled: false   # set true to enable multi-device sync API on port 5001
+  # rate_limit_per_minute: 120   # requests per client address per minute (bursts allowed); 0 turns the limit off
 
 
-# Trained intent classifier (backlog #4). OFF by default because it changes
+# Trained intent classifier. OFF by default because it changes
 # routing. "assist" = only when every hand-written routing tier has declined;
 # "primary" = also overrides a chat/low-confidence NLU guess. It also stands in
 # for the LLM when Ollama can't answer. Train/score it with:
 #   python main.py --train-classifier
 # and correct it with:  python main.py --label "put me down for 8 hours" apollo_track_sleep
+self_improvement:
+  # Learning from corrections (core/self_improve.py). "That was wrong, I meant X" saves the right answer as training
+  # data and retrains the classifier; the same correction twice turns the phrase into an exact shortcut in
+  # data/learned_aliases.yaml (yours in config/intent_aliases.yaml always win; never for intents that delete data or
+  # act outside Hestia). Rephrasing a request within 90 s marks the first answer doubtful in logs/feedback.jsonl.
+  # A self-check runs nightly between 0 and 5 am ("run a self check" any time) and fixes what is safe to fix.
+  enabled: true
+  promote_after: 2             # corrections of the same phrase before it becomes a shortcut
+
 classifier:
-  mode: "off"                  # "off" | "assist" | "primary" (quote off: bare off is YAML for false)
+  # "assist" (default): only where Hestia would otherwise give up (Ollama down or failing, nothing else matched),
+  # and never for an intent that deletes data or acts outside Hestia. With Ollama unreachable it took typo and
+  # paraphrase requests from 21% to ~73% routed correctly (1.3% wrong). "off" turns it off.
+  mode: "assist"               # "off" | "assist" | "primary" (quote off: bare off is YAML for false)
   model_path: data/intent_classifier.npz
-  # Backlog #25. Leave min_probability / min_margin unset to use each model's own
+  # Leave min_probability / min_margin unset to use each model's own
   # calibrated thresholds; set them only to override.
   backend: tfidf               # tfidf | embedding | ensemble | transformer
   # augment: false             # add typo / polite-opener / Hinglish-tail variants for rare intents
@@ -565,7 +716,7 @@ classifier:
   # backend: transformer       # after scripts/finetune_classifier.py promotes a model:
   # model_path: data/intent_distilbert
 
-# Shadow mode for new handlers (backlog #16). Each rule routes one NLU intent to a
+# Shadow mode for new handlers. Each rule routes one NLU intent to a
 # candidate handler. shadow = you get the old answer, the candidate runs invisibly
 # and is compared; canary = you get the candidate, the old one is compared;
 # live = candidate only. shadow/canary run BOTH handlers, so they are only
@@ -582,8 +733,42 @@ shadow:
   #    min_samples: 20
   #    agreement: 0.9
 
-# Process split (backlog #20), used by `python main.py --role supervisor`.
+# Process split, used by `python main.py --role supervisor`.
 # roles: which of core / jobs / voice to start (drop "voice" on a headless box).
 processes:
   roles: [core, jobs, voice]
   queue_path: data/ipc/events.db
+
+# ---------------------------------------------------------------------------
+# Plans and autonomy (core/plans.py, core/autonomy.py)
+# ---------------------------------------------------------------------------
+# Multi-step plans that Hecate runs, and how much each intent may do without
+# asking. Deleting, sending and anything that moves money never runs above
+# "confirm", whatever is set here.
+plans:
+  store_path: "data/hecate/plans.db"
+  policy_path: "data/hecate/autonomy.json"
+
+# What Hestia says out loud. Modules raise alerts, risks, overdue follow-ups and goals at risk; urgent ones are
+# spoken at once, others that score at least speak_threshold are spoken (at most max_spoken_per_hour), and the
+# rest wait in the inbox and the morning brief. "Stop reading out price alerts" adds to muted_kinds.
+attention:
+  speak_threshold: 60
+  max_spoken_per_hour: 4
+  dedupe_hours: 12
+  muted_kinds: []
+  state_path: "data/attention.json"
+
+# Your "when this happens, do that" rules ("when I finish a focus session, log a glass of water").
+rules:
+  path: "data/event_rules.json"
+
+# The Oracle combines other modules' data (read-only) for correlations, risks, collisions and forecasts.
+oracle:
+  enabled: true
+  db_path: "data/oracle/oracle.db"
+  use_health: true            # sleep and mood (Apollo)
+  use_spending: false         # weekly spending spikes (Pluto); off unless you opt in
+  use_bill_dates: true        # bill due dates, for collisions (names and dates only, no amounts)
+  min_sample: 14              # days of data before a correlation is reported
+  weekly_weekday: 6           # 0 = Monday ... 6 = Sunday: when the weekly foresight is prepared

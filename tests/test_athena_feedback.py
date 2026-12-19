@@ -1,6 +1,6 @@
 # tests/test_athena_feedback.py
 """
-Tests for per-chunk relevance feedback and down-weighting (backlog #63):
+Tests for per-chunk relevance feedback and down-weighting:
 core/chunk_feedback_store.py and MergedLocalRAG.mark_feedback /
 _apply_feedback_weighting.
 """
@@ -24,11 +24,21 @@ from modules.athena.local_rag import SearchResponse, SearchResult, _chunk_id_fro
 # ---------------------------------------------------------------------------
 
 def test_new_chunk_has_zero_counts(tmp_path):
+    """Check that new chunk has zero counts.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     store = ChunkFeedbackStore(str(tmp_path / "fb.db"))
     assert store.get("unknown-chunk") == {"relevant_count": 0, "irrelevant_count": 0}
 
 
 def test_record_relevant_increments_relevant_count(tmp_path):
+    """Check that it record relevant increments relevant count.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     store = ChunkFeedbackStore(str(tmp_path / "fb.db"))
     store.record("chunk-1", relevant=True)
     store.record("chunk-1", relevant=True)
@@ -36,12 +46,22 @@ def test_record_relevant_increments_relevant_count(tmp_path):
 
 
 def test_record_irrelevant_increments_irrelevant_count(tmp_path):
+    """Check that it record irrelevant increments irrelevant count.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     store = ChunkFeedbackStore(str(tmp_path / "fb.db"))
     store.record("chunk-1", relevant=False)
     assert store.get("chunk-1") == {"relevant_count": 0, "irrelevant_count": 1}
 
 
 def test_counts_are_independent_per_chunk(tmp_path):
+    """Check that it counts are independent per chunk.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     store = ChunkFeedbackStore(str(tmp_path / "fb.db"))
     store.record("chunk-a", relevant=False)
     store.record("chunk-b", relevant=True)
@@ -50,6 +70,11 @@ def test_counts_are_independent_per_chunk(tmp_path):
 
 
 def test_get_all_returns_every_recorded_chunk(tmp_path):
+    """Check that it get all returns every recorded chunk.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     store = ChunkFeedbackStore(str(tmp_path / "fb.db"))
     store.record("chunk-a", relevant=False)
     store.record("chunk-b", relevant=True)
@@ -58,6 +83,11 @@ def test_get_all_returns_every_recorded_chunk(tmp_path):
 
 
 def test_get_all_empty_when_nothing_recorded(tmp_path):
+    """Check that it get all empty when nothing recorded.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
     store = ChunkFeedbackStore(str(tmp_path / "fb.db"))
     assert store.get_all() == {}
 
@@ -67,6 +97,7 @@ def test_get_all_empty_when_nothing_recorded(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_chunk_id_from_metadata_matches_ingestion_format():
+    """Check that chunk id from metadata matches ingestion format."""
     from modules.athena.local_rag import _chunk_id
     file_info = {"full_path": "/docs/Bio/notes.pdf", "subject": "Bio", "module": "cells"}
     chunk = {"page_number": 3, "chunk_number": 2}
@@ -83,6 +114,19 @@ def test_chunk_id_from_metadata_matches_ingestion_format():
 # ---------------------------------------------------------------------------
 
 def _result(subject, module, file_name, page, chunk, score):
+    """Return the result.
+
+    Args:
+        subject: Subject line.
+        module: The module to work with.
+        file_name: The file name.
+        page: Page to work on.
+        chunk: One text chunk.
+        score: The score.
+
+    Returns:
+        The result.
+    """
     return SearchResult(
         document="text",
         metadata={"subject": subject, "module": module, "file_name": file_name, "page_number": page, "chunk_number": chunk},
@@ -92,11 +136,20 @@ def _result(subject, module, file_name, page, chunk, score):
 
 
 def make_rag(tmp):
+    """Build a rag.
+
+    Args:
+        tmp: The tmp.
+
+    Returns:
+        The rag.
+    """
     engine = make_engine(tmp)
     return engine.rag
 
 
 def test_no_feedback_leaves_scores_and_order_unchanged():
+    """Check behaviour with no feedback leaves scores and order unchanged."""
     tmp = tempfile.mkdtemp()
     try:
         rag = make_rag(tmp)
@@ -110,6 +163,7 @@ def test_no_feedback_leaves_scores_and_order_unchanged():
 
 
 def test_marked_irrelevant_chunk_is_down_weighted():
+    """Check that marked irrelevant chunk is down weighted."""
     tmp = tempfile.mkdtemp()
     try:
         rag = make_rag(tmp)
@@ -128,6 +182,7 @@ def test_marked_irrelevant_chunk_is_down_weighted():
 
 
 def test_down_weighting_never_zeroes_the_score_out():
+    """Check that down weighting never zeroes the score out."""
     tmp = tempfile.mkdtemp()
     try:
         rag = make_rag(tmp)
@@ -144,6 +199,7 @@ def test_down_weighting_never_zeroes_the_score_out():
 
 
 def test_down_weighting_reorders_results_when_it_changes_ranking():
+    """Check that down weighting reorders results when it changes ranking."""
     tmp = tempfile.mkdtemp()
     try:
         rag = make_rag(tmp)
@@ -162,6 +218,7 @@ def test_down_weighting_reorders_results_when_it_changes_ranking():
 
 
 def test_relevant_feedback_does_not_affect_score():
+    """Check that relevant feedback does not affect score."""
     tmp = tempfile.mkdtemp()
     try:
         rag = make_rag(tmp)
@@ -177,6 +234,7 @@ def test_relevant_feedback_does_not_affect_score():
 
 
 def test_apply_feedback_weighting_on_empty_results_does_not_raise():
+    """Check that it apply feedback weighting on empty results does not raise."""
     tmp = tempfile.mkdtemp()
     try:
         rag = make_rag(tmp)
@@ -192,6 +250,7 @@ def test_apply_feedback_weighting_on_empty_results_does_not_raise():
 # ---------------------------------------------------------------------------
 
 def test_mark_feedback_intent_records_and_confirms():
+    """Check that it mark feedback intent records and confirms."""
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)
@@ -209,6 +268,7 @@ def test_mark_feedback_intent_records_and_confirms():
 
 
 def test_mark_feedback_intent_missing_fields_asks_for_them():
+    """Check that it mark feedback intent missing fields asks for them."""
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)
@@ -219,6 +279,7 @@ def test_mark_feedback_intent_missing_fields_asks_for_them():
 
 
 def test_mark_feedback_dispatchable_prefixed_and_stripped():
+    """Check that it mark feedback dispatchable prefixed and stripped."""
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)

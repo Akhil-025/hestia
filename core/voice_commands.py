@@ -8,11 +8,11 @@ requests for any module, so they are matched here with strict, anchored
 patterns instead of being routed through the LLM classifier (which would be
 slow, and would occasionally decide "repeat that" is a chat message):
 
-* ``repeat``          — "repeat that", "say it again", "what did you say"  (#171)
-* ``dnd_on``          — "do not disturb", "mute notifications for 30 minutes" (#173)
-* ``dnd_off``         — "resume notifications", "turn off do not disturb"   (#173)
-* ``dnd_status``      — "is do not disturb on"                              (#173)
-* ``set_sensitivity`` — "I'm in a noisy room", "wake word sensitivity quiet" (#176)
+* ``repeat``          — "repeat that", "say it again", "what did you say"
+* ``dnd_on``          — "do not disturb", "mute notifications for 30 minutes"
+* ``dnd_off``         — "resume notifications", "turn off do not disturb"
+* ``dnd_status``      — "is do not disturb on"
+* ``set_sensitivity`` — "I'm in a noisy room", "wake word sensitivity quiet"
 
 Matching is deliberately conservative: the *whole* utterance must be the
 command (after lower-casing and stripping punctuation and a trailing
@@ -35,6 +35,7 @@ SET_SENSITIVITY = "set_sensitivity"
 
 @dataclass(frozen=True)
 class VoiceCommand:
+    """Voice command record."""
     name: str
     minutes: Optional[float] = None      # dnd_on: duration, None = until resumed
     level: Optional[str] = None          # set_sensitivity: quiet | normal | noisy
@@ -52,7 +53,9 @@ _UNIT_MINUTES = {
     "m": 1, "min": 1, "mins": 1, "minute": 1, "minutes": 1,
 }
 
-_DND_NAMES = r"(?:(?:do not disturb|don'?t disturb(?: me)?|dnd)(?: mode)?|(?:quiet|silent) mode)"
+# "focus mode" / "deep work mode" are do-not-disturb by another name. "start focus" / "focus timer"
+# stay Artemis's pomodoro timer: only the exact names below are matched.
+_DND_NAMES = r"(?:(?:do not disturb|don'?t disturb(?: me)?|dnd)(?: mode)?|(?:quiet|silent|focus) mode|deep work(?: mode)?)"
 _NOTIF = r"(?:all |my |the )?(?:notifications|reminders|alerts)"
 
 _REPEAT_RE = re.compile(
@@ -102,6 +105,14 @@ _SENS_RES = (
 
 
 def _normalise(text: str) -> str:
+    """Normalise.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        str: The cleaned value.
+    """
     t = (text or "").lower().strip()
     t = re.sub(r"[^\w\s'-]", " ", t)          # drop punctuation, keep ' and -
     t = re.sub(r"\s+", " ", t).strip()
@@ -112,7 +123,14 @@ def _normalise(text: str) -> str:
 
 def parse_duration_minutes(phrase: str) -> Optional[float]:
     """Parse "30 minutes", "an hour", "half an hour", "1 hour 30 minutes",
-    "two hours" into minutes. Returns None if nothing usable is found."""
+    "two hours" into minutes. Returns None if nothing usable is found.
+
+    Args:
+        phrase (str): The phrase.
+
+    Returns:
+        Optional[float]: The parsed duration minutes.
+    """
     p = _normalise(phrase)
     if not p:
         return None
@@ -144,7 +162,14 @@ def parse_duration_minutes(phrase: str) -> Optional[float]:
 
 
 def parse_voice_command(text: str) -> Optional[VoiceCommand]:
-    """Return the VoiceCommand *text* is, or None if it's an ordinary query."""
+    """Return the VoiceCommand *text* is, or None if it's an ordinary query.
+
+    Args:
+        text (str): Return the VoiceCommand *text* is, or None if it's an ordinary query.
+
+    Returns:
+        Optional[VoiceCommand]: The parsed voice command.
+    """
     t = _normalise(text)
     if not t:
         return None

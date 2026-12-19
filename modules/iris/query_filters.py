@@ -1,7 +1,7 @@
 """
 modules/iris/query_filters.py
 
-Pulls EXIF-style filters out of a photo search phrase (#74): "photos taken in
+Pulls EXIF-style filters out of a photo search phrase: "photos taken in
 March 2024", "pictures shot on my iPhone", "geotagged photos from last week".
 What is left over is the caption/tag/semantic part of the query. Place names
 ("taken in Paris") are NOT resolved - that needs reverse geocoding, so they stay
@@ -30,6 +30,7 @@ _FILLER = frozenset(
 
 @dataclass
 class PhotoQuery:
+    """Photo query record."""
     text: str = ""
     date_from: Optional[str] = None      # 'YYYY-MM-DD'
     date_to: Optional[str] = None        # inclusive day, as 'YYYY-MM-DDT23:59:59'
@@ -39,11 +40,25 @@ class PhotoQuery:
 
     @property
     def active(self) -> bool:
+        """The active.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         return bool(self.date_from or self.camera or self.has_location is not None)
 
 
 def parse_photo_query(query: str, today: Optional[date] = None) -> PhotoQuery:
-    from modules.mnemosyne.dates import resolve_range
+    """Parse photo query.
+
+    Args:
+        query (str): The user's query.
+        today (Optional[date]): Today's date (injectable for tests). Optional.
+
+    Returns:
+        PhotoQuery: The parsed photo query.
+    """
+    from core.dates import resolve_range
 
     rest = query or ""
     out = PhotoQuery(text=rest.strip())

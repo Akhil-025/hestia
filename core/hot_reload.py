@@ -1,7 +1,7 @@
 """
 core/hot_reload.py
 
-File-change watching for backlog #15: tune `config/nlu_prompt.txt` (and
+File-change watching: tune `config/nlu_prompt.txt` (and
 detect changes to `config/laptop_config.yaml`) without a full restart.
 
 Design
@@ -19,7 +19,7 @@ Scope, honestly stated
   re-reads the file, rebuilds the JSON schema sent to Ollama, re-runs the
   registry drift check, and invalidates the classification cache (a cached
   answer classified under the OLD prompt must not survive a prompt
-  change). This is the safe half of #15 — the prompt is pure input to a
+  change). This is the safe half — the prompt is pure input to a
   stateless call, so reloading it has no ordering dependencies on
   anything else in the process.
 
@@ -69,6 +69,14 @@ class FileWatcher:
         on_change: Callable[[], None],
         poll_seconds: float = _DEFAULT_POLL_SECONDS,
     ) -> None:
+        """Initialise the ``FileWatcher``.
+
+        Args:
+            path (str | Path): Filesystem path to work on.
+            on_change (Callable[[], None]): Polls one file's mtime on a daemon thread and calls *on_change*
+                when it changes.
+            poll_seconds (float): The poll seconds. Defaults to ``_DEFAULT_POLL_SECONDS``.
+        """
         self.path = Path(path)
         self._on_change = on_change
         self._poll_seconds = float(poll_seconds)
@@ -77,6 +85,11 @@ class FileWatcher:
         self._thread: Optional[threading.Thread] = None
 
     def _current_mtime(self) -> Optional[float]:
+        """Return the current mtime.
+
+        Returns:
+            Optional[float]: The current mtime.
+        """
         try:
             return self.path.stat().st_mtime
         except OSError:
@@ -93,11 +106,17 @@ class FileWatcher:
         self._thread.start()
 
     def stop(self, timeout: float = 2.0) -> None:
+        """Stop the ``FileWatcher``.
+
+        Args:
+            timeout (float): Timeout in seconds. Defaults to ``2.0``.
+        """
         self._stop_event.set()
         if self._thread is not None:
             self._thread.join(timeout=timeout)
 
     def _run(self) -> None:
+        """Run the ``FileWatcher``."""
         while not self._stop_event.is_set():
             self._stop_event.wait(self._poll_seconds)
             if self._stop_event.is_set():
@@ -105,13 +124,15 @@ class FileWatcher:
             self.check_once()
 
     def check_once(self) -> bool:
-        """
-        Check the file once, synchronously, firing `on_change` if it
+        """Check the file once, synchronously, firing `on_change` if it
         changed since the last check. Returns whether it fired.
 
         Exposed publicly (not just via the polling loop) so tests can
         drive the watcher deterministically instead of racing a real
         background thread against a sleep.
+
+        Returns:
+            bool: True if so, otherwise False.
         """
         mtime = self._current_mtime()
         if mtime is None:

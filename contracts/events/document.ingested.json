@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type_name": "document.ingested",
+  "owner": "athena",
+  "topic": "athena.document_ingested",
+  "schema_version": 1,
+  "sensitivity": "normal",
+  "description": "Documents were added to or updated in the library.",
+  "payload": {
+    "type": "object",
+    "required": [
+      "new_files",
+      "updated_files"
+    ],
+    "properties": {
+      "new_files": {
+        "type": "integer"
+      },
+      "updated_files": {
+        "type": "integer"
+      },
+      "total_chunks": {
+        "type": "integer"
+      },
+      "folder": {
+        "type": "string"
+      }
+    }
+  }
+}

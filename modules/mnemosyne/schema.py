@@ -16,14 +16,14 @@ CREATE TABLE IF NOT EXISTS facts (
     confidence REAL DEFAULT 1.0,
     created_at TIMESTAMP,
     updated_at TIMESTAMP,
-    -- Added for backlog #36 (expiry/decay) and #45 (importance scoring).
+    -- Used by expiry/decay and importance scoring.
     -- last_accessed starts equal to created_at (set at INSERT time by
     -- MnemosyneDB.set_fact) and advances whenever the fact is recalled —
     -- see MnemosyneDB.touch_fact. access_count is the raw reference
     -- count; importance is an explicit 0..1 user-settable multiplier,
     -- separate from confidence (confidence is "how sure am I this is
     -- true"; importance is "how much should this matter for ranking even
-    -- if true"). stale is set by the decay job (#36) to flag — never
+    -- if true"). stale is set by the decay job to flag — never
     -- silently delete — a fact that hasn't been touched in a long time.
     last_accessed TIMESTAMP,
     access_count INTEGER DEFAULT 0,
@@ -75,22 +75,22 @@ CREATE TABLE IF NOT EXISTS reminders (
     due_time TIMESTAMP,
     status TEXT DEFAULT 'pending',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    -- Chronos extended reminders (backlog #81-#90). Every column below is
+    -- Chronos extended reminders. Every column below is
     -- nullable / defaulted so rows written by older code stay valid.
-    recurrence TEXT,                    -- JSON rule (#81/#84); NULL = one-shot
-    tz TEXT,                            -- per-reminder IANA zone (#85)
-    skip_holidays INTEGER DEFAULT 0,    -- honour marked holidays (#87)
-    place_label TEXT,                   -- location trigger (#82)
+    recurrence TEXT,                    -- JSON rule; NULL = one-shot
+    tz TEXT,                            -- per-reminder IANA zone
+    skip_holidays INTEGER DEFAULT 0,    -- honour marked holidays
+    place_label TEXT,                   -- location trigger
     place_lat REAL,
     place_lon REAL,
     radius_m REAL,
     armed INTEGER DEFAULT 0,            -- location reminder has left the area
     snooze_of INTEGER,                  -- id of the reminder this snoozes
-    snooze_count INTEGER DEFAULT 0,     -- (#83)
+    snooze_count INTEGER DEFAULT 0,     -- times snoozed
     fired_at TIMESTAMP,
     skipped_count INTEGER DEFAULT 0,    -- occurrences skipped for holidays
-    missed INTEGER DEFAULT 0,           -- fired late after downtime (#89)
-    ics_uid TEXT                        -- calendar UID for import dedupe (#90)
+    missed INTEGER DEFAULT 0,           -- fired late after downtime
+    ics_uid TEXT                        -- calendar UID for import dedupe
 );
 
 CREATE TABLE IF NOT EXISTS user_holidays (
@@ -113,7 +113,11 @@ CREATE INDEX IF NOT EXISTS idx_summaries_period_start ON summaries(period_start)
 """
 
 def init_db(db_path: str):
-    """Initializes the database at db_path with the Mnemosyne schema."""
+    """Initializes the database at db_path with the Mnemosyne schema.
+
+    Args:
+        db_path (str): Path of the SQLite database file.
+    """
     with sqlite3.connect(db_path) as conn:
         conn.executescript(SCHEMA)
         _migrate_facts_columns(conn)
@@ -122,7 +126,7 @@ def init_db(db_path: str):
 
 
 # Columns added to `facts` after the table already existed in the wild
-# (backlog #36, #45). `CREATE TABLE IF NOT EXISTS` above is a no-op on an
+#`CREATE TABLE IF NOT EXISTS` above is a no-op on an
 # existing table, so an existing database needs these added explicitly.
 # ALTER TABLE ... ADD COLUMN has no "IF NOT EXISTS" guard in SQLite, so
 # idempotency comes from catching "duplicate column" instead — this makes
@@ -139,6 +143,11 @@ _FACTS_MIGRATION_COLUMNS: tuple[tuple[str, str], ...] = (
 
 
 def _migrate_facts_columns(conn: sqlite3.Connection) -> None:
+    """Migrate facts columns.
+
+    Args:
+        conn (sqlite3.Connection): Open database connection.
+    """
     for column, coltype in _FACTS_MIGRATION_COLUMNS:
         try:
             conn.execute(f"ALTER TABLE facts ADD COLUMN {column} {coltype}")
@@ -148,13 +157,13 @@ def _migrate_facts_columns(conn: sqlite3.Connection) -> None:
     # Backfill last_accessed for any pre-existing row that predates the
     # column (it's NULL by default from ADD COLUMN, not created_at) —
     # without this, every fact that existed before this migration would
-    # look infinitely stale to the #36 decay job on its very first run.
+    # look infinitely stale to the decay job on its very first run.
     conn.execute(
         "UPDATE facts SET last_accessed = created_at WHERE last_accessed IS NULL"
     )
 
 
-# Columns added to `reminders` for Chronos (backlog #81-#90). Same pattern as
+# Columns added to `reminders` for Chronos. Same pattern as
 # the facts migration above: `CREATE TABLE IF NOT EXISTS` never alters an
 # existing table, so a database created before these features needs the
 # columns added one by one. Duplicate-column errors are the "already there"
@@ -178,6 +187,11 @@ _REMINDERS_MIGRATION_COLUMNS: tuple[tuple[str, str], ...] = (
 
 
 def _migrate_reminders_columns(conn: sqlite3.Connection) -> None:
+    """Migrate reminders columns.
+
+    Args:
+        conn (sqlite3.Connection): Open database connection.
+    """
     for column, coltype in _REMINDERS_MIGRATION_COLUMNS:
         try:
             conn.execute(f"ALTER TABLE reminders ADD COLUMN {column} {coltype}")

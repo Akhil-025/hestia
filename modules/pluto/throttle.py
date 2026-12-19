@@ -1,7 +1,7 @@
 """
 modules/pluto/throttle.py
 
-Visibility into market-data API throttling (backlog #144).
+Visibility into market-data API throttling.
 
 Pluto's price lookups (Yahoo Finance charts, CoinGecko, Yahoo news) are
 unauthenticated, best-effort endpoints that rate-limit without notice. Before
@@ -46,6 +46,12 @@ def parse_retry_after(value: Any) -> Optional[float]:
 
     The HTTP-date form is rare for these APIs and is ignored rather than
     guessed at. Negative, non-finite or non-numeric values give None.
+
+    Args:
+        value (Any): The value to work on.
+
+    Returns:
+        Optional[float]: The parsed retry after.
     """
     if value is None:
         return None
@@ -59,11 +65,13 @@ def parse_retry_after(value: Any) -> Optional[float]:
 
 
 class _SourceStats:
+    """Source stats."""
     __slots__ = ("requests", "successes", "throttled", "errors", "retries",
                  "last_outcome", "last_at", "last_throttled_at",
                  "retry_until", "last_error", "events")
 
     def __init__(self) -> None:
+        """Initialise the ``_SourceStats``."""
         self.requests = 0
         self.successes = 0
         self.throttled = 0
@@ -78,8 +86,15 @@ class _SourceStats:
 
 
 class ThrottleMonitor:
+    """Throttle monitor."""
     def __init__(self, cooldown_s: float = DEFAULT_COOLDOWN_S,
                  clock: Callable[[], float] = time.time) -> None:
+        """Initialise the ``ThrottleMonitor``.
+
+        Args:
+            cooldown_s (float): The cooldown s. Defaults to ``DEFAULT_COOLDOWN_S``.
+            clock (Callable[[], float]): Clock function returning the current time. Defaults to ``time.time``.
+        """
         self.cooldown_s = cooldown_s
         self._clock = clock
         self._lock = threading.Lock()
@@ -88,12 +103,25 @@ class ThrottleMonitor:
     # ---- recording ----------------------------------------------------
 
     def _stats(self, source: str) -> _SourceStats:
+        """Return the stats.
+
+        Args:
+            source (str): Where the data came from.
+
+        Returns:
+            _SourceStats: The stats.
+        """
         st = self._sources.get(source)
         if st is None:
             st = self._sources[source] = _SourceStats()
         return st
 
     def record_success(self, source: str) -> None:
+        """Record success.
+
+        Args:
+            source (str): Where the data came from.
+        """
         now = self._clock()
         with self._lock:
             st = self._stats(source)
@@ -105,6 +133,13 @@ class ThrottleMonitor:
 
     def record_throttled(self, source: str, retry_after: Optional[float] = None,
                          detail: str = "") -> None:
+        """Record throttled.
+
+        Args:
+            source (str): Where the data came from.
+            retry_after (Optional[float]): The retry after. Optional.
+            detail (str): The detail. Defaults to ``''``.
+        """
         now = self._clock()
         with self._lock:
             st = self._stats(source)
@@ -116,6 +151,12 @@ class ThrottleMonitor:
             st.events.append((now, "throttled", detail[:120]))
 
     def record_error(self, source: str, detail: str = "") -> None:
+        """Record error.
+
+        Args:
+            source (str): Where the data came from.
+            detail (str): The detail. Defaults to ``''``.
+        """
         now = self._clock()
         with self._lock:
             st = self._stats(source)
@@ -126,6 +167,11 @@ class ThrottleMonitor:
             st.events.append((now, "error", detail[:120]))
 
     def record_retry(self, source: str) -> None:
+        """Record retry.
+
+        Args:
+            source (str): Where the data came from.
+        """
         with self._lock:
             self._stats(source).retries += 1
 
@@ -134,6 +180,15 @@ class ThrottleMonitor:
 
         Only a real int 429 counts, so a test double whose ``status_code`` is
         a Mock is read as "not throttled" rather than guessed at.
+
+        Args:
+            source (str): Where the data came from.
+            status_code (Any): Only a real int 429 counts, so a test double whose ``status_code`` is a Mock is
+                read as "not throttled" rather than guessed at.
+            headers (Any): The headers. Optional.
+
+        Returns:
+            bool: True if so, otherwise False.
         """
         if isinstance(status_code, int) and status_code == 429:
             retry_after = None
@@ -148,7 +203,14 @@ class ThrottleMonitor:
     # ---- reading ------------------------------------------------------
 
     def cooldown_remaining(self, source: str) -> float:
-        """Seconds until a known Retry-After/cooldown ends; 0 when none."""
+        """Seconds until a known Retry-After/cooldown ends; 0 when none.
+
+        Args:
+            source (str): Where the data came from.
+
+        Returns:
+            float: The cooldown remaining.
+        """
         now = self._clock()
         with self._lock:
             st = self._sources.get(source)
@@ -157,7 +219,14 @@ class ThrottleMonitor:
             return max(0.0, st.retry_until - now)
 
     def is_throttled(self, source: str) -> bool:
-        """True while the latest outcome is a 429 and its cooldown is running."""
+        """True while the latest outcome is a 429 and its cooldown is running.
+
+        Args:
+            source (str): Where the data came from.
+
+        Returns:
+            bool: True if so, otherwise False.
+        """
         with self._lock:
             st = self._sources.get(source)
             if not st or st.last_outcome != "throttled":
@@ -165,6 +234,11 @@ class ThrottleMonitor:
         return self.cooldown_remaining(source) > 0
 
     def snapshot(self) -> dict[str, dict]:
+        """Snapshot the ``ThrottleMonitor``.
+
+        Returns:
+            dict[str, dict]: The result of snapshot.
+        """
         now = self._clock()
         out: dict[str, dict] = {}
         with self._lock:
@@ -187,11 +261,19 @@ class ThrottleMonitor:
         return out
 
     def reset(self) -> None:
+        """Reset the ``ThrottleMonitor``."""
         with self._lock:
             self._sources.clear()
 
     def describe(self, retry_settings: Optional[dict] = None) -> str:
-        """Plain-language status for the chat reply."""
+        """Plain-language status for the chat reply.
+
+        Args:
+            retry_settings (Optional[dict]): Retry settings. Optional.
+
+        Returns:
+            str: The text.
+        """
         snap = self.snapshot()
         if not snap:
             lines = ["No market-data requests have been made since Pluto started, so there is nothing to report yet."]
@@ -221,4 +303,9 @@ MONITOR = ThrottleMonitor()
 
 
 def get_monitor() -> ThrottleMonitor:
+    """Return the monitor.
+
+    Returns:
+        ThrottleMonitor: The monitor.
+    """
     return MONITOR

@@ -18,14 +18,22 @@ from core.free_apis import FreeAPIError
 
 
 class TestChronosHoliday(unittest.TestCase):
+    """Tests for chronos holiday."""
     def setUp(self) -> None:
+        """Prepare fresh state before each test."""
         self.engine = ChronosEngine(local_tz="Asia/Kolkata")
 
     def test_can_handle_get_holiday(self) -> None:
+        """Check that it can handle get holiday."""
         self.assertTrue(self.engine.can_handle("get_holiday"))
 
     @patch("modules.chronos.engine.is_public_holiday")
     def test_specific_date_is_holiday(self, mock_is_holiday) -> None:
+        """Check that specific date is holiday.
+
+        Args:
+            mock_is_holiday: The mock is holiday.
+        """
         mock_is_holiday.return_value = "Republic Day"
         result = self.engine.handle(
             "get_holiday", {"date": "2026-01-26", "country": "IN"}, {}
@@ -37,6 +45,11 @@ class TestChronosHoliday(unittest.TestCase):
 
     @patch("modules.chronos.engine.is_public_holiday")
     def test_specific_date_not_holiday(self, mock_is_holiday) -> None:
+        """Check that specific date not holiday.
+
+        Args:
+            mock_is_holiday: The mock is holiday.
+        """
         mock_is_holiday.return_value = None
         result = self.engine.handle(
             "get_holiday", {"date": "2026-03-02", "country": "IN"}, {}
@@ -46,6 +59,11 @@ class TestChronosHoliday(unittest.TestCase):
 
     @patch("modules.chronos.engine.is_public_holiday")
     def test_remote_failure_is_graceful(self, mock_is_holiday) -> None:
+        """Check that remote failure is graceful.
+
+        Args:
+            mock_is_holiday: The mock is holiday.
+        """
         mock_is_holiday.side_effect = FreeAPIError("boom")
         result = self.engine.handle(
             "get_holiday", {"date": "2026-01-26", "country": "IN"}, {}
@@ -56,6 +74,11 @@ class TestChronosHoliday(unittest.TestCase):
 
     @patch("modules.chronos.engine.public_holidays")
     def test_no_date_lists_year(self, mock_holidays) -> None:
+        """Check behaviour with no date lists year.
+
+        Args:
+            mock_holidays: The mock holidays.
+        """
         mock_holidays.return_value = [
             {"date": "2026-01-01", "localName": "New Year's Day"},
             {"date": "2026-01-26", "localName": "Republic Day"},

@@ -1,7 +1,7 @@
 """
 core/intent_aliases.py
 
-Config-driven phrase aliases for intent classification (backlog #22).
+Config-driven phrase aliases for intent classification.
 
 The problem
 -----------
@@ -54,6 +54,9 @@ from modules.hecate.intent_registry import ALL_INTENTS
 logger = logging.getLogger(__name__)
 
 _DEFAULT_PATH = Path("config/intent_aliases.yaml")
+# Shortcuts learned from corrections (core/self_improve.py): exact matches, loaded after the file above and never
+# overriding it.
+_LEARNED_PATH = Path("data/learned_aliases.yaml")
 
 # Confidence reported for an alias hit. Deliberately below the 0.98 the
 # hardcoded _FAST_INTENTS regexes use (those match a whole utterance
@@ -61,12 +64,59 @@ _DEFAULT_PATH = Path("config/intent_aliases.yaml")
 # confidence threshold so a Tier-1 registry route is taken as normal.
 _ALIAS_CONFIDENCE = 0.92
 
+# Words a user is likely to mistype at the start of a command. Only the first
+# token is repaired, and only against this short list, so ordinary words are
+# never "corrected" into a trigger.
+_TRIGGER_WORDS = ("remember", "remind", "reminder", "forget")
+_TYPO_FIXES = {"remeber": "remember", "rember": "remember", "remmber": "remember",
+               "rememeber": "remember", "remembr": "remember", "remebmer": "remember",
+               "remaind": "remind", "reminde": "remind", "forgt": "forget", "forgat": "forget"}
+
+# Evidence that "remember to X" names a time, i.e. really is a reminder.
+_TIME_RE = re.compile(
+    r"\b(in \d+|in an? (hour|minute|day|week)|at \d|\d+ ?(am|pm|min|mins|minutes|hours?|days?)|"
+    r"tomorrow|tonight|today|next (week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|"
+    r"on (monday|tuesday|wednesday|thursday|friday|saturday|sunday)|"
+    r"(monday|tuesday|wednesday|thursday|friday|saturday|sunday)|every|daily|weekly|"
+    r"this (morning|afternoon|evening)|noon|midnight|later|when i (get|reach|leave|arrive))\b")
+_NOTE_LEAD_RE = re.compile(r"^(?:remember|don t forget|dont forget)\s+to\s+", re.I)
+
 _WS_RE = re.compile(r"\s+")
 _PUNCT_RE = re.compile(r"[^\w\s]")
 
 
+def fix_trigger_typo(q: str) -> str:
+    """Repair a mistyped leading trigger word ("remeber that ..." -> "remember that ...").
+
+    *q* must already be normalised. Anything that is not within a couple of
+    edits of a known trigger word is returned unchanged.
+
+    Args:
+        q (str): *q* must already be normalised.
+
+    Returns:
+        str: The result of fix trigger typo.
+    """
+    head, _, rest = q.partition(" ")
+    if not head or head in _TRIGGER_WORDS:
+        return q
+    fixed = _TYPO_FIXES.get(head)
+    if fixed is None and len(head) >= 5:
+        import difflib
+        close = difflib.get_close_matches(head, _TRIGGER_WORDS, n=1, cutoff=0.82)
+        fixed = close[0] if close else None
+    return f"{fixed} {rest}".strip() if fixed else q
+
+
 def normalise(text: str) -> str:
-    """Lower-case, strip punctuation, and collapse whitespace."""
+    """Lower-case, strip punctuation, and collapse whitespace.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        str: The cleaned value.
+    """
     if not text:
         return ""
     lowered = _PUNCT_RE.sub(" ", text.lower())
@@ -86,7 +136,16 @@ class IntentAliasResolver:
         path: str | Path | None = _DEFAULT_PATH,
         aliases: Optional[dict[str, Any]] = None,
         valid_intents: Optional[frozenset[str]] = None,
+        learned_path: str | Path | None = "default",
     ) -> None:
+        """Initialise the ``IntentAliasResolver``.
+
+        Args:
+            path (str | Path | None): Filesystem path to work on. Defaults to ``_DEFAULT_PATH``.
+            aliases (Optional[dict[str, Any]]): The aliases. Optional.
+            valid_intents (Optional[frozenset[str]]): The valid intents. Optional.
+            learned_path (str | Path | None): Path of the learned. Defaults to ``'default'``.
+        """
         self._valid = valid_intents if valid_intents is not None else ALL_INTENTS
         self._exact: dict[str, str] = {}
         self._prefix: list[tuple[str, str]] = []
@@ -95,11 +154,24 @@ class IntentAliasResolver:
 
         raw = aliases if aliases is not None else self._load(path)
         self._compile(raw or {})
+        self.learned_count = 0
+        if learned_path == "default":
+            learned_path = _LEARNED_PATH
+        if aliases is None and learned_path is not None:
+            self._add_learned(self._load(learned_path))
 
     # -- loading --------------------------------------------------------
 
     @staticmethod
     def _load(path: str | Path | None) -> dict[str, Any]:
+        """Load the ``IntentAliasResolver``.
+
+        Args:
+            path (str | Path | None): Filesystem path to work on.
+
+        Returns:
+            dict[str, Any]: The requested value.
+        """
         if path is None:
             return {}
         p = Path(path)
@@ -119,9 +191,39 @@ class IntentAliasResolver:
             return {}
         return data
 
-    def _compile(self, raw: dict[str, Any]) -> None:
+    def _add_learned(self, raw: dict[str, Any]) -> None:
+        """Learned shortcuts: exact phrases only, skipped when your own aliases already decide the phrase, when the
+        intent isn't registered, or when it deletes data or acts outside Hestia.
+
+        Args:
+            raw (dict[str, Any]): The raw.
         """
-        Accepts either shape per intent:
+        try:
+            from core.intent_classifier import risky_for_guessing
+        except Exception:
+            def risky_for_guessing(_i):
+                """Helper used by ``_add_learned``: risky for guessing.
+
+                Args:
+                    _i: The i.
+
+                Returns:
+                    The risky for guessing.
+                """
+                return True
+        for intent, entries in (raw or {}).items():
+            if intent not in self._valid or risky_for_guessing(intent):
+                continue
+            for entry in entries if isinstance(entries, list) else [entries]:
+                phrase = entry.get("phrase") if isinstance(entry, dict) else entry
+                norm = normalise(str(phrase or ""))
+                if not norm or self.resolve_result(norm) is not None:
+                    continue
+                self._exact[norm] = intent
+                self.learned_count += 1
+
+    def _compile(self, raw: dict[str, Any]) -> None:
+        """Accepts either shape per intent:
 
             apollo_track_sleep:
               - "log my sleep"              # defaults to prefix matching
@@ -129,6 +231,9 @@ class IntentAliasResolver:
                 match: prefix
               - phrase: "hours of sleep"
                 match: contains
+
+        Args:
+            raw (dict[str, Any]): The raw.
         """
         for intent, entries in raw.items():
             if not isinstance(intent, str):
@@ -175,18 +280,33 @@ class IntentAliasResolver:
 
     @property
     def count(self) -> int:
-        """Total number of loaded alias phrases."""
+        """Total number of loaded alias phrases.
+
+        Returns:
+            int: The count.
+        """
         return len(self._exact) + len(self._prefix) + len(self._contains)
 
     def phrases(self) -> list[tuple[str, str]]:
-        """All (phrase, intent) pairs, e.g. to seed example retrieval."""
+        """All (phrase, intent) pairs, e.g. to seed example retrieval.
+
+        Returns:
+            list[tuple[str, str]]: The phrases.
+        """
         out = [(p, i) for p, i in self._exact.items()]
         out += list(self._prefix) + list(self._contains)
         return out
 
     def resolve(self, text: str) -> Optional[str]:
-        """Return the aliased intent for *text*, or None if no alias matches."""
-        q = normalise(text)
+        """Return the aliased intent for *text*, or None if no alias matches.
+
+        Args:
+            text (str): Return the aliased intent for *text*, or None if no alias matches.
+
+        Returns:
+            Optional[str]: The result of resolve.
+        """
+        q = fix_trigger_typo(normalise(text))
         if not q:
             return None
 
@@ -205,18 +325,31 @@ class IntentAliasResolver:
         return None
 
     def resolve_result(self, text: str) -> Optional[dict[str, Any]]:
-        """
-        Return a full NLU-shaped result for an alias hit, or None.
+        """Return a full NLU-shaped result for an alias hit, or None.
 
         Matches the dict shape ``HestiaNLU.understand`` returns so callers
         can use it interchangeably.
+
+        Args:
+            text (str): The text to work on.
+
+        Returns:
+            Optional[dict[str, Any]]: Response dict with the reply text under ``response``.
         """
         intent = self.resolve(text)
         if intent is None:
             return None
+        entities: dict[str, Any] = {}
+        # "remember to pick up dry cleaning" has no time, so it is not a
+        # reminder: keep it as a note instead of failing on time parsing.
+        q = fix_trigger_typo(normalise(text))
+        if intent == "set_reminder" and _NOTE_LEAD_RE.match(q) and not _TIME_RE.search(q):
+            if "take_note" in self._valid:
+                intent = "take_note"
+                entities = {"content": _NOTE_LEAD_RE.sub("", q).strip()}
         return {
             "intent": intent,
-            "entities": {},
+            "entities": entities,
             "response": "",
             "confidence": _ALIAS_CONFIDENCE,
             "source": "alias",

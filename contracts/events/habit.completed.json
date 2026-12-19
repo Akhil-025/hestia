@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type_name": "habit.completed",
+  "owner": "artemis",
+  "topic": "artemis.habit_completed",
+  "schema_version": 1,
+  "sensitivity": "normal",
+  "description": "A habit was ticked off for today.",
+  "payload": {
+    "type": "object",
+    "required": [
+      "name"
+    ],
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "streak": {
+        "type": "integer"
+      }
+    }
+  }
+}

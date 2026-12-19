@@ -1649,7 +1649,7 @@
       .hero-figure { display: none; }
     }
 
-  /* ── Health + Heatmap tabs (backlog #183) ── */
+  /* ── Health + Heatmap tabs ── */
   .hm-wrap { overflow-x: auto; }
   .hm-row { display: flex; align-items: center; gap: 10px; margin: 4px 0; min-width: max-content; }
   .hm-name { width: 140px; flex: 0 0 140px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1772,7 +1772,7 @@
     .export-list { display: grid; gap: 8px; }
     .export-list .export-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
 
-    /* Phones (#185): the search box gets the room the clock and "Jump to" used to take. */
+    /* Phones: the search box gets the room the clock and "Jump to" used to take. */
     @media (max-width: 700px) {
       .topbar { gap: 10px; }
       .topbar-right { flex: 1 1 auto; min-width: 0; gap: 8px; }
@@ -1792,6 +1792,38 @@
       .t-top-title { font-size: 22px; }
       details.explain { margin-left: 0; }
     }
+
+    /* ── Replies with formatting, and the live voice chat ───────────── */
+    .bubble.hestia p { margin: 0 0 .5em; }
+    .bubble.hestia p:last-child { margin-bottom: 0; }
+    .bubble.hestia ul, .bubble.hestia ol { margin: .2em 0 .5em 1.2em; padding: 0; }
+    .bubble.hestia code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .92em; background: var(--glow); padding: 1px 4px; border-radius: 4px; }
+    .bubble.hestia pre { background: var(--surface2, rgba(0,0,0,.06)); padding: 8px 10px; border-radius: 8px; overflow-x: auto; margin: .4em 0; }
+    .bubble.hestia pre code { background: none; padding: 0; }
+    .bubble.hestia table { border-collapse: collapse; margin: .4em 0; font-size: .92em; }
+    .bubble.hestia th, .bubble.hestia td { border: 1px solid var(--border, rgba(0,0,0,.15)); padding: 3px 7px; text-align: left; }
+    .bubble.hestia h4 { margin: .4em 0 .3em; font-size: 1em; }
+    .bubble.hestia a { color: var(--accent2); }
+    .chat-footer.dropping { outline: 2px dashed var(--accent3); outline-offset: 4px; }
+    .vc-overlay { position: fixed; inset: 0; z-index: 9000; display: none; flex-direction: column; align-items: center;
+      justify-content: center; gap: 18px; background: radial-gradient(ellipse at center, rgba(20,32,31,.94), rgba(10,16,16,.985));
+      color: #ecdfc8; font-family: inherit; }
+    .vc-overlay.on { display: flex; }
+    .vc-orb { width: min(46vw, 260px); height: min(46vw, 260px); cursor: pointer; }
+    .vc-state { font-size: 15px; letter-spacing: .04em; opacity: .85; min-height: 1.4em; }
+    .vc-captions { width: min(92vw, 720px); max-height: 32vh; overflow-y: auto; text-align: center; line-height: 1.45; }
+    .vc-you { opacity: .65; font-size: 15px; margin-bottom: 8px; }
+    .vc-her { font-size: 19px; }
+    .vc-controls { display: flex; gap: 12px; }
+    .vc-controls button { border: 1px solid rgba(236,223,200,.25); background: rgba(236,223,200,.06); color: inherit;
+      border-radius: 999px; padding: 10px 18px; font-size: 14px; cursor: pointer; }
+    .vc-controls button:hover { background: rgba(236,223,200,.14); }
+    .vc-controls button.end { background: #c1502e; border-color: #c1502e; color: #fff; }
+    .vc-controls button.active { background: rgba(214,103,63,.35); }
+    .vc-hint { font-size: 12px; opacity: .55; max-width: 520px; text-align: center; }
+    .vc-type { display: flex; gap: 8px; width: min(92vw, 520px); }
+    .vc-type input { flex: 1; background: rgba(236,223,200,.08); border: 1px solid rgba(236,223,200,.2); color: inherit;
+      border-radius: 999px; padding: 9px 14px; }
   </style>
 </head>
 <body>
@@ -1919,7 +1951,7 @@
 
   <main class="main">
 
-    <!-- Today (backlog #180) -->
+    <!-- Today -->
     <section id="today" class="section active show">
       <div class="page-header">
         <div class="page-header-text">
@@ -2052,7 +2084,7 @@
       </div>
     </section>
 
-    <!-- Knowledge graph (Mnemosyne, backlog #31/#32) -->
+    <!-- Knowledge graph (Mnemosyne) -->
     <section id="graph" class="section">
       <div class="page-header">
         <div class="page-header-text">
@@ -2371,13 +2403,16 @@
         </div>
         <div class="chat-footer">
           <input type="text" class="chat-input" id="chat-input" placeholder="Ask Hestia anything…">
+          <input type="file" id="chat-photo" accept="image/*" hidden>
+          <button class="mic-btn" id="chat-talk" type="button" title="Voice chat: talk with Hestia hands-free" aria-label="Voice chat">🎧</button>
+          <button class="mic-btn" id="chat-attach" type="button" title="Identify a photo (type a note first, e.g. 'next to a credit card')" aria-label="Identify a photo">📎</button>
           <button class="mic-btn" id="chat-mic" type="button" title="Speak" aria-label="Speak">🎙</button>
           <button class="send-btn" id="chat-send" type="button">Send ↑</button>
         </div>
       </div>
     </section>
 
-    <!-- Activity feed (backlog #182) -->
+    <!-- Activity feed -->
     <section id="activity" class="section">
       <div class="page-header">
         <div class="page-header-text">
@@ -2393,7 +2428,7 @@
       <div class="feed-toolbar"><button class="export-btn" id="feedMore" type="button">Show more</button></div>
     </section>
 
-    <!-- Search across Mnemosyne + Athena + Iris (backlog #184) -->
+    <!-- Search across Mnemosyne + Athena + Iris -->
     <section id="search" class="section">
       <div class="page-header">
         <div class="page-header-text">
@@ -2491,6 +2526,19 @@
   </div>
 </div>
 
+<!-- Live voice chat -->
+<div class="vc-overlay" id="vc" role="dialog" aria-modal="true" aria-label="Voice chat with Hestia">
+  <canvas class="vc-orb" id="vc-orb" width="520" height="520" title="Tap to interrupt or to talk"></canvas>
+  <div class="vc-state" id="vc-state" aria-live="polite">Starting…</div>
+  <div class="vc-captions"><div class="vc-you" id="vc-you"></div><div class="vc-her" id="vc-her"></div></div>
+  <div class="vc-controls">
+    <button type="button" id="vc-mute" aria-pressed="false">Mute mic</button>
+    <button type="button" id="vc-ptt" aria-pressed="false" title="Hold space (or this button) to talk instead of hands-free">Push to talk</button>
+    <button type="button" class="end" id="vc-end">End</button>
+  </div>
+  <form class="vc-type" id="vc-type"><input id="vc-type-input" placeholder="…or type and she'll answer out loud" autocomplete="off"></form>
+  <div class="vc-hint" id="vc-hint">Just talk. She answers as soon as you pause, and you can interrupt her any time by speaking. Headphones work best.</div>
+</div>
 <script>
   // ── API key + fetch wrapper (adds X-API-Key, surfaces JSON errors) ──
   let apiKey = sessionStorage.getItem('hestia_api_key') || '';
@@ -2743,7 +2791,7 @@
     if (el) { e.preventDefault(); el.click(); }
   });
 
-  // ── Health / Heatmap / Portfolio charts (backlog #183) ──
+  // ── Health / Heatmap / Portfolio charts ──
   function chartOn(id, cfg) {
     if (typeof Chart === 'undefined') return;
     const c = document.getElementById(id);
@@ -2868,7 +2916,7 @@
     }).catch(() => {});
   }
 
-  // ── Pluto extras (backlog #139, #142, #143, #144) ────
+  // ── Pluto extras ────
   function loadPlutoExtras() {
     fetchJSON('/api/pluto/forecast?days=7').then(r => {
       const d = r.data || {}, note = document.getElementById('pluto-forecast-note');
@@ -2957,7 +3005,7 @@
   });
 
   // ── Section loaders ──────────────────────────────────
-  // ── Knowledge graph (Mnemosyne, backlog #32) ─────────
+  // ── Knowledge graph (Mnemosyne) ─────────
   const GRAPH_COLORS = {
     person: '#c1502e', place: '#2e7d6b', organisation: '#8a5cc2', concept: '#d19a2a',
     thing: '#7a8a99', tag: '#4b86c2', note: '#b85c38', paper: '#2e6f9e'
@@ -3055,7 +3103,7 @@
     };
   }
 
-  // ── Athena ingestion progress (backlog #70) ──────────
+  // ── Athena ingestion progress ──────────
   let athenaIngestTimer = null;
 
   function renderAthenaIngest(p) {
@@ -3105,7 +3153,7 @@
       .catch(() => { document.getElementById('athena-ingest-text').textContent = 'Indexing is already running or unavailable.'; pollAthenaIngest(); });
   });
 
-  // ── Athena citation graph (backlog #60) ──────────────
+  // ── Athena citation graph ──────────────
   document.getElementById('athena-cites-btn')?.addEventListener('click', () => {
     const frame = document.getElementById('athena-cites-frame');
     const text = document.getElementById('athena-cites-text');
@@ -3477,7 +3525,7 @@
 
     const b = document.createElement('div');
     b.className = 'bubble ' + who;
-    b.textContent = text;
+    setBubbleText(b, text);
     row.appendChild(b);
 
     if (who === 'hestia') {
@@ -3487,7 +3535,7 @@
       speakBtn.title = 'Read aloud';
       speakBtn.setAttribute('aria-label', 'Read aloud');
       speakBtn.textContent = '🔊';
-      speakBtn.addEventListener('click', () => playTTS(b.textContent, speakBtn));
+      speakBtn.addEventListener('click', () => playTTS(b.dataset.raw || b.textContent, speakBtn));
       row.appendChild(speakBtn);
     }
 
@@ -3596,6 +3644,404 @@
     chatMsgs.scrollTop = chatMsgs.scrollHeight;
   }
 
+  // ── Replies with formatting (safe: everything is escaped first) ─────
+  function escHtml(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  function mdInline(s) {
+    return s
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[\s(])\*([^*\s][^*]*)\*(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+      .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
+  }
+  function renderMarkdown(text) {
+    const src = escHtml(text || '');
+    const blocks = src.split(/```/);
+    let html = '';
+    blocks.forEach((blk, i) => {
+      if (i % 2 === 1) { html += '<pre><code>' + blk.replace(/^\w*\n/, '') + '</code></pre>'; return; }
+      const lines = blk.split('\n');
+      let list = null, para = [], table = [];
+      const flushPara = () => { if (para.length) { html += '<p>' + para.map(mdInline).join('<br>') + '</p>'; para = []; } };
+      const flushList = () => { if (list) { html += `<${list.tag}>` + list.items.map(x => '<li>' + mdInline(x) + '</li>').join('') + `</${list.tag}>`; list = null; } };
+      const flushTable = () => {
+        if (!table.length) return;
+        const rows = table.filter(r => !/^\|?\s*:?-{2,}/.test(r));
+        html += '<table>' + rows.map((r, k) => '<tr>' + r.replace(/^\||\|$/g, '').split('|')
+          .map(c => (k === 0 ? '<th>' : '<td>') + mdInline(c.trim()) + (k === 0 ? '</th>' : '</td>')).join('') + '</tr>').join('') + '</table>';
+        table = [];
+      };
+      lines.forEach(line => {
+        const ul = line.match(/^\s*[-*•]\s+(.*)$/), ol = line.match(/^\s*\d+[.)]\s+(.*)$/), h = line.match(/^\s*#{1,6}\s+(.*)$/);
+        if (/^\s*\|.*\|\s*$/.test(line)) { flushPara(); flushList(); table.push(line.trim()); return; }
+        flushTable();
+        if (ul || ol) {
+          flushPara();
+          const tag = ul ? 'ul' : 'ol';
+          if (!list || list.tag !== tag) { flushList(); list = { tag, items: [] }; }
+          list.items.push((ul || ol)[1]);
+        } else if (h) { flushPara(); flushList(); html += '<h4>' + mdInline(h[1]) + '</h4>'; }
+        else if (!line.trim()) { flushPara(); flushList(); }
+        else { flushList(); para.push(line); }
+      });
+      flushPara(); flushList(); flushTable();
+    });
+    return html;
+  }
+  function setBubbleText(el, text) {
+    el.dataset.raw = text;
+    if (el.classList.contains('hestia')) el.innerHTML = renderMarkdown(text); else el.textContent = text;
+  }
+
+  // ── Photos by paste or drag-and-drop go to the 📎 flow ──────────────
+  (function () {
+    const footer = document.querySelector('.chat-footer'), pick = document.getElementById('chat-photo');
+    if (!footer || !pick) return;
+    const send = file => {
+      if (!file || !/^image\//.test(file.type)) return;
+      const dt = new DataTransfer(); dt.items.add(file); pick.files = dt.files;
+      pick.dispatchEvent(new Event('change'));
+    };
+    chatInput.addEventListener('paste', e => {
+      const item = [...(e.clipboardData ? e.clipboardData.items : [])].find(i => i.type.startsWith('image/'));
+      if (item) { e.preventDefault(); send(item.getAsFile()); }
+    });
+    ['dragenter', 'dragover'].forEach(ev => footer.addEventListener(ev, e => { e.preventDefault(); footer.classList.add('dropping'); }));
+    ['dragleave', 'drop'].forEach(ev => footer.addEventListener(ev, () => footer.classList.remove('dropping')));
+    footer.addEventListener('drop', e => { e.preventDefault(); send(e.dataTransfer.files && e.dataTransfer.files[0]); });
+  })();
+
+  // ── Live voice chat — talk to Hestia like a phone call ─────────────
+  // Hands-free: the page listens, notices when you start and stop talking (a voice-activity detector that adapts to
+  // your room's noise), sends what you said, and plays her reply sentence by sentence as it's written. Start talking
+  // while she's speaking and she stops and listens. Server speech recognition and voice are used when this Hestia
+  // has them; otherwise the browser's own speech recognition and voice stand in.
+  const VoiceChat = (function () {
+    const $ = id => document.getElementById(id);
+    const S = { on: false, state: 'idle', ctx: null, stream: null, node: null, src: null, analyser: null, caps: null,
+      frames: [], preroll: [], speaking: false, speechMs: 0, silenceMs: 0, floor: 0.004, muted: false, ptt: false,
+      pttDown: false, abort: null, playing: [], nextAt: 0, level: 0, outLevel: 0, turnId: 0, browserRec: null, raf: 0 };
+    const FRAME_MS = 20, START_MS = 120, END_MS = 750, PREROLL_MS = 400, MAX_MS = 30000, MIN_SPEECH_MS = 280;
+
+    function setState(st, label) {
+      S.state = st;
+      $('vc-state').textContent = label || ({ listening: 'Listening…', hearing: 'Hearing you…', thinking: 'Thinking…',
+        speaking: 'Speaking — talk to interrupt', muted: 'Mic muted', idle: '' }[st] || '');
+    }
+    function headers() { return apiKey ? { 'X-API-Key': apiKey } : {}; }
+
+    async function open() {
+      if (S.on) return;
+      $('vc').classList.add('on');
+      S.on = true; setState('idle', 'Starting…');
+      try { S.caps = await (await fetch('/api/voice/capabilities', { headers: headers() })).json(); }
+      catch (_) { S.caps = { stt: false, tts: false, stream: true }; }
+      try {
+        S.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        S.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+      } catch (e) { setState('idle', 'Microphone access was refused.'); return; }
+      S.src = S.ctx.createMediaStreamSource(S.stream);
+      S.analyser = S.ctx.createAnalyser(); S.analyser.fftSize = 512;
+      S.out = S.ctx.createGain(); S.outAnalyser = S.ctx.createAnalyser(); S.outAnalyser.fftSize = 512;
+      S.out.connect(S.outAnalyser); S.outAnalyser.connect(S.ctx.destination);
+      S.src.connect(S.analyser);
+      const frameLen = Math.round(S.ctx.sampleRate * FRAME_MS / 1000);
+      let acc = new Float32Array(0);
+      const onSamples = data => {
+        const merged = new Float32Array(acc.length + data.length); merged.set(acc); merged.set(data, acc.length); acc = merged;
+        while (acc.length >= frameLen) { onFrame(acc.slice(0, frameLen)); acc = acc.slice(frameLen); }
+      };
+      try {
+        const code = `class Tap extends AudioWorkletProcessor { process(i) { if (i[0] && i[0][0]) this.port.postMessage(i[0][0].slice(0)); return true; } } registerProcessor('hestia-tap', Tap);`;
+        await S.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })));
+        S.node = new AudioWorkletNode(S.ctx, 'hestia-tap');
+        S.node.port.onmessage = e => onSamples(e.data);
+        S.src.connect(S.node);
+      } catch (_) {
+        S.node = S.ctx.createScriptProcessor(2048, 1, 1);
+        S.node.onaudioprocess = e => onSamples(e.inputBuffer.getChannelData(0));
+        S.src.connect(S.node); S.node.connect(S.ctx.destination);
+      }
+      if (!S.caps.stt) startBrowserRecognition();
+      setState('listening');
+      if (!S.caps.stt && !S.browserRec) setState('idle', 'Speech recognition isn\'t available here: type below and she\'ll answer out loud.');
+      draw();
+    }
+
+    function close() {
+      if (!S.on) return;
+      S.on = false; stopPlayback(); if (S.abort) S.abort.abort();
+      try { S.browserRec && S.browserRec.stop(); } catch (_) {}
+      S.browserRec = null;
+      if (S.stream) S.stream.getTracks().forEach(t => t.stop());
+      try { S.ctx && S.ctx.close(); } catch (_) {}
+      cancelAnimationFrame(S.raf);
+      Object.assign(S, { ctx: null, stream: null, node: null, frames: [], preroll: [], speaking: false });
+      $('vc').classList.remove('on'); $('vc-you').textContent = ''; $('vc-her').textContent = '';
+    }
+
+    function rms(f) { let s = 0; for (let i = 0; i < f.length; i++) s += f[i] * f[i]; return Math.sqrt(s / f.length); }
+
+    function onFrame(f) {
+      if (!S.on) return;
+      const r = rms(f);
+      S.level = S.level * 0.7 + r * 0.3;
+      const herTurn = S.state === 'speaking' || S.state === 'thinking';
+      // noise floor: follows quiet quickly, loud slowly (and not while she's talking)
+      if (!S.speaking && !herTurn) S.floor = r < S.floor ? S.floor * 0.9 + r * 0.1 : S.floor * 0.998 + r * 0.002;
+      if (S.muted || (S.ptt && !S.pttDown)) { if (S.speaking && S.ptt) endUtterance(); S.preroll = []; return; }
+      if (S.browserRec) return;            // the browser's recogniser is doing the listening
+      const thr = Math.max(0.012, S.floor * 3.2) * (herTurn ? 2.2 : 1);   // talking over her has to be clearer
+      const voiced = S.ptt ? true : r > thr;
+      if (!S.speaking) {
+        S.preroll.push(f); if (S.preroll.length > PREROLL_MS / FRAME_MS) S.preroll.shift();
+        S.speechMs = voiced ? S.speechMs + FRAME_MS : 0;
+        if (S.speechMs >= (herTurn ? 220 : START_MS)) {
+          if (herTurn) interrupt();
+          S.speaking = true; S.frames = S.preroll.slice(); S.preroll = []; S.silenceMs = 0; setState('hearing');
+        }
+        return;
+      }
+      S.frames.push(f);
+      S.silenceMs = voiced ? 0 : S.silenceMs + FRAME_MS;
+      if ((!S.ptt && S.silenceMs >= END_MS) || S.frames.length * FRAME_MS >= MAX_MS) endUtterance();
+    }
+
+    function interrupt() {
+      stopPlayback(); if (S.abort) S.abort.abort();
+      S.turnId++;
+    }
+
+    function endUtterance() {
+      const frames = S.frames; S.frames = []; S.speaking = false; S.speechMs = 0;
+      const voicedMs = frames.length * FRAME_MS - S.silenceMs;
+      if (voicedMs < MIN_SPEECH_MS) { setState('listening'); return; }
+      send({ audio: encodeWav(frames, S.ctx.sampleRate) });
+    }
+
+    function encodeWav(frames, rate) {
+      const total = frames.reduce((n, f) => n + f.length, 0), all = new Float32Array(total);
+      let o = 0; frames.forEach(f => { all.set(f, o); o += f.length; });
+      const ratio = rate / 16000, n = Math.floor(total / ratio), pcm = new Int16Array(n);
+      for (let i = 0; i < n; i++) {               // average the samples each output sample covers (anti-alias)
+        const a = Math.floor(i * ratio), b = Math.min(total, Math.floor((i + 1) * ratio));
+        let s = 0; for (let j = a; j < b; j++) s += all[j];
+        const v = Math.max(-1, Math.min(1, s / Math.max(1, b - a))); pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+      }
+      const buf = new ArrayBuffer(44 + pcm.length * 2), dv = new DataView(buf);
+      const str = (p, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(p + i, s.charCodeAt(i)); };
+      str(0, 'RIFF'); dv.setUint32(4, 36 + pcm.length * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+      dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, 16000, true);
+      dv.setUint32(28, 32000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); str(36, 'data');
+      dv.setUint32(40, pcm.length * 2, true); new Int16Array(buf, 44).set(pcm);
+      return new Blob([buf], { type: 'audio/wav' });
+    }
+
+    const ENDINGS = /^(?:bye|goodbye|good ?night|end (?:the )?call|hang up|stop listening|that'?s all for now)[\s.!,]*(?:hestia)?[.!]*$/i;
+
+    async function send({ audio, text }) {
+      const id = ++S.turnId;
+      setState('thinking'); $('vc-her').textContent = '';
+      const fd = new FormData();
+      if (audio) fd.append('audio', audio, 'utterance.wav'); else fd.append('text', text);
+      if (!S.caps.tts) fd.append('speak', '0');
+      S.abort = new AbortController();
+      let resp;
+      try { resp = await fetch('/api/voice/converse', { method: 'POST', body: fd, headers: headers(), signal: S.abort.signal }); }
+      catch (e) { if (id === S.turnId) setState('listening'); return; }
+      if (resp.status === 401) { handleUnauthorized(); close(); return; }
+      if (!resp.ok || !resp.body) {
+        const j = await resp.json().catch(() => ({}));
+        if (id === S.turnId) { setState('listening'); $('vc-her').textContent = j.error || 'That didn\'t work.'; }
+        return;
+      }
+      const reader = resp.body.getReader(), dec = new TextDecoder();
+      let buf = '', reply = '', heard = '', spokenUpTo = 0, bubble = null;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done || id !== S.turnId) break;
+          buf += dec.decode(value, { stream: true });
+          let nl;
+          while ((nl = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
+            if (!line.trim()) continue;
+            const ev = JSON.parse(line);
+            if (ev.t === 'heard') {
+              heard = ev.text || '';
+              if (!heard) { setState('listening'); return; }
+              $('vc-you').textContent = '“' + heard + '”';
+              addBubble('🎙 ' + heard, 'user', new Date());
+              if (ENDINGS.test(heard.trim())) { S.abort.abort(); close(); return; }
+            } else if (ev.t === 'text') {
+              reply += ev.delta; $('vc-her').textContent = reply.replace(/\*\*|`|#+ /g, '');
+              if (!S.caps.tts) spokenUpTo = browserSpeak(reply, spokenUpTo, false);
+            } else if (ev.t === 'audio') {
+              await playWav(ev.wav, id);
+            } else if (ev.t === 'done') {
+              reply = ev.text || reply;
+              if (!S.caps.tts) browserSpeak(reply, spokenUpTo, true);
+              bubble = addBubble('', 'hestia', new Date()); setBubbleText(bubble, reply || '…');
+            } else if (ev.t === 'error') { $('vc-her').textContent = ev.message; }
+          }
+        }
+      } catch (e) { /* interrupted */ }
+      if (id === S.turnId) whenPlaybackEnds(() => { if (id === S.turnId && S.on) setState(S.muted ? 'muted' : 'listening'); });
+    }
+
+    async function playWav(b64, id) {
+      if (!S.ctx || id !== S.turnId) return;
+      const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+      let audio;
+      try { audio = await S.ctx.decodeAudioData(bytes.buffer); } catch (_) { return; }
+      if (id !== S.turnId) return;
+      const node = S.ctx.createBufferSource(); node.buffer = audio; node.connect(S.out);
+      const at = Math.max(S.ctx.currentTime + 0.02, S.nextAt);
+      node.start(at); S.nextAt = at + audio.duration;
+      S.playing.push(node); setState('speaking');
+      node.onended = () => { S.playing = S.playing.filter(n => n !== node); };
+    }
+    function whenPlaybackEnds(fn) {
+      const wait = () => {
+        if (!S.on) return;
+        const busy = S.playing.length || (window.speechSynthesis && speechSynthesis.speaking);
+        if (busy) setTimeout(wait, 120); else fn();
+      };
+      wait();
+    }
+    function stopPlayback() {
+      S.playing.forEach(n => { try { n.stop(); } catch (_) {} }); S.playing = []; S.nextAt = 0;
+      if (window.speechSynthesis) speechSynthesis.cancel();
+    }
+
+    // no server voice: the browser speaks each finished sentence
+    function browserSpeak(text, from, final) {
+      if (!window.speechSynthesis) return from;
+      const rest = text.slice(from), m = final ? [rest] : rest.match(/^[\s\S]*?[.!?](?=\s)/);
+      if (!m || !m[0].trim()) return from;
+      const u = new SpeechSynthesisUtterance(m[0].replace(/\*\*|`|#+ |\[\d+\]/g, '').trim());
+      u.onstart = () => setState('speaking');
+      speechSynthesis.speak(u);
+      return from + m[0].length;
+    }
+
+    // no server speech recognition: the browser's (Chrome, Edge, Safari)
+    function startBrowserRecognition() {
+      const R = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!R) return;
+      const rec = new R(); rec.continuous = true; rec.interimResults = true; rec.lang = navigator.language || 'en-IN';
+      rec.onresult = e => {
+        const r = e.results[e.results.length - 1];
+        if (S.state === 'speaking' || S.state === 'thinking') { if (r[0].transcript.trim().length > 3) interrupt(); }
+        $('vc-you').textContent = r[0].transcript;
+        if (r.isFinal && !S.muted && r[0].transcript.trim()) send({ text: r[0].transcript.trim() });
+      };
+      rec.onend = () => { if (S.on && S.browserRec === rec) try { rec.start(); } catch (_) {} };
+      try { rec.start(); S.browserRec = rec; } catch (_) { S.browserRec = null; }
+    }
+
+    function draw() {
+      const cv = $('vc-orb'), g = cv.getContext('2d'), W = cv.width, H = cv.height;
+      const buf = new Uint8Array(256);
+      const loop = t => {
+        if (!S.on) return;
+        let out = 0;
+        if (S.outAnalyser) { S.outAnalyser.getByteTimeDomainData(buf); let s = 0; for (const v of buf) s += ((v - 128) / 128) ** 2; out = Math.sqrt(s / buf.length); }
+        S.outLevel = S.outLevel * 0.8 + out * 0.2;
+        const lvl = S.state === 'speaking' ? S.outLevel * 6 : Math.min(1, S.level * 18);
+        g.clearRect(0, 0, W, H);
+        const base = W * 0.26, col = { listening: [214, 103, 63], hearing: [236, 160, 90], thinking: [154, 146, 130],
+          speaking: [224, 128, 90], muted: [90, 90, 90], idle: [120, 120, 120] }[S.state] || [214, 103, 63];
+        for (let k = 3; k >= 0; k--) {
+          const r = base * (1 + k * 0.16) + lvl * W * 0.12 * (1 + k * 0.4) + (S.state === 'thinking' ? Math.sin(t / 300 + k) * 6 : 0);
+          g.beginPath();
+          for (let a = 0; a <= Math.PI * 2 + 0.01; a += Math.PI / 48) {
+            const wob = 1 + 0.025 * Math.sin(a * 5 + t / (420 + k * 90)) + lvl * 0.05 * Math.sin(a * 9 - t / 160);
+            const x = W / 2 + Math.cos(a) * r * wob, y = H / 2 + Math.sin(a) * r * wob;
+            a === 0 ? g.moveTo(x, y) : g.lineTo(x, y);
+          }
+          g.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},${k === 0 ? 0.9 : 0.12 + 0.05 * (3 - k)})`;
+          g.fill();
+        }
+        S.raf = requestAnimationFrame(loop);
+      };
+      S.raf = requestAnimationFrame(loop);
+    }
+
+    // controls
+    document.addEventListener('DOMContentLoaded', () => {});
+    $('vc-end').addEventListener('click', close);
+    $('vc-orb').addEventListener('click', () => { if (S.state === 'speaking' || S.state === 'thinking') { interrupt(); setState('listening'); } });
+    $('vc-mute').addEventListener('click', e => {
+      S.muted = !S.muted; e.target.classList.toggle('active', S.muted); e.target.setAttribute('aria-pressed', S.muted);
+      e.target.textContent = S.muted ? 'Unmute' : 'Mute mic';
+      if (S.muted && S.speaking) { S.frames = []; S.speaking = false; }
+      setState(S.muted ? 'muted' : 'listening');
+    });
+    const pttBtn = $('vc-ptt');
+    pttBtn.addEventListener('click', () => {
+      S.ptt = !S.ptt; pttBtn.classList.toggle('active', S.ptt); pttBtn.setAttribute('aria-pressed', S.ptt);
+      $('vc-hint').textContent = S.ptt ? 'Hold the space bar while you talk; let go to send.' :
+        'Just talk. She answers as soon as you pause, and you can interrupt her any time by speaking.';
+    });
+    document.addEventListener('keydown', e => {
+      if (!S.on) return;
+      if (e.key === 'Escape') close();
+      if (e.code === 'Space' && S.ptt && document.activeElement !== $('vc-type-input') && !S.pttDown) {
+        e.preventDefault(); S.pttDown = true;
+        if (S.state === 'speaking' || S.state === 'thinking') interrupt();
+        S.speaking = true; S.frames = S.preroll.slice(); S.preroll = []; S.silenceMs = 0; setState('hearing');
+      }
+    });
+    document.addEventListener('keyup', e => {
+      if (S.on && e.code === 'Space' && S.ptt && S.pttDown) { e.preventDefault(); S.pttDown = false; endUtterance(); }
+    });
+    $('vc-type').addEventListener('submit', e => {
+      e.preventDefault();
+      const v = $('vc-type-input').value.trim(); if (!v) return;
+      $('vc-type-input').value = ''; interrupt(); $('vc-you').textContent = '“' + v + '”';
+      send({ text: v });
+    });
+    return { open, close, _encodeWav: encodeWav };
+  })();
+  (function () {
+    const btn = document.getElementById('chat-talk');
+    if (btn) btn.addEventListener('click', () => VoiceChat.open());
+  })();
+
+  // Photo identification: Iris identifies, Hephaestus calculates. The text box doubles as a note for scale
+  // or corrections, e.g. "next to a credit card" or "it's 6 mm thick".
+  (function () {
+    const btn = document.getElementById('chat-attach'), pick = document.getElementById('chat-photo');
+    if (!btn || !pick) return;
+    btn.addEventListener('click', () => pick.click());
+    pick.addEventListener('change', async () => {
+      const file = pick.files && pick.files[0];
+      if (!file || chatBusy) return;
+      chatBusy = true;
+      const note = chatInput.value.trim();
+      chatInput.value = '';
+      addBubble('📷 ' + file.name + (note ? ' — ' + note : ''), 'user', new Date());
+      setThinking(true);
+      const fd = new FormData();
+      fd.append('image', file);
+      if (note) fd.append('note', note);
+      try {
+        const r = await fetch('/api/iris/identify', { method: 'POST', body: fd,
+                                                      headers: apiKey ? { 'X-API-Key': apiKey } : {} });
+        const j = await r.json().catch(() => ({}));
+        setThinking(false);
+        if (r.status === 401) handleUnauthorized();
+        addBubble(r.ok ? (j.response || 'Done.') : ('Error: ' + (j.error || 'Request failed')), 'hestia', new Date());
+      } catch (e) {
+        setThinking(false);
+        addBubble('Error: upload failed', 'hestia', new Date());
+      }
+      pick.value = '';
+      chatBusy = false;
+    });
+  })();
+
   async function sendChat() {
     const text = chatInput.value.trim();
     if (!text || chatBusy) return;
@@ -3606,7 +4052,7 @@
 
     let resp;
     try {
-      resp = await fetch('/api/chat/stream', {
+      resp = await fetch('/api/chat/stream?live=1', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(apiKey ? { 'X-API-Key': apiKey } : {}) },
         body: JSON.stringify({ text })
@@ -3629,17 +4075,21 @@
 
     const reader = resp.body.getReader();
     const decoder = new TextDecoder();
-    let full = '';
+    let full = '', pending = false;
     const bubbleEl = addStreamingBubble();
+    const paint = () => { pending = false; setBubbleText(bubbleEl, full.split('\x1e')[0]); chatMsgs.scrollTop = chatMsgs.scrollHeight; };
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
       full += decoder.decode(value, { stream: true });
-      bubbleEl.textContent = full;
-      chatMsgs.scrollTop = chatMsgs.scrollHeight;
+      if (!pending) { pending = true; requestAnimationFrame(paint); }
     }
-    if (!full.trim()) bubbleEl.textContent = 'Done.';
-    try { attachExplain(bubbleEl, JSON.parse(resp.headers.get('X-Hestia-Trace') || 'null')); } catch (e) { /* no trace */ }
+    // a live reply ends with its routing record after a \x1e separator (the "Why this answer?" panel)
+    let trace = null;
+    const sep = full.indexOf('\x1e');
+    if (sep >= 0) { try { trace = JSON.parse(full.slice(sep + 1)); } catch (e) { /* none */ } full = full.slice(0, sep); }
+    setBubbleText(bubbleEl, full.trim() ? full : 'Done.');
+    try { attachExplain(bubbleEl, trace || JSON.parse(resp.headers.get('X-Hestia-Trace') || 'null')); } catch (e) { /* no trace */ }
     chatBusy = false;
   }
 
@@ -3889,7 +4339,7 @@
     }
   }
 
-  // ── Today (#180) ───────────────────────────────────────
+  // ── Today ───────────────────────────────────────
   function relDays(n) {
     if (n < 0) return `${-n}d late`;
     if (n === 0) return 'today';
@@ -3989,7 +4439,7 @@
   }
   document.getElementById('todayRefresh')?.addEventListener('click', () => loadToday(true));
 
-  // ── Activity feed (#182) ───────────────────────────────
+  // ── Activity feed ───────────────────────────────
   const feed = { limit: 25, module: '', items: [], known: new Set(), loaded: false };
   function feedItemHTML(it, fresh) {
     if (it.kind !== 'message') {
@@ -4029,7 +4479,7 @@
     feed.limit = Math.min(feed.limit * 2, 200); loadActivity();
   });
 
-  // ── Why this answer? (#189) ────────────────────────────
+  // ── Why this answer? ────────────────────────────
   const SOURCE_LABELS = {
     nlu: 'language model', cache: 'an earlier identical question', alias: 'one of your shortcuts',
     classifier: 'trained classifier', multi_intent: 'split into two requests',
@@ -4053,7 +4503,7 @@
     wrap.querySelector('.bubble-row').after(d);
   }
 
-  // ── Live updates (#187): one SSE stream, polling if it is unavailable ──
+  // ── Live updates: one SSE stream, polling if it is unavailable ──
   const live = { state: 'connecting', lastId: null, abort: null, hiddenTimer: null, paused: false };
   function setLive(state) {
     live.state = state;
@@ -4156,7 +4606,7 @@
   };
   setInterval(() => { if (live.state !== 'on' && !document.hidden) refreshActive(); }, 20000);
 
-  // ── Search (#184) ──────────────────────────────────────
+  // ── Search ──────────────────────────────────────
   const SEARCH_GROUPS = [['mnemosyne', 'Memory'], ['athena', 'Documents'], ['iris', 'Photos & videos']];
   function hitHTML(h) {
     let meta = '';
@@ -4195,7 +4645,7 @@
     }
   });
 
-  // ── Data export (#190) ─────────────────────────────────
+  // ── Data export ─────────────────────────────────
   let exportCatalog = [];
   async function downloadExport(mod, ds, fmtName) {
     try {
@@ -4241,7 +4691,7 @@
     }).catch(() => {});
   }
 
-  // ── Preferences (#188) ─────────────────────────────────
+  // ── Preferences ─────────────────────────────────
   let prefsOrig = {}, prefsCur = {};
   function prefControl(s) {
     const id = 'pref-' + s.key.replace(/\./g, '-');

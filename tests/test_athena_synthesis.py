@@ -1,7 +1,6 @@
 # tests/test_athena_synthesis.py
 """
-Tests for modules/athena/services/synthesis_service.py (backlog #54,
-#56, #65) and the corresponding AthenaEngine intent handlers.
+Tests for modules/athena/services/synthesis_service.py and the corresponding AthenaEngine intent handlers.
 """
 import os
 import sys
@@ -21,37 +20,86 @@ class _FakeRAG:
     """Controls exactly what list_files/get_chunks_for_file return."""
 
     def __init__(self, files_by_subject=None, chunks_by_file=None):
+        """Initialise the instance.
+
+        Args:
+            files_by_subject: The files by subject. Optional.
+            chunks_by_file: Path of the chunks by. Optional.
+        """
         self.files_by_subject = files_by_subject or {}
         self.chunks_by_file = chunks_by_file or {}
 
     def list_files(self, subject=None):
+        """List files.
+
+        Args:
+            subject: Subject line. Optional.
+
+        Returns:
+            The files.
+        """
         return self.files_by_subject.get(subject, [])
 
     def get_chunks_for_file(self, file_name, subject=None, limit=15):
+        """Return the chunks for file.
+
+        Args:
+            file_name: The file name.
+            subject: Subject line. Optional.
+            limit (int): Maximum number of items to return. Defaults to ``15``.
+
+        Returns:
+            The chunks for file.
+        """
         return self.chunks_by_file.get(file_name, [])
 
 
 class _FakeAI:
+    """Fake AI used in place of the real one."""
     def __init__(self, response="A synthesized response.", error=None):
+        """Initialise the instance.
+
+        Args:
+            response (str): Response to inspect. Defaults to ``'A synthesized response.'``.
+            error: The error. Optional.
+        """
         self.response = response
         self.error = error
         self.prompts = []
 
     def generate(self, prompt):
+        """Generate the ``_FakeAI``.
+
+        Args:
+            prompt: Prompt sent to the language model.
+
+        Returns:
+            The generated result.
+        """
         self.prompts.append(prompt)
         return {"text": self.response, "error": self.error}
 
 
 class _ExplodesAI:
+    """Explodes AI."""
     def generate(self, prompt):
+        """Generate the ``_ExplodesAI``.
+
+        Args:
+            prompt: Prompt sent to the language model.
+
+        Raises:
+            RuntimeError: When this point is reached.
+        """
         raise RuntimeError("ollama down")
 
 
 # ---------------------------------------------------------------------------
-# generate_literature_review (#54)
+# generate_literature_review
 # ---------------------------------------------------------------------------
 
 def test_literature_review_with_no_ingested_files_says_so():
+    """Check that literature review with no ingested files says so."""
     rag = _FakeRAG()
     service = SynthesisService(rag, _FakeAI())
     result = service.generate_literature_review("thermodynamics")
@@ -60,6 +108,7 @@ def test_literature_review_with_no_ingested_files_says_so():
 
 
 def test_literature_review_gathers_all_files_under_the_subject():
+    """Check that literature review gathers all files under the subject."""
     rag = _FakeRAG(
         files_by_subject={"thermo": [{"file_name": "a.pdf"}, {"file_name": "b.pdf"}]},
         chunks_by_file={"a.pdf": ["Content A about entropy."], "b.pdf": ["Content B about enthalpy."]},
@@ -74,6 +123,7 @@ def test_literature_review_gathers_all_files_under_the_subject():
 
 
 def test_literature_review_survives_llm_failure():
+    """Check that literature review survives llm failure."""
     rag = _FakeRAG(
         files_by_subject={"thermo": [{"file_name": "a.pdf"}]},
         chunks_by_file={"a.pdf": ["Content A."]},
@@ -84,6 +134,7 @@ def test_literature_review_survives_llm_failure():
 
 
 def test_literature_review_survives_an_llm_error_field():
+    """Check that literature review survives an llm error field."""
     rag = _FakeRAG(
         files_by_subject={"thermo": [{"file_name": "a.pdf"}]},
         chunks_by_file={"a.pdf": ["Content A."]},
@@ -95,6 +146,7 @@ def test_literature_review_survives_an_llm_error_field():
 
 
 def test_literature_review_skips_files_with_no_actual_content():
+    """Check that literature review skips files with no actual content."""
     rag = _FakeRAG(
         files_by_subject={"thermo": [{"file_name": "empty.pdf"}, {"file_name": "a.pdf"}]},
         chunks_by_file={"empty.pdf": [], "a.pdf": ["Real content here."]},
@@ -105,10 +157,11 @@ def test_literature_review_skips_files_with_no_actual_content():
 
 
 # ---------------------------------------------------------------------------
-# detect_research_gaps (#56)
+# detect_research_gaps
 # ---------------------------------------------------------------------------
 
 def test_research_gaps_with_no_ingested_files_says_so():
+    """Check that research gaps with no ingested files says so."""
     rag = _FakeRAG()
     service = SynthesisService(rag, _FakeAI())
     result = service.detect_research_gaps("thermo")
@@ -116,6 +169,7 @@ def test_research_gaps_with_no_ingested_files_says_so():
 
 
 def test_research_gaps_prompt_instructs_against_inventing_gaps():
+    """Check that research gaps prompt instructs against inventing gaps."""
     rag = _FakeRAG(
         files_by_subject={"thermo": [{"file_name": "a.pdf"}]},
         chunks_by_file={"a.pdf": ["Content."]},
@@ -127,6 +181,7 @@ def test_research_gaps_prompt_instructs_against_inventing_gaps():
 
 
 def test_research_gaps_survives_llm_failure():
+    """Check that research gaps survives llm failure."""
     rag = _FakeRAG(
         files_by_subject={"thermo": [{"file_name": "a.pdf"}]},
         chunks_by_file={"a.pdf": ["Content."]},
@@ -137,10 +192,11 @@ def test_research_gaps_survives_llm_failure():
 
 
 # ---------------------------------------------------------------------------
-# compare_documents (#65)
+# compare_documents
 # ---------------------------------------------------------------------------
 
 def test_compare_documents_with_two_real_files():
+    """Check that compare documents with two real files."""
     rag = _FakeRAG(chunks_by_file={
         "a.pdf": ["Method A uses finite elements."],
         "b.pdf": ["Method B uses finite differences."],
@@ -154,6 +210,7 @@ def test_compare_documents_with_two_real_files():
 
 
 def test_compare_documents_reports_missing_files():
+    """Check that compare documents reports missing files."""
     rag = _FakeRAG(chunks_by_file={"a.pdf": ["Content A."]})
     service = SynthesisService(rag, _FakeAI())
     result = service.compare_documents("compare", ["a.pdf", "nonexistent.pdf"])
@@ -162,6 +219,7 @@ def test_compare_documents_reports_missing_files():
 
 
 def test_compare_documents_requires_at_least_two_with_content():
+    """Check that compare documents requires at least two with content."""
     rag = _FakeRAG(chunks_by_file={"a.pdf": ["Content A."]})
     service = SynthesisService(rag, _FakeAI())
     result = service.compare_documents("compare", ["a.pdf"])
@@ -169,6 +227,7 @@ def test_compare_documents_requires_at_least_two_with_content():
 
 
 def test_compare_documents_prompt_includes_both_file_names():
+    """Check that compare documents prompt includes both file names."""
     rag = _FakeRAG(chunks_by_file={
         "a.pdf": ["Content A."], "b.pdf": ["Content B."],
     })
@@ -180,6 +239,7 @@ def test_compare_documents_prompt_includes_both_file_names():
 
 
 def test_compare_documents_survives_llm_failure():
+    """Check that compare documents survives llm failure."""
     rag = _FakeRAG(chunks_by_file={
         "a.pdf": ["Content A."], "b.pdf": ["Content B."],
     })
@@ -193,6 +253,15 @@ def test_compare_documents_survives_llm_failure():
 # ---------------------------------------------------------------------------
 
 def _write_and_ingest(engine, tmp, subfolder, filename, text):
+    """Write and ingest.
+
+    Args:
+        engine: The engine under test or in use.
+        tmp: The tmp.
+        subfolder: The subfolder.
+        filename: Name of the file.
+        text: The text to work on.
+    """
     path = os.path.join(tmp, "documents", subfolder, filename)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
@@ -201,6 +270,7 @@ def _write_and_ingest(engine, tmp, subfolder, filename, text):
 
 
 def test_literature_review_intent_end_to_end():
+    """Check that literature review intent end to end."""
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)
@@ -216,6 +286,7 @@ def test_literature_review_intent_end_to_end():
 
 
 def test_literature_review_intent_without_subject_asks_for_one():
+    """Check that literature review intent without subject asks for one."""
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)
@@ -226,6 +297,7 @@ def test_literature_review_intent_without_subject_asks_for_one():
 
 
 def test_compare_documents_intent_requires_two_file_names():
+    """Check that compare documents intent requires two file names."""
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)
@@ -236,6 +308,7 @@ def test_compare_documents_intent_requires_two_file_names():
 
 
 def test_compare_documents_intent_accepts_comma_separated_string():
+    """Check that compare documents intent accepts comma separated string."""
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)
@@ -251,6 +324,7 @@ def test_compare_documents_intent_accepts_comma_separated_string():
 
 
 def test_get_citations_intent_with_no_sources_says_so():
+    """Check that it get citations intent with no sources says so."""
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)
@@ -261,6 +335,7 @@ def test_get_citations_intent_with_no_sources_says_so():
 
 
 def test_get_citations_intent_builds_a_bibliography_from_passed_sources():
+    """Check that it get citations intent builds a bibliography from passed sources."""
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)
@@ -275,6 +350,7 @@ def test_get_citations_intent_builds_a_bibliography_from_passed_sources():
 
 
 def test_get_citations_intent_supports_bibtex_format():
+    """Check that it get citations intent supports bibtex format."""
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)
@@ -287,6 +363,7 @@ def test_get_citations_intent_supports_bibtex_format():
 
 
 def test_new_intents_dispatchable_prefixed_and_stripped():
+    """Check that new intents dispatchable prefixed and stripped."""
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)
@@ -302,10 +379,11 @@ def test_new_intents_dispatchable_prefixed_and_stripped():
 
 
 # ---------------------------------------------------------------------------
-# translate_document (#69)
+# translate_document
 # ---------------------------------------------------------------------------
 
 def test_translate_document_with_no_ingested_file_says_so():
+    """Check that translate document with no ingested file says so."""
     rag = _FakeRAG()
     service = SynthesisService(rag, _FakeAI())
     result = service.translate_document("nope.pdf", "Spanish")
@@ -314,6 +392,7 @@ def test_translate_document_with_no_ingested_file_says_so():
 
 
 def test_translate_document_translates_and_reports_target_language():
+    """Check that translate document translates and reports target language."""
     rag = _FakeRAG(chunks_by_file={"notes.pdf": ["Hello, this is a test."]})
     ai = _FakeAI(response="Hola, esto es una prueba.")
     service = SynthesisService(rag, ai)
@@ -324,6 +403,7 @@ def test_translate_document_translates_and_reports_target_language():
 
 
 def test_translate_document_prompt_names_the_target_language():
+    """Check that translate document prompt names the target language."""
     rag = _FakeRAG(chunks_by_file={"notes.pdf": ["Hello."]})
     ai = _FakeAI()
     service = SynthesisService(rag, ai)
@@ -332,6 +412,7 @@ def test_translate_document_prompt_names_the_target_language():
 
 
 def test_translate_document_groups_many_small_chunks_into_fewer_calls():
+    """Check that translate document groups many small chunks into fewer calls."""
     rag = _FakeRAG(chunks_by_file={"notes.pdf": ["Short chunk."] * 5})
     ai = _FakeAI()
     service = SynthesisService(rag, ai)
@@ -343,13 +424,27 @@ def test_translate_document_groups_many_small_chunks_into_fewer_calls():
 
 
 def test_translate_document_survives_partial_llm_failure():
+    """Check that translate document survives partial llm failure."""
     rag = _FakeRAG(chunks_by_file={"notes.pdf": ["x" * 5000, "y" * 5000]})  # forces 2 pieces
 
     class _PartialFailAI:
+        """Partial fail AI."""
         def __init__(self):
+            """Initialise the instance."""
             self.calls = 0
 
         def generate(self, prompt):
+            """Stand-in for ``generate`` used by this test.
+
+            Args:
+                prompt: Prompt sent to the language model.
+
+            Returns:
+                The generated result.
+
+            Raises:
+                RuntimeError: If ``self.calls == 1``.
+            """
             self.calls += 1
             if self.calls == 1:
                 raise RuntimeError("ollama down")
@@ -362,6 +457,7 @@ def test_translate_document_survives_partial_llm_failure():
 
 
 def test_translate_document_intent_missing_fields_asks_for_them():
+    """Check that translate document intent missing fields asks for them."""
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)
@@ -372,6 +468,7 @@ def test_translate_document_intent_missing_fields_asks_for_them():
 
 
 def test_translate_document_intent_end_to_end():
+    """Check that translate document intent end to end."""
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)
@@ -379,16 +476,23 @@ def test_translate_document_intent_end_to_end():
             engine, tmp, "Bio", "notes.txt",
             "The mitochondria is the powerhouse of the cell and produces ATP.",
         )
+        from tests.port_fakes import RecordingActions
+        engine.actions = RecordingActions({"metis_translate_text": lambda e: {
+            "response": "La mitocondria...", "data": {"translation": "La mitocondria...",
+                                                      "target_language": e["target_language"]}}})
         result = engine.handle(
             "translate_document", {"file_name": "notes.txt", "target_language": "Spanish"}, {}
         )
         assert result["response"]
         assert result["data"]["target_language"] == "Spanish"
+        intent, sent = engine.actions.requested[0]          # Athena found the text; Metis translated it
+        assert intent == "metis_translate_text" and "mitochondria" in sent["text"]
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
 def test_translate_document_intent_dispatchable_prefixed_and_stripped():
+    """Check that translate document intent dispatchable prefixed and stripped."""
     tmp = tempfile.mkdtemp()
     try:
         engine = make_engine(tmp)

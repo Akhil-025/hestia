@@ -2,7 +2,7 @@
 core/text_export.py
 
 Small, dependency-free helpers for exporting a piece of writing to a plain
-text or Markdown file (backlog #168).
+text or Markdown file.
 
 Shared by Orpheus (`export_creation`) and Metis (`export_session`) so the
 two modules agree on filename rules, formats and, most importantly, on
@@ -43,18 +43,31 @@ VERSE_TYPES: frozenset[str] = frozenset({"poem", "lyrics", "haiku"})
 
 
 def normalise_format(value: object) -> str:
-    """Map a free-form format word ("Markdown", ".txt") to ``md``/``txt``."""
+    """Map a free-form format word ("Markdown", ".txt") to ``md``/``txt``.
+
+    Args:
+        value (object): The value to work on.
+
+    Returns:
+        str: The cleaned format.
+    """
     key = str(value or "").strip().lower()
     return _FORMAT_ALIASES.get(key, DEFAULT_FORMAT)
 
 
 def slugify(value: str, fallback: str = "export") -> str:
-    """
-    Reduce *value* to a filesystem-safe lowercase slug.
+    """Reduce *value* to a filesystem-safe lowercase slug.
 
     Keeps ASCII letters, digits, ``-`` and ``_``; everything else becomes a
     single hyphen. Never returns an empty string and never returns a name
     that is only dots (``.``/``..``).
+
+    Args:
+        value (str): Reduce *value* to a filesystem-safe lowercase slug.
+        fallback (str): The fallback. Defaults to ``'export'``.
+
+    Returns:
+        str: The result of slugify.
     """
     text = unicodedata.normalize("NFKD", str(value or ""))
     text = text.encode("ascii", "ignore").decode("ascii").lower()
@@ -64,12 +77,18 @@ def slugify(value: str, fallback: str = "export") -> str:
 
 
 def safe_stem(filename: str, fallback: str) -> str:
-    """
-    Turn a user-supplied filename into a safe stem.
+    """Turn a user-supplied filename into a safe stem.
 
     Directory components (either slash style) and any extension are
     dropped, so the result can only ever name a file inside the export
     directory.
+
+    Args:
+        filename (str): Name of the file.
+        fallback (str): The fallback.
+
+    Returns:
+        str: The safe stem.
     """
     base = re.split(r"[\\/]", str(filename or "").strip())[-1]
     base = re.sub(r"\.(md|markdown|txt)$", "", base, flags=re.IGNORECASE)
@@ -77,7 +96,19 @@ def safe_stem(filename: str, fallback: str) -> str:
 
 
 def unique_path(directory: Path, stem: str, ext: str) -> Path:
-    """Return a path in *directory* that does not exist yet."""
+    """Return a path in *directory* that does not exist yet.
+
+    Args:
+        directory (Path): Return a path in *directory* that does not exist yet.
+        stem (str): The stem.
+        ext (str): The ext.
+
+    Returns:
+        Path: The unique path.
+
+    Raises:
+        FileExistsError: If ``n > _MAX_UNIQUE_ATTEMPTS``.
+    """
     candidate = directory / f"{stem}.{ext}"
     n = 2
     while candidate.exists():
@@ -96,25 +127,21 @@ def render_document(
     sections: list[tuple[str, str]] | None = None,
     preserve_lines: bool = False,
 ) -> str:
-    """
-    Render a titled document as Markdown or plain text.
+    """Render a titled document as Markdown or plain text.
 
-    Parameters
-    ----------
-    title:
-        Document heading.
-    body:
-        Main text.
-    meta:
-        Ordered ``(label, value)`` pairs shown under the title (type,
-        date, version...). Pairs with an empty value are skipped.
-    sections:
-        Extra ``(heading, text)`` blocks appended after the body (e.g. a
-        writing session's critique or a creation's version history).
-    preserve_lines:
-        Keep single line breaks in Markdown (poems, lyrics). Implemented
-        as a trailing double-space "hard break" so the file still reads
-        naturally as plain text.
+    Args:
+        title: Document heading.
+        body: Main text.
+        meta: Ordered ``(label, value)`` pairs shown under the title (type, date, version...). Pairs with an
+            empty value are skipped.
+        sections: Extra ``(heading, text)`` blocks appended after the body (e.g. a writing session's critique
+            or a creation's version history).
+        preserve_lines: Keep single line breaks in Markdown (poems, lyrics). Implemented as a trailing
+            double-space "hard break" so the file still reads naturally as plain text.
+        fmt (str): The fmt. Defaults to ``DEFAULT_FORMAT``.
+
+    Returns:
+        str: The document.
     """
     fmt = normalise_format(fmt)
     meta_pairs = [(k, v) for k, v in (meta or []) if str(v or "").strip()]
@@ -143,7 +170,14 @@ def render_document(
 
 
 def _hard_breaks(text: str) -> str:
-    """Add Markdown hard breaks to every non-blank line but the last of a stanza."""
+    """Add Markdown hard breaks to every non-blank line but the last of a stanza.
+
+    Args:
+        text (str): The text to work on.
+
+    Returns:
+        str: The hard breaks.
+    """
     lines = text.split("\n")
     out: list[str] = []
     for i, line in enumerate(lines):
@@ -161,11 +195,19 @@ def write_export(
     fmt: str,
     text: str,
 ) -> Path:
-    """
-    Write *text* to a new file in *directory* and return its path.
+    """Write *text* to a new file in *directory* and return its path.
 
     Creates the directory if needed. Raises ``OSError`` on I/O failure —
     callers are expected to turn that into a friendly ``_err`` response.
+
+    Args:
+        directory (Path | str | None): Write *text* to a new file in *directory* and return its path.
+        stem (str): The stem.
+        fmt (str): The fmt.
+        text (str): Write *text* to a new file in *directory* and return its path.
+
+    Returns:
+        Path: The result of write export.
     """
     ext = normalise_format(fmt)
     out_dir = Path(directory) if directory else DEFAULT_EXPORT_DIR

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type_name": "goal.at_risk",
+  "owner": "artemis",
+  "topic": "artemis.goal_at_risk",
+  "schema_version": 1,
+  "sensitivity": "private",
+  "description": "A goal is behind its pace or has drifted; others decide what to do.",
+  "payload": {
+    "type": "object",
+    "required": [
+      "goal",
+      "reason"
+    ],
+    "properties": {
+      "goal": {
+        "type": "string"
+      },
+      "reason": {
+        "type": "string"
+      },
+      "progress": {
+        "type": "number"
+      },
+      "due_date": {
+        "type": "string"
+      }
+    }
+  }
+}

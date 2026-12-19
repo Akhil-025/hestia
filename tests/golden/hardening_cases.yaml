@@ -1,4 +1,4 @@
-# Golden cases from the Hestia Hardening Plan (Phase 0.3).
+# Golden routing cases.
 # `layer: deterministic` cases are asserted in tests/test_hardening.py
 # (alias / slot / guard layer, no LLM). `layer: llm` cases need Ollama and are
 # for scripts/eval_intents.py (not run in CI).

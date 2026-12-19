@@ -1,0 +1,13 @@
+# Known boundary violations, scheduled for removal. This list may only shrink:
+# tests/test_boundaries.py fails on any violation not listed here, and on any entry
+# here that has been fixed (delete it). See core/boundaries.py.
+# Every check is clean; keep it that way.
+
+imports: []
+intent_ownership: []
+near_duplicate_intents: []
+single_writer: []
+event_contracts: []
+nouns: []
+intent_nouns: []
+aliases: []
