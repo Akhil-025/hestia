@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Iterable, Optional
+from core.safe_sqlite import SafeConnection
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DB = PROJECT_ROOT / "data" / "hermes" / "hermes.db"
@@ -56,7 +57,7 @@ class HermesStore:
         path = Path(db_path) if db_path else DEFAULT_DB
         if str(path) != ":memory:":
             path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(str(path), check_same_thread=False)
+        self._conn = sqlite3.connect(str(path), check_same_thread=False, factory=SafeConnection)
         self._conn.row_factory = sqlite3.Row
         self._lock = threading.RLock()
         with self._lock, self._conn:
@@ -75,7 +76,7 @@ class HermesStore:
             subject (str): Subject line. Defaults to ``''``.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if that was done, otherwise False.
         """
         with self._lock, self._conn:
             existed = self._conn.execute("SELECT 1 FROM email_templates WHERE name=?", (name,)).fetchone()
@@ -84,13 +85,13 @@ class HermesStore:
         return existed is not None
 
     def get_template(self, name: str) -> Optional[dict]:
-        """Return the template.
+        """Read an e-mail template.
 
         Args:
             name (str): Name to use.
 
         Returns:
-            Optional[dict]: The template.
+            Optional[dict]: An e-mail template.
         """
         with self._lock:
             row = self._conn.execute("SELECT * FROM email_templates WHERE name=?", (name,)).fetchone()
@@ -101,10 +102,10 @@ class HermesStore:
         return dict(row) if row else None
 
     def templates(self) -> list[dict]:
-        """Return the templates.
+        """All e-mail templates.
 
         Returns:
-            list[dict]: The templates.
+            list[dict]: All e-mail templates.
         """
         with self._lock:
             return [dict(r) for r in self._conn.execute("SELECT * FROM email_templates ORDER BY name")]
@@ -112,17 +113,17 @@ class HermesStore:
     # -- follow-ups -----------------------------------------------------------
 
     def add_follow_up(self, person: str, address: str, about: str, now: datetime, due: datetime) -> int:
-        """Add follow up.
+        """Remember to ask again when somebody doesn't answer.
 
         Args:
-            person (str): The person.
-            address (str): The address.
-            about (str): The about.
+            person (str): The person's name.
+            address (str): The person's e-mail address.
+            about (str): What it is about.
             now (datetime): Current time (injectable for tests).
-            due (datetime): The due.
+            due (datetime): When to look at it again.
 
         Returns:
-            int: The result of add follow up.
+            int: The number of the new entry.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -131,21 +132,21 @@ class HermesStore:
             return cur.lastrowid
 
     def open_follow_ups(self) -> list[dict]:
-        """Open follow ups.
+        """The answers you are waiting for.
 
         Returns:
-            list[dict]: The result of open follow ups.
+            list[dict]: The answers you are waiting for.
         """
         with self._lock:
             return [dict(r) for r in self._conn.execute(
                 "SELECT * FROM follow_ups WHERE closed_at IS NULL ORDER BY due, id")]
 
     def close_follow_up(self, fid: int, why: str, now: datetime) -> None:
-        """Close follow up.
+        """Stop waiting for an answer, and note why.
 
         Args:
-            fid (int): The fid.
-            why (str): The why.
+            fid (int): The number of the reminder.
+            why (str): Why it is closed.
             now (datetime): Current time (injectable for tests).
         """
         with self._lock, self._conn:
@@ -154,13 +155,13 @@ class HermesStore:
 
 
 def placeholders(text: str) -> list[str]:
-    """Return the placeholders.
+    """Find the gaps in a template, such as ``{name}``.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        list[str]: The placeholders.
+        list[str]: The gaps in a template.
     """
     seen: list[str] = []
     for m in _PLACEHOLDER.finditer(text or ""):
@@ -174,24 +175,24 @@ def fill_template(text: str, values: dict) -> tuple[str, list[str]]:
     """(*text* with every {placeholder} it has a value for filled in, placeholders still missing).
 
     Args:
-        text (str): (*text* with every {placeholder} it has a value for filled in, placeholders still
-            missing).
+        text (str): The text.
         values (dict): The values.
 
     Returns:
-        tuple[str, list[str]]: The result of fill template.
+        tuple[str, list[str]]: (*text* with every {placeholder} it has a value for filled in,
+            placeholders still missing).
     """
     vals = {str(k).strip().lower(): str(v) for k, v in (values or {}).items() if v not in (None, "")}
     missing: list[str] = []
 
     def sub(m: re.Match) -> str:
-        """Helper used by ``fill_template``: sub.
+        """Fill a gap, or note that its value is missing.
 
         Args:
-            m (re.Match): The m.
+            m (re.Match): What was found in the text.
 
         Returns:
-            str: The sub.
+            str: The finished text.
         """
         key = m.group(1).strip().lower()
         if key in vals:
@@ -217,31 +218,31 @@ class MeetingLoad:
 
     @property
     def total_minutes(self) -> int:
-        """The total minutes.
+        """The minutes in meetings altogether.
 
         Returns:
-            int: The total minutes.
+            int: The minutes in meetings altogether.
         """
         return sum(self.meeting_minutes.values())
 
     @property
     def share(self) -> float:
-        """The share.
+        """The share of your working time that goes into meetings.
 
         Returns:
-            float: The share.
+            float: The share of your working time that goes into meetings.
         """
         cap = self.work_minutes_per_day * len(self.days)
         return self.total_minutes / cap if cap else 0.0
 
     def summary(self, label: str) -> str:
-        """Return the summary.
+        """Say how full of meetings the days are.
 
         Args:
             label (str): Label text.
 
         Returns:
-            str: The summary.
+            str: The finished text.
         """
         if not self.total_minutes:
             return f"No meetings {label}: {len(self.days)} clear working day{'s' if len(self.days) != 1 else ''}."
@@ -264,13 +265,13 @@ class MeetingLoad:
 
 
 def _merge(intervals: list[tuple[datetime, datetime]]) -> list[tuple[datetime, datetime]]:
-    """Merge.
+    """Join stretches of time that overlap.
 
     Args:
-        intervals (list[tuple[datetime, datetime]]): The intervals.
+        intervals (list[tuple[datetime, datetime]]): The busy times.
 
     Returns:
-        list[tuple[datetime, datetime]]: The result of merge.
+        list[tuple[datetime, datetime]]: The entries, each a ``tuple``.
     """
     out: list[tuple[datetime, datetime]] = []
     for s, e in sorted(intervals):
@@ -290,11 +291,12 @@ def meeting_load(bounds: Iterable[tuple[datetime, datetime]], days: list[date], 
         bounds (Iterable[tuple[datetime, datetime]]): *bounds* are (start, end) of timed events (all-day
             events excluded).
         days (list[date]): Number of days.
-        work_hours (tuple[int, int]): The work hours.
+        work_hours (tuple[int, int]): Your working hours.
         tz: Time zone to use. Optional.
 
     Returns:
-        MeetingLoad: The meeting load.
+        MeetingLoad: Minutes of meetings per working day, clipped to working hours, with overlaps
+            counted once; and the longest free block inside working hours.
     """
     ws, we = work_hours
     load = MeetingLoad(days=list(days), work_minutes_per_day=(we - ws) * 60)

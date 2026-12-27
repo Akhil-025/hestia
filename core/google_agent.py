@@ -1,5 +1,5 @@
 """
-agents/google/agent.py
+core/google_agent.py
 
 HestiaGoogleAgent: Gmail and Google Calendar operations via Google OAuth2 APIs.
 
@@ -96,10 +96,10 @@ class Email:
 
         Args:
             msg_id (str): Identifier of the msg.
-            detail (dict[str, Any]): The detail.
+            detail (dict[str, Any]): The data as Google sends them.
 
         Returns:
-            'Email': The from api.
+            'Email': An instance from api.
         """
         headers = {
             h["name"]: h["value"]
@@ -114,10 +114,10 @@ class Email:
         )
 
     def to_dict(self) -> dict[str, str]:
-        """Convert to dict.
+        """Write it as a plain dictionary, so that it can be saved or sent.
 
         Returns:
-            dict[str, str]: The value as dict.
+            dict[str, str]: The fields by name.
         """
         return {
             "message_id": self.message_id,
@@ -143,10 +143,10 @@ class CalendarEvent:
         """Build an instance from api.
 
         Args:
-            raw (dict[str, Any]): The raw.
+            raw (dict[str, Any]): The entry as the service sends it.
 
         Returns:
-            'CalendarEvent': The from api.
+            'CalendarEvent': An instance from api.
         """
         start = raw.get("start", {})
         end = raw.get("end", {})
@@ -160,10 +160,10 @@ class CalendarEvent:
         )
 
     def to_dict(self) -> dict[str, str]:
-        """Convert to dict.
+        """Write it as a plain dictionary, so that it can be saved or sent.
 
         Returns:
-            dict[str, str]: The value as dict.
+            dict[str, str]: The fields by name.
         """
         return {
             "event_id": self.event_id,
@@ -220,7 +220,8 @@ class HestiaGoogleAgent:
                 to ``_DEFAULT_TOKEN_PATH``.
             timezone (str): IANA timezone string used for calendar event creation (e.g.
                 ``"America/New_York"``).  Defaults to ``"UTC"``.
-            allow_mailbox_changes (bool): If True, allow mailbox changes. Defaults to ``False``.
+            allow_mailbox_changes (bool): Whether mails may be archived, marked and deleted.
+                Defaults to ``False``.
         """
         self._allow_modify = bool(allow_mailbox_changes)
         self._scopes: list[str] = (
@@ -278,7 +279,7 @@ class HestiaGoogleAgent:
         """Return ``True`` if both Gmail and Calendar clients are ready.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         return self._gmail is not None and self._calendar is not None
 
@@ -318,7 +319,7 @@ class HestiaGoogleAgent:
             max_results (int): Maximum number of results to return. Defaults to ``10``.
 
         Returns:
-            list[Email]: The emails.
+            list[Email]: An empty list on error or for a blank query.
         """
         self._require_auth()
         if not query or not query.strip():
@@ -326,14 +327,14 @@ class HestiaGoogleAgent:
         return self._fetch_emails(query.strip(), max_results)
 
     def _fetch_emails(self, query: str, max_results: int) -> list[Email]:
-        """Fetch emails.
+        """Fetch the messages that match a Gmail search, with sender, subject and text.
 
         Args:
             query (str): The user's query.
             max_results (int): Maximum number of results to return.
 
         Returns:
-            list[Email]: The emails.
+            list[Email]: The messages that match a Gmail search.
         """
         max_results = _clamp(max_results, 1, _MAX_EMAIL_RESULTS)
         try:
@@ -372,7 +373,7 @@ class HestiaGoogleAgent:
         """True when mailbox changes were enabled in config.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if mailbox changes were enabled in config, otherwise False.
         """
         return self._allow_modify
 
@@ -382,10 +383,10 @@ class HestiaGoogleAgent:
         searchable. Needs ``allow_mailbox_changes`` and the gmail.modify scope.
 
         Args:
-            message_ids (list[str]): The message ids.
+            message_ids (list[str]): The marks of the mails.
 
         Returns:
-            int: The archive emails.
+            int: How many were changed.
         """
         return self._modify_labels(message_ids, remove=["INBOX"])
 
@@ -393,22 +394,22 @@ class HestiaGoogleAgent:
         """Mark messages as read (remove the UNREAD label).
 
         Args:
-            message_ids (list[str]): The message ids.
+            message_ids (list[str]): The marks of the mails.
 
         Returns:
-            int: The result of mark emails read.
+            int: The number.
         """
         return self._modify_labels(message_ids, remove=["UNREAD"])
 
     def _modify_labels(self, message_ids: list[str], *, remove: list[str]) -> int:
-        """Modify labels.
+        """Remove labels from messages, in groups, if you allowed changes to the mailbox.
 
         Args:
-            message_ids (list[str]): The message ids.
-            remove (list[str]): The remove.
+            message_ids (list[str]): The marks of the mails.
+            remove (list[str]): The labels to take away.
 
         Returns:
-            int: The result of modify labels.
+            int: The number.
 
         Raises:
             AuthenticationError: If ``not self._allow_modify``.
@@ -534,8 +535,8 @@ class HestiaGoogleAgent:
             title: Event title / summary.
             start_dt: Start datetime (timezone-aware recommended).
             end_dt: End datetime; defaults to ``start_dt + 1 hour``.
-            location: Optional venue string.
-            description: Optional event description.
+            location: The place. Defaults to ``''``.
+            description: More words about the appointment. Defaults to ``''``.
             recurrence: Optional list of RFC 5545 lines (e.g. ``["RRULE:FREQ=WEEKLY"]``) that makes the event
                 repeat.
             attendees: Optional list of email addresses to invite. Google emails each of them an invitation
@@ -606,12 +607,12 @@ class HestiaGoogleAgent:
         are read as the agent's configured timezone.
 
         Args:
-            start_dt (datetime): The start dt.
-            end_dt (datetime): The end dt.
+            start_dt (datetime): The start of the time.
+            end_dt (datetime): The end of the time.
             max_results (int): Maximum number of results to return. Defaults to ``50``.
 
         Returns:
-            list[CalendarEvent]: The events between.
+            list[CalendarEvent]: The entries, each a ``CalendarEvent``.
         """
         self._require_auth()
         max_results = _clamp(max_results, 1, _MAX_EVENT_RESULTS)
@@ -649,13 +650,13 @@ class HestiaGoogleAgent:
         ``None``.
 
         Args:
-            start_dt (datetime): The start dt.
-            end_dt (datetime): The end dt.
-            emails (Optional[list[str]]): Busy intervals for the user (key ``"primary"``) and any *emails*.
-                Optional.
+            start_dt (datetime): The start of the time.
+            end_dt (datetime): The end of the time.
+            emails (Optional[list[str]]): The people whose calendars are looked at; only yours when
+                left out.
 
         Returns:
-            The free busy.
+            Busy intervals for the user (key ``"primary"``) and any *emails*.
         """
         self._require_auth()
         ids = ["primary"] + [e for e in (emails or []) if e and e != "primary"]
@@ -701,10 +702,10 @@ class HestiaGoogleAgent:
         """RFC 3339 string; naive datetimes are taken as the agent timezone.
 
         Args:
-            dt (datetime): The dt.
+            dt (datetime): The time.
 
         Returns:
-            str: The aware iso.
+            str: RFC 3339 string; naive datetimes are taken as the agent timezone.
         """
         if dt.tzinfo is None:
             try:
@@ -748,7 +749,7 @@ class HestiaGoogleAgent:
         """Return a natural spoken summary of *emails*.
 
         Args:
-            emails (list[Email]): Return a natural spoken summary of *emails*.
+            emails (list[Email]): The mails.
 
         Returns:
             str: The formatted emails for tts.
@@ -774,7 +775,7 @@ class HestiaGoogleAgent:
         """Return a natural spoken summary of *events*.
 
         Args:
-            events (list[CalendarEvent]): Return a natural spoken summary of *events*.
+            events (list[CalendarEvent]): The appointments.
 
         Returns:
             str: The formatted events for tts.
@@ -811,10 +812,11 @@ class HestiaGoogleAgent:
         """Return cached Credentials or None if absent / unreadable.
 
         Args:
-            Credentials (type): The credentials.
+            Credentials (type): Google's class for sign-in data, passed in so that it is only
+                imported when needed.
 
         Returns:
-            Any: The cached token.
+            Any: Cached Credentials or None if absent / unreadable.
         """
         if not self._token_path.exists():
             return None
@@ -846,12 +848,13 @@ class HestiaGoogleAgent:
         """Refresh or re-run the OAuth flow until creds are valid.
 
         Args:
-            creds (Any): The creds.
-            Request (type): The request.
+            creds (Any): Your sign-in at Google.
+            Request (type): Google's class for renewing a sign-in, passed in so that it is only
+                imported when needed.
             InstalledAppFlow (type): The installed app flow.
 
         Returns:
-            Any: The result of ensure valid.
+            Any: What came out of it.
 
         Raises:
             CredentialsFileNotFoundError: If ``not self._credentials_path.exists()``.
@@ -885,7 +888,7 @@ class HestiaGoogleAgent:
         """Atomically write the token JSON to disk with secure permissions.
 
         Args:
-            creds (Any): The creds.
+            creds (Any): Your sign-in at Google.
         """
         self._token_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -921,15 +924,15 @@ class HestiaGoogleAgent:
 # ---------------------------------------------------------------------------
 
 def _clamp(value: int, lo: int, hi: int) -> int:
-    """Return the clamp.
+    """Keep a number within limits.
 
     Args:
         value (int): The value to work on.
-        lo (int): The lo.
-        hi (int): The hi.
+        lo (int): The least allowed value.
+        hi (int): The greatest allowed value.
 
     Returns:
-        int: The clamp.
+        int: The number.
     """
     return max(lo, min(hi, value))
 
@@ -938,10 +941,10 @@ def _to_rfc3339(dt: datetime) -> str:
     """Return an RFC 3339 string suitable for the Google Calendar API.
 
     Args:
-        dt (datetime): The dt.
+        dt (datetime): The time.
 
     Returns:
-        str: The value as rfc3339.
+        str: An RFC 3339 string suitable for the Google Calendar API.
     """
     return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -950,7 +953,7 @@ def _format_event_time(iso_start: str) -> str:
     """Convert an ISO-8601 start string to a spoken time label.
 
     Args:
-        iso_start (str): The iso start.
+        iso_start (str): When it begins, as text.
 
     Returns:
         str: The formatted event time.

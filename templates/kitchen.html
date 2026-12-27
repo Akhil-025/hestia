@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f1e6d3">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/img/app-apple.png">
+<link rel="icon" href="/static/img/app-192.png">
+<link rel="stylesheet" href="/static/fonts.css">
+<title>Kitchen - Hestia</title>
+<script>try{const t=localStorage.getItem('hestia_theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="stylesheet" href="/static/page.css">
+<script src="/static/app.js"></script>
+<style>
+#step{font:400 clamp(24px,4.6vw,38px)/1.32 'DM Serif Display',Georgia,serif;margin:10px 0 14px;overflow-wrap:anywhere}
+.need{font-size:18px}
+.go{display:grid;grid-template-columns:1fr 2fr;gap:10px;margin-top:20px}
+.go button{min-height:72px;font-size:20px}
+.dots{display:flex;gap:4px;margin:12px 0}
+.dots button{flex:1;min-width:0;min-height:44px;padding:0;border:0;background:transparent;display:flex;align-items:center}
+.dots i{display:block;height:6px;border-radius:3px;background:var(--border);width:100%}
+.dots .on i{background:var(--on)}
+#timers{display:flex;flex-wrap:wrap;gap:10px}
+.tm{background:var(--surface);border-radius:12px;padding:10px 16px;display:flex;gap:16px;align-items:center}
+.tm b{font:400 30px/1.1 'DM Serif Display',Georgia,serif;font-variant-numeric:tabular-nums}
+.tick{display:flex;gap:12px;align-items:center;min-height:46px;border-top:1px solid var(--border);cursor:pointer;overflow-wrap:anywhere}
+.tick input{width:24px;height:24px;min-height:0;flex:none;accent-color:var(--on)}
+.tick.off span{text-decoration:line-through;color:var(--muted)}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+@media (max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}}
+form{display:flex;gap:8px;margin:8px 0}form input{flex:1;min-width:0}
+.line{display:flex;padding:6px 0;justify-content:space-between;gap:12px;align-items:center;min-height:46px;border-top:1px solid var(--border)}
+.line button{padding:6px 12px}
+.line span{overflow-wrap:anywhere;min-width:0}
+.health{white-space:pre-line;border-top:1px solid var(--border);margin-top:18px;padding-top:12px}
+.old{color:var(--accent)}
+details summary{cursor:pointer;min-height:44px;line-height:44px}
+#ideas{white-space:pre-line}
+</style>
+</head>
+<body>
+<main>
+<header><h1 id="title">Kitchen</h1><a href="/">Back to Hestia</a></header>
+<div id="timers" class="sec" role="group" aria-label="Timers" hidden></div>
+<section id="cook" class="sec" hidden aria-label="The open step">
+  <p class="muted" id="where"></p>
+  <div class="dots" id="dots"></div>
+  <div id="step" aria-live="polite"></div>
+  <p class="need" id="need"></p>
+  <div class="acts" id="times"></div>
+  <div id="items"></div>
+  <div class="go"><button id="back" type="button">Back</button><button id="next" type="button" class="main">Next</button></div>
+  <div class="acts"><button id="read" type="button" aria-pressed="false">Read aloud</button><button id="away" type="button">Put away</button></div>
+  <p class="health muted" id="health" hidden></p>
+</section>
+<section id="start" class="sec" hidden>
+  <div id="today"></div>
+  <h2>What can I cook?</h2>
+  <form id="ask"><input id="with" aria-label="Ingredients, or nothing for the pantry" placeholder="eggs, spinach, or leave empty"><button class="main">Suggest</button></form>
+  <p id="ideas" hidden></p><div class="acts" id="ideaActs"></div>
+  <details><summary>All recipes</summary><div id="recipes"></div></details>
+</section>
+<div class="cols">
+<section class="sec"><h2>Shopping list</h2><form id="wantF"><input id="want" aria-label="Put on the list" placeholder="2 l milk, bread"><button>Add</button></form><div id="shopping"></div></section>
+<section class="sec"><h2>Pantry</h2><form id="haveF"><input id="have" aria-label="Put in the pantry" placeholder="2 kg rice, 12 eggs"><button>Add</button></form><div id="pantry"></div></section>
+</div>
+</main>
+<div id="say" role="status" hidden></div>
+<script>
+{% raw %}
+(() => {
+  const $ = id => document.getElementById(id), json = HestiaApp.json;
+  const el = (t, text, cls) => { const e = document.createElement(t); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+  let data, hush, loud = false, spoken = '', lock = null, seen = 0, running = new Map(), at = '';
+  const ticked = new Set();
+  const say = t => { $('say').textContent = t; $('say').hidden = !t; clearTimeout(hush); hush = setTimeout(() => { $('say').hidden = true; }, 7000); };
+  const post = async body => { const r = await json('/api/kitchen', 'POST', body); data = r.state; seen = Date.now(); draw(); return r; };
+  const btn = (t, go, cls) => { const b = el('button', t, cls); b.type = 'button'; b.onclick = () => run(b, go); return b; };
+  async function run(b, go) { b.disabled = true; try { await go(); } catch (e) { say(e.message); } finally { b.disabled = false; } }
+
+  // the screen stays on while something is on the stove (needs https or this computer)
+  async function awake() {
+    if (!('wakeLock' in navigator) || document.hidden) return;
+    try { if (data.cooking && !lock) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } else if (!data.cooking && lock) await lock.release(); } catch (e) { lock = null; }
+  }
+  const read = t => { if (!('speechSynthesis' in window)) { say('This browser has no voice.'); return; } speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = 'en-IN'; speechSynthesis.speak(u); };
+  let ctx;
+  function beep() { try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); for (let i = 0; i < 6; i++) { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = i % 2 ? 880 : 660; g.gain.value = 0.25; o.connect(g).connect(ctx.destination); o.start(ctx.currentTime + i * 0.35); o.stop(ctx.currentTime + i * 0.35 + 0.22); } } catch (e) { /* the alert on your devices still comes */ } }
+  document.addEventListener('pointerdown', () => { try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); ctx.resume(); } catch (e) { /* no sound here */ } }, { once: true });
+
+  const clock = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
+  function timers() {
+    const box = $('timers'), now = new Map(data.timers.map(t => [t.id, t]));
+    for (const [id, t] of running) if (!now.has(id) && t.due <= Date.now() + 1500 && !t.stopped) { say(t.label + ': time is up.'); beep(); if (loud) read(t.label + ': time is up.'); }
+    running = new Map(data.timers.map(t => [t.id, { label: t.label, due: seen + t.left * 1000 }]));
+    box.textContent = ''; box.hidden = !data.timers.length;
+    for (const t of data.timers) {
+      const x = el('div', undefined, 'tm'), b = el('b', clock(t.left)); b.dataset.id = t.id; b.dataset.paused = t.paused ? 1 : '';
+      const words = el('span', t.label); x.append(b, words, btn('Stop', async () => { const r = running.get(t.id); if (r) r.stopped = true; await post({ do: 'stop_timer', id: t.id }); })); box.append(x);
+    }
+  }
+  setInterval(() => {
+    let over = false;
+    document.querySelectorAll('.tm b').forEach(b => { const t = running.get(Number(b.dataset.id)); if (!t || b.dataset.paused) return; const left = (t.due - Date.now()) / 1000; b.textContent = clock(left); if (left <= 0) over = true; });
+    if (over && Date.now() - seen > 1200) load();
+  }, 500);
+
+  function cooking() {
+    const c = data.cooking; $('cook').hidden = !c; $('start').hidden = !!c; $('title').textContent = c ? c.title : 'Kitchen';
+    if (!c) { ticked.clear(); at = ''; return; }
+    const s = c.at >= 0 ? c.steps[c.at] : null, key = c.title + c.at, last = c.at === c.steps.length - 1;
+    $('where').textContent = (s ? `Step ${c.at + 1} of ${c.steps.length}` : 'Before you begin') + ` · for ${c.serves}`;
+    $('dots').textContent = ''; c.steps.forEach((x, i) => { const b = el('button', undefined, i <= c.at ? 'on' : ''); b.type = 'button'; b.append(el('i')); b.setAttribute('aria-label', 'Step ' + (i + 1)); b.onclick = () => run(b, () => post({ do: 'step', to: i })); $('dots').append(b); });
+    $('step').textContent = s ? s.text : 'Get these ready.';
+    $('need').textContent = s && s.need.length ? 'You need: ' + s.need.join(', ') + '.' : '';
+    $('times').textContent = ''; if (s) s.times.forEach(t => $('times').append(btn('Timer: ' + t.said, () => post({ do: 'timer', seconds: t.seconds, label: c.title + ', step ' + (c.at + 1) }))));
+    const box = $('items'); box.textContent = '';
+    const list = c.items.map((t, i) => { const l = el('label', undefined, 'tick' + (ticked.has(i) ? ' off' : '')), k = el('input'); k.type = 'checkbox'; k.checked = ticked.has(i); k.onchange = () => { k.checked ? ticked.add(i) : ticked.delete(i); l.classList.toggle('off', k.checked); }; l.append(k, el('span', t)); return l; });
+    if (s) { const d = el('details'); d.append(el('summary', 'All ingredients'), ...list); box.append(d); } else box.append(...list);
+    $('back').disabled = c.at < 0; $('next').textContent = last ? 'Done cooking' : 'Next';
+    $('health').textContent = c.health; $('health').hidden = !c.health;
+    if (key !== at) { at = key; if (loud) read(s ? s.text + ' ' + $('need').textContent : 'Get ready: ' + c.items.join(', ')); }
+  }
+  $('back').onclick = e => run(e.target, () => post({ do: 'step', to: data.cooking.at - 1 })).then(() => { if (data.cooking) $('back').disabled = data.cooking.at < 0; });
+  $('next').onclick = e => run(e.target, async () => {
+    const c = data.cooking;
+    if (c.at < c.steps.length - 1) { await post({ do: 'step', to: c.at + 1 }); return; }
+    const r = await post({ do: 'done' });
+    if (r.confirm && confirm(r.say.replace(' Say yes to go ahead.', ''))) say((await post({ do: 'log', confirm: r.confirm })).say); else if (!r.confirm) say(r.say);
+  });
+  $('away').onclick = e => run(e.target, async () => { if (confirm('Put this dish away without finishing it?')) say((await post({ do: 'put_away' })).say); });
+  $('read').onclick = () => { loud = !loud; $('read').setAttribute('aria-pressed', loud); $('read').textContent = loud ? 'Stop reading' : 'Read aloud'; if (loud) { at = ''; cooking(); } else if ('speechSynthesis' in window) speechSynthesis.cancel(); };
+
+  function lists() {
+    const s = $('shopping'), p = $('pantry'); s.textContent = p.textContent = '';
+    if (!data.shopping.length) s.append(el('p', 'Nothing to buy.', 'muted'));
+    data.shopping.forEach(x => { const l = el('label', undefined, 'tick'), k = el('input'); k.type = 'checkbox'; k.onchange = async () => { try { say(x.text + ': ' + (await post({ do: 'bought', id: x.id })).say.toLowerCase()); } catch (e) { say(e.message); k.checked = false; } }; l.append(k, el('span', x.text)); s.append(l); });
+    if (!data.pantry.length) p.append(el('p', 'Tell me what you have and I suggest dishes by it.', 'muted'));
+    data.pantry.forEach(x => { const l = el('div', undefined, 'line'), t = el('span', x.said); if (x.left !== null && x.left <= 3) t.append(el('small', x.left < 0 ? '  past its date' : x.left === 0 ? '  eat today' : `  ${x.left} ${x.left === 1 ? 'day' : 'days'} left`, 'old')); l.append(t, btn('Used up', () => post({ do: 'gone', id: x.id }))); p.append(l); });
+    const t = $('today'); t.textContent = '';
+    if (data.today.length) { t.className = 'sec'; t.append(el('h2', 'Today')); data.today.forEach(x => { const l = el('div', undefined, 'line'); l.append(el('span', x.slot[0].toUpperCase() + x.slot.slice(1) + ': ' + x.dishes.join(' with ')), btn('Cook', () => start(x.dishes[0]))); t.append(l); }); }
+    const r = $('recipes'); r.textContent = ''; data.recipes.forEach(x => { const l = el('div', undefined, 'line'); l.append(el('span', `${x.title}, ${x.minutes} min${x.mine ? ' (yours)' : ''}`), btn('Cook', () => start(x.title))); r.append(l); });
+  }
+  const start = async title => { await post({ do: 'cook', title }); scrollTo({ top: 0 }); };
+  $('ask').onsubmit = e => { e.preventDefault(); run(e.submitter || $('ask').querySelector('button'), async () => { const r = await post({ do: 'ideas', with: $('with').value.trim() }); $('ideas').textContent = r.say.replace(/\nSay "cook number 1"\.$/, ''); $('ideas').hidden = false; $('ideaActs').textContent = ''; r.recipes.forEach(t => $('ideaActs').append(btn('Cook ' + t, () => start(t)))); }); };
+  const adds = (f, i, what) => { $(f).onsubmit = e => { e.preventDefault(); const text = $(i).value.trim(); if (text) run($(f).querySelector('button'), async () => { say((await post({ do: what, text })).say); $(i).value = ''; }); }; };
+  adds('wantF', 'want', 'want'); adds('haveF', 'have', 'have');
+  function draw() { timers(); cooking(); lists(); awake(); }
+  let old = '';
+  async function load() {
+    try { const d = await json('/api/kitchen'), now = JSON.stringify({ ...d, timers: d.timers.map(t => t.id) }); data = d; seen = Date.now(); if (now !== old) { old = now; draw(); } else timers(); } catch (e) { say(e.message); }
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+  load(); setInterval(() => { if (!document.hidden) load(); }, 4000);
+})();
+{% endraw %}
+</script>
+</body>
+</html>

@@ -1,7 +1,10 @@
+"""The works that Orpheus made, with all their versions (SQLite)."""
+
 # modules/orpheus/db.py
 
 import sqlite3
 import threading
+from core.safe_sqlite import SafeConnection
 
 
 class OrpheusDB:
@@ -33,14 +36,14 @@ class OrpheusDB:
             db_path (str): Path of the SQLite database file.
         """
         self._lock = threading.Lock()
-        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        self._conn = sqlite3.connect(db_path, check_same_thread=False, factory=SafeConnection)
         self._conn.row_factory = sqlite3.Row
         with self._conn:
             self._conn.execute("PRAGMA journal_mode=WAL;")
         self._init_schema()
 
     def _init_schema(self):
-        """Initialise schema."""
+        """Create the tables that don't exist yet, and add missing first versions."""
         with self._conn:
             self._conn.executescript("""
 CREATE TABLE IF NOT EXISTS creations (
@@ -98,13 +101,13 @@ CREATE INDEX IF NOT EXISTS idx_versions_creation
         """Insert a creation and record its text as version 1.
 
         Args:
-            type_ (str): The type.
+            type_ (str): Which kind it is.
             content (str): Content to work on.
             title (str): Title text. Defaults to ``''``.
-            metadata (str): The metadata. Defaults to ``''``.
+            metadata (str): More about the work. Defaults to ``''``.
 
         Returns:
-            int: The result of save.
+            int: The number of the new entry.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -136,10 +139,10 @@ CREATE INDEX IF NOT EXISTS idx_versions_creation
             creation_id (int): Raises: KeyError: If *creation_id* does not exist.
             content (str): Content to work on.
             note (str): Note text. Defaults to ``''``.
-            metadata (str): The metadata. Defaults to ``''``.
+            metadata (str): More about the work. Defaults to ``''``.
 
         Returns:
-            int: The result of add version.
+            int: The new version number.
 
         Raises:
             KeyError: If *creation_id* does not exist.
@@ -176,13 +179,13 @@ CREATE INDEX IF NOT EXISTS idx_versions_creation
     # ------------------------------------------------------------------
 
     def get(self, creation_id: int) -> dict | None:
-        """Return the value.
+        """Read one work.
 
         Args:
             creation_id (int): Identifier of the creation.
 
         Returns:
-            dict | None: The requested value.
+            dict | None: One work.
         """
         cur = self._conn.execute(
             "SELECT * FROM creations WHERE id=?", (creation_id,)
@@ -197,7 +200,7 @@ CREATE INDEX IF NOT EXISTS idx_versions_creation
             creation_id (int): Identifier of the creation.
 
         Returns:
-            list[dict]: The versions.
+            list[dict]: All versions of a creation, oldest first.
         """
         cur = self._conn.execute(
             """
@@ -209,14 +212,14 @@ CREATE INDEX IF NOT EXISTS idx_versions_creation
         return [dict(r) for r in cur.fetchall()]
 
     def get_version(self, creation_id: int, version: int) -> dict | None:
-        """Return the version.
+        """Read an earlier version of a work.
 
         Args:
             creation_id (int): Identifier of the creation.
-            version (int): The version.
+            version (int): The number of the version.
 
         Returns:
-            dict | None: The version.
+            dict | None: An earlier version of a work.
         """
         cur = self._conn.execute(
             "SELECT * FROM creation_versions WHERE creation_id=? AND version=?",
@@ -226,14 +229,14 @@ CREATE INDEX IF NOT EXISTS idx_versions_creation
         return dict(row) if row else None
 
     def get_recent(self, type_: str, limit: int = 10) -> list[dict]:
-        """Return the recent.
+        """The latest works of one kind.
 
         Args:
-            type_ (str): The type.
+            type_ (str): Which kind it is.
             limit (int): Maximum number of items to return. Defaults to ``10``.
 
         Returns:
-            list[dict]: The recent.
+            list[dict]: The latest works of one kind.
         """
         cur = self._conn.execute(
             """
@@ -246,13 +249,13 @@ CREATE INDEX IF NOT EXISTS idx_versions_creation
         return [dict(r) for r in cur.fetchall()]
 
     def get_all(self, limit: int = 50) -> list[dict]:
-        """Return the all.
+        """The latest works of every kind.
 
         Args:
             limit (int): Maximum number of items to return. Defaults to ``50``.
 
         Returns:
-            list[dict]: The all.
+            list[dict]: The latest works of every kind.
         """
         cur = self._conn.execute(
             """
@@ -272,12 +275,12 @@ CREATE INDEX IF NOT EXISTS idx_versions_creation
         result set; callers are expected to have already clamped it.
 
         Args:
-            type_ (str | None): The type. Optional.
-            keyword (str | None): The keyword. Optional.
+            type_ (str | None): Which kind it is. Optional.
+            keyword (str | None): A word it must hold. Optional.
             limit (int): Maximum number of items to return. Defaults to ``10``.
 
         Returns:
-            list[dict]: The requested value.
+            list[dict]: Past creations.
         """
         query = "SELECT * FROM creations WHERE 1=1"
         params: list = []

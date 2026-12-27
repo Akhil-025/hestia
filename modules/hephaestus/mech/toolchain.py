@@ -37,14 +37,14 @@ _WIN_DIRS = [r"C:\Program Files\OpenSCAD", r"C:\Program Files\Prusa3D\PrusaSlice
 
 
 def which(tool: str, extra_paths: Optional[dict] = None) -> Optional[str]:
-    """Return the which.
+    """Find an engineering program on this computer.
 
     Args:
-        tool (str): The tool.
-        extra_paths (Optional[dict]): The extra paths. Optional.
+        tool (str): The name of the program.
+        extra_paths (Optional[dict]): Where the programs are, if not in the usual places. Optional.
 
     Returns:
-        Optional[str]: The which.
+        Optional[str]: An engineering program on this computer. None when there is nothing to give.
     """
     if extra_paths and extra_paths.get(tool):
         p = extra_paths[tool]
@@ -62,13 +62,13 @@ def which(tool: str, extra_paths: Optional[dict] = None) -> Optional[str]:
 
 
 def detect(extra_paths: Optional[dict] = None) -> dict:
-    """Detect.
+    """List the engineering programs and packages that are there.
 
     Args:
-        extra_paths (Optional[dict]): The extra paths. Optional.
+        extra_paths (Optional[dict]): Where the programs are, if not in the usual places. Optional.
 
     Returns:
-        dict: The result of detect.
+        dict: A dictionary with ``tools`` and ``python``.
     """
     found = {t: which(t, extra_paths) for t in TOOLS}
     mods = {name: importlib.util.find_spec(mod) is not None for name, mod in PY_MODULES.items()}
@@ -76,16 +76,16 @@ def detect(extra_paths: Optional[dict] = None) -> dict:
 
 
 def unique_path(path: Path) -> Path:
-    """Return the unique path.
+    """Find a free name by adding a number.
 
     Args:
         path (Path): Filesystem path to work on.
 
     Returns:
-        Path: The unique path.
+        Path: A free name by adding a number.
 
     Raises:
-        FileExistsError: When this point is reached.
+        FileExistsError: When nothing above fits.
     """
     if not path.exists():
         return path
@@ -97,18 +97,18 @@ def unique_path(path: Path) -> Path:
 
 
 def run(cmd: list[str], cwd: Path, timeout: float = 600) -> tuple[int, str]:
-    """Run.
+    """Run a program with a time limit and keep the end of its output.
 
     Args:
-        cmd (list[str]): The cmd.
-        cwd (Path): The cwd.
+        cmd (list[str]): The program to run, with its options.
+        cwd (Path): The folder in which it runs.
         timeout (float): Timeout in seconds. Defaults to ``600``.
 
     Returns:
-        tuple[int, str]: The result of run.
+        tuple[int, str]: The values, in a fixed order: ``int``, ``str``.
     """
     try:
-        r = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, timeout=timeout, encoding="utf-8", errors="replace")
     except subprocess.TimeoutExpired:
         return -1, f"timed out after {timeout:.0f} s"
     except OSError as exc:
@@ -117,17 +117,18 @@ def run(cmd: list[str], cwd: Path, timeout: float = 600) -> tuple[int, str]:
 
 
 def freecad_step_to_stl(exe: str, step: Path, out: Path, deflection: float = 0.05, timeout: float = 300) -> tuple[int, str]:
-    """Return the freecad step to stl.
+    """Turn a STEP file into triangles with FreeCAD.
 
     Args:
-        exe (str): The exe.
-        step (Path): The step.
+        exe (str): The program to start.
+        step (Path): The file in STEP format.
         out (Path): Where to write the output.
-        deflection (float): The deflection. Defaults to ``0.05``.
+        deflection (float): How far the triangles may leave the true shape, in millimetres. Defaults
+            to ``0.05``.
         timeout (float): Timeout in seconds. Defaults to ``300``.
 
     Returns:
-        tuple[int, str]: The freecad step to stl.
+        tuple[int, str]: The values, in a fixed order: ``int``, ``str``.
     """
     script = out.with_suffix(".fcconvert.py")
     script.write_text(

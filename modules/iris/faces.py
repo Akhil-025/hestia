@@ -64,7 +64,7 @@ _FILLER = frozenset({
 # ---------------------------------------------------------------------------
 
 def normalise(vec: Sequence[float]) -> list[float]:
-    """Normalise.
+    """Bring a vector to length one.
 
     Args:
         vec (Sequence[float]): Embedding vector.
@@ -77,14 +77,14 @@ def normalise(vec: Sequence[float]) -> list[float]:
 
 
 def cosine(a: Sequence[float], b: Sequence[float]) -> float:
-    """Return the cosine.
+    """Rate how alike two vectors are, from -1 to 1.
 
     Args:
-        a (Sequence[float]): The a.
-        b (Sequence[float]): The b.
+        a (Sequence[float]): The first list of numbers.
+        b (Sequence[float]): The second list of numbers.
 
     Returns:
-        float: The cosine.
+        float: The rating.
     """
     if len(a) != len(b) or not a:
         return -1.0
@@ -96,13 +96,13 @@ def cosine(a: Sequence[float], b: Sequence[float]) -> float:
 
 
 def _centroid(vectors: Sequence[Sequence[float]]) -> list[float]:
-    """Return the centroid.
+    """The average of several vectors.
 
     Args:
         vectors (Sequence[Sequence[float]]): Embedding vectors.
 
     Returns:
-        list[float]: The centroid.
+        list[float]: The average of several vectors.
     """
     dim = len(vectors[0])
     return normalise([sum(v[i] for v in vectors) / len(vectors) for i in range(dim)])
@@ -143,7 +143,7 @@ def group_faces(
         min_size (int): Minimum size. Defaults to ``2``.
 
     Returns:
-        dict[str, Any]: The result of group faces.
+        dict[str, Any]: A dictionary with ``existing``, ``new`` and ``unclustered``.
     """
     ordered = sorted(unassigned, key=lambda f: (-float(f.get("score") or 0.0), f["id"]))
     to_existing: dict[int, int] = {}
@@ -213,10 +213,10 @@ class FaceDetection:
 
 
 def _load_cv2():
-    """Load cv2.
+    """Load OpenCV; None when it isn't installed.
 
     Returns:
-        The cv2.
+        The package OpenCV.
     """
     try:
         import cv2
@@ -239,9 +239,9 @@ class OpenCVFaceBackend:
         """Initialise the ``OpenCVFaceBackend``.
 
         Args:
-            detector_model (str): The detector model. Defaults to ``''``.
-            recognizer_model (str): The recognizer model. Defaults to ``''``.
-            score_threshold (float): The score threshold. Defaults to ``0.85``.
+            detector_model (str): The model that finds faces. Defaults to ``''``.
+            recognizer_model (str): The model that tells faces apart. Defaults to ``''``.
+            score_threshold (float): How sure the model must be. Defaults to ``0.85``.
             min_face_size (int): Minimum face size. Defaults to ``40``.
         """
         self.detector_model = detector_model
@@ -258,22 +258,22 @@ class OpenCVFaceBackend:
         """Why face grouping can't run, or None if it can. Loads the models.
 
         Returns:
-            Optional[str]: The unavailable reason.
+            Optional[str]: Why face grouping can't run, or None if it can.
         """
         self._ensure_loaded()
         return self._failed
 
     @property
     def available(self) -> bool:
-        """The available.
+        """Whether faces can be recognised.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if faces can be recognised, otherwise False.
         """
         return self.unavailable_reason is None
 
     def _ensure_loaded(self) -> None:
-        """Ensure loaded."""
+        """Load the face models on first use; a failure is remembered."""
         if self._detector is not None or self._failed:
             return
         if not self.detector_model or not self.recognizer_model:
@@ -354,7 +354,7 @@ class OpenCVFaceBackend:
 # ---------------------------------------------------------------------------
 
 def clean_name(name: Any) -> Optional[str]:
-    """Clean name.
+    """Tidy a person's name; None when it can't be one.
 
     Args:
         name (Any): Name to use.
@@ -386,8 +386,8 @@ class FaceService:
 
         Args:
             db: Database handle.
-            backend: The backend. Optional.
-            enabled (bool): If True, enabled. Defaults to ``False``.
+            backend: The library that recognises faces. Optional.
+            enabled (bool): Whether this is switched on. Defaults to ``False``.
             threshold (float): Threshold to compare against. Defaults to ``0.45``.
             min_cluster_size (int): Minimum cluster size. Defaults to ``2``.
         """
@@ -400,10 +400,10 @@ class FaceService:
     # -- availability --------------------------------------------------
 
     def unavailable_reason(self) -> Optional[str]:
-        """Return the unavailable reason.
+        """Why faces can't be grouped, or None when they can.
 
         Returns:
-            Optional[str]: The unavailable reason.
+            Optional[str]: Why faces can't be grouped, or None when they can.
         """
         if not self.enabled:
             return ("Face grouping is switched off. Turn on iris.faces.enabled in "
@@ -423,7 +423,7 @@ class FaceService:
             limit (int): Maximum number of items to return. Defaults to ``100``.
 
         Returns:
-            dict: The result of scan.
+            dict: A dictionary with the details.
         """
         blocked = self.unavailable_reason()
         if blocked:
@@ -453,10 +453,10 @@ class FaceService:
         }
 
     def _centroids(self) -> dict[int, list[float]]:
-        """Return the centroids.
+        """The average face of each person.
 
         Returns:
-            dict[int, list[float]]: The centroids.
+            dict[int, list[float]]: The average face of each person.
         """
         by_person: dict[int, list[list[float]]] = {}
         for f in self.db.get_faces():
@@ -465,10 +465,10 @@ class FaceService:
         return {pid: _centroid(vs) for pid, vs in by_person.items() if vs}
 
     def group_new_faces(self) -> dict:
-        """Group new faces.
+        """Sort new faces to known people, and form groups of the rest.
 
         Returns:
-            dict: The result of group new faces.
+            dict: A dictionary with ``new_people``, ``added_to_existing`` and ``unclustered``.
         """
         loose = [{"id": f["id"], "embedding": _load_vec(f), "score": f["score"]}
                  for f in self.db.get_faces(unassigned_only=True)]
@@ -490,21 +490,21 @@ class FaceService:
 
     @staticmethod
     def label(person: dict) -> str:
-        """Label the ``FaceService``.
+        """Name a person, or number those without a name.
 
         Args:
             person (dict): The person.
 
         Returns:
-            str: The result of label.
+            str: A person.
         """
         return person.get("name") or f"Person {person['id']}"
 
     def list_people(self) -> list[dict]:
-        """List people.
+        """Everybody who was found, with a label for those without a name.
 
         Returns:
-            list[dict]: The people.
+            list[dict]: Everybody who was found, with a label for those without a name.
         """
         people = self.db.get_people()
         for p in people:
@@ -515,10 +515,11 @@ class FaceService:
         """A person by id, by "Person 3", or by name (case-insensitive).
 
         Args:
-            ref (Any): The ref.
+            ref (Any): The name or number of the person.
 
         Returns:
-            Optional[dict]: The result of resolve.
+            Optional[dict]: A person by id, by "Person 3", or by name (case-insensitive). None when
+                there is nothing to give.
         """
         if ref is None:
             return None
@@ -537,14 +538,14 @@ class FaceService:
         return None
 
     def name_person(self, ref: Any, name: Any) -> dict:
-        """Name person.
+        """Give a person a name; a name that exists already joins both.
 
         Args:
-            ref (Any): The ref.
+            ref (Any): The name or number of the person.
             name (Any): Name to use.
 
         Returns:
-            dict: The result of name person.
+            dict: A dictionary with ``ok``, ``merged``, ``person_id``, ``name`` and ``label``.
         """
         person = self.resolve(ref)
         if person is None:
@@ -561,13 +562,13 @@ class FaceService:
         return {"ok": True, "merged": False, "person_id": person["id"], "name": new_name, "label": new_name}
 
     def find_person_files(self, ref: Any) -> Optional[tuple[dict, list[dict]]]:
-        """Find person files.
+        """The photos of a person.
 
         Args:
-            ref (Any): The ref.
+            ref (Any): The name or number of the person.
 
         Returns:
-            Optional[tuple[dict, list[dict]]]: The person files.
+            Optional[tuple[dict, list[dict]]]: The photos of a person. None if ``person is None``.
         """
         person = self.resolve(ref)
         if person is None:
@@ -584,7 +585,8 @@ class FaceService:
             query (str): The user's query.
 
         Returns:
-            Optional[tuple[dict, str]]: The person in query.
+            Optional[tuple[dict, str]]: The values, in a fixed order: ``dict``, ``str``. None when
+                there is nothing to give.
         """
         if not self.enabled or not query:
             return None
@@ -603,19 +605,19 @@ class FaceService:
         """Delete every face, person and scan record.
 
         Returns:
-            dict: The result of forget all.
+            dict: A dictionary with the details.
         """
         return self.db.delete_all_face_data()
 
 
 def _load_vec(face_row: dict) -> list[float]:
-    """Load vec.
+    """Read a face's vector.
 
     Args:
-        face_row (dict): The face row.
+        face_row (dict): The stored face.
 
     Returns:
-        list[float]: The vec.
+        list[float]: A face's vector.
     """
     try:
         v = json.loads(face_row["embedding"])

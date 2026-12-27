@@ -87,8 +87,8 @@ _CONVO = [
     ("2026-09-20 10:02:00", "and the entropy change in the carnot cycle", "Entropy...", "chat"),
     ("2026-09-20 10:03:00", "thanks", "You're welcome", "chat"),
     ("2026-09-20 10:04:00", "how much would that cost", "It depends", "chat"),
-    ("2026-09-20 15:00:00", "book a flight to Delhi on Friday", "Checking", "hephaestus_check_flight"),
-    ("2026-09-20 15:05:00", "any cheaper flight to Delhi", "Looking", "hephaestus_check_flight"),
+    ("2026-09-20 15:00:00", "book a flight to Delhi on Friday", "Checking", "prometheus_check_flight"),
+    ("2026-09-20 15:05:00", "any cheaper flight to Delhi", "Looking", "prometheus_check_flight"),
     ("2026-09-21 09:00:00", "more carnot cycle questions for the gate exam", "Sure", "chat"),
 ]
 

@@ -293,7 +293,7 @@ def test_weekly_review_legacy_habit_has_no_pct(tmp_path):
     import json
     p = tmp_path / "a.json"
     p.write_text(json.dumps({"habits": {"old": {"streak": 4, "last_done": "2026-09-01",
-        "total_completions": 20, "created_at": "2026-06-01T00:00:00+00:00"}}, "goals": {}}))
+        "total_completions": 20, "created_at": "2026-06-01T00:00:00+00:00"}}, "goals": {}}), encoding="utf-8")
     rv = ArtemisTracker(p).weekly_review(today=d(1))
     assert rv["habits"][0]["pct"] is None and rv["overall_pct"] is None
 

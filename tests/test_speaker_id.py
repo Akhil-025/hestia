@@ -123,7 +123,7 @@ def test_every_doubt_is_a_guest(gate, tmp_path):
     assert gate.identify(None).role == S.GUEST
     empty = S.SpeakerID(S.ProfileStore(str(tmp_path / "none.json")))
     assert empty.identify(owner_clip(0)).reason == "no voice enrolled"
-    (tmp_path / "bad.json").write_text("{broken")
+    (tmp_path / "bad.json").write_text("{broken", encoding="utf-8")
     assert S.SpeakerID(S.ProfileStore(str(tmp_path / "bad.json"))).identify(owner_clip(0)).role == S.GUEST
 
 
@@ -214,7 +214,7 @@ def test_store_keeps_numbers_not_audio_and_can_forget(tmp_path):
     """
     store = S.ProfileStore(str(tmp_path / "d" / "vp.json"))
     store.add(S.build_profile("Me", [S.voiceprint(owner_clip(i)) for i in range(4)]))
-    data = json.loads((tmp_path / "d" / "vp.json").read_text())
+    data = json.loads((tmp_path / "d" / "vp.json").read_text(encoding="utf-8"))
     p = data["profiles"]["Me"]
     assert set(p) == {"role", "centroid", "spread", "samples", "created"} and len(p["centroid"]) == 38
     assert len(store.load()) == 1

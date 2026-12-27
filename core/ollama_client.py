@@ -1,3 +1,5 @@
+"""Talk to Ollama, the program that runs language models on this computer."""
+
 # ollama_client.py
 
 import json
@@ -17,6 +19,62 @@ import requests
 # models or adding concurrency. See that decision written up in
 # ollama_client.generate()'s docstring below.
 logger = logging.getLogger("hestia.llm_latency")
+
+# Ollama loads a model again whenever a call asks for another context size than the one before, which takes 10 to 40
+# seconds on a laptop. The calls used to alternate between 8192 and Ollama's own default, so nearly every request paid
+# for one or two reloads. ``room`` gives all of them the same size, and a larger one only while something needs it.
+SMALL, LARGE = 4096, 8192
+_KEEP_LARGE = 600.0                     # seconds a model stays at the larger size after the last call that needed it
+_large_until: dict = {}
+
+
+def room(model, prompt, answer=900, most=None):
+    """The context size for a call: the same for every call to a model as long as it is enough.
+
+    Args:
+        model (str): Name of the model to use.
+        prompt (str): Prompt sent to the language model.
+        answer (int): Tokens to leave for the reply. Defaults to ``900``.
+        most (int): The largest size the caller wants. Optional.
+
+    Returns:
+        int: ``num_ctx``.
+    """
+    need, now = len(prompt) // 3 + answer, time.monotonic()
+    if need > SMALL:
+        _large_until[model] = now + _KEEP_LARGE
+    size = LARGE if _large_until.get(model, 0) > now else SMALL
+    return max(size, most) if most and most > LARGE and need > LARGE else size
+
+
+def with_room(model, prompt, options):
+    """The call's options with the context size filled in.
+
+    Args:
+        model (str): Name of the model to use.
+        prompt (str): Prompt sent to the language model.
+        options (dict): What the caller asked for. Optional.
+
+    Returns:
+        dict: The options to send.
+    """
+    out = dict(options or {})
+    answer = int(out.get("num_predict") or 900)
+    out["num_ctx"] = room(model, prompt, answer if answer > 0 else 900, out.get("num_ctx"))
+    return out
+
+
+def why(exc):
+    """What Ollama said about a failed call. Its reason stands in the body, not in the status line.
+
+    Args:
+        exc (Exception): The failure.
+
+    Returns:
+        str: The error, with Ollama's own words when there are any.
+    """
+    body = getattr(getattr(exc, "response", None), "text", "") or ""
+    return f"{exc} | Ollama says: {' '.join(str(body).split())[:300]}" if body else str(exc)
 
 
 def generate(prompt, model="mistral", host="127.0.0.1", port=11434,
@@ -43,7 +101,7 @@ def generate(prompt, model="mistral", host="127.0.0.1", port=11434,
         model (str): Name of the model to use. Defaults to ``'mistral'``.
         host (str): Host name or address. Defaults to ``'127.0.0.1'``.
         port (int): TCP port. Defaults to ``11434``.
-        fmt: The fmt. Optional.
+        fmt: The form of the answer, such as ``json``. Optional.
         timeout (int): Timeout in seconds. Defaults to ``60``.
         options: Settings. Optional.
         keep_alive: Whether to keep alive. Optional.
@@ -57,15 +115,14 @@ def generate(prompt, model="mistral", host="127.0.0.1", port=11434,
     if keep_alive:
         # Keep the model resident between calls (avoids reload latency).
         body["keep_alive"] = keep_alive
-    if options:
-        # e.g. {"temperature": 0.2} — Ollama defaults to ~0.8 when this is
-        # omitted, which is fine for open-ended chat but is exactly the
-        # wrong setting for "be specific to the topic" structured-analysis
-        # prompts with thin grounding: high temperature on a prompt the
-        # model can't honestly satisfy just increases how much it invents.
-        # Callers doing analytical/JSON work should pass a low temperature
-        # explicitly rather than relying on Ollama's chat-tuned default.
-        body["options"] = options
+    # Options, e.g. {"temperature": 0.2} — Ollama defaults to ~0.8 when this is
+    # omitted, which is fine for open-ended chat but is exactly the
+    # wrong setting for "be specific to the topic" structured-analysis
+    # prompts with thin grounding: high temperature on a prompt the
+    # model can't honestly satisfy just increases how much it invents.
+    # Callers doing analytical/JSON work should pass a low temperature
+    # explicitly rather than relying on Ollama's chat-tuned default.
+    body["options"] = with_room(model, prompt, options)
 
     t0 = time.perf_counter()
     try:
@@ -87,7 +144,7 @@ def generate(prompt, model="mistral", host="127.0.0.1", port=11434,
         elapsed_ms = (time.perf_counter() - t0) * 1000
         logger.warning(
             "ollama call failed source=core model=%s elapsed_ms=%.0f error=%s",
-            model, elapsed_ms, e,
+            model, elapsed_ms, why(e),
         )
         return ""
 
@@ -130,8 +187,7 @@ def generate_stream(prompt, model="mistral", host="127.0.0.1", port=11434,
         Each item in turn.
     """
     body = {"model": model, "prompt": prompt, "stream": True}
-    if options:
-        body["options"] = options
+    body["options"] = with_room(model, prompt, options)
 
     t0 = time.perf_counter()
     chars = 0

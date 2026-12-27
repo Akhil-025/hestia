@@ -45,13 +45,13 @@ EXPECTED_FIELDS = {
 
 
 def _default_fetch(url: str) -> tuple[int, str]:
-    """Default fetch.
+    """Fetch an address with its status.
 
     Args:
         url (str): URL to fetch or open.
 
     Returns:
-        tuple[int, str]: The result of default fetch.
+        tuple[int, str]: In this order: ``resp.status_code`` and ``resp.text``.
     """
     import requests
     resp = requests.get(url, timeout=20, headers={"User-Agent": "Hestia-paper-monitor/1.0 (personal assistant)"})
@@ -61,15 +61,15 @@ def _default_fetch(url: str) -> tuple[int, str]:
 def main(argv: Optional[list[str]] = None,
          fetch: Optional[Callable[[str], tuple[int, str]]] = None,
          out=print) -> int:
-    """Return the main.
+    """Check once whether the search of IEEE still works as expected.
 
     Args:
         argv (Optional[list[str]]): Command-line arguments (defaults to ``sys.argv``).
-        fetch (Optional[Callable[[str], tuple[int, str]]]): The fetch. Optional.
+        fetch (Optional[Callable[[str], tuple[int, str]]]): Fetches an address; for tests. Optional.
         out: Where to write the output. Defaults to ``print``.
 
     Returns:
-        int: The main.
+        int: What was found.
     """
     ap = argparse.ArgumentParser(description="One-time live check of the IEEE Xplore source.")
     ap.add_argument("--query", default="machine learning")

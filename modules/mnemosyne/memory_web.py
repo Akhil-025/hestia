@@ -27,6 +27,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Optional
+from core.safe_sqlite import SafeConnection
 
 logger = logging.getLogger(__name__)
 
@@ -77,13 +78,13 @@ _WORD = re.compile(r"[A-Za-z][A-Za-z0-9+\-]{2,}|\d+(?:\.\d+)?\s?(?:mm|cm|kg|kw|w
 
 
 def _stem(w: str) -> str:
-    """Return the stem.
+    """Cut a word's ending.
 
     Args:
-        w (str): The w.
+        w (str): The word.
 
     Returns:
-        str: The stem.
+        str: The finished text.
     """
     try:
         from core.text_rank import stem
@@ -96,12 +97,11 @@ def concepts_in(text: str, limit: int = 12) -> list[tuple[str, str]]:
     """(norm, label) concepts in *text*: proper names and #tags first, then distinctive content words.
 
     Args:
-        text (str): (norm, label) concepts in *text*: proper names and #tags first, then distinctive content
-            words.
+        text (str): The text.
         limit (int): Maximum number of items to return. Defaults to ``12``.
 
     Returns:
-        list[tuple[str, str]]: The concepts in.
+        list[tuple[str, str]]: The entries, each a ``tuple``.
     """
     out: dict[str, str] = {}
     try:
@@ -146,10 +146,10 @@ class Recalled:
     created: float | None = None
 
     def why(self) -> str:
-        """Return the why.
+        """The path on which a memory was reached.
 
         Returns:
-            str: The why.
+            str: The path on which a memory was reached.
         """
         return " -> ".join(self.via) if self.via else ""
 
@@ -173,7 +173,7 @@ class MemoryWeb:
         """
         if db_path != ":memory:":
             Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(db_path, check_same_thread=False, timeout=30)
+        self._db = sqlite3.connect(db_path, check_same_thread=False, factory=SafeConnection, timeout=30)
         self._db.row_factory = sqlite3.Row
         if db_path != ":memory:":
             self._db.execute("PRAGMA journal_mode=WAL")
@@ -184,19 +184,19 @@ class MemoryWeb:
     # ---------------------------------------------------------- writing
     def _node(self, ref: str, kind: str, label: str, text: str = "", created: float | None = None,
               importance: float = 0.5, h: str | None = None) -> int:
-        """Return the node.
+        """Add a memory or update it.
 
         Args:
-            ref (str): The ref.
+            ref (str): The reference.
             kind (str): Kind of item.
             label (str): Label text.
             text (str): The text to work on. Defaults to ``''``.
-            created (float | None): The created. Optional.
-            importance (float): The importance. Defaults to ``0.5``.
-            h (str | None): The h. Optional.
+            created (float | None): When it was made; now when left out.
+            importance (float): How important it is. Defaults to ``0.5``.
+            h (str | None): The fingerprint of the text. Optional.
 
         Returns:
-            int: The node.
+            int: The number of the new entry.
         """
         row = self._db.execute("SELECT id FROM mw_nodes WHERE ref=?", (ref,)).fetchone()
         if row:
@@ -212,14 +212,14 @@ class MemoryWeb:
         return nid
 
     def _link(self, a: int, b: int, kind: str, w: float, cap: float | None = None) -> None:
-        """Link the ``MemoryWeb``.
+        """Connect two memories, or strengthen their connection.
 
         Args:
-            a (int): The a.
-            b (int): The b.
+            a (int): The number of the first memory.
+            b (int): The number of the second memory.
             kind (str): Kind of item.
-            w (float): The w.
-            cap (float | None): The cap. Optional.
+            w (float): How strong the connection is.
+            cap (float | None): The greatest strength of a connection. Optional.
         """
         if a == b:
             return
@@ -234,16 +234,16 @@ class MemoryWeb:
         """Add or refresh one memory. False when it is already in the web unchanged.
 
         Args:
-            ref (str): The ref.
+            ref (str): The reference.
             kind (str): Kind of item.
             label (str): Label text.
             text (str): The text to work on. Defaults to ``''``.
-            created (float | None): The created. Optional.
-            importance (float): The importance. Defaults to ``0.5``.
-            extra_concepts (Iterable[str]): The extra concepts. Defaults to ``()``.
+            created (float | None): When it was made; now when left out.
+            importance (float): How important it is. Defaults to ``0.5``.
+            extra_concepts (Iterable[str]): Terms that belong to it as well. Defaults to ``()``.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if that was done, otherwise False.
         """
         body = f"{label}\n{text}".strip()
         h = hashlib.sha1(body.encode("utf-8", "ignore")).hexdigest()[:16]
@@ -277,9 +277,9 @@ class MemoryWeb:
         """Conversations that followed each other (same sitting) are linked.
 
         Args:
-            ref_a (str): The ref a.
-            ref_b (str): The ref b.
-            weight (float): The weight. Defaults to ``0.5``.
+            ref_a (str): The earlier memory.
+            ref_b (str): The later memory.
+            weight (float): How strong it is. Defaults to ``0.5``.
         """
         with self._lock:
             ids = [self._db.execute("SELECT id FROM mw_nodes WHERE ref=?", (r,)).fetchone() for r in (ref_a, ref_b)]
@@ -288,13 +288,13 @@ class MemoryWeb:
                 self._db.commit()
 
     def remove(self, ref: str) -> bool:
-        """Remove the ``MemoryWeb``.
+        """Remove a memory from the web.
 
         Args:
-            ref (str): The ref.
+            ref (str): The reference.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if that was done, otherwise False.
         """
         with self._lock:
             row = self._db.execute("SELECT id FROM mw_nodes WHERE ref=?", (ref,)).fetchone()
@@ -317,26 +317,26 @@ class MemoryWeb:
             return True
 
     def refs(self, prefix: str) -> set[str]:
-        """Return the refs.
+        """The marks of all memories of a kind.
 
         Args:
-            prefix (str): The prefix.
+            prefix (str): How the marks begin.
 
         Returns:
-            set[str]: The refs.
+            set[str]: The marks of all memories of a kind.
         """
         with self._lock:
             return {r[0] for r in self._db.execute("SELECT ref FROM mw_nodes WHERE ref LIKE ?", (prefix + "%",))}
 
     def meta(self, k: str, v: str | None = None) -> str | None:
-        """Return the meta.
+        """Read or set a note of the web, such as when it was last updated.
 
         Args:
-            k (str): How many items to return.
-            v (str | None): The v. Optional.
+            k (str): The name of the note.
+            v (str | None): The value to save; left out for reading.
 
         Returns:
-            str | None: The meta.
+            str | None: The text.
         """
         with self._lock:
             if v is None:
@@ -348,14 +348,14 @@ class MemoryWeb:
 
     # ---------------------------------------------------------- reading
     def _weight(self, row: sqlite3.Row, now: float) -> float:
-        """Return the weight.
+        """How strong a connection is now; those from use fade.
 
         Args:
             row (sqlite3.Row): Database row.
             now (float): Current time (injectable for tests).
 
         Returns:
-            float: The weight.
+            float: How strong a connection is now; those from use fade.
         """
         w = row["weight"]
         if row["kind"] == "recalled":
@@ -366,14 +366,14 @@ class MemoryWeb:
         return w
 
     def _neighbours(self, ids: list[int], now: float) -> dict[int, list[tuple[int, float]]]:
-        """Return the neighbours.
+        """What is directly connected with some memories.
 
         Args:
-            ids (list[int]): The ids.
+            ids (list[int]): The marks of the entries.
             now (float): Current time (injectable for tests).
 
         Returns:
-            dict[int, list[tuple[int, float]]]: The neighbours.
+            dict[int, list[tuple[int, float]]]: What is directly connected with some memories.
         """
         out: dict[int, list[tuple[int, float]]] = defaultdict(list)
         if not ids:
@@ -396,7 +396,8 @@ class MemoryWeb:
             k (int): How many items to return. Defaults to ``12``.
 
         Returns:
-            dict[int, float]: The seeds.
+            dict[int, float]: Starting activation: the question's own concepts, plus memories that
+                share its words (FTS5).
         """
         act: dict[int, float] = {}
         cs = concepts_in(query, limit=8)
@@ -426,7 +427,7 @@ class MemoryWeb:
             seeds (dict[int, float]): Spreading activation from *seeds*.
 
         Returns:
-            tuple[dict[int, float], dict[int, int]]: The result of activate.
+            tuple[dict[int, float], dict[int, int]]: In this order: ``act`` and ``parent``.
         """
         now = self._clock()
         act = dict(seeds)
@@ -458,16 +459,17 @@ class MemoryWeb:
         return act, parent
 
     def recall(self, query: str, n: int = 5, kinds: Iterable[str] | None = None, learn: bool = True) -> list[Recalled]:
-        """Recall the ``MemoryWeb``.
+        """Find memories that belong to a question, also over several steps.
 
         Args:
             query (str): The user's query.
             n (int): How many items to return. Defaults to ``5``.
-            kinds (Iterable[str] | None): The kinds. Optional.
-            learn (bool): If True, learn. Defaults to ``True``.
+            kinds (Iterable[str] | None): Which kinds to include. Optional.
+            learn (bool): Whether to strengthen the connections that were used. Defaults to
+                ``True``.
 
         Returns:
-            list[Recalled]: The result of recall.
+            list[Recalled]: The entries, each a ``Recalled``.
         """
         seeds = self.seeds(query)
         if not seeds:
@@ -517,10 +519,10 @@ class MemoryWeb:
         return out
 
     def _strengthen(self, ids: list[int], now: float) -> None:
-        """Strengthen.
+        """Strengthen the connections between memories that were used together.
 
         Args:
-            ids (list[int]): The ids.
+            ids (list[int]): The marks of the entries.
             now (float): Current time (injectable for tests).
         """
         for i in ids:
@@ -532,13 +534,13 @@ class MemoryWeb:
         self._db.commit()
 
     def concept(self, name: str) -> Optional[dict]:
-        """Return the concept.
+        """Find a term in the web.
 
         Args:
             name (str): Name to use.
 
         Returns:
-            Optional[dict]: The concept.
+            Optional[dict]: A term in the web.
         """
         from .knowledge_graph import normalise_name
         norm = normalise_name(name)
@@ -556,11 +558,12 @@ class MemoryWeb:
         """Concepts most associated with *name* and the memories that tie them together.
 
         Args:
-            name (str): Concepts most associated with *name* and the memories that tie them together.
+            name (str): The name.
             n (int): How many items to return. Defaults to ``8``.
 
         Returns:
-            tuple[list[tuple[str, float]], list[Recalled]]: The associations.
+            tuple[list[tuple[str, float]], list[Recalled]]: Concepts most associated with *name* and
+                the memories that tie them together.
         """
         c = self.concept(name)
         seeds = {c["id"]: 1.0} if c else self.seeds(name)
@@ -586,12 +589,12 @@ class MemoryWeb:
         """Shortest chain of concepts and memories linking two things.
 
         Args:
-            a (str): The a.
-            b (str): The b.
+            a (str): Where to start.
+            b (str): Where to go.
             max_depth (int): Maximum depth. Defaults to ``5``.
 
         Returns:
-            list[str]: The path.
+            list[str]: Shortest chain of concepts and memories linking two things.
         """
         ca, cb = self.concept(a), self.concept(b)
         if not ca or not cb:
@@ -622,10 +625,10 @@ class MemoryWeb:
         return list(reversed(chain))
 
     def stats(self) -> dict:
-        """Return the stats.
+        """Count the memories and connections by kind.
 
         Returns:
-            dict: The stats.
+            dict: A dictionary with ``nodes``, ``by_kind`` and ``links``.
         """
         with self._lock:
             kinds = dict(self._db.execute("SELECT kind, COUNT(*) FROM mw_nodes GROUP BY kind").fetchall())
@@ -636,12 +639,11 @@ class MemoryWeb:
         """Nodes and links for drawing: the most connected part of the web, or the neighbourhood of *focus*.
 
         Args:
-            max_nodes (int): Maximum nodes. Defaults to ``200``.
-            focus (str | None): Nodes and links for drawing: the most connected part of the web, or the
-                neighbourhood of *focus*. Optional.
+            max_nodes (int): How many points to draw at most. Defaults to ``200``.
+            focus (str | None): What to put in the middle. Optional.
 
         Returns:
-            dict: The graph.
+            dict: A dictionary with ``nodes`` and ``links``.
         """
         with self._lock:
             if focus:
@@ -664,7 +666,7 @@ class MemoryWeb:
         return {"nodes": nodes, "links": links}
 
     def close(self) -> None:
-        """Close the ``MemoryWeb``."""
+        """Close the web of memories."""
         with self._lock:
             self._db.close()
 
@@ -675,13 +677,13 @@ _META_INTENTS = {"recall", "remember", "get_history", "get_memory_stats", "expor
 
 
 def _ts(v) -> float | None:
-    """Return the ts.
+    """Read a time in any of the stored forms.
 
     Args:
-        v: The v.
+        v: The value.
 
     Returns:
-        float | None: The ts.
+        float | None: A time in any of the stored forms. None when there is nothing to give.
     """
     if v is None:
         return None
@@ -705,15 +707,15 @@ def sync_from(web: MemoryWeb, db, *, documents: Optional[list] = None, photos: O
     """Bring new or changed memories into the web. Cheap to call often: unchanged ones are skipped by hash.
 
     Args:
-        web (MemoryWeb): The web.
+        web (MemoryWeb): The web of memories.
         db: Database handle.
         documents: Library documents from Athena's ``library_documents`` query (name and subject only). Optional.
         photos: Photo records from Iris's ``media_index`` query. Optional.
-        readable (Callable[[str], str] | None): The readable. Optional.
+        readable (Callable[[str], str] | None): Turns stored text into readable text. Optional.
         max_talk (int): Maximum talk. Defaults to ``2000``.
 
     Returns:
-        dict: The result of sync from.
+        dict: A dictionary with the details.
     """
     readable = readable or (lambda k: k.replace("_", " "))
     done = defaultdict(int)
@@ -789,10 +791,10 @@ def sync_from(web: MemoryWeb, db, *, documents: Optional[list] = None, photos: O
 
 
 def describe(recalled: Iterable[Recalled]) -> str:
-    """Describe.
+    """Write memories as a list, with how each was reached.
 
     Args:
-        recalled (Iterable[Recalled]): The recalled.
+        recalled (Iterable[Recalled]): The memories that were found.
 
     Returns:
         str: The text.
@@ -841,13 +843,13 @@ cv.onmouseup=()=>drag=null;cv.onwheel=e=>{cam.z=Math.max(0.2,Math.min(5,cam.z*(e
 
 
 def render_html(graph: dict) -> str:
-    """Render html.
+    """Draw the web as a page that needs nothing from the internet.
 
     Args:
         graph (dict): The graph to work on.
 
     Returns:
-        str: The html.
+        str: The web as a page that needs nothing from the internet.
     """
     data = json.dumps(graph).replace("</", "<\\/")
     return _VIEW.replace("__DATA__", data).replace("__COLOURS__", json.dumps(KIND_COLOUR))

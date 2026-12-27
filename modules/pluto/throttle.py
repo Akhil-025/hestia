@@ -92,7 +92,8 @@ class ThrottleMonitor:
         """Initialise the ``ThrottleMonitor``.
 
         Args:
-            cooldown_s (float): The cooldown s. Defaults to ``DEFAULT_COOLDOWN_S``.
+            cooldown_s (float): How many seconds to wait before the next try or message. Defaults to
+                ``DEFAULT_COOLDOWN_S``.
             clock (Callable[[], float]): Clock function returning the current time. Defaults to ``time.time``.
         """
         self.cooldown_s = cooldown_s
@@ -103,13 +104,13 @@ class ThrottleMonitor:
     # ---- recording ----------------------------------------------------
 
     def _stats(self, source: str) -> _SourceStats:
-        """Return the stats.
+        """The record of a source, made on first use.
 
         Args:
             source (str): Where the data came from.
 
         Returns:
-            _SourceStats: The stats.
+            _SourceStats: The record of a source, made on first use.
         """
         st = self._sources.get(source)
         if st is None:
@@ -117,7 +118,7 @@ class ThrottleMonitor:
         return st
 
     def record_success(self, source: str) -> None:
-        """Record success.
+        """Note that a source answered.
 
         Args:
             source (str): Where the data came from.
@@ -133,12 +134,12 @@ class ThrottleMonitor:
 
     def record_throttled(self, source: str, retry_after: Optional[float] = None,
                          detail: str = "") -> None:
-        """Record throttled.
+        """Note that a source asked to be left alone for a while.
 
         Args:
             source (str): Where the data came from.
-            retry_after (Optional[float]): The retry after. Optional.
-            detail (str): The detail. Defaults to ``''``.
+            retry_after (Optional[float]): How many seconds to wait before the next try. Optional.
+            detail (str): What the source said. Defaults to ``''``.
         """
         now = self._clock()
         with self._lock:
@@ -151,11 +152,11 @@ class ThrottleMonitor:
             st.events.append((now, "throttled", detail[:120]))
 
     def record_error(self, source: str, detail: str = "") -> None:
-        """Record error.
+        """Note that a source failed.
 
         Args:
             source (str): Where the data came from.
-            detail (str): The detail. Defaults to ``''``.
+            detail (str): What the source said. Defaults to ``''``.
         """
         now = self._clock()
         with self._lock:
@@ -167,7 +168,7 @@ class ThrottleMonitor:
             st.events.append((now, "error", detail[:120]))
 
     def record_retry(self, source: str) -> None:
-        """Record retry.
+        """Note that a source was asked again.
 
         Args:
             source (str): Where the data came from.
@@ -185,10 +186,10 @@ class ThrottleMonitor:
             source (str): Where the data came from.
             status_code (Any): Only a real int 429 counts, so a test double whose ``status_code`` is a Mock is
                 read as "not throttled" rather than guessed at.
-            headers (Any): The headers. Optional.
+            headers (Any): What the service sent along. Optional.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if that was done, otherwise False.
         """
         if isinstance(status_code, int) and status_code == 429:
             retry_after = None
@@ -209,7 +210,7 @@ class ThrottleMonitor:
             source (str): Where the data came from.
 
         Returns:
-            float: The cooldown remaining.
+            float: Seconds until a known Retry-After/cooldown ends; 0 when none.
         """
         now = self._clock()
         with self._lock:
@@ -225,7 +226,7 @@ class ThrottleMonitor:
             source (str): Where the data came from.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         with self._lock:
             st = self._sources.get(source)
@@ -234,10 +235,10 @@ class ThrottleMonitor:
         return self.cooldown_remaining(source) > 0
 
     def snapshot(self) -> dict[str, dict]:
-        """Snapshot the ``ThrottleMonitor``.
+        """Which sources ask to be left alone, and for how long.
 
         Returns:
-            dict[str, dict]: The result of snapshot.
+            dict[str, dict]: Which sources ask to be left alone, and for how long.
         """
         now = self._clock()
         out: dict[str, dict] = {}
@@ -261,7 +262,7 @@ class ThrottleMonitor:
         return out
 
     def reset(self) -> None:
-        """Reset the ``ThrottleMonitor``."""
+        """Forget what the sources said."""
         with self._lock:
             self._sources.clear()
 
@@ -269,7 +270,7 @@ class ThrottleMonitor:
         """Plain-language status for the chat reply.
 
         Args:
-            retry_settings (Optional[dict]): Retry settings. Optional.
+            retry_settings (Optional[dict]): How often and how long it is tried again. Optional.
 
         Returns:
             str: The text.
@@ -303,9 +304,9 @@ MONITOR = ThrottleMonitor()
 
 
 def get_monitor() -> ThrottleMonitor:
-    """Return the monitor.
+    """The shared record of refused requests.
 
     Returns:
-        ThrottleMonitor: The monitor.
+        ThrottleMonitor: The shared record of refused requests.
     """
     return MONITOR

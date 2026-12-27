@@ -392,7 +392,7 @@ class TestChronosEngine:
         assert "32 days" in r["response"]
         assert ask(chronos, "date_math", "how many days until my thesis defence")["data"]["days"] == 32
         assert "thesis defence: 32 days" in ask(chronos, "countdown", "show my countdowns")["response"]
-        assert json.loads((tmp_path / "countdowns.json").read_text()) == {"thesis defence": "2027-01-20"}
+        assert json.loads((tmp_path / "countdowns.json").read_text(encoding="utf-8")) == {"thesis defence": "2027-01-20"}
         assert "Removed" in ask(chronos, "countdown", "delete the thesis defence countdown")["response"]
 
     def test_timer_flow(self, chronos):

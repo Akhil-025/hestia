@@ -39,16 +39,19 @@ def run_one(backend: str, augment: bool, *, embedder=None, embedding_model: Opti
     """Train *backend* in a temp dir and score it on the golden prompts.
 
     Args:
-        backend (str): Train *backend* in a temp dir and score it on the golden prompts.
-        augment (bool): If True, augment.
-        embedder: The embedder. Optional.
-        embedding_model (Optional[str]): The embedding model. Optional.
-        device (str): The device. Defaults to ``'cpu'``.
-        cases: The cases. Optional.
-        examples: The examples. Optional.
+        backend (str): The kind of classifier, such as ``tfidf`` or ``embedding``.
+        augment (bool): Whether to train with made-up variants too.
+        embedder: Turns text into numbers that carry its meaning; loaded when left out.
+        embedding_model (Optional[str]): The model that turns text into numbers. Optional.
+        device (str): The device that calculates: ``cpu``, ``cuda`` or ``auto``. Defaults to
+            ``'cpu'``.
+        cases: The test sentences. Optional.
+        examples: Example sentences with the right intent. Optional.
 
     Returns:
-        dict: The result of run one.
+        dict: A dictionary with ``backend``, ``augment``, ``examples``, ``classes``,
+            ``train_seconds``, ``thresholds``, ``cases``, ``answered``, ``right``, ``coverage``,
+            ``precision``, ``precision_ci``, ``calibration`` and ``wrong``.
     """
     from core.classifier_data import collect_examples, evaluate_on_golden, wilson_interval
     from core.intent_classifier import ClassifierService
@@ -75,10 +78,10 @@ def run_one(backend: str, augment: bool, *, embedder=None, embedding_model: Opti
 
 
 def format_row(r: dict) -> str:
-    """Format row as text.
+    """Write one result as a line of the table.
 
     Args:
-        r (dict): The r.
+        r (dict): The row of the table.
 
     Returns:
         str: The formatted row.
@@ -96,18 +99,19 @@ def format_row(r: dict) -> str:
 def run_bench(backends: list[str], augment_modes: list[bool], *, embedder=None,
               embedding_model: Optional[str] = None, device: str = "cpu",
               out: Callable[[str], None] = print) -> list[dict]:
-    """Run bench.
+    """Train and test several kinds of classifier.
 
     Args:
-        backends (list[str]): The backends.
-        augment_modes (list[bool]): The augment modes.
-        embedder: The embedder. Optional.
-        embedding_model (Optional[str]): The embedding model. Optional.
-        device (str): The device. Defaults to ``'cpu'``.
+        backends (list[str]): The kinds of classifier to compare.
+        augment_modes (list[bool]): Whether to train with made-up variants, without them, or both.
+        embedder: Turns text into numbers that carry its meaning; loaded when left out.
+        embedding_model (Optional[str]): The model that turns text into numbers. Optional.
+        device (str): The device that calculates: ``cpu``, ``cuda`` or ``auto``. Defaults to
+            ``'cpu'``.
         out (Callable[[str], None]): Where to write the output. Defaults to ``print``.
 
     Returns:
-        list[dict]: The result of run bench.
+        list[dict]: The entries, each a ``dict``.
     """
     rows = []
     for backend in backends:
@@ -119,7 +123,7 @@ def run_bench(backends: list[str], augment_modes: list[bool], *, embedder=None,
 
 
 def save_baseline(row: dict, path: Path = BASELINE_PATH) -> None:
-    """Save baseline.
+    """Save a result, to compare later ones with.
 
     Args:
         row (dict): Database row.
@@ -135,16 +139,16 @@ def save_baseline(row: dict, path: Path = BASELINE_PATH) -> None:
 
 def main(argv: Optional[list[str]] = None, out: Callable[[str], None] = print,
          embedder=None, baseline_path: Path = BASELINE_PATH) -> int:
-    """Return the main.
+    """Compare the kinds of classifier from the command line.
 
     Args:
         argv (Optional[list[str]]): Command-line arguments (defaults to ``sys.argv``).
         out (Callable[[str], None]): Where to write the output. Defaults to ``print``.
-        embedder: The embedder. Optional.
-        baseline_path (Path): Path of the baseline. Defaults to ``BASELINE_PATH``.
+        embedder: Turns text into numbers that carry its meaning; loaded when left out.
+        baseline_path (Path): The file with the saved result. Defaults to ``BASELINE_PATH``.
 
     Returns:
-        int: The main.
+        int: The comparison.
     """
     ap = argparse.ArgumentParser(description="Score intent classifier backends on the held-out golden prompts.")
     ap.add_argument("--backends", default="tfidf", help="comma list of: tfidf, embedding, ensemble")

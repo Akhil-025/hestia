@@ -47,14 +47,14 @@ GOLDEN_MORE = [
 
 
 def typo(s: str, rng: random.Random) -> str:
-    """Return the typo.
+    """Put a typing mistake into a sentence.
 
     Args:
-        s (str): The s.
+        s (str): The sentence.
         rng (random.Random): Random number generator.
 
     Returns:
-        str: The typo.
+        str: The finished text.
     """
     words = s.split()
     cand = [i for i, w in enumerate(words) if len(w) > 4 and w.isalpha()]
@@ -68,10 +68,10 @@ def typo(s: str, rng: random.Random) -> str:
 
 
 def main() -> int:
-    """Return the main.
+    """Build the list of test sentences.
 
     Returns:
-        int: The main.
+        int: The list of test sentences.
     """
     import yaml
     from core.intent_aliases import IntentAliasResolver
@@ -80,13 +80,13 @@ def main() -> int:
     cases, seen = [], set()
 
     def add(utt, intent, cat, layer, **extra):
-        """Add.
+        """Add a test sentence, unless it is there already.
 
         Args:
-            utt: The utt.
+            utt: The test sentence.
             intent: Intent name.
-            cat: The cat.
-            layer: The layer.
+            cat: The group of the test sentence.
+            layer: Which part should recognise it.
             **extra: Extra keyword arguments, passed through.
         """
         key = (utt.lower(), intent)

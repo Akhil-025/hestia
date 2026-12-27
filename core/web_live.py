@@ -52,10 +52,10 @@ _REMINDER_RE = re.compile(r"\b(reminder|you missed)\b", re.IGNORECASE)
 
 
 def _now_iso() -> str:
-    """Return the now iso.
+    """The present time in UTC, as text.
 
     Returns:
-        str: The now iso.
+        str: The present time in UTC, as text.
     """
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -68,10 +68,10 @@ def module_for(intent: str) -> str:
     routing engine, which a test or a stripped-down install may not have.
 
     Args:
-        intent (str): Which module owns *intent* (``"core"`` when unknown).
+        intent (str): What the request is about, such as ``chronos_set_reminder``.
 
     Returns:
-        str: The module for.
+        str: Which module owns *intent* (``"core"`` when unknown).
     """
     intent = (intent or "").strip()
     if not intent:
@@ -98,9 +98,9 @@ class Subscription:
         """Initialise the ``Subscription``.
 
         Args:
-            hub ('LiveHub'): The hub.
-            backlog (list[dict]): The backlog.
-            queue_size (int): The queue size.
+            hub ('LiveHub'): The server that the open pages listen to.
+            backlog (list[dict]): Events that a page missed while it was away.
+            queue_size (int): How many events wait for a page at most.
         """
         self._hub = hub
         self._q: "queue.Queue[dict]" = queue.Queue(maxsize=queue_size)
@@ -111,10 +111,10 @@ class Subscription:
 
     # called by the hub, under its lock
     def _offer(self, ev: dict) -> None:
-        """Offer the ``Subscription``.
+        """Hand an event to the page; the oldest one is dropped when the page is too slow.
 
         Args:
-            ev (dict): The ev.
+            ev (dict): The event.
         """
         try:
             self._q.put_nowait(ev)
@@ -135,10 +135,10 @@ class Subscription:
         """Next event, or None if nothing arrived within *timeout* seconds.
 
         Args:
-            timeout (float): Next event, or None if nothing arrived within *timeout* seconds.
+            timeout (float): How many seconds to wait.
 
         Returns:
-            Optional[dict]: The requested value.
+            Optional[dict]: Next event, or None if nothing arrived within *timeout* seconds.
         """
         if self._dropped:
             self._dropped = False
@@ -149,7 +149,7 @@ class Subscription:
             return None
 
     def close(self) -> None:
-        """Close the ``Subscription``."""
+        """Stop listening."""
         if not self._closed:
             self._closed = True
             self._hub._unsubscribe(self)
@@ -168,7 +168,7 @@ class LiveHub:
         Args:
             max_events (int): Maximum events. Defaults to ``200``.
             max_subscribers (int): Maximum subscribers. Defaults to ``6``.
-            queue_size (int): The queue size. Defaults to ``100``.
+            queue_size (int): How many events wait for a page at most. Defaults to ``100``.
         """
         self._events: Deque[dict] = collections.deque(maxlen=max(10, int(max_events)))
         self._subs: list[Subscription] = []
@@ -206,10 +206,10 @@ class LiveHub:
             self._origin.name = previous
 
     def current_origin(self) -> str:
-        """Return the current origin.
+        """Which part of Hestia the current event comes from.
 
         Returns:
-            str: The current origin.
+            str: Which part of Hestia the current event comes from.
         """
         return getattr(self._origin, "name", None) or "other"
 
@@ -219,11 +219,11 @@ class LiveHub:
         """Record an event and hand it to every open stream. Never raises.
 
         Args:
-            type_ (str): The type.
+            type_ (str): The name of the event.
             **payload (Any): Extra keyword arguments, passed through.
 
         Returns:
-            dict: The result of publish.
+            dict: A dictionary with the details.
         """
         with self._lock:
             ev = {"id": self._next_id, "type": type_, "ts": _now_iso(), **payload}
@@ -238,10 +238,10 @@ class LiveHub:
 
         Args:
             limit (int): Maximum number of items to return. Defaults to ``50``.
-            types (Optional[tuple[str, ...]]): The types. Optional.
+            types (Optional[tuple[str, ...]]): Only events with these names. Optional.
 
         Returns:
-            list[dict]: The recent.
+            list[dict]: The entries, each a ``dict``.
         """
         with self._lock:
             items = [dict(e) for e in self._events if not types or e["type"] in types]
@@ -258,7 +258,7 @@ class LiveHub:
             last_id (Any): *last_id* replays events newer than it (reconnects). Optional.
 
         Returns:
-            Optional[Subscription]: The result of subscribe.
+            Optional[Subscription]: A stream. None if ``len(self._subs) >= self.max_subscribers``.
         """
         try:
             after = int(last_id) if last_id not in (None, "") else None
@@ -273,10 +273,10 @@ class LiveHub:
             return sub
 
     def _unsubscribe(self, sub: Subscription) -> None:
-        """Unsubscribe the ``LiveHub``.
+        """Forget a page that was closed.
 
         Args:
-            sub (Subscription): The sub.
+            sub (Subscription): The page that listens.
         """
         with self._lock:
             if sub in self._subs:
@@ -284,10 +284,10 @@ class LiveHub:
 
     @property
     def subscriber_count(self) -> int:
-        """The subscriber count.
+        """How many open pages are listening.
 
         Returns:
-            int: The subscriber count.
+            int: How many open pages are listening.
         """
         with self._lock:
             return len(self._subs)
@@ -296,13 +296,13 @@ class LiveHub:
 
     @staticmethod
     def sse(ev: dict) -> str:
-        """Return the sse.
+        """Write an event the way browsers receive a live stream.
 
         Args:
-            ev (dict): The ev.
+            ev (dict): The event.
 
         Returns:
-            str: The sse.
+            str: An event the way browsers receive a live stream.
         """
         data = json.dumps(ev, ensure_ascii=False, default=str)
         head = f"id: {ev['id']}\n" if ev.get("id") is not None else ""
@@ -321,9 +321,10 @@ class LiveHub:
         write fails, the generator is closed, ``finally`` frees the slot).
 
         Args:
-            sub (Subscription): The sub.
-            heartbeat (float): The heartbeat. Defaults to ``15.0``.
-            should_stop (Optional[Callable[[], bool]]): The should stop. Optional.
+            sub (Subscription): The page that listens.
+            heartbeat (float): After how many quiet seconds a sign of life is sent. Defaults to
+                ``15.0``.
+            should_stop (Optional[Callable[[], bool]]): Says whether to end. Optional.
 
         Yields:
             str: Each item in turn.
@@ -397,7 +398,7 @@ class LiveHub:
             self._handlers.append((name, fn))
 
     def detach_bus(self) -> None:
-        """Detach bus."""
+        """Stop listening to Hestia's events."""
         if self._bus is None:
             return
         for name, fn in self._handlers:

@@ -24,10 +24,10 @@ DISCLAIMER = "Scores and valuations are only as good as the figures and assumpti
 
 
 def _pos(*vals: float) -> None:
-    """Pos.
+    """Refuse values that aren't numbers.
 
     Args:
-        *vals (float): Extra positional arguments, passed through.
+        *vals (float): The figures to check.
 
     Raises:
         ValueError: If ``not (isinstance(v, (int, float)) and math.isfinite(v))``.
@@ -46,17 +46,17 @@ def dcf(fcf: float, growth_pct: float, years: int, discount_pct: float, terminal
     """Two-stage DCF: FCF grows at growth_pct for *years*, then at terminal_pct forever (Gordon growth).
 
     Args:
-        fcf (float): The fcf.
-        growth_pct (float): The growth pct.
-        years (int): Two-stage DCF: FCF grows at growth_pct for *years*, then at terminal_pct forever (Gordon
-            growth).
-        discount_pct (float): The discount pct.
-        terminal_pct (float): The terminal pct.
-        net_debt (float): The net debt. Defaults to ``0.0``.
-        shares (Optional[float]): The shares. Optional.
+        fcf (float): The cash that is left to the company in a year.
+        growth_pct (float): How much it grows in a year, in percent.
+        years (int): How many years.
+        discount_pct (float): The yearly rate by which later money counts less, in percent.
+        terminal_pct (float): How much it grows for ever after, in percent.
+        net_debt (float): What the company owes, less its cash. Defaults to ``0.0``.
+        shares (Optional[float]): How many shares there are. Optional.
 
     Returns:
-        dict: The dcf.
+        dict: A dictionary with ``pv_forecast``, ``terminal_value``, ``pv_terminal``,
+            ``enterprise_value``, ``equity_value``, ``per_share`` and ``terminal_share``.
 
     Raises:
         ValueError: If ``r <= gt``.
@@ -82,19 +82,19 @@ def dcf(fcf: float, growth_pct: float, years: int, discount_pct: float, terminal
 
 def dcf_sensitivity(fcf: float, growth_pct: float, years: int, discount_pct: float, terminal_pct: float,
                     net_debt: float, shares: Optional[float]) -> dict:
-    """Return the dcf sensitivity.
+    """Show how a company's value changes with the assumptions.
 
     Args:
-        fcf (float): The fcf.
-        growth_pct (float): The growth pct.
+        fcf (float): The cash that is left to the company in a year.
+        growth_pct (float): How much it grows in a year, in percent.
         years (int): Number of years.
-        discount_pct (float): The discount pct.
-        terminal_pct (float): The terminal pct.
-        net_debt (float): The net debt.
-        shares (Optional[float]): The shares.
+        discount_pct (float): The yearly rate by which later money counts less, in percent.
+        terminal_pct (float): How much it grows for ever after, in percent.
+        net_debt (float): What the company owes, less its cash.
+        shares (Optional[float]): How many shares there are.
 
     Returns:
-        dict: The dcf sensitivity.
+        dict: How a company's value changes with the assumptions.
     """
     out = {}
     for dr in (-1, 0, 1):
@@ -112,16 +112,16 @@ def reverse_dcf(price: float, shares: float, fcf: float, years: int, discount_pc
     """Growth (% a year over *years*) the market price implies, by bisection.
 
     Args:
-        price (float): Price.
-        shares (float): The shares.
-        fcf (float): The fcf.
-        years (int): Growth (% a year over *years*) the market price implies, by bisection.
-        discount_pct (float): The discount pct.
-        terminal_pct (float): The terminal pct.
-        net_debt (float): The net debt. Defaults to ``0.0``.
+        price (float): The price of a share.
+        shares (float): How many shares there are.
+        fcf (float): The cash that is left to the company in a year.
+        years (int): How many years.
+        discount_pct (float): The yearly rate by which later money counts less, in percent.
+        terminal_pct (float): How much it grows for ever after, in percent.
+        net_debt (float): What the company owes, less its cash. Defaults to ``0.0``.
 
     Returns:
-        float: The reverse dcf.
+        float: Growth (% a year over *years*) the market price implies, by bisection.
 
     Raises:
         ValueError: If ``f(hi) < 0``.
@@ -150,14 +150,16 @@ def comparables(metric_value: float, peer_multiples: list[float], net_debt: floa
     """Value from the median peer multiple (P/E on EPS or earnings, or EV/EBITDA on EBITDA when enterprise=True).
 
     Args:
-        metric_value (float): The metric value.
-        peer_multiples (list[float]): The peer multiples.
-        net_debt (float): The net debt. Defaults to ``0.0``.
-        shares (Optional[float]): The shares. Optional.
-        enterprise (bool): If True, enterprise. Defaults to ``False``.
+        metric_value (float): The company's figure that is compared, such as its profit.
+        peer_multiples (list[float]): How many times this figure similar companies cost.
+        net_debt (float): What the company owes, less its cash. Defaults to ``0.0``.
+        shares (Optional[float]): How many shares there are. Optional.
+        enterprise (bool): Whether the figure is about the whole company with its debts, not only
+            the shares. Defaults to ``False``.
 
     Returns:
-        dict: The comparables.
+        dict: A dictionary with ``median``, ``low``, ``high``, ``implied``, ``equity_value``,
+            ``per_share`` and ``range``.
 
     Raises:
         ValueError: If ``len(peers) < 2``.
@@ -180,18 +182,19 @@ def comparables(metric_value: float, peer_multiples: list[float], net_debt: floa
 
 def dupont(net_income: float, revenue: float, assets: float, equity: float, ebt: Optional[float] = None,
            ebit: Optional[float] = None) -> dict:
-    """Return the dupont.
+    """Take the return on equity apart into its causes.
 
     Args:
-        net_income (float): The net income.
-        revenue (float): The revenue.
-        assets (float): The assets.
-        equity (float): The equity.
-        ebt (Optional[float]): The ebt. Optional.
-        ebit (Optional[float]): The ebit. Optional.
+        net_income (float): The company's profit after tax.
+        revenue (float): What the company sold for.
+        assets (float): Everything the company owns.
+        equity (float): What belongs to the shareholders.
+        ebt (Optional[float]): The profit before tax. Optional.
+        ebit (Optional[float]): The profit before interest and tax. Optional.
 
     Returns:
-        dict: The dupont.
+        dict: A dictionary with ``roe``, ``net_margin``, ``asset_turnover`` and
+            ``equity_multiplier``.
 
     Raises:
         ValueError: If ``revenue <= 0 or assets <= 0 or equity <= 0``.
@@ -212,17 +215,17 @@ def altman_z(working_capital: float, retained_earnings: float, ebit: float, mark
     book equity in place of market equity): zones 2.60 / 1.10.
 
     Args:
-        working_capital (float): The working capital.
-        retained_earnings (float): The retained earnings.
-        ebit (float): The ebit.
-        market_equity (float): The market equity.
-        sales (float): The sales.
-        total_assets (float): The total assets.
-        total_liabilities (float): The total liabilities.
+        working_capital (float): What the company can use at short notice.
+        retained_earnings (float): The profits that stayed in the company.
+        ebit (float): The profit before interest and tax.
+        market_equity (float): What all shares together cost.
+        sales (float): What the company sold for.
+        total_assets (float): Everything the company owns.
+        total_liabilities (float): Everything the company owes.
         model (str): Name of the model to use. Defaults to ``'public'``.
 
     Returns:
-        dict: The altman z.
+        dict: A dictionary with ``z``, ``zone``, ``model`` and ``ratios``.
 
     Raises:
         ValueError: If ``total_assets <= 0 or total_liabilities <= 0``.
@@ -251,10 +254,10 @@ def piotroski_f(cur: dict, prev: dict) -> dict:
 
     Args:
         cur (dict): Database cursor.
-        prev (dict): The prev.
+        prev (dict): The figures of the year before.
 
     Returns:
-        dict: The piotroski f.
+        dict: A dictionary with ``score``, ``tests`` and ``verdict``.
 
     Raises:
         ValueError: If ``k not in d``.
@@ -289,10 +292,10 @@ def beneish_m(cur: dict, prev: dict) -> dict:
 
     Args:
         cur (dict): Database cursor.
-        prev (dict): The prev.
+        prev (dict): The figures of the year before.
 
     Returns:
-        dict: The beneish m.
+        dict: A dictionary with ``m``, ``indices`` and ``manipulation``.
 
     Raises:
         ValueError: If ``k not in d``.
@@ -323,17 +326,17 @@ def beneish_m(cur: dict, prev: dict) -> dict:
 
 
 def wacc(equity_value: float, debt_value: float, cost_equity_pct: float, cost_debt_pct: float, tax_pct: float) -> float:
-    """Return the wacc.
+    """The average cost of a company's capital, in percent.
 
     Args:
-        equity_value (float): The equity value.
-        debt_value (float): The debt value.
-        cost_equity_pct (float): The cost equity pct.
-        cost_debt_pct (float): The cost debt pct.
-        tax_pct (float): The tax pct.
+        equity_value (float): What all shares together are worth.
+        debt_value (float): What the company owes.
+        cost_equity_pct (float): The return that shareholders ask for, in percent.
+        cost_debt_pct (float): The interest on the company's debt in percent.
+        tax_pct (float): The tax rate in percent.
 
     Returns:
-        float: The wacc.
+        float: The average cost of a company's capital, in percent.
 
     Raises:
         ValueError: If ``v <= 0``.
@@ -346,30 +349,30 @@ def wacc(equity_value: float, debt_value: float, cost_equity_pct: float, cost_de
 
 
 def capm(rf_pct: float, beta: float, erp_pct: float) -> float:
-    """Return the capm.
+    """The return that investors ask for a risk, in percent.
 
     Args:
-        rf_pct (float): The rf pct.
-        beta (float): The beta.
-        erp_pct (float): The erp pct.
+        rf_pct (float): What safe money brings in a year, in percent.
+        beta (float): How strongly the share moves with the market.
+        erp_pct (float): How much more shares bring than safe money, in percent.
 
     Returns:
-        float: The capm.
+        float: The return that investors ask for a risk, in percent.
     """
     return rf_pct + beta * erp_pct
 
 
 def roic_vs_wacc(ebit: float, tax_pct: float, invested_capital: float, wacc_pct: float) -> dict:
-    """Return the roic vs wacc.
+    """Whether a company earns more than its capital costs.
 
     Args:
-        ebit (float): The ebit.
-        tax_pct (float): The tax pct.
-        invested_capital (float): The invested capital.
-        wacc_pct (float): The wacc pct.
+        ebit (float): The profit before interest and tax.
+        tax_pct (float): The tax rate in percent.
+        invested_capital (float): The money that works in the company.
+        wacc_pct (float): What the company's money costs, in percent.
 
     Returns:
-        dict: The roic vs wacc.
+        dict: A dictionary with ``nopat``, ``roic``, ``spread`` and ``economic_profit``.
 
     Raises:
         ValueError: If ``invested_capital <= 0``.
@@ -384,17 +387,18 @@ def roic_vs_wacc(ebit: float, tax_pct: float, invested_capital: float, wacc_pct:
 
 
 def fcf_analysis(cfo: float, capex: float, revenue: float, net_income: float, market_cap: Optional[float] = None) -> dict:
-    """Return the fcf analysis.
+    """Judge a company's free cash flow.
 
     Args:
-        cfo (float): The cfo.
-        capex (float): The capex.
-        revenue (float): The revenue.
-        net_income (float): The net income.
-        market_cap (Optional[float]): The market cap. Optional.
+        cfo (float): The cash from the company's daily business.
+        capex (float): What the company spent on buildings and machines.
+        revenue (float): What the company sold for.
+        net_income (float): The company's profit after tax.
+        market_cap (Optional[float]): What all shares together cost. Optional.
 
     Returns:
-        dict: The fcf analysis.
+        dict: A dictionary with ``fcf``, ``margin``, ``conversion``, ``yield`` and
+            ``capex_intensity``.
 
     Raises:
         ValueError: If ``revenue <= 0``.
@@ -408,16 +412,16 @@ def fcf_analysis(cfo: float, capex: float, revenue: float, net_income: float, ma
 
 
 def earnings_quality(net_income: float, cfo: float, total_assets: float, total_assets_prev: Optional[float] = None) -> dict:
-    """Return the earnings quality.
+    """Judge whether a company's profit arrives as cash.
 
     Args:
-        net_income (float): The net income.
-        cfo (float): The cfo.
-        total_assets (float): The total assets.
-        total_assets_prev (Optional[float]): The total assets prev. Optional.
+        net_income (float): The company's profit after tax.
+        cfo (float): The cash from the company's daily business.
+        total_assets (float): Everything the company owns.
+        total_assets_prev (Optional[float]): The same a year earlier. Optional.
 
     Returns:
-        dict: The earnings quality.
+        dict: A dictionary with ``accruals_ratio``, ``cash_to_profit`` and ``quality``.
 
     Raises:
         ValueError: If ``avg <= 0``.
@@ -434,19 +438,20 @@ def earnings_quality(net_income: float, cfo: float, total_assets: float, total_a
 
 def debt_sustainability(ebit: float, interest: float, net_debt: float, ebitda: float, equity: float,
                         cfo: Optional[float] = None, principal_due: float = 0.0) -> dict:
-    """Return the debt sustainability.
+    """Judge whether a company can carry its debt.
 
     Args:
-        ebit (float): The ebit.
-        interest (float): The interest.
-        net_debt (float): The net debt.
-        ebitda (float): The ebitda.
-        equity (float): The equity.
-        cfo (Optional[float]): The cfo. Optional.
-        principal_due (float): The principal due. Defaults to ``0.0``.
+        ebit (float): The profit before interest and tax.
+        interest (float): What the company pays for its debts in a year.
+        net_debt (float): What the company owes, less its cash.
+        ebitda (float): The profit before interest, tax and wear.
+        equity (float): What belongs to the shareholders.
+        cfo (Optional[float]): The cash from the company's daily business. Optional.
+        principal_due (float): What the company must pay back this year. Defaults to ``0.0``.
 
     Returns:
-        dict: The debt sustainability.
+        dict: A dictionary with ``interest_cover``, ``net_debt_to_ebitda``, ``debt_to_equity``,
+            ``dscr`` and ``risk``.
     """
     _pos(ebit, interest, net_debt, ebitda, equity)
     cover = ebit / interest if interest > 0 else math.inf
@@ -473,12 +478,12 @@ class FundamentalsManager:
 
     @staticmethod
     def _reply(text: str, data: Optional[dict] = None, confidence: float = 0.86) -> dict:
-        """Reply the ``FundamentalsManager``.
+        """Build an answer.
 
         Args:
             text (str): The text to work on.
             data (Optional[dict]): Input data. Optional.
-            confidence (float): The confidence. Defaults to ``0.86``.
+            confidence (float): How sure the answer is, from 0 to 1. Defaults to ``0.86``.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -486,11 +491,11 @@ class FundamentalsManager:
         return {"response": text, "data": data or {}, "confidence": confidence}
 
     def _ask(self, what: str, example: str) -> dict:
-        """Ask the ``FundamentalsManager``.
+        """Ask for a missing figure, with an example.
 
         Args:
-            what (str): The what.
-            example (str): The example.
+            what (str): What is missing.
+            example (str): A request that would work.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -498,7 +503,7 @@ class FundamentalsManager:
         return self._reply(f"I need {what}. For example: {example}.", confidence=0.5)
 
     def _bad(self, exc: Exception) -> dict:
-        """Return the bad.
+        """Say why something can't be calculated.
 
         Args:
             exc (Exception): The exception that was raised.
@@ -514,23 +519,23 @@ class FundamentalsManager:
 
         Args:
             e (dict): The exception that was raised.
-            *keys (str): Extra positional arguments, passed through.
+            *keys (str): The names to try, in this order.
 
         Returns:
-            Optional[float]: The v.
+            Optional[float]: A signed number (losses allowed) from the first key present.
         """
         from .wealth import _signed
         return _signed(e, *keys)
 
     def _two_years(self, e: dict, keys: tuple) -> tuple[dict, dict, list[str]]:
-        """Return the two years.
+        """Read the figures of two years, and name those that are missing.
 
         Args:
             e (dict): The exception that was raised.
-            keys (tuple): The keys.
+            keys (tuple): The names of the details to try, in this order.
 
         Returns:
-            tuple[dict, dict, list[str]]: The two years.
+            tuple[dict, dict, list[str]]: In this order: ``cur``, ``prev`` and ``missing``.
         """
         cur, prev, missing = {}, {}, []
         for k in keys:
@@ -547,7 +552,7 @@ class FundamentalsManager:
         return cur, prev, missing
 
     def dcf_valuation(self, e: dict) -> dict:
-        """Return the dcf valuation.
+        """Value a company by its future cash.
 
         Args:
             e (dict): The exception that was raised.
@@ -584,7 +589,7 @@ class FundamentalsManager:
         return self._reply(text, v | {"sensitivity": {f"{a:g}/{b:g}": x for (a, b), x in sens.items()}}, 0.86)
 
     def reverse_dcf(self, e: dict) -> dict:
-        """Return the reverse dcf.
+        """Work out what growth a share price expects.
 
         Args:
             e (dict): The exception that was raised.
@@ -610,7 +615,7 @@ class FundamentalsManager:
         return self._reply(text, {"implied_growth": g}, 0.86)
 
     def comparable_valuation(self, e: dict) -> dict:
-        """Return the comparable valuation.
+        """Value a company by comparing it with similar ones.
 
         Args:
             e (dict): The exception that was raised.
@@ -639,7 +644,7 @@ class FundamentalsManager:
         return self._reply(text, r, 0.86)
 
     def dupont_analysis(self, e: dict) -> dict:
-        """Return the dupont analysis.
+        """Say what drives a company's return on equity.
 
         Args:
             e (dict): The exception that was raised.
@@ -666,7 +671,7 @@ class FundamentalsManager:
         return self._reply(text, r | {"drivers": drivers}, 0.88)
 
     def altman_z(self, e: dict) -> dict:
-        """Return the altman z.
+        """Rate how close a company is to bankruptcy.
 
         Args:
             e (dict): The exception that was raised.
@@ -698,7 +703,7 @@ class FundamentalsManager:
         return self._reply(text, r, 0.86)
 
     def piotroski_f(self, e: dict) -> dict:
-        """Return the piotroski f.
+        """Rate a company's strength by nine signs.
 
         Args:
             e (dict): The exception that was raised.
@@ -722,7 +727,7 @@ class FundamentalsManager:
         return self._reply(text, r, 0.86)
 
     def beneish_m(self, e: dict) -> dict:
-        """Return the beneish m.
+        """Rate how likely it is that a company dresses up its figures.
 
         Args:
             e (dict): The exception that was raised.
@@ -747,7 +752,7 @@ class FundamentalsManager:
         return self._reply(text, r, 0.85)
 
     def roic_wacc(self, e: dict) -> dict:
-        """Return the roic wacc.
+        """Say whether a company creates value.
 
         Args:
             e (dict): The exception that was raised.
@@ -784,7 +789,7 @@ class FundamentalsManager:
         return self._reply(text, r | {"wacc": w}, 0.86)
 
     def fcf_analysis(self, e: dict) -> dict:
-        """Return the fcf analysis.
+        """Say how much free cash a company makes.
 
         Args:
             e (dict): The exception that was raised.
@@ -808,7 +813,7 @@ class FundamentalsManager:
         return self._reply(text, r, 0.86)
 
     def earnings_quality(self, e: dict) -> dict:
-        """Return the earnings quality.
+        """Say how far a company's profit can be trusted.
 
         Args:
             e (dict): The exception that was raised.
@@ -832,7 +837,7 @@ class FundamentalsManager:
         return self._reply(text, r, 0.86)
 
     def debt_sustainability(self, e: dict) -> dict:
-        """Return the debt sustainability.
+        """Say whether a company's debt is safe.
 
         Args:
             e (dict): The exception that was raised.

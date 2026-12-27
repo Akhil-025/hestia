@@ -13,27 +13,27 @@ logger = logging.getLogger(__name__)
 
 
 def question_hash(question: str, context_ids: list) -> str:
-    """Return the question hash.
+    """Name a question with its sources, to find its answer again.
 
     Args:
         question (str): The user's question.
-        context_ids (list): The context ids.
+        context_ids (list): The passages that the answer is based on.
 
     Returns:
-        str: The question hash.
+        str: A question with its sources.
     """
     key = question + "|" + "|".join(context_ids or [])
     return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 
 def load_cached_answer(qhash: str):
-    """Load cached answer.
+    """Read a remembered answer.
 
     Args:
-        qhash (str): The qhash.
+        qhash (str): The question's fingerprint.
 
     Returns:
-        The cached answer.
+        A remembered answer. None when there is nothing to give.
     """
     cache_file = paths.CACHE_DIR / f"{qhash}.json"
     if cache_file.exists():
@@ -45,10 +45,10 @@ def load_cached_answer(qhash: str):
 
 
 def save_cached_answer(qhash: str, payload: dict):
-    """Save cached answer.
+    """Remember an answer.
 
     Args:
-        qhash (str): The qhash.
+        qhash (str): The question's fingerprint.
         payload (dict): Request or event payload.
     """
     cache_file = paths.CACHE_DIR / f"{qhash}.json"

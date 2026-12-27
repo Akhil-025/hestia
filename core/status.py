@@ -78,14 +78,14 @@ class Check:
 
 
 def _safe(name: str, fn: Callable[[], Check]) -> Check:
-    """Return the safe.
+    """Run a check; one that fails itself becomes a warning.
 
     Args:
         name (str): Name to use.
         fn (Callable[[], Check]): Function to call.
 
     Returns:
-        Check: The safe.
+        Check: The ``Check``.
     """
     try:
         return fn()
@@ -94,7 +94,7 @@ def _safe(name: str, fn: Callable[[], Check]) -> Check:
 
 
 def _load_config(root: Path) -> dict:
-    """Load config.
+    """Read the config; empty when it can't be read.
 
     Args:
         root (Path): Root directory to start from.
@@ -116,13 +116,13 @@ def _load_config(root: Path) -> dict:
 # ---------------------------------------------------------------------------
 
 def check_config(root: Path) -> Check:
-    """Check config.
+    """Check that the config file is there.
 
     Args:
         root (Path): Root directory to start from.
 
     Returns:
-        Check: The result of check config.
+        Check: What was found.
     """
     if (root / "config" / "laptop_config.yaml").exists():
         return Check("config", OK, "the config file is present")
@@ -131,14 +131,15 @@ def check_config(root: Path) -> Check:
 
 
 def check_databases(root: Path, deep: bool = False) -> list[Check]:
-    """Check databases.
+    """Check that every database can be opened, and with ``deep`` that it is whole.
 
     Args:
         root (Path): Root directory to start from.
-        deep (bool): If True, deep. Defaults to ``False``.
+        deep (bool): Whether to look into the databases too, which takes longer. Defaults to
+            ``False``.
 
     Returns:
-        list[Check]: The result of check databases.
+        list[Check]: What was found.
     """
     from core.db_backup import DBBackup, integrity, is_sqlite
     dbs = DBBackup(root).databases()
@@ -174,7 +175,7 @@ def check_databases(root: Path, deep: bool = False) -> list[Check]:
 
 
 def check_backups(root: Path, now: Optional[datetime] = None, config: Optional[dict] = None) -> Check:
-    """Check backups.
+    """Check that backups are on and recent.
 
     Args:
         root (Path): Root directory to start from.
@@ -182,7 +183,7 @@ def check_backups(root: Path, now: Optional[datetime] = None, config: Optional[d
         config (Optional[dict]): Configuration mapping. Optional.
 
     Returns:
-        Check: The result of check backups.
+        Check: What was found.
     """
     from core.db_backup import DBBackup
     cfg = (config or {}).get("backup") or {}
@@ -214,22 +215,23 @@ def check_backups(root: Path, now: Optional[datetime] = None, config: Optional[d
 
 
 def check_libraries(find_spec: Callable = importlib.util.find_spec) -> list[Check]:
-    """Check libraries.
+    """Check that the packages for voice, documents and pictures are installed.
 
     Args:
-        find_spec (Callable): The find spec. Defaults to ``importlib.util.find_spec``.
+        find_spec (Callable): Looks for a package; for tests. Defaults to
+            ``importlib.util.find_spec``.
 
     Returns:
-        list[Check]: The result of check libraries.
+        list[Check]: What was found.
     """
     def missing(name: str) -> bool:
-        """Helper used by ``check_libraries``: missing.
+        """Whether a package isn't installed.
 
         Args:
             name (str): Name to use.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if a package isn't installed, otherwise False.
         """
         try:
             return find_spec(name) is None
@@ -249,15 +251,15 @@ def check_libraries(find_spec: Callable = importlib.util.find_spec) -> list[Chec
 
 
 def check_ollama(config: dict, probe: bool = True, timeout: float = 2.0) -> Check:
-    """Check ollama.
+    """Check that Ollama runs and has a model.
 
     Args:
         config (dict): Configuration mapping.
-        probe (bool): If True, probe. Defaults to ``True``.
+        probe (bool): Whether to ask Ollama itself. Defaults to ``True``.
         timeout (float): Timeout in seconds. Defaults to ``2.0``.
 
     Returns:
-        Check: The result of check ollama.
+        Check: What was found.
     """
     if not probe:
         return Check("ollama", INFO, "not probed")
@@ -275,13 +277,13 @@ def check_ollama(config: dict, probe: bool = True, timeout: float = 2.0) -> Chec
 
 
 def check_google_token(root: Path) -> Check:
-    """Check google token.
+    """Check that the Google sign-in is still valid.
 
     Args:
         root (Path): Root directory to start from.
 
     Returns:
-        Check: The result of check google token.
+        Check: What was found.
     """
     p = root / "data" / "google_token.json"
     if not p.exists():
@@ -304,14 +306,14 @@ def check_google_token(root: Path) -> Check:
 
 
 def check_disk(root: Path, usage: Callable = shutil.disk_usage) -> Check:
-    """Check disk.
+    """Check that there is room on the disk.
 
     Args:
         root (Path): Root directory to start from.
-        usage (Callable): The usage. Defaults to ``shutil.disk_usage``.
+        usage (Callable): Says how full a drive is; for tests. Defaults to ``shutil.disk_usage``.
 
     Returns:
-        Check: The result of check disk.
+        Check: What was found.
     """
     p = root / "data"
     if not p.exists():
@@ -326,13 +328,13 @@ def check_disk(root: Path, usage: Callable = shutil.disk_usage) -> Check:
 
 
 def check_tax_rules(today: Optional[date] = None) -> Check:
-    """Check tax rules.
+    """Check that the tax figures are those of this year.
 
     Args:
         today (Optional[date]): Today's date (injectable for tests). Optional.
 
     Returns:
-        Check: The result of check tax rules.
+        Check: What was found.
     """
     from modules.pluto import rules
     s = rules.status(today or date.today())
@@ -345,14 +347,14 @@ def check_tax_rules(today: Optional[date] = None) -> Check:
 
 
 def check_nlu_prompt(root: Path, config: dict) -> Check:
-    """Check nlu prompt.
+    """Check the size of the prompt that reads your requests.
 
     Args:
         root (Path): Root directory to start from.
         config (dict): Configuration mapping.
 
     Returns:
-        Check: The result of check nlu prompt.
+        Check: What was found.
     """
     p = root / "config" / "nlu_prompt.txt"
     try:
@@ -367,10 +369,10 @@ def check_nlu_prompt(root: Path, config: dict) -> Check:
 
 
 def check_performance() -> Check:
-    """Check performance.
+    """Report how many requests were answered and how many failed.
 
     Returns:
-        Check: The result of check performance.
+        Check: The ``Check``.
     """
     from core.metrics import METRICS
     snap = METRICS.snapshot()
@@ -383,13 +385,13 @@ def check_performance() -> Check:
 
 
 def check_python(version: tuple = tuple(sys.version_info[:3])) -> Check:
-    """Check python.
+    """Check that this version of Python is supported.
 
     Args:
-        version (tuple): The version. Defaults to ``tuple(sys.version_info[:3])``.
+        version (tuple): The version of Python. Defaults to ``tuple(sys.version_info[:3])``.
 
     Returns:
-        Check: The result of check python.
+        Check: What was found.
     """
     v = ".".join(str(x) for x in version[:3])
     if tuple(version[:2]) < (3, 10):
@@ -401,14 +403,15 @@ SECRET_FILES = (".env", "config/google_credentials.json", "data/google_token.jso
 
 
 def check_secrets(root: Path, posix: bool = (sys.platform != "win32")) -> Check:
-    """Check secrets.
+    """Check that files with passwords can only be read by you.
 
     Args:
         root (Path): Root directory to start from.
-        posix (bool): If True, posix. Defaults to ``sys.platform != 'win32'``.
+        posix (bool): Whether the system has file rights as on Linux; found out when left out.
+            Defaults to ``sys.platform != 'win32'``.
 
     Returns:
-        Check: The result of check secrets.
+        Check: What was found.
     """
     present = [rel for rel in SECRET_FILES if (root / rel).is_file()]
     if not present:
@@ -423,13 +426,13 @@ def check_secrets(root: Path, posix: bool = (sys.platform != "win32")) -> Check:
 
 
 def check_dependencies(root: Path) -> Check:
-    """Check dependencies.
+    """Check that the installed packages are the tested versions.
 
     Args:
         root (Path): Root directory to start from.
 
     Returns:
-        Check: The result of check dependencies.
+        Check: What was found.
     """
     lock = root / "requirements.lock"
     req = root / "requirements.txt"
@@ -448,14 +451,27 @@ def check_dependencies(root: Path) -> Check:
     return Check("dependencies", OK, f"{len(found)} packages match requirements.lock")
 
 
+def check_packages() -> Check:
+    """Whether everything in requirements.txt is installed.
+
+    Returns:
+        Check: The ``Check``.
+    """
+    from core import packages
+    lacking = packages.missing()
+    if lacking:
+        return Check("packages", WARN, packages.sentence(lacking), packages.HOW)
+    return Check("packages", OK, "everything in requirements.txt is installed")
+
+
 def _tree_size(path: Path) -> int:
-    """Return the tree size.
+    """Add up the files in a folder.
 
     Args:
         path (Path): Filesystem path to work on.
 
     Returns:
-        int: The tree size.
+        int: The files in a folder.
     """
     total = 0
     if path.is_dir():
@@ -469,13 +485,13 @@ def _tree_size(path: Path) -> int:
 
 
 def check_data_size(root: Path) -> Check:
-    """Check data size.
+    """Report how much room data and backups take.
 
     Args:
         root (Path): Root directory to start from.
 
     Returns:
-        Check: The result of check data size.
+        Check: The ``Check``.
     """
     data, backups = root / "data", root / "data" / "backups"
     b = _tree_size(backups)
@@ -489,16 +505,17 @@ def check_data_size(root: Path) -> Check:
 
 def collect(root: Optional[Path] = None, probe_network: bool = True, deep: bool = False,
             now: Optional[datetime] = None) -> list[Check]:
-    """Collect.
+    """Run every check for the status page.
 
     Args:
         root (Optional[Path]): Root directory to start from. Optional.
-        probe_network (bool): If True, probe network. Defaults to ``True``.
-        deep (bool): If True, deep. Defaults to ``False``.
+        probe_network (bool): Whether to try services over the network. Defaults to ``True``.
+        deep (bool): Whether to look into the databases too, which takes longer. Defaults to
+            ``False``.
         now (Optional[datetime]): Current time (injectable for tests). Optional.
 
     Returns:
-        list[Check]: The requested value.
+        list[Check]: What was collected.
     """
     root = Path(root) if root else ROOT
     cfg = _load_config(root)
@@ -522,18 +539,19 @@ def collect(root: Optional[Path] = None, probe_network: bool = True, deep: bool 
     checks.append(_safe("python", check_python))
     checks.append(_safe("secrets", lambda: check_secrets(root)))
     checks.append(_safe("dependencies", lambda: check_dependencies(root)))
+    checks.append(_safe("packages", check_packages))
     checks.append(_safe("data size", lambda: check_data_size(root)))
     return checks
 
 
 def overall(checks: list[Check]) -> str:
-    """Return the overall.
+    """Sum up all checks as ok, degraded or error.
 
     Args:
-        checks (list[Check]): The checks.
+        checks (list[Check]): The results of the checks.
 
     Returns:
-        str: The overall.
+        str: The finished text.
     """
     worst = max((_RANK.get(c.state, 2) for c in checks), default=0)
     return {0: "ok", 1: "ok", 2: "degraded", 3: "error"}[worst]
@@ -543,32 +561,32 @@ def public_view(checks: list[Check]) -> dict:
     """What an unauthenticated endpoint or a spoken reply may show: no paths, database names or fixes.
 
     Args:
-        checks (list[Check]): The checks.
+        checks (list[Check]): The results of the checks.
 
     Returns:
-        dict: The public view.
+        dict: A dictionary with ``status`` and ``checks``.
     """
     def detail(c: Check) -> str:
         """Database names can appear after a ';' in these two checks; keep only the counts.
 
         Args:
-            c (Check): The c.
+            c (Check): The check.
 
         Returns:
-            str: The detail.
+            str: Database names can appear after a ';' in these two checks; keep only the counts.
         """
         return c.detail.split(";")[0].split(" FAILED")[0] if c.name in ("databases", "database integrity") else c.detail
     return {"status": overall(checks), "checks": [{"name": c.name, "state": c.state, "detail": detail(c)} for c in checks]}
 
 
 def spoken_summary(checks: list[Check]) -> str:
-    """Return the spoken summary.
+    """Say in a sentence what isn't in order.
 
     Args:
-        checks (list[Check]): The checks.
+        checks (list[Check]): The results of the checks.
 
     Returns:
-        str: The spoken summary.
+        str: The finished text.
     """
     view = public_view(checks)
     bad = [c for c in view["checks"] if c["state"] in (WARN, ERROR)]
@@ -579,10 +597,10 @@ def spoken_summary(checks: list[Check]) -> str:
 
 
 def format_report(checks: list[Check]) -> str:
-    """Format report as text.
+    """Write the results of the checks, with how to repair what is wrong.
 
     Args:
-        checks (list[Check]): The checks.
+        checks (list[Check]): The results of the checks.
 
     Returns:
         str: The formatted report.
@@ -597,13 +615,13 @@ def format_report(checks: list[Check]) -> str:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    """Return the main.
+    """Show the status from the command line; the exit code tells how bad it is.
 
     Args:
         argv (Optional[list[str]]): Command-line arguments (defaults to ``sys.argv``).
 
     Returns:
-        int: The main.
+        int: The status from the command line.
     """
     ap = argparse.ArgumentParser(prog="python -m core.status", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)

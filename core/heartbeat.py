@@ -1,3 +1,10 @@
+"""The regular work that happens without being asked.
+
+Once in a while the heartbeat looks after reminders, the morning summary, copies of the databases,
+training and everything that modules planned. A task that fails is logged and doesn't stop the others.
+``HEARTBEAT.md`` describes the tasks.
+"""
+
 # core/heartbeat.py 
 
 import threading
@@ -14,27 +21,28 @@ logger = logging.getLogger(__name__)
 class HestiaHeartbeat:
     """Hestia heartbeat."""
     def __init__(self, interval: int = 1800, mnemosyne=None, diagnostics=None,
-                 apollo=None, maintenance=None, artemis=None, hephaestus=None,
+                 apollo=None, maintenance=None, artemis=None, prometheus=None,
                  pluto=None, classifier=None, jobs_only=False, hermes=None,
                  backup=None, metrics_dir=None, logs_dir=None, log_retention_days=30):
         """Initialise the ``HestiaHeartbeat``.
 
         Args:
-            interval (int): The interval. Defaults to ``1800``.
+            interval (int): How many seconds between two looks. Defaults to ``1800``.
             mnemosyne: The Mnemosyne memory engine. Optional.
-            diagnostics: The diagnostics. Optional.
+            diagnostics: Keeps the figures for the status page. Optional.
             apollo: The Apollo health engine. Optional.
-            maintenance: The maintenance. Optional.
+            maintenance: Looks after the databases. Optional.
             artemis: The Artemis habit engine. Optional.
-            hephaestus: The Hephaestus engineering engine. Optional.
+            prometheus: The Prometheus web engine. Optional.
             pluto: The Pluto finance engine. Optional.
-            classifier: The classifier. Optional.
-            jobs_only (bool): If True, jobs only. Defaults to ``False``.
+            classifier: The fast classifier. Optional.
+            jobs_only (bool): Whether to do only the regular jobs and leave reminders alone.
+                Defaults to ``False``.
             hermes: The Hermes email and calendar engine. Optional.
-            backup: The backup. Optional.
+            backup: Makes the nightly copies. Optional.
             metrics_dir: Path of the metrics folder. Optional.
             logs_dir: Path of the logs folder. Optional.
-            log_retention_days (int): The log retention days. Defaults to ``30``.
+            log_retention_days (int): How many days the logs are kept. Defaults to ``30``.
         """
         self.interval = interval
         # HermesEngine gives a once-a-day email digest. Optional,
@@ -56,9 +64,9 @@ class HestiaHeartbeat:
         self.apollo = apollo
         # ArtemisEngine supplies smart habit nudges. Optional, like apollo.
         self.artemis = artemis
-        # HephaestusEngine re-checks watched web pages. Optional,
+        # PrometheusEngine re-checks watched web pages. Optional,
         # like artemis: a heartbeat built without it never runs the check.
-        self.hephaestus = hephaestus
+        self.prometheus = prometheus
         # PlutoEngine raises budget alerts (80% / over). Optional, like artemis.
         self.pluto = pluto
         # Core.db_maintenance.DBMaintenance (optional).
@@ -87,23 +95,24 @@ class HestiaHeartbeat:
         self.handle_reminders = True
 
     def start(self) -> None:
-        """Start the ``HestiaHeartbeat``."""
+        """Begin the regular work in the background."""
         self._running = True
         if not self._thread.is_alive():
             self._thread.start()
 
     def stop(self) -> None:
-        """Stop the ``HestiaHeartbeat``."""
+        """End the regular work."""
         self._running = False
 
     def _tick(self) -> None:
-        """Tick the ``HestiaHeartbeat``."""
+        """Do the regular work, wait, and do it again."""
         while self._running:
             self._run_heartbeat()
             time.sleep(self.interval)
 
     def _run_heartbeat(self) -> None:
-        """Run heartbeat."""
+        """Do everything that is due: reminders, upkeep, the modules' own jobs and the tasks in ``HEARTBEAT.md``.
+        """
         # One-shot reminders, only when Chronos's own scheduler is off. They live in Chronos's database
         # (``reminder_store``); an older setup without it still reads them from Mnemosyne.
         source = getattr(self, "reminder_store", None) or self.mnemosyne
@@ -129,7 +138,7 @@ class HestiaHeartbeat:
         self._maybe_run_self_check()
         self._maybe_run_mnemosyne_jobs()
         self._maybe_run_module_jobs()
-        self._maybe_run_hephaestus_checks()
+        self._maybe_run_prometheus_checks()
         self._maybe_run_pluto_budget_alerts()
         self._maybe_run_pluto_goal_alerts()
         self._maybe_run_pluto_bill_alerts()
@@ -176,7 +185,7 @@ class HestiaHeartbeat:
     )
 
     def _maybe_run_artemis_checkins(self) -> None:
-        """Maybe run artemis checkins."""
+        """Tell you about habits you are about to miss, if Artemis thinks one is worth a word."""
         hook = getattr(self.artemis, "check_habit_nudges", None)
         if not callable(hook):
             return
@@ -295,26 +304,26 @@ class HestiaHeartbeat:
         if isinstance(text, str) and text.strip():
             bus.emit("speak", {"text": text})
 
-    def _maybe_run_hephaestus_checks(self) -> None:
+    def _maybe_run_prometheus_checks(self) -> None:
         """Re-check watched web pages and speak any alerts.
 
-        Each watch has its own interval and HephaestusEngine decides what is
+        Each watch has its own interval and PrometheusEngine decides what is
         due, so this is safe to call on every tick. Alerts raised in the
         engine's quiet hours are held there and come out on a later tick.
         """
-        hook = getattr(self.hephaestus, "check_web_monitors", None)
+        hook = getattr(self.prometheus, "check_web_monitors", None)
         if not callable(hook):
             return
         try:
             text = hook()
         except Exception:
-            logging.getLogger(__name__).exception("Hephaestus page check failed.")
+            logging.getLogger(__name__).exception("Prometheus page check failed.")
             return
         if isinstance(text, str) and text.strip():
             bus.emit("speak", {"text": text})
 
     def _maybe_run_apollo_checkins(self) -> None:
-        """Maybe run apollo checkins."""
+        """Tell you what Apollo noticed about sleep, water or mood."""
         if self.apollo is None:
             return
         log = logging.getLogger(__name__)
@@ -388,7 +397,8 @@ class HestiaHeartbeat:
         module has been called. Never raises: this is bookkeeping, not a feature.
 
         Args:
-            every_seconds (float): The every seconds. Defaults to ``3600.0``.
+            every_seconds (float): How many seconds must lie between two notes. Defaults to
+                ``3600.0``.
         """
         try:
             last = self._last_metrics_log
@@ -410,7 +420,8 @@ class HestiaHeartbeat:
 
     def _maybe_prune_logs(self) -> None:
         """Once a day, delete log files older than log_retention_days (the newest few of each kind are always kept).
-        Never raises."""
+        Never raises.
+        """
         if not self.logs_dir or self.log_retention_days <= 0:
             return
         today = datetime.now().date()
@@ -428,7 +439,8 @@ class HestiaHeartbeat:
 
     def _maybe_run_self_check(self) -> None:
         """Daily self-check (core/self_check.py) in the 0-5am off-peak window, after DB maintenance. Silent:
-        findings it couldn't fix appear in the Hestia inbox."""
+        findings it couldn't fix appear in the Hestia inbox.
+        """
         if self.self_check is None:
             return
         now = datetime.now()
@@ -465,10 +477,10 @@ class HestiaHeartbeat:
             self._last_maintenance_date = now.date()
 
     def _evaluate_task(self, task: str) -> None:
-        """Evaluate task.
+        """Do one line of ``HEARTBEAT.md`` when its time has come.
 
         Args:
-            task (str): The task.
+            task (str): The name of the job.
         """
         task_lower = task.lower()
         now = datetime.now()
@@ -506,7 +518,7 @@ class HestiaHeartbeat:
         bus.emit("heartbeat_unhandled_task", {"task": task})
 
     def _morning_brief(self) -> None:
-        """Morning brief."""
+        """Greet you with the day, the weather, the agenda and what is due."""
         now = datetime.now()
         date_str = now.strftime("Today is %A, %B %d, %Y. The time is %I:%M %p.")
         bus.emit("speak", {"text": "Good morning! Here is your morning brief."})
@@ -589,7 +601,8 @@ class HestiaHeartbeat:
     def _maybe_retrain_classifier(self) -> None:
         """Retrain the intent classifier at most once every 7 days, off-peak.
         Skipped quietly when there is no classifier or too
-        little new data; a failed run leaves the previous model serving."""
+        little new data; a failed run leaves the previous model serving.
+        """
         if self.classifier is None or not getattr(self.classifier, "enabled", False):
             return
         now = datetime.now()

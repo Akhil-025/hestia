@@ -160,7 +160,7 @@ def test_persist_writes_one_line_per_call_and_skips_when_idle(tmp_path):
     now = datetime(2026, 12, 15, 10)
     p = m.persist(tmp_path, now=now)
     m.persist(tmp_path, now=now + timedelta(hours=1))
-    assert p.name == "metrics-2026-12-15.jsonl" and len(p.read_text().splitlines()) == 2
+    assert p.name == "metrics-2026-12-15.jsonl" and len(p.read_text(encoding="utf-8").splitlines()) == 2
 
 
 def test_old_day_files_are_deleted(tmp_path):
@@ -171,7 +171,7 @@ def test_old_day_files_are_deleted(tmp_path):
     """
     m = ModuleMetrics()
     m.record("pluto", "x", True, 1)
-    (tmp_path / "metrics-2026-01-01.jsonl").write_text("{}\n")
+    (tmp_path / "metrics-2026-01-01.jsonl").write_text("{}\n", encoding="utf-8")
     m.persist(tmp_path, now=datetime(2026, 12, 15), keep_days=30)
     assert not (tmp_path / "metrics-2026-01-01.jsonl").exists()
 
@@ -190,7 +190,7 @@ def test_history_takes_the_fullest_line_of_each_day_and_reports(tmp_path):
     m.reset()                                                  # a restart: counters start again
     m.record("hermes", "y", True, 5)
     m.persist(tmp_path, now=day + timedelta(hours=5))
-    (tmp_path / "metrics-2026-12-14.jsonl").open("a").write("not json\n")
+    (tmp_path / "metrics-2026-12-14.jsonl").open("a", encoding="utf-8").write("not json\n")
     hist = load_history(tmp_path, days=7, now=datetime(2026, 12, 15))
     assert hist["2026-12-14"]["modules"]["pluto"]["calls"] == 3
     text = history_report(tmp_path, days=7, now=datetime(2026, 12, 15))
@@ -207,7 +207,7 @@ def test_persist_never_raises(tmp_path):
     m = ModuleMetrics()
     m.record("a", "x", True, 1)
     target = tmp_path / "file"
-    target.write_text("x")                                     # a file where a folder should be
+    target.write_text("x", encoding="utf-8")                                     # a file where a folder should be
     assert m.persist(target) is None
 
 

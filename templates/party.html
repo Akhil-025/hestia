@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f1e6d3">
+<link rel="icon" href="/static/img/app-192.png">
+<link rel="stylesheet" href="/static/fonts.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/img/app-apple.png">
+<title>Party - Hestia</title>
+<script>try{const t=localStorage.getItem('hestia_theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="stylesheet" href="/static/page.css">
+<link rel="stylesheet" href="/static/party.css">
+<script src="/static/app.js"></script>
+<script src="/static/party.js"></script>
+<style>.games{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin-top:14px}.games button{white-space:normal;text-align:left;padding:14px 16px;display:grid;gap:4px;align-content:start;background:var(--surface)}.games b{font:400 20px/1.2 'DM Serif Display',Georgia,serif}.games small{font-size:14px;color:var(--muted)}.line{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--border)}.line span{min-width:0;overflow-wrap:anywhere}.codebox{font:400 54px/1 'DM Serif Display',Georgia,serif;letter-spacing:.08em}.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px}@media (max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}#about{width:100%}</style>
+</head>
+<body>
+<main>
+<header><h1>Party</h1><a href="/">Back to Hestia</a></header>
+<section id="closed" class="sec" hidden>
+  <p class="big">Games on everybody's phone, the board on the TV.</p>
+  <p style="margin:12px 0">Until you close the room, or for eight hours, anybody who can reach Hestia and has the code may enter with a name and play. They see the games and nothing else of yours.</p>
+  <button class="main" id="open" type="button">Open the room to guests</button>
+</section>
+<div id="opened" hidden>
+  <section id="play" class="sec paper" hidden>
+    <div class="top"><div id="head"></div><span class="clock" id="clock"></span></div>
+    <div class="bar"><i id="bar"></i></div>
+    <div id="live"></div><div id="pad-box"></div><form id="words" hidden></form>
+    <div class="acts"><button class="main" id="next" type="button">Go on</button><button id="right" type="button" hidden>Right</button><button id="wrong" type="button" hidden>Wrong</button><button id="pause" type="button" hidden>Pause</button><button id="stop" type="button">End the game</button></div>
+  </section>
+  <section class="sec" id="choose">
+    <h2>Start a game</h2>
+    <input id="about" maxlength="60" aria-label="About what" placeholder="Optional: a quiz subject, an artist, bollywood or hollywood, a kind of film" style="margin-top:8px">
+    <div class="games" id="games"></div>
+  </section>
+  <div class="two">
+    <section class="sec"><h2>Let guests in</h2>
+      <p class="muted" id="reach"></p>
+      <div class="qr" style="max-width:220px;margin:12px 0"><img id="qr" alt="QR code to join"></div>
+      <p class="codebox" id="code"></p>
+      <div class="acts"><button id="tv" type="button">Show on the TV</button><a href="/party/screen" target="_blank" rel="noopener" style="align-self:center">Big screen here</a><a href="/play" target="_blank" rel="noopener" style="align-self:center" id="metoo">Play along</a></div>
+      <div class="acts"><button id="lock" type="button" aria-pressed="false">Let nobody else in</button><button id="close" type="button" class="stop">Close the room</button></div>
+    </section>
+    <section class="sec"><h2>Who is here</h2><div id="people"></div>
+      <h2 style="margin-top:24px">Song wishes</h2><div id="songs"></div></section>
+  </div>
+</div>
+<p class="err" id="err" role="alert"></p>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id), h = Party.h; let s = null, qr = '', failed, busy = false;
+  const fail = m => { $('err').textContent = m; clearTimeout(failed); failed = setTimeout(() => { $('err').textContent = ''; }, 7000); };
+  const room = Party.make({ role: 'host', act: async () => {}, fail, root: { head: $('head'), live: $('live'), padBox: $('pad-box'), form: $('words'), bar: $('bar'), clock: $('clock') } });
+  const url = () => `/api/party?qr=${qr}&` + room.params();
+  const send = async b => { try { show(await HestiaApp.json(url(), 'POST', b)); } catch (e) { fail(e.message); } };
+  const lines = (box, rows, none) => { const sig = JSON.stringify(rows.map(r => r.sig)); if (box.dataset.sig === sig) return; box.dataset.sig = sig; box.replaceChildren(...(rows.length ? rows.map(r => h('div', { className: 'line' }, h('span', {}, r.text), h('button', { type: 'button', onclick: r.go, 'aria-label': r.label }, r.button))) : [h('p', { className: 'muted' }, none)])); };
+  function show(d) {
+    s = d; $('closed').hidden = d.open; $('opened').hidden = !d.open;
+    if (!d.open) { qr = ''; return; }
+    if (d.qr) { $('qr').src = 'data:image/svg+xml;utf8,' + encodeURIComponent(d.qr); qr = d.code; }
+    $('code').textContent = d.code; $('metoo').href = '/play#' + d.code;
+    $('reach').textContent = d.reachable ? `${d.address} in your Wi-Fi` : 'Only this computer can reach Hestia. For the phones set webui.host to 0.0.0.0 (docs/OPERATIONS.md, "The party room").';
+    $('lock').setAttribute('aria-pressed', String(d.locked)); $('lock').textContent = d.locked ? 'Let guests in again' : 'Let nobody else in';
+    room.draw(d);
+    const g = d.game; $('play').hidden = !g;
+    if (g) {
+      $('next').hidden = g.phase === 'end' || g.key === 'match' && g.phase !== 'ask'; $('next').textContent = g.key === 'match' ? 'Decide now' : g.key === 'buzzer' ? 'Next question' : 'Go on';
+      $('right').hidden = $('wrong').hidden = !g.judge; $('pause').hidden = !(g.key === 'tambola' && g.phase === 'call'); $('pause').textContent = g.paused ? 'Continue' : 'Pause';
+      $('stop').textContent = g.phase === 'end' ? 'Back to the games' : 'End the game';
+    }
+    if (!$('games').children.length) $('games').append(...d.games.map(x => h('button', { type: 'button', onclick: () => send({ do: 'play', game: x.key, about: $('about').value }).then(() => { if (s.game) $('play').scrollIntoView({ block: 'start' }); }) }, h('b', {}, x.title), h('small', {}, x.how + (x.least > 1 ? ` From ${x.least} players.` : '')))));
+    lines($('people'), d.players.map(p => ({ sig: [p.id, p.points], text: `${p.name}, ${p.points} points`, button: 'Send out', label: `Send ${p.name} out`, go: () => { if (confirm(`Send ${p.name} out of the room?`)) send({ do: 'out', player: p.id }); } })), 'Nobody yet.');
+    lines($('songs'), d.songs.map(x => ({ sig: [x.id, x.votes], text: `${x.title} (${x.votes})`, button: 'Played', label: `${x.title} was played`, go: () => send({ do: 'played', song: x.id }) })), 'Guests can wish for songs on their phones.');
+  }
+  $('open').onclick = () => send({ do: 'open', sure: true });
+  $('close').onclick = () => { if (confirm('Close the room? Everybody is sent out and the points are gone.')) send({ do: 'close' }); };
+  $('next').onclick = () => send({ do: 'next', seq: s.seq, phase: s.game && s.game.phase });
+  $('stop').onclick = () => send({ do: 'stop' });
+  $('right').onclick = () => send({ do: 'host', right: true }); $('wrong').onclick = () => send({ do: 'host', right: false });
+  $('pause').onclick = () => send({ do: 'host', pause: !s.game.paused });
+  $('tv').onclick = () => send({ do: 'tv' });
+  $('lock').onclick = () => send({ do: 'lock', on: !s.locked });
+  async function poll() { if (!busy && !document.hidden) { busy = true; try { show(await HestiaApp.json(url())); } catch (e) { fail(e.message); } busy = false; } setTimeout(poll, 1000); }
+  poll();
+})();
+</script>
+</body>
+</html>

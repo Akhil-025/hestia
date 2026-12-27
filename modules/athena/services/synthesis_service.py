@@ -52,10 +52,10 @@ class SynthesisService:
         """[(file_name, joined_text)] for every file ingested under *subject*.
 
         Args:
-            subject (str): [(file_name, joined_text)] for every file ingested under *subject*.
+            subject (str): The subject.
 
         Returns:
-            list[tuple[str, str]]: The gather subject material.
+            list[tuple[str, str]]: The entries, each a ``tuple``.
         """
         files = self.rag.list_files(subject=subject)
         material: list[tuple[str, str]] = []
@@ -73,10 +73,10 @@ class SynthesisService:
 
         Args:
             prompt (str): Prompt sent to the language model.
-            empty_message (str): The empty message.
+            empty_message (str): What to say when the model gives nothing.
 
         Returns:
-            str: The result of call llm.
+            str: Shared error handling for every synthesis call in this service.
         """
         try:
             result = self.ai.generate(prompt)
@@ -149,7 +149,7 @@ class SynthesisService:
             subject (str): Subject line.
 
         Returns:
-            dict[str, Any]: The result of detect research gaps.
+            dict[str, Any]: A dictionary with ``gaps`` and ``sources``.
         """
         material = self._gather_subject_material(subject)
         if not material:
@@ -193,11 +193,11 @@ class SynthesisService:
 
         Args:
             question (str): The user's question.
-            file_names (list[str]): The file names.
+            file_names (list[str]): The names of the documents.
             subject (Optional[str]): Subject line. Optional.
 
         Returns:
-            dict[str, Any]: The result of compare documents.
+            dict[str, Any]: A dictionary with ``answer``, ``compared`` and ``missing``.
         """
         material: list[tuple[str, str]] = []
         missing: list[str] = []
@@ -258,12 +258,13 @@ class SynthesisService:
         it here too, for the same context-window reasons.
 
         Args:
-            file_name (str): The file name.
-            target_language (str): The target language.
+            file_name (str): The name of the file.
+            target_language (str): The language to translate into.
             subject (Optional[str]): Subject line. Optional.
 
         Returns:
-            dict[str, Any]: The result of translate document.
+            dict[str, Any]: A dictionary with ``translation``, ``file_name``, ``target_language``
+                and ``chunks_translated``.
         """
         chunks = self.rag.get_chunks_for_file(
             file_name, subject=subject, limit=_CHUNKS_PER_DOCUMENT * 3

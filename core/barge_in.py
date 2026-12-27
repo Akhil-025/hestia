@@ -1,3 +1,9 @@
+"""Notice when you speak while Hestia is speaking, so that she stops and listens.
+
+The microphone is only open here during an answer. When it hears speech, the answer ends, and what you
+said is kept for the next request.
+"""
+
 # core/barge_in.py
 
 import logging
@@ -24,10 +30,10 @@ except (ImportError, OSError) as _exc:  # noqa: BLE001
 
 
 def _require_voice_libraries(component: str) -> None:
-    """Require voice libraries.
+    """Stop with an instruction when the packages for sound aren't installed.
 
     Args:
-        component (str): The component.
+        component (str): The part that needs the package, for the message.
 
     Raises:
         RuntimeError: If ``_VOICE_IMPORT_ERRORS``.
@@ -148,7 +154,7 @@ class BargeInListener:
         (see the class docstring). None = no echo cancellation.
 
         Args:
-            samplerate (int): The samplerate. Defaults to ``16000``.
+            samplerate (int): How many samples a second. Defaults to ``16000``.
             vad_aggressiveness (int): Webrtcvad's 0-3 scale (higher = stricter,. Defaults to ``2``.
             speech_frames_to_trigger (int): Consecutive 30ms VAD-positive frames. Defaults to ``3``.
             min_rms (float): An int16 RMS amplitude floor (0-32768 scale) a frame. Defaults to ``300.0``.
@@ -179,7 +185,8 @@ class BargeInListener:
 
     def reset(self) -> None:
         """Clear the triggered flag and any leftover captured audio ahead
-        of a new TTS turn."""
+        of a new TTS turn.
+        """
         self._triggered.clear()
         self._captured_audio = None
 
@@ -189,7 +196,9 @@ class BargeInListener:
         "did the user interrupt me?" exactly once per turn.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if barge-in fired since the last reset(), clearing the flag as a side effect
+                (test-and-clear), so callers can ask "did the user interrupt me?" exactly once per
+                turn, otherwise False.
         """
         fired = self._triggered.is_set()
         self._triggered.clear()
@@ -197,10 +206,10 @@ class BargeInListener:
 
     @property
     def triggered(self) -> bool:
-        """The triggered.
+        """Whether you have started to speak over Hestia.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if you have started to speak over Hestia, otherwise False.
         """
         return self._triggered.is_set()
 
@@ -213,7 +222,9 @@ class BargeInListener:
         consume_captured_audio() clears it.
 
         Returns:
-            Optional[np.ndarray]: The captured audio.
+            Optional[np.ndarray]: The audio recorded during phase 2 (continuation) after the most
+                recent trigger, as a float32 array normalized to [-1, 1] — or None if there was no
+                trigger, or phase 2 hasn't finished / captured anything yet.
         """
         return self._captured_audio
 
@@ -222,7 +233,8 @@ class BargeInListener:
         pattern as consume_triggered()).
 
         Returns:
-            Optional[np.ndarray]: The result of consume captured audio.
+            Optional[np.ndarray]: And clear the captured audio (test-and-clear, same pattern as
+                consume_triggered()).
         """
         audio = self._captured_audio
         self._captured_audio = None
@@ -237,7 +249,7 @@ class BargeInListener:
         calling start() twice.
 
         Args:
-            on_barge_in (Callable[[], None]): The on barge in.
+            on_barge_in (Callable[[], None]): Is called when you begin to speak.
         """
         if self._thread is not None and self._thread.is_alive():
             return
@@ -276,13 +288,13 @@ class BargeInListener:
 
     @staticmethod
     def _frame_rms(data: np.ndarray) -> float:
-        """Return the frame rms.
+        """Measure how loud a piece of sound is.
 
         Args:
             data (np.ndarray): Input data.
 
         Returns:
-            float: The frame rms.
+            float: What was measured.
         """
         if data.size == 0:
             return 0.0
@@ -292,7 +304,7 @@ class BargeInListener:
         """Run *data* through the echo canceller if there is one.
 
         Args:
-            data (np.ndarray): Run *data* through the echo canceller if there is one.
+            data (np.ndarray): The sound samples.
 
         Returns:
             np.ndarray: The cleaned value.
@@ -336,10 +348,10 @@ class BargeInListener:
 
         Args:
             stream: Stream to read from or write to.
-            chunk_size (int): The chunk size.
+            chunk_size (int): How many samples are heard at once.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         pre_roll: deque = deque(maxlen=self._pre_roll_frames)
         consecutive_speech = 0
@@ -381,7 +393,7 @@ class BargeInListener:
 
         Args:
             stream: Stream to read from or write to.
-            chunk_size (int): The chunk size.
+            chunk_size (int): How many samples are heard at once.
         """
         frames = list(getattr(self, "_pre_roll_snapshot", []))
         silence_counter = 0

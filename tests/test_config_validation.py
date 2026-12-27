@@ -273,3 +273,11 @@ def test_validate_or_raise_raises_with_the_source_and_details():
     message = str(exc.value)
     assert "my_config.yaml" in message
     assert "ollama" in message
+
+
+def test_every_section_of_the_example_is_known():
+    """The example names only sections that Hestia reads, so none is reported as a typo."""
+    import yaml
+    from core.config_validation import _KNOWN_TOP_LEVEL
+    with open(os.path.join(os.path.dirname(__file__), "..", "config", "laptop_config.example.yaml"), encoding="utf-8") as f:
+        assert not set(yaml.safe_load(f)) - _KNOWN_TOP_LEVEL

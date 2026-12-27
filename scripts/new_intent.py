@@ -46,20 +46,20 @@ class ScaffoldError(ValueError):
 
 
 def read(path: Path) -> str:
-    """Read.
+    """Read a file with its line endings as they are.
 
     Args:
         path (Path): Filesystem path to work on.
 
     Returns:
-        str: The requested value.
+        str: A file with its line endings as they are.
     """
     with open(path, encoding="utf-8", newline="") as f:      # newline="" keeps CRLF as written
         return f.read()
 
 
 def write(path: Path, text: str) -> None:
-    """Write.
+    """Write a file with its line endings as they are.
 
     Args:
         path (Path): Filesystem path to work on.
@@ -70,27 +70,27 @@ def write(path: Path, text: str) -> None:
 
 
 def _split(text: str) -> tuple[bool, list[str]]:
-    """Split.
+    """Split a file into lines and remember their endings.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        tuple[bool, list[str]]: The result of split.
+        tuple[bool, list[str]]: The parts.
     """
     crlf = "\r\n" in text
     return crlf, text.replace("\r\n", "\n").split("\n")
 
 
 def _join(crlf: bool, lines: list[str]) -> str:
-    """Join.
+    """Join lines with the endings they had.
 
     Args:
-        crlf (bool): If True, crlf.
+        crlf (bool): Whether lines end in the Windows way.
         lines (list[str]): Lines of text.
 
     Returns:
-        str: The result of join.
+        str: The finished text.
     """
     return ("\r\n" if crlf else "\n").join(lines)
 
@@ -100,16 +100,16 @@ def _join(crlf: bool, lines: list[str]) -> str:
 # ---------------------------------------------------------------------------
 
 def registry_entries(text: str) -> dict[str, str]:
-    """Return the registry entries.
+    """Read the intents and their modules from the registry's source.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        dict[str, str]: The registry entries.
+        dict[str, str]: The intents and their modules from the registry's source.
 
     Raises:
-        ScaffoldError: When this point is reached.
+        ScaffoldError: With the message "INTENT_MODULE_MAP not found in the registry".
     """
     import ast
     tree = ast.parse(text.replace("\r\n", "\n"))
@@ -120,7 +120,7 @@ def registry_entries(text: str) -> dict[str, str]:
 
 
 def add_to_registry(text: str, intent: str, module: str) -> str:
-    """Add to registry.
+    """Add an intent to the registry's source.
 
     Args:
         text (str): The text to work on.
@@ -128,7 +128,7 @@ def add_to_registry(text: str, intent: str, module: str) -> str:
         module (str): The module to work with.
 
     Returns:
-        str: The result of add to registry.
+        str: The finished text.
 
     Raises:
         ScaffoldError: If ``intent in entries``.
@@ -158,7 +158,7 @@ def bump_registry_version(text: str) -> tuple[str, str]:
         text (str): The text to work on.
 
     Returns:
-        tuple[str, str]: The result of bump registry version.
+        tuple[str, str]: MINOR bump (an addition, per CONTRIBUTING.md): 2.25.3 -> 2.26.0.
 
     Raises:
         ScaffoldError: If ``not m``.
@@ -171,13 +171,13 @@ def bump_registry_version(text: str) -> tuple[str, str]:
 
 
 def prompt_intents(text: str) -> set[str]:
-    """Prompt intents.
+    """Read the intents that the prompt names.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        set[str]: The result of prompt intents.
+        set[str]: The intents that the prompt names.
     """
     crlf, lines = _split(text)
     i = next(k for k, l in enumerate(lines) if l.strip() == "Valid intents:")
@@ -190,18 +190,18 @@ def prompt_intents(text: str) -> set[str]:
 
 
 def add_to_prompt(text: str, intent: str, example: str, entities: dict, response: str, confidence: float = 0.92) -> str:
-    r"""Add to prompt.
+    r"""Add an intent and its example to the prompt.
 
     Args:
         text (str): The text to work on.
         intent (str): Intent name.
-        example (str): The example.
+        example (str): A sentence that should lead to the intent.
         entities (dict): Entities the NLU extracted for this request.
         response (str): Response to inspect.
-        confidence (float): The confidence. Defaults to ``0.92``.
+        confidence (float): How sure the answer is, from 0 to 1. Defaults to ``0.92``.
 
     Returns:
-        str: The result of add to prompt.
+        str: The finished text.
 
     Raises:
         ScaffoldError: If ``f'User: {example}\n' in text.replace('\r\n', '\n')``.
@@ -225,13 +225,13 @@ def add_to_prompt(text: str, intent: str, example: str, entities: dict, response
 
 
 def alias_map(text: str) -> dict[str, list[str]]:
-    """Return the alias map.
+    """Read the fixed phrases of each intent.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        dict[str, list[str]]: The alias map.
+        dict[str, list[str]]: The fixed phrases of each intent.
     """
     import yaml
     data = yaml.safe_load(text) or {}
@@ -245,7 +245,7 @@ def alias_map(text: str) -> dict[str, list[str]]:
 
 
 def add_aliases(text: str, intent: str, phrases: list[str]) -> str:
-    """Add aliases.
+    """Add fixed phrases for an intent.
 
     Args:
         text (str): The text to work on.
@@ -253,7 +253,7 @@ def add_aliases(text: str, intent: str, phrases: list[str]) -> str:
         phrases (list[str]): The phrases.
 
     Returns:
-        str: The result of add aliases.
+        str: The finished text.
 
     Raises:
         ScaffoldError: If ``intent in existing``.
@@ -275,7 +275,7 @@ def add_aliases(text: str, intent: str, phrases: list[str]) -> str:
 
 
 def add_to_snapshot(text: str, intent: str, module: str) -> str:
-    """Add to snapshot.
+    """Add an intent to the snapshot that the tests compare with.
 
     Args:
         text (str): The text to work on.
@@ -283,7 +283,7 @@ def add_to_snapshot(text: str, intent: str, module: str) -> str:
         module (str): The module to work with.
 
     Returns:
-        str: The result of add to snapshot.
+        str: The finished text.
     """
     data = json.loads(text) if text.strip() else {}
     data[intent] = module
@@ -291,14 +291,14 @@ def add_to_snapshot(text: str, intent: str, module: str) -> str:
 
 
 def handler_stub(module: str, intent: str) -> str:
-    """Return the handler stub.
+    """Write the beginning of a method that answers an intent.
 
     Args:
         module (str): The module to work with.
         intent (str): Intent name.
 
     Returns:
-        str: The handler stub.
+        str: The beginning of a method that answers an intent.
     """
     method = intent[len(module) + 1:] if intent.startswith(module + "_") else intent
     return (f"In modules/{module}/engine.py: add '{method}' to the set of intents the engine handles (can_handle) and route it in handle():\n\n"
@@ -312,14 +312,14 @@ def handler_stub(module: str, intent: str) -> str:
 # ---------------------------------------------------------------------------
 
 def validate(intent: str, module: str, example: str, entities: dict, registry_text: str) -> None:
-    """Validate.
+    """Refuse a new intent whose name, module or example isn't in order.
 
     Args:
         intent (str): Intent name.
         module (str): The module to work with.
-        example (str): The example.
+        example (str): A sentence that should lead to the intent.
         entities (dict): Entities the NLU extracted for this request.
-        registry_text (str): The registry text.
+        registry_text (str): The source of the registry.
 
     Raises:
         ScaffoldError: If ``not isinstance(entities, dict)``.
@@ -338,13 +338,13 @@ def validate(intent: str, module: str, example: str, entities: dict, registry_te
 
 
 def main(argv=None) -> int:
-    """Return the main.
+    """Add a new intent everywhere it has to be known.
 
     Args:
         argv: Command-line arguments (defaults to ``sys.argv``).
 
     Returns:
-        int: The main.
+        int: The exit code: 0 when all went well.
     """
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--module", required=True)

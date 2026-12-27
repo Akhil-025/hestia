@@ -17,7 +17,7 @@ def _run(code: str) -> subprocess.CompletedProcess:
     Returns:
         subprocess.CompletedProcess: The result of run.
     """
-    return subprocess.run([sys.executable, "-c", BLOCK + code], cwd=ROOT, capture_output=True, text=True, timeout=180)
+    return subprocess.run([sys.executable, "-c", BLOCK + code], cwd=ROOT, capture_output=True, text=True, timeout=180, encoding="utf-8", errors="replace")
 
 
 def test_voice_modules_import_and_explain_what_is_missing():

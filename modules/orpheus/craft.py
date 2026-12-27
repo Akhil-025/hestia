@@ -84,13 +84,13 @@ def count_syllables(word: str) -> int:
 
 
 def line_syllables(line: str) -> int:
-    """Return the line syllables.
+    """Count the syllables of a line.
 
     Args:
         line (str): One line of text.
 
     Returns:
-        int: The line syllables.
+        int: How many syllables of a line.
     """
     return sum(count_syllables(w) for w in re.findall(r"[A-Za-z']+", line))
 
@@ -106,7 +106,8 @@ def _last_word(line: str) -> str:
         line (str): One line of text.
 
     Returns:
-        str: The last word.
+        str: The last real word of a line, ignoring punctuation and quote marks after it (`beard!'`
+            -> `beard`).
     """
     words = [w.strip("'") for w in re.findall(r"[A-Za-z']+", line.lower())]
     words = [w for w in words if re.search(r"[a-z]", w)]
@@ -135,7 +136,9 @@ def rhyme_key(word: str) -> str:
         word (str): The word to work on.
 
     Returns:
-        str: The rhyme key.
+        str: The sound a word ends on, approximated from spelling: the last vowel sound and what
+            follows it, with common spellings of the same sound folded together ("-ight"/"-ite",
+            "-ay"/"-ey", "-ee"/"-ea").
     """
     w = re.sub(r"[^a-z]", "", word.lower())
     if not w:
@@ -158,14 +161,14 @@ def rhyme_key(word: str) -> str:
 
 
 def rhymes(a: str, b: str) -> bool:
-    """Return the rhymes.
+    """Whether two words rhyme.
 
     Args:
-        a (str): The a.
-        b (str): The b.
+        a (str): The first word.
+        b (str): The second word.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if two words rhyme, otherwise False.
     """
     if not a or not b:
         return False
@@ -182,7 +185,7 @@ def rhyme_scheme(lines: list[str]) -> str:
         lines (list[str]): Lines of text.
 
     Returns:
-        str: The rhyme scheme.
+        str: Letters per line: lines whose last words rhyme share a letter (ABAB, AABBA...).
     """
     letters: list[str] = []
     keys: list[str] = []
@@ -213,10 +216,10 @@ class FormReport:
     problems: list[str] = field(default_factory=list)
 
     def summary(self) -> str:
-        """Return the summary.
+        """Say the form, the syllables and what is wrong.
 
         Returns:
-            str: The summary.
+            str: The finished text.
         """
         per_line = "-".join(str(s) for s in self.syllables) if len(self.syllables) <= 8 else \
             f"{min(self.syllables)} to {max(self.syllables)} per line"
@@ -229,25 +232,25 @@ class FormReport:
 
 
 def _stanzas_flat(text: str) -> list[str]:
-    """Return the stanzas flat.
+    """The lines that aren't empty.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        list[str]: The stanzas flat.
+        list[str]: The lines that aren't empty.
     """
     return [l.strip() for l in str(text or "").splitlines() if l.strip()]
 
 
 def analyse_form(text: str) -> FormReport:
-    """Analyse form.
+    """Find out which form a poem has and whether it keeps to it.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        FormReport: The result of analyse form.
+        FormReport: The ``FormReport``.
     """
     lines = _stanzas_flat(text)
     syl = [line_syllables(l) for l in lines]
@@ -304,14 +307,15 @@ CREATE TABLE IF NOT EXISTS writing_settings (key TEXT PRIMARY KEY, value TEXT NO
 
 
 class WritingLog:
-    """Words you wrote, by day and project, against an optional daily goal. Uses Orpheus's database connection."""
+    """Words you wrote, by day and project, against an optional daily goal. Uses Orpheus's database connection.
+    """
 
     def __init__(self, conn: sqlite3.Connection, lock: Optional[threading.Lock] = None) -> None:
         """Initialise the ``WritingLog``.
 
         Args:
             conn (sqlite3.Connection): Open database connection.
-            lock (Optional[threading.Lock]): The lock. Optional.
+            lock (Optional[threading.Lock]): Keeps two writers apart. Optional.
         """
         self._conn = conn
         self._lock = lock or threading.RLock()
@@ -319,15 +323,15 @@ class WritingLog:
             self._conn.executescript(_LOG_SCHEMA)
 
     def log(self, words: int, day: date, project: str = "") -> int:
-        """Log the ``WritingLog``.
+        """Note how many words you wrote.
 
         Args:
             words (int): Words to work on.
             day (date): The day to use.
-            project (str): The project. Defaults to ``''``.
+            project (str): The project it belongs to. Defaults to ``''``.
 
         Returns:
-            int: The result of log.
+            int: The number.
 
         Raises:
             ValueError: If ``not 0 < int(words) <= 100000``.
@@ -340,40 +344,40 @@ class WritingLog:
         return self.words_on(day)
 
     def words_on(self, day: date) -> int:
-        """Return the words on.
+        """The words you wrote on a day.
 
         Args:
             day (date): The day to use.
 
         Returns:
-            int: The words on.
+            int: The words you wrote on a day.
         """
         with self._lock:
             return int(self._conn.execute("SELECT COALESCE(SUM(words), 0) FROM writing_log WHERE day=?",
                                           (day.isoformat(),)).fetchone()[0])
 
     def words_between(self, start: date, end: date) -> int:
-        """Return the words between.
+        """The words you wrote in a period.
 
         Args:
             start (date): Start of the range.
             end (date): End of the range.
 
         Returns:
-            int: The words between.
+            int: The words you wrote in a period.
         """
         with self._lock:
             return int(self._conn.execute("SELECT COALESCE(SUM(words), 0) FROM writing_log WHERE day>=? AND day<=?",
                                           (start.isoformat(), end.isoformat())).fetchone()[0])
 
     def by_project(self, since: date) -> list[tuple[str, int]]:
-        """Return the by project.
+        """The words you wrote for each project.
 
         Args:
-            since (date): The since.
+            since (date): Only from this time on.
 
         Returns:
-            list[tuple[str, int]]: The by project.
+            list[tuple[str, int]]: The words you wrote for each project.
         """
         with self._lock:
             rows = self._conn.execute(
@@ -382,7 +386,7 @@ class WritingLog:
         return [(r[0], int(r[1])) for r in rows]
 
     def set_goal(self, words: Optional[int]) -> None:
-        """Set goal.
+        """Set how many words a day you want to write.
 
         Args:
             words (Optional[int]): Words to work on.
@@ -395,10 +399,10 @@ class WritingLog:
                 self._conn.execute("DELETE FROM writing_settings WHERE key='daily_goal'")
 
     def goal(self) -> Optional[int]:
-        """Return the goal.
+        """How many words a day you want to write.
 
         Returns:
-            Optional[int]: The goal.
+            Optional[int]: How many words a day you want to write.
         """
         with self._lock:
             row = self._conn.execute("SELECT value FROM writing_settings WHERE key='daily_goal'").fetchone()
@@ -412,7 +416,8 @@ class WritingLog:
             today (date): Today's date (injectable for tests).
 
         Returns:
-            int: The streak.
+            int: Consecutive days ending today (or yesterday, if today has nothing yet) that met the
+                goal (or, with no goal, had any words).
         """
         goal = self.goal() or 1
         with self._lock:

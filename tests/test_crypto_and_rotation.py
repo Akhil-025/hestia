@@ -117,7 +117,7 @@ def test_configure_from_config_and_key_sources(tmp_path):
     assert cs.configure_from_config({"security": {"encrypt_at_rest": True}},
                                     env={"HESTIA_DATA_KEY": k}) is True
     f = tmp_path / "k"
-    f.write_text(k + "\n")
+    f.write_text(k + "\n", encoding="utf-8")
     assert cs.configure_from_config({"security": {"encrypt_at_rest": True, "key_file": str(f)}}, env={})
     with pytest.raises(cs.CryptoConfigError):
         cs.configure_from_config({"security": {"encrypt_at_rest": True, "key_file": str(tmp_path / "nope")}}, env={})
@@ -318,27 +318,32 @@ def test_values_are_never_printed(capsys, tmp_path):
         tmp_path: Pytest fixture giving a temporary directory.
     """
     envfile = tmp_path / ".env"
-    envfile.write_text("TELEGRAM_BOT_TOKEN=super-secret-value-123\n")
+    envfile.write_text("TELEGRAM_BOT_TOKEN=super-secret-value-123\n", encoding="utf-8")
     rs.main(["--env-file", str(envfile), "--state", str(tmp_path / "s.json"),
              "--google-token", str(tmp_path / "none.json")], today=TODAY)
     out = capsys.readouterr().out
     assert "telegram" in out and "super-secret-value-123" not in out
 
 
-def test_record_then_status_and_strict_exit(tmp_path, capsys):
+def test_record_then_status_and_strict_exit(tmp_path, capsys, monkeypatch):
     """Check that it record then status and strict exit.
 
     Args:
         tmp_path: Pytest fixture giving a temporary directory.
         capsys: Pytest fixture capturing stdout and stderr.
+        monkeypatch: Pytest fixture for temporary changes.
     """
+    # Importing main anywhere in the run loads your real .env, whose keys have no recorded age.
+    for spec in rs.SECRETS:
+        for var in spec.env:
+            monkeypatch.delenv(var, raising=False)
     envfile = tmp_path / ".env"
-    envfile.write_text("TELEGRAM_BOT_TOKEN=abc\n")
+    envfile.write_text("TELEGRAM_BOT_TOKEN=abc\n", encoding="utf-8")
     common = ["--env-file", str(envfile), "--state", str(tmp_path / "s.json"),
               "--google-token", str(tmp_path / "none.json")]
     assert rs.main(common + ["status", "--strict"], today=TODAY) == 1       # unknown age
     assert rs.main(common + ["record", "telegram"], today=TODAY) == 0
-    assert json.loads((tmp_path / "s.json").read_text())["rotated"]["telegram"] == "2026-10-08"
+    assert json.loads((tmp_path / "s.json").read_text(encoding="utf-8"))["rotated"]["telegram"] == "2026-10-08"
     assert rs.main(common + ["status", "--strict"], today=TODAY) == 0
     assert rs.main(common + ["record", "telegram", "--date", "2027-01-01"], today=TODAY) == 2
     assert rs.main(common + ["record", "nonsense"], today=TODAY) == 2
@@ -366,19 +371,19 @@ def test_google_token_row(tmp_path):
     now = datetime(2026, 10, 8, tzinfo=timezone.utc)
     assert rs.google_token_row(tmp_path / "none.json", now) is None
     p = tmp_path / "t.json"
-    p.write_text(json.dumps({"refresh_token": "r", "expiry": "2026-10-07T10:00:00Z"}))
+    p.write_text(json.dumps({"refresh_token": "r", "expiry": "2026-10-07T10:00:00Z"}), encoding="utf-8")
     assert rs.google_token_row(p, now).status == "ok"
-    p.write_text(json.dumps({"refresh_token": "r", "expiry": "2026-09-01T10:00:00Z"}))
+    p.write_text(json.dumps({"refresh_token": "r", "expiry": "2026-09-01T10:00:00Z"}), encoding="utf-8")
     assert rs.google_token_row(p, now).needs_attention
-    p.write_text(json.dumps({"access_token": "a"}))
+    p.write_text(json.dumps({"access_token": "a"}), encoding="utf-8")
     assert "no refresh token" in rs.google_token_row(p, now).detail
-    p.write_text("{broken")
+    p.write_text("{broken", encoding="utf-8")
     assert rs.google_token_row(p, now).needs_attention
 
 
 def test_env_example_covers_every_secret_the_rotation_script_tracks():
     """Check that env example covers every secret the rotation script tracks."""
-    text = (ROOT / ".env.example").read_text()
+    text = (ROOT / ".env.example").read_text(encoding="utf-8")
     for spec in rs.SECRETS:
         for var in spec.env:
             assert var in text, var

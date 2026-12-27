@@ -74,11 +74,11 @@ class VoiceState:
     # -- listening state ----------------------------------------------------
 
     def set_state(self, state: str, detail: Optional[str] = None) -> None:
-        """Set state.
+        """Move to another state, such as listening or speaking.
 
         Args:
             state (str): Current state.
-            detail (Optional[str]): The detail. Optional.
+            detail (Optional[str]): More about the state. Optional.
 
         Raises:
             ValueError: If ``state not in ALL_STATES``.
@@ -98,26 +98,26 @@ class VoiceState:
         stream while Hestia is speaking.
 
         Args:
-            armed (bool): If True, armed.
+            armed (bool): Whether it is ready to go off.
         """
         with self._lock:
             self._barge_in_armed = bool(armed)
 
     @property
     def state(self) -> str:
-        """The state.
+        """What the voice part is doing.
 
         Returns:
-            str: The state.
+            str: What the voice part is doing.
         """
         with self._lock:
             return self._state
 
     def _mic_open_locked(self) -> bool:
-        """Return the mic open locked.
+        """Whether the microphone counts right now.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if the microphone counts right now, otherwise False.
         """
         if self._state in _MIC_OPEN_STATES:
             return True
@@ -131,8 +131,8 @@ class VoiceState:
         them.
 
         Args:
-            on (bool): If True, on.
-            minutes (Optional[float]): Turn DND on (optionally for *minutes*) or off.
+            on (bool): Whether to switch it on.
+            minutes (Optional[float]): For how many minutes. Optional.
         """
         with self._lock:
             self._dnd = bool(on)
@@ -146,16 +146,16 @@ class VoiceState:
         (its held notifications stay queued for ``release_held()``).
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         with self._lock:
             return self._dnd_active_locked()
 
     def _dnd_active_locked(self) -> bool:
-        """Return the dnd active locked.
+        """Whether "do not disturb" is on; an expired one switches itself off.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if "do not disturb" is on, otherwise False.
         """
         if not self._dnd:
             return False
@@ -166,10 +166,11 @@ class VoiceState:
         return True
 
     def dnd_remaining_minutes(self) -> Optional[float]:
-        """Return the dnd remaining minutes.
+        """The minutes until "do not disturb" ends.
 
         Returns:
-            Optional[float]: The dnd remaining minutes.
+            Optional[float]: The minutes until "do not disturb" ends. None if ``not
+                self._dnd_active_locked() or self._dnd_until is None``.
         """
         with self._lock:
             if not self._dnd_active_locked() or self._dnd_until is None:
@@ -193,10 +194,10 @@ class VoiceState:
                 self._dropped += overflow
 
     def held_count(self) -> int:
-        """Return the held count.
+        """How many messages wait until you can be disturbed again.
 
         Returns:
-            int: The held count.
+            int: How many messages wait until you can be disturbed again.
         """
         with self._lock:
             return len(self._held)
@@ -205,7 +206,7 @@ class VoiceState:
         """Return and clear every held notification (oldest first).
 
         Returns:
-            list[str]: The result of release held.
+            list[str]: And clear every held notification (oldest first).
         """
         with self._lock:
             held, self._held = self._held, []
@@ -215,10 +216,11 @@ class VoiceState:
     # -- snapshot for the web UI ------------------------------------------------
 
     def snapshot(self) -> dict:
-        """Snapshot the ``VoiceState``.
+        """The state of the voice: listening, speaking or asked to be quiet.
 
         Returns:
-            dict: The result of snapshot.
+            dict: A dictionary with ``active``, ``state``, ``detail``, ``mic_open``, ``since``,
+                ``dnd``, ``dnd_remaining_minutes`` and ``held_notifications``.
         """
         with self._lock:
             dnd = self._dnd_active_locked()

@@ -51,13 +51,13 @@ _FIL_ALIASES = [(r"\bpa[- ]?cf|carbon[- ]?fib(?:re|er) nylon|nylon[- ]?cf", "pa-
 
 
 def filament(text: str) -> Optional[Filament]:
-    """Return the filament.
+    """Find the filament that a text names.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        Optional[Filament]: The filament.
+        Optional[Filament]: The filament that a text names. None when there is nothing to give.
     """
     for rx, key in _FIL_ALIASES:
         if re.search(rx, text or "", re.I):
@@ -66,7 +66,7 @@ def filament(text: str) -> Optional[Filament]:
 
 
 def describe_filament(f: Filament) -> str:
-    """Describe filament.
+    """Say how a filament is printed and what it is good for.
 
     Args:
         f (Filament): Open file handle.
@@ -79,13 +79,13 @@ def describe_filament(f: Filament) -> str:
 
 
 def recommend(text: str) -> str:
-    """Recommend.
+    """Suggest filaments for what a part must stand.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        str: The result of recommend.
+        str: The text.
     """
     t = (text or "").lower()
     picks = []
@@ -143,14 +143,14 @@ class PrintSettings:
 
 
 def settings_from_text(text: str, base: Optional[PrintSettings] = None) -> PrintSettings:
-    """Return the settings from text.
+    """Read print settings such as layer height and infill from words.
 
     Args:
         text (str): The text to work on.
-        base (Optional[PrintSettings]): The base. Optional.
+        base (Optional[PrintSettings]): The settings to start from. Optional.
 
     Returns:
-        PrintSettings: The settings from text.
+        PrintSettings: The ``PrintSettings``.
     """
     s = PrintSettings(**(base.__dict__ if base else {}))
     t = text or ""
@@ -172,12 +172,12 @@ def settings_from_text(text: str, base: Optional[PrintSettings] = None) -> Print
 
 
 def estimate(tris: np.ndarray, s: PrintSettings, fil: Optional[Filament] = None) -> dict:
-    """Estimate.
+    """Estimate time, material and cost of a print.
 
     Args:
-        tris (np.ndarray): The tris.
-        s (PrintSettings): The s.
-        fil (Optional[Filament]): The fil. Optional.
+        tris (np.ndarray): The triangles of the shape.
+        s (PrintSettings): The print settings.
+        fil (Optional[Filament]): The filament to use; a usual one when left out.
 
     Returns:
         dict: The computed value.
@@ -227,7 +227,7 @@ def estimate(tris: np.ndarray, s: PrintSettings, fil: Optional[Filament] = None)
 
 
 def fmt_time(seconds: float) -> str:
-    """Format time as text.
+    """Write how long a print takes.
 
     Args:
         seconds (float): Duration in seconds.
@@ -242,14 +242,16 @@ def fmt_time(seconds: float) -> str:
 # --- G-code -----------------------------------------------------------------------------------------------------------
 
 def analyse_gcode(path, bed: Optional[tuple] = None) -> dict:
-    """Analyse gcode.
+    """Read a G-code file: time, filament, size and mistakes.
 
     Args:
         path: Filesystem path to work on.
-        bed (Optional[tuple]): The bed. Optional.
+        bed (Optional[tuple]): The size of the print bed in millimetres. Optional.
 
     Returns:
-        dict: The result of analyse gcode.
+        dict: A dictionary; the first of its keys are ``lines``, ``extruded_mm``, ``filament_m``,
+            ``print_mm``, ``travel_mm``, ``time_s``, ``time_from``, ``layers``, ``hotend`` and
+            ``bed``.
 
     Raises:
         ValueError: If ``lines == 0 or extruded <= 0``.
@@ -396,18 +398,18 @@ def analyse_gcode(path, bed: Optional[tuple] = None) -> dict:
 
 
 def slicer_command(exe: str, model: Path, out: Path, s: PrintSettings, fil: Optional[Filament], profile: Optional[str]) -> list[str]:
-    """Return the slicer command.
+    """Build the command that slices a model.
 
     Args:
-        exe (str): The exe.
+        exe (str): The program to start.
         model (Path): Name of the model to use.
         out (Path): Where to write the output.
-        s (PrintSettings): The s.
-        fil (Optional[Filament]): The fil.
-        profile (Optional[str]): The profile.
+        s (PrintSettings): The print settings.
+        fil (Optional[Filament]): The filament to use; a usual one when left out.
+        profile (Optional[str]): The settings file of the slicing program.
 
     Returns:
-        list[str]: The slicer command.
+        list[str]: The command that slices a model.
     """
     cmd = [exe, "--export-gcode", "--output", str(out)]
     if profile:

@@ -51,7 +51,7 @@ def _ensure_stubs():
     except ImportError:
         pass
 
-    with open(os.path.join(_STUBS, "torch.py"), "w") as f:
+    with open(os.path.join(_STUBS, "torch.py"), "w", encoding="utf-8") as f:
         f.write(
             "class _Cuda:\n"
             "    @staticmethod\n"
@@ -65,7 +65,7 @@ def _ensure_stubs():
             "def is_tensor(obj): return False\n"
         )
 
-    with open(os.path.join(_STUBS, "fitz.py"), "w") as f:
+    with open(os.path.join(_STUBS, "fitz.py"), "w", encoding="utf-8") as f:
         f.write(
             "def open(*a, **k):\n"
             "    raise RuntimeError('fitz stub - PDF extraction not used in this test')\n"
@@ -73,7 +73,7 @@ def _ensure_stubs():
 
     st_dir = os.path.join(_STUBS, "sentence_transformers")
     os.makedirs(st_dir, exist_ok=True)
-    with open(os.path.join(st_dir, "__init__.py"), "w") as f:
+    with open(os.path.join(st_dir, "__init__.py"), "w", encoding="utf-8") as f:
         f.write(
             "import hashlib\n"
             "class SentenceTransformer:\n"
@@ -93,7 +93,7 @@ def _ensure_stubs():
 
     ch_dir = os.path.join(_STUBS, "chromadb")
     os.makedirs(ch_dir, exist_ok=True)
-    with open(os.path.join(ch_dir, "__init__.py"), "w") as f:
+    with open(os.path.join(ch_dir, "__init__.py"), "w", encoding="utf-8") as f:
         f.write(
             "class Collection:\n"
             "    def __init__(self, name, metadata=None):\n"
@@ -217,7 +217,7 @@ def test_ingest_actually_indexes_documents_end_to_end():
         engine = make_engine(tmp)
         docs_dir = os.path.join(tmp, "documents", "Biology", "Cells")
         os.makedirs(docs_dir, exist_ok=True)
-        with open(os.path.join(docs_dir, "notes.txt"), "w") as f:
+        with open(os.path.join(docs_dir, "notes.txt"), "w", encoding="utf-8") as f:
             f.write(
                 "The mitochondria is the powerhouse of the cell. It "
                 "generates ATP used as a source of chemical energy."

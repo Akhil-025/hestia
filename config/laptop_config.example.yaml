@@ -22,15 +22,15 @@ browser:
   # helps when several page tasks run at the same time; each is a full Chromium.
   pool_size: 1
 
-# Hephaestus (browser automation) — every key is optional
-hephaestus:
+# Prometheus (the web): every key is optional. Older files may have these under "hephaestus:"; that still works.
+prometheus:
   # Seconds between two requests to the same website, so repeated scraping
   # doesn't hammer a site. 0 turns the delay off.
   min_request_interval_seconds: 1.0
   # "Watch this page" jobs, re-checked from the heartbeat (every 30 min tick).
   monitors:
     enabled: true
-    db_path: "data/hephaestus.db"
+    db_path: "data/prometheus.db"
     max_monitors: 20
     # Alerts raised between these hours are held and spoken afterwards.
     # Use [] to disable.
@@ -43,7 +43,7 @@ hephaestus:
   #     max_items: 20
   # Folder of .py files that define SCRAPERS = [...]. These are run as code,
   # so only point this at a folder you control.
-  # scraper_dir: "skills/hephaestus_scrapers"
+  # scraper_dir: "skills/web_scrapers"
   # Forms "fill in my <name> form" can complete. Selectors and values live
   # here, not in what you say. {placeholders} are asked for or taken from what
   # you said. Nothing is submitted unless submit_selector is set, and Hestia
@@ -56,6 +56,24 @@ hephaestus:
   #       "#email": "you@example.com"
   #       "#position": "{position}"
   #     submit_selector: "button[type=submit]"
+  # Navigator (modules/prometheus/nav): cited web answers, your browser's tabs, the web agent, background tasks.
+  navigator:
+    cdp_url: http://127.0.0.1:9222   # your Chrome/Edge/Brave started with --remote-debugging-port=9222 (say "connect to my browser")
+    # searxng_url: http://localhost:8888   # your own SearXNG: the most private search; otherwise DuckDuckGo (+ TinyFish/Tavily/Exa keys)
+    search_region: in-en
+    read_browser_history: true      # "that article I read last week" searches your browsers' history files, read-only
+    # history_dirs: []              # extra browser profile folders
+    agent_browser: own              # own = private headless browser; yours = your connected browser (your logins)
+    agent_headless: true
+    agent_max_steps: 25
+    max_background_tasks: 2
+    # blocklist_file: ~/hosts.txt   # extra ad/tracker hosts (hosts file or EasyList ||domain^ lines)
+    data_dir: data
+  # Where forms saved by voice ("save the form at <address> as <name>") are kept.
+  # forms_store_path: "data/prometheus_forms.json"
+
+# Hephaestus (engineering and technology): every key is optional
+hephaestus:
   # Folders "summarize the code in <path>" may scan. Empty = any folder.
   repo_roots: []
   # Engineering workshop (modules/hephaestus/mech): calculators, FEM, CAD/mesh/CFD files, 3D printing. All optional.
@@ -69,6 +87,7 @@ hephaestus:
     filament_diameter_mm: 1.75
     filament_price_per_kg: 1000
     currency: INR
+    # printer: {url: "http://192.168.1.50:7125"}   # "how is my print doing": Klipper (Moonraker) or OctoPrint; OctoPrint's key goes into .env as OCTOPRINT_API_KEY
     # slicer_profile: ~/PrusaSlicer/my_printer.ini   # loaded before Hestia's layer/infill/temperature overrides
     # tool_paths: {openscad: "C:/Program Files/OpenSCAD/openscad.exe", gmsh: ..., prusaslicer: ..., freecad: ...}
     tool_timeout_s: 600
@@ -77,21 +96,6 @@ hephaestus:
     # object_costs:
     #   price_per_kg: {steel: 90, aluminium: 330, stainless: 300, brass: 650, polymer: 400}
     #   removal_cm3_per_min: {steel: 6, aluminium: 20, stainless: 3}
-  # Navigator (modules/hephaestus/nav): cited web answers, your browser's tabs, the web agent, background tasks.
-  navigator:
-    cdp_url: http://127.0.0.1:9222   # your Chrome/Edge/Brave started with --remote-debugging-port=9222 (say "connect to my browser")
-    # searxng_url: http://localhost:8888   # your own SearXNG: the most private search; otherwise DuckDuckGo (+ Tavily/Brave keys)
-    search_region: in-en
-    read_browser_history: true      # "that article I read last week" searches your browsers' history files, read-only
-    # history_dirs: []              # extra browser profile folders
-    agent_browser: own              # own = private headless browser; yours = your connected browser (your logins)
-    agent_headless: true
-    agent_max_steps: 25
-    max_background_tasks: 2
-    # blocklist_file: ~/hosts.txt   # extra ad/tracker hosts (hosts file or EasyList ||domain^ lines)
-    data_dir: data
-  # Where forms saved by voice ("save the form at <address> as <name>") are kept.
-  # forms_store_path: "data/hephaestus_forms.json"
   # "review the code in <path>" asks your local model for a review of the files
   # the scan flagged. Off by default: it sends short excerpts of those files
   # (secret-looking lines removed) to the model, which the plain scan never does.
@@ -144,9 +148,10 @@ webui:
   host: "127.0.0.1"
   port: 5000
   # Login. With a password set, the page asks for it and keeps
-  # you signed in with a cookie; without one, anyone who can reach the port can
-  # use the dashboard, which is only acceptable on 127.0.0.1. Binding to
-  # 0.0.0.0 / a LAN address REQUIRES a password or api_key.
+  # you signed in with a cookie; without one, whoever uses this computer can open
+  # the dashboard. Other devices always need a key of their own (the Devices
+  # page) or this password. "0.0.0.0" opens the page to
+  # your home network; with devices.enabled false it then needs a password.
   #   python scripts/hash_web_password.py     prints the line to paste here
   # password_hash: 'scrypt:...'
   # Alternatives: environment variables HESTIA_WEB_PASSWORD (plain text, kept
@@ -221,6 +226,8 @@ stt:
   compute_type: "float16"
   samplerate: 16000
   noise_filter: true
+  # language: "en"          # what you speak: en, hi, mr, ... or auto. Other languages than English need a model
+  #                         # whose name doesn't end in .en, such as "small"
   # vad_aggressiveness: 2   # webrtcvad 0-3; if unset, uses the value from
   #                         # `python main.py --calibrate-mic`, else 2.
 
@@ -410,6 +417,11 @@ backup:
   start_hour: 2                      # first tick at/after this hour runs it (catches up if the laptop slept overnight)
   # dir: data/backups                # change where snapshots go (best: another disk)
   # extra_paths: []                  # databases outside data/ to include
+  # An encrypted copy of everything, besides the snapshots above. Write down: python scripts/backup.py phrase
+  encrypted: false                   # true makes one by itself
+  folder: ""                         # empty = data/exports/encrypted; better: another drive or a synced folder
+  every_days: 7
+  keep_encrypted: 8                  # newest encrypted copies kept
 
 # Per-module call/error/latency counters (core/metrics.py), logged hourly. History: python -m core.metrics report
 metrics:
@@ -493,12 +505,13 @@ nlu:
   #                                # "legacy" sends the whole file on every call; Hestia logs a warning when that is too big.
   # examples_path: "config/nlu_examples.yaml"   # rebuild: scripts/build_nlu_examples.py
   # top_k_examples: 8
-  # candidate_k: 0                 # >0 narrows the schema's intent enum (try 25)
+  # candidate_k: 30                # the model chooses among this many likely intents plus the everyday ones; 0 = all of them
+  # use_known: true                # answer requests that match a labelled example without the model (core/known_examples.py)
   # include_response: true         # false drops the unused `response` field
   # max_attempts: 3                # 1 = a single LLM attempt
   # time_budget_s: null            # e.g. 6: stop retrying/sleeping after 6 s
   # include_facts: true            # false drops memory facts from the NLU prompt
-  # classifier_first_threshold: null   # e.g. 0.92: trained classifier before the LLM
+  # classifier_first_threshold: 0.5    # the trained classifier decides when it is at least this sure; 1.1 turns that off
 
 hecate:
   # Conversation session TTL, in seconds. A gap longer than
@@ -772,3 +785,172 @@ oracle:
   use_bill_dates: true        # bill due dates, for collisions (names and dates only, no amounts)
   min_sample: 14              # days of data before a correlation is reported
   weekly_weekday: 6           # 0 = Monday ... 6 = Sunday: when the weekly foresight is prepared
+
+# Tethys looks after and changes this Windows laptop. It always shows a change and waits for your yes.
+tethys:
+  enabled: true
+  data_dir: "data/tethys"       # history, snapshots, reports and your own laptop scripts
+  allow_remote_changes: false   # true lets Telegram and other devices on the web UI change the laptop, not only look
+
+# The agent works towards a goal with every module ("figure out whether I can afford ..."). It only looks things up;
+# anything that would change something waits for "approve plan".
+agent:
+  enabled: true
+  model: ""                     # empty = the model under ollama; a larger one plans better
+  max_steps: 8                  # most requests for one goal
+  max_seconds: 300
+  step_seconds: 90              # longest wait for one reply of the model
+  num_ctx: 8192
+  web: false                    # true lets it search the web without asking; your words then reach the search engine
+
+# Hecate leads several modules on one goal ("help me decide whether to buy a car", "teach me thermodynamics"). She only looks things
+# up and makes files; what changes or sends something waits for "approve plan". The page is /team.
+team:
+  enabled: true
+  web: true                     # subjects that don't sound personal may be looked up on the internet; false keeps everything here
+  side_by_side: 4               # most modules at work at the same time
+  models_at_once: 1             # most language model tasks at the same time; raise it only with plenty of video memory
+  max_tasks: 12
+  max_seconds: 240              # after that she answers with what is there
+  wait: 50                      # after so many seconds she goes on in the background and tells you when it is done
+  think_seconds: 90             # longest wait for one reply of the model on this computer
+
+# Your phone, tablet, TV and other computers. Each gets its own key with a code from the Devices page (/devices).
+# They reach this page over home Wi-Fi with webui.host "0.0.0.0", or from anywhere with Tailscale (docs/OPERATIONS.md).
+devices:
+  enabled: true
+  address: ""                   # the https address your devices use, such as https://laptop.tail1234.ts.net; empty = home address
+  push: true                    # notifications while the page is closed (needs https)
+  contact: "mailto:hestia@localhost.invalid"   # Apple and Google may ask who sends the notifications; your own address is fine
+  tv_shows: [agenda, weather]   # what a TV shows by itself; visitors can read it
+  tv_alerts: false              # true also shows reminders and alerts on the TV
+  low_battery: 15               # warn once when a device that isn't charging is this low
+  max_file_mb: 500
+  compute: []                   # names of your computers whose Ollama models Hestia may use too, such as ["Desktop"]; allow it there first
+  keep_awake: false             # with --headless: true stops this computer from going to sleep by itself
+
+# --- What runs underneath: models, rules, jobs, safety (docs/OPERATIONS.md, "Underneath") ---------------------------------
+# Which language model answers what. Leave it out to use the one under ollama for everything.
+# models:
+#   small: "qwen2.5:3b"         # quick, simple things
+#   large: "mistral"            # hard things
+#   cloud:                      # off unless you switch it on; private text never goes there
+#     enabled: false
+#     style: anthropic          # or openai, for any service with that interface
+#     url: "https://api.anthropic.com"
+#     model: ""
+#     key: "vault:anthropic"    # python scripts/vault.py put anthropic
+#     dollars_per_million_in: 3
+#     dollars_per_million_out: 15
+#     dollars_per_month: 5
+#   free:                       # free models on the internet (docs/API_KEYS.md); "ask the cloud ..." works without this
+#     enabled: false            # true: hard questions that hold nothing about you go there by themselves
+#     models: {groq: "openai/gpt-oss-120b"}   # other model names, when a service changes its own
+
+# Services on the internet. Their keys are in .env: python scripts/api_keys.py setup
+# apis:
+#   off: [mymemory, zenodo]     # never ask these; the names are in core/api_catalogue.py
+
+# Orpheus's studio and Metis's ideas. New texts, songs, pictures and films are made by free services, so that the laptop stays free.
+# creative:
+#   cloud: true                 # false: everything is made here, more simply; nobody sings then
+#   own_text: false             # true: texts of yours that are continued, judged or rewritten may go to the free models too
+#   clips: 2                    # moving shots in each film; each uses up some of Hugging Face's free time of the day
+#   spaces: {song: "victor/ace-step-jam", video: "Lightricks/ltx-video-distilled", video2: "zerogpu-aoti/wan2-2-fp8da-aoti-faster"}
+
+# Extra rules for who may do what; the first one that fits decides. Without a rule everything works as before.
+# policy:
+#   rules:
+#     - {role: guest, risk: [EXTERNAL, DESTRUCTIVE], do: deny, why: "Guests can't do that"}
+#     - {role: agent, intent: send_email, do: deny, why: "Only I send mail"}
+#     - {module: tethys, hours: "23-6", do: deny, why: "No laptop changes at night"}
+
+# Hestia on an Amazon Echo: "Alexa, ask my hestia what is on today". docs/DEVICES.md, Part 10, shows every step.
+alexa:
+  enabled: false
+  # skill_id: "amzn1.ask.skill..."   # from Amazon's console; begins with amzn1.ask.skill.
+  invocation: "my hestia"       # as given to scripts/alexa_skill.py
+  port: 5055                    # the tunnel leads here, never to the web app's port
+  # keep_private: [pluto, hermes, apollo, soteria, tethys, charon, mnemosyne, oracle, ares]   # silent on the Echo, as anyone in the room can ask
+  # allow: [briefing]           # abilities of Hestia herself that may answer there too
+
+jobs:
+  workers: 2                    # how many background jobs run at the same time
+
+resources:                      # background work waits while the computer is busier than this
+  max_cpu: 85
+  min_free_ram_gb: 1
+  min_battery: 25               # percent, when not plugged in
+
+vault:
+  keychain: true                # keep the vault's key in Windows' (or macOS', Linux') own password store when possible
+
+briefings:                      # spoken by themselves at these times; empty = only when you ask
+  morning: ""                   # such as "07:30"
+  evening: ""                   # such as "21:30"
+
+sandbox:
+  allow_weak: false             # Windows without Docker can't shut code away fully; true runs it all the same, in an empty folder
+
+telemetry:
+  enabled: false                # traces in the OpenTelemetry format; names and times only, never what you said
+  endpoint: ""                  # such as http://localhost:4318/v1/traces; empty = logs/traces.jsonl
+
+# Programs that offer tools over the Model Context Protocol. Each one can do whatever its author wrote, so add only those you trust.
+# mcp:
+#   servers:
+#     files: {command: ["npx", "-y", "@modelcontextprotocol/server-filesystem", "C:/Notes"], tools: [read_file, list_directory]}
+
+# Charon keeps your trips, bookings, travel papers and trip budgets. It never books or pays.
+charon:
+  enabled: true
+  data_dir: "data/charon"
+  home_city: ""                 # where your trips start, such as "Chennai"
+  home_country: "India"
+  passport_country: "IN"        # two letters; decides the visa rules
+  currency: "INR"
+  log_to_pluto: true            # what you spend on a trip also goes into your expenses
+  watch_flights: true           # search the web for your flight in the day before it leaves
+
+# Soteria keeps your devices, the home network and your privacy safe. Everything that changes something is asked first, so
+# this section switches nothing on; say "secure my laptop" or "block ads on my wifi", or open the Soteria page.
+soteria:
+  enabled: true
+  allow_remote_changes: false   # true: Telegram and any connected device may change security settings too
+  offer_check: true             # when a device joins Hestia, offer to check it
+  watch_minutes: 10             # how often the network is looked at, once you said "watch my network"
+  filter:                       # ads, trackers, telemetry and malware sites, for every device that asks this computer
+    port: 53
+    # leave a line out if a device of that kind misbehaves
+    lists: [ads, threats, windows, oneplus, apple, samsung, lg, amazon]
+    servers: []                 # encrypted DNS; empty means Quad9, then Cloudflare. Own: [{address: 9.9.9.9, name: dns.quad9.net}]
+  vpn:                          # your own private network (WireGuard)
+    port: 51820
+    address: ""                 # how devices reach your home from outside, such as a dynamic DNS name
+
+# Aeolus runs the house through Home Assistant (free, home-assistant.io). Put its long-lived access token in .env as
+# HOME_ASSISTANT_TOKEN. Without an address Aeolus only keeps devices you add by hand.
+aeolus:
+  enabled: true
+  data_dir: "data/aeolus"
+  homes:
+    home:
+      url: ""                   # such as "http://homeassistant.local:8123"
+      token_env: "HOME_ASSISTANT_TOKEN"
+      fallback_url: ""          # an https address for when the local one can't be reached
+  my_name: ""                   # your name in Home Assistant, for "when I leave"
+  poll_seconds: 10              # how often the house is looked at
+  record_seconds: 300           # how often readings are kept
+  offline_minutes: 60           # tell you about a device that has been silent this long
+  alerts: true                  # leaks, smoke, gas, silent devices, unusual use
+  currency: "₹"
+  # tariff: [[100, 0], [200, 2.35], [400, 4.7], [null, 6.3]]    # slabs a month: up to this many units, price a unit
+
+# Demeter runs the kitchen: pantry, recipes, step-by-step cooking (/kitchen), meal plans and shopping. Allergies and
+# conditions belong in Apollo's medical file ("add allergy to peanuts"), not here.
+demeter:
+  enabled: true
+  people: 2                     # for how many she cooks, unless you say
+  diets: []                     # vegetarian, vegan, eggetarian, jain, pescatarian, halal, gluten-free, dairy-free
+  dislikes: []                  # such as [mushroom, okra]
+  remind_hour: 17               # when she says what should be eaten soon

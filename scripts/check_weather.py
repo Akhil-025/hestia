@@ -33,13 +33,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
 def main(argv=None) -> int:
-    """Return the main.
+    """Check once whether the weather services still work as expected.
 
     Args:
         argv: Command-line arguments (defaults to ``sys.argv``).
 
     Returns:
-        int: The main.
+        int: What was found.
     """
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--lat", type=float, default=19.0760)

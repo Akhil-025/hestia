@@ -64,34 +64,34 @@ class Ctx:
         """Return whether there is so.
 
         Args:
-            *names: Extra positional arguments, passed through.
+            *names: The names to try, in this order.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if there is so, otherwise False.
         """
         return all(self.p.get(n) is not None for n in names)
 
     def word(self, rx: str) -> bool:
-        """Return the word.
+        """Whether a pattern occurs in the request.
 
         Args:
-            rx (str): The rx.
+            rx (str): The pattern to look for.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if a pattern occurs in the request, otherwise False.
         """
         return re.search(rx, self.text, re.I) is not None
 
     def f(self, value, dim, n=4) -> str:
-        """Return the f.
+        """Write a value with its unit, in your system.
 
         Args:
             value: The value to work on.
-            dim: The dim.
-            n (int): How many items to return. Defaults to ``4``.
+            dim: What the unit measures, such as ``length``.
+            n (int): How many digits count. Defaults to ``4``.
 
         Returns:
-            str: The f.
+            str: A value with its unit.
         """
         return fmt(value, dim, self.imperial, n)
 
@@ -100,27 +100,27 @@ REGISTRY: list[Calc] = []
 
 
 def register(calc: Calc) -> Calc:
-    """Register.
+    """Add a calculation to the list that requests are matched with.
 
     Args:
-        calc (Calc): The calc.
+        calc (Calc): The calculation to add.
 
     Returns:
-        Calc: The result of register.
+        Calc: The ``Calc``.
     """
     REGISTRY.append(calc)
     return calc
 
 
 def detect(text: str, domain: Optional[str] = None) -> Optional[Calc]:
-    """Detect.
+    """Find the calculation that a request fits best.
 
     Args:
         text (str): The text to work on.
-        domain (Optional[str]): The domain. Optional.
+        domain (Optional[str]): The field, such as ``fluids``; None looks in all.
 
     Returns:
-        Optional[Calc]: The result of detect.
+        Optional[Calc]: The calculation that a request fits best.
     """
     t = text or ""
     best, best_score = None, 0.0
@@ -135,13 +135,13 @@ def detect(text: str, domain: Optional[str] = None) -> Optional[Calc]:
 
 
 def _material_spans(text: str) -> list[tuple[int, int]]:
-    """Return the material spans.
+    """Mark where materials are named, so that "6061" isn't read as a number.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        list[tuple[int, int]]: The material spans.
+        list[tuple[int, int]]: The entries, each a ``tuple``.
     """
     spans = []
     low = text.lower()
@@ -161,7 +161,7 @@ def extract(params: list[Param], text: str, entities: Optional[dict] = None) -> 
     """(values by param name in SI, raw Quantity by name).
 
     Args:
-        params (list[Param]): The params.
+        params (list[Param]): The details to send along.
         text (str): The text to work on.
         entities (Optional[dict]): Entities the NLU extracted for this request. Optional.
 
@@ -225,14 +225,14 @@ def extract(params: list[Param], text: str, entities: Optional[dict] = None) -> 
             taken.add(best.name)
             used.add(i)
     def fits(p, q):
-        """Helper used by ``extract``: fits.
+        """Whether a quantity can be the value of a detail.
 
         Args:
-            p: The p.
+            p: The input that the formula needs.
             q: The search query.
 
         Returns:
-            The fits.
+            The value of ``q.dim in p.dims or (q.dim == 'temp' and 'dT' in p.dims)``.
         """
         return q.dim in p.dims or (q.dim == "temp" and "dT" in p.dims)
 
@@ -256,14 +256,14 @@ def extract(params: list[Param], text: str, entities: Optional[dict] = None) -> 
 
 
 def _value(p: Param, q: Quantity):
-    """Return the value.
+    """The value of a quantity in basic units; for a difference in temperature the difference.
 
     Args:
-        p (Param): The p.
+        p (Param): The input that the formula needs.
         q (Quantity): The search query.
 
     Returns:
-        The value.
+        The value of a quantity in basic units; for a difference in temperature the difference.
     """
     if q.dim == "temp":
         return q.delta if "dT" in p.dims else q.value
@@ -296,15 +296,15 @@ def solve(text: str, entities: Optional[dict] = None, domain: Optional[str] = No
     remembers a calculation that was missing inputs, so "the load is 5 kN" can finish it.
 
     Args:
-        text (str): Run the calculator *text* asks for.
+        text (str): The text.
         entities (Optional[dict]): Entities the NLU extracted for this request. Optional.
-        domain (Optional[str]): The domain. Optional.
-        calc (Optional[Calc]): The calc. Optional.
+        domain (Optional[str]): The field, such as ``fluids``; None looks in all.
+        calc (Optional[Calc]): The calculation to use; found from the words when left out.
         pending (Optional[dict]): *pending* (a dict owned by the caller) remembers a calculation that was
             missing inputs, so "the load is 5 kN" can finish it. Optional.
 
     Returns:
-        Optional[Outcome]: The result of solve.
+        Optional[Outcome]: The ``Outcome``. None if ``calc is None``.
 
     Raises:
         MissingInput: If ``missing``.
@@ -353,15 +353,15 @@ def need_material_or(ctx: Ctx, value_name: str, attr: str, label: str):
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
-        value_name (str): The value name.
+        value_name (str): What is missing, in words.
         attr (str): Attribute name.
         label (str): Label text.
 
     Returns:
-        The need material or.
+        The value the user gave, else the material's property, else ask.
 
     Raises:
-        MissingInput: When this point is reached.
+        MissingInput: When nothing above fits.
     """
     v = ctx.p.get(value_name)
     if v is not None:

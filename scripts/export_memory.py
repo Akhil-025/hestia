@@ -19,13 +19,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
 def main(argv=None) -> int:
-    """Return the main.
+    """Save what Hestia remembers, from the command line.
 
     Args:
         argv: Command-line arguments (defaults to ``sys.argv``).
 
     Returns:
-        int: The main.
+        int: The exit code: 0 when all went well.
     """
     ap = argparse.ArgumentParser(description="Export Hestia's facts, summaries and goals.")
     ap.add_argument("--db", help="path to mnemosyne.db (default: the configured one)")

@@ -40,7 +40,7 @@ from typing import Any, Callable, Optional
 logger = logging.getLogger(__name__)
 
 # module -> (intent to ask, label shown to the user). Every intent here must
-# be a pure read. tests/test_conference.py checks the table against each
+# be a pure read. tests/test_decision_engine.py checks the table against each
 # module's real _INTENTS so a rename can't silently strand a seat.
 LENSES: dict[str, tuple[str, str]] = {
     "pluto":   ("financial_health", "Money (Pluto)"),
@@ -64,18 +64,18 @@ def ollama_synthesizer(ollama_cfg: Optional[dict] = None, timeout: float = 8.0) 
         timeout (float): Timeout in seconds. Defaults to ``8.0``.
 
     Returns:
-        'SynthFn': The ollama synthesizer.
+        'SynthFn': A ``synthesize`` callable backed by the local Ollama model.
     """
     cfg = ollama_cfg or {}
 
     def _synth(prompt: str) -> Optional[str]:
-        """Helper used by ``ollama_synthesizer``: synth.
+        """Ask the model on this computer for a short summary.
 
         Args:
             prompt (str): Prompt sent to the language model.
 
         Returns:
-            Optional[str]: The synth.
+            Optional[str]: The finished text.
         """
         from core.ollama_client import generate  # late import: optional dependency
         return generate(
@@ -94,14 +94,14 @@ SynthFn = Callable[[str], Optional[str]]
 
 
 def _trim(text: str, limit: int = MAX_PERSPECTIVE_CHARS) -> str:
-    """Trim.
+    """Shorten a module's view at the end of a sentence.
 
     Args:
         text (str): The text to work on.
-        limit (int): Maximum number of items to return. Defaults to ``MAX_PERSPECTIVE_CHARS``.
+        limit (int): How many characters to keep. Defaults to ``MAX_PERSPECTIVE_CHARS``.
 
     Returns:
-        str: The result of trim.
+        str: The finished text.
     """
     text = " ".join((text or "").split())
     if len(text) <= limit:
@@ -128,10 +128,12 @@ class Conference:
         """Initialise the ``Conference``.
 
         Args:
-            call (CallFn): The call.
-            synthesize (Optional[SynthFn]): The synthesize. Optional.
-            consensus (Optional[Any]): The consensus. Optional.
-            lenses (Optional[dict[str, tuple[str, str]]]): The lenses. Optional.
+            call (CallFn): Asks one module and gives its answer.
+            synthesize (Optional[SynthFn]): Turns the views of the modules into one answer.
+                Optional.
+            consensus (Optional[Any]): Finds out whether modules agree. Optional.
+            lenses (Optional[dict[str, tuple[str, str]]]): From which side each module looks at a
+                question. Optional.
         """
         self._call = call
         self._synthesize = synthesize
@@ -147,11 +149,11 @@ class Conference:
 
         Args:
             query (str): The user's query.
-            seats (list[str]): The seats.
+            seats (list[str]): The modules at the table.
             context (Optional[dict]): Conversation context (recent turns, user details and similar). Optional.
 
         Returns:
-            list[dict]: The gather.
+            list[dict]: The entries, each a ``dict``.
         """
         out: list[dict] = []
         for name in seats:
@@ -198,10 +200,11 @@ class Conference:
         and the signals genuinely disagree.
 
         Args:
-            seats (list[str]): The seats.
+            seats (list[str]): The modules at the table.
 
         Returns:
-            Optional[str]: The tension.
+            Optional[str]: The consensus engine's rest-vs-push note, if both sides are seated and
+                the signals genuinely disagree. None when there is nothing to give.
         """
         if self._consensus is None or "apollo" not in seats or "artemis" not in seats:
             return None
@@ -224,7 +227,7 @@ class Conference:
 
         Args:
             query (str): The user's query.
-            seats (list[str]): The seats.
+            seats (list[str]): The modules at the table.
             context (Optional[dict]): Conversation context (recent turns, user details and similar). Optional.
 
         Returns:
@@ -241,11 +244,11 @@ class Conference:
             }
 
     def _convene(self, query: str, seats: list[str], context: Optional[dict]) -> dict:
-        """Return the convene.
+        """Collect the views of the modules and set them side by side.
 
         Args:
             query (str): The user's query.
-            seats (list[str]): The seats.
+            seats (list[str]): The modules at the table.
             context (Optional[dict]): Conversation context (recent turns, user details and similar).
 
         Returns:
@@ -300,15 +303,15 @@ class Conference:
     # ------------------------------------------------------------------
 
     def _summary(self, query: str, voices: list[dict], tension: Optional[str]) -> str:
-        """Return the summary.
+        """Sum up the views with the language model, or in plain words without one.
 
         Args:
             query (str): The user's query.
-            voices (list[dict]): The voices.
-            tension (Optional[str]): The tension.
+            voices (list[dict]): What each module said.
+            tension (Optional[str]): Where the modules disagree.
 
         Returns:
-            str: The summary.
+            str: The finished text.
         """
         if self._synthesize is not None:
             try:
@@ -328,15 +331,15 @@ class Conference:
 
     @staticmethod
     def _prompt(query: str, voices: list[dict], tension: Optional[str]) -> str:
-        """Prompt the ``Conference``.
+        """Write the request that asks the language model to join all views.
 
         Args:
             query (str): The user's query.
-            voices (list[dict]): The voices.
-            tension (Optional[str]): The tension.
+            voices (list[dict]): What each module said.
+            tension (Optional[str]): Where the modules disagree.
 
         Returns:
-            str: The result of prompt.
+            str: The request that asks the language model to join all views.
         """
         block = "\n".join(f"[{v['label']}] {v['text']}" for v in voices)
         extra = f"\nKnown disagreement: {tension}\n" if tension else ""

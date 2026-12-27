@@ -26,13 +26,13 @@ _ALIASES = [(r"alumin|\bal\b|6061|7075|6082|5052|\balu\b", "aluminium"), (r"bras
 
 
 def workpiece(text: str):
-    """Return the workpiece.
+    """Find the kind of material that is being machined.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        The workpiece.
+        The kind of material that is being machined. None when there is nothing to give.
     """
     for rx, name in _ALIASES:
         if re.search(rx, text, re.I):
@@ -41,13 +41,13 @@ def workpiece(text: str):
 
 
 def _feeds(ctx: Ctx) -> dict:
-    """Return the feeds.
+    """Work out spindle speed, feed and power for a cut.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The feeds.
+        dict: A dictionary with ``text`` and ``data``.
 
     Raises:
         MissingInput: If ``D is None``.
@@ -154,13 +154,13 @@ UNC = {"#2-56": ("#50", 1.78), "#4-40": ("#43", 2.26), "#6-32": ("#36", 2.71), "
 
 
 def _threads(ctx: Ctx) -> dict:
-    """Return the threads.
+    """Give drill size and details of a thread.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The threads.
+        dict: A dictionary with ``text`` and ``data``.
 
     Raises:
         MissingInput: If ``not parsed``.
@@ -236,16 +236,16 @@ FIT_USES = {"H7/g6": "sliding or locating fit: precise guiding, moves freely (sp
 
 
 def _idx(size_mm):
-    """Return the idx.
+    """Find the size range of the ISO tables.
 
     Args:
-        size_mm: The size mm.
+        size_mm: The size in millimetres.
 
     Returns:
-        The idx.
+        The size range of the ISO tables.
 
     Raises:
-        ValueError: When this point is reached.
+        ValueError: With the message "ISO 286 tables here cover up to 500 mm".
     """
     for i, ub in enumerate(_RANGES):
         if size_mm <= ub:
@@ -254,18 +254,18 @@ def _idx(size_mm):
 
 
 def tol_shaft(letter, grade, size):
-    """Return the tol shaft.
+    """The upper and lower limit of a shaft.
 
     Args:
-        letter: The letter.
-        grade: The grade.
-        size: The size.
+        letter: The letter of the fit, such as the H in H7.
+        grade: The tolerance grade, such as 7 in H7.
+        size: How large it is.
 
     Returns:
-        The tol shaft.
+        The upper and lower limit of a shaft.
 
     Raises:
-        ValueError: When this point is reached.
+        ValueError: If ``letter in FD_RS``.
     """
     i = _idx(size)
     it = IT[grade][i]
@@ -289,18 +289,18 @@ def tol_shaft(letter, grade, size):
 
 
 def tol_hole(letter, grade, size):
-    """Return the tol hole.
+    """The upper and lower limit of a hole.
 
     Args:
-        letter: The letter.
-        grade: The grade.
-        size: The size.
+        letter: The letter of the fit, such as the H in H7.
+        grade: The tolerance grade, such as 7 in H7.
+        size: How large it is.
 
     Returns:
-        The tol hole.
+        The upper and lower limit of a hole.
 
     Raises:
-        ValueError: When this point is reached.
+        ValueError: When nothing above fits.
     """
     i = _idx(size)
     it = IT[grade][i]
@@ -316,16 +316,16 @@ def tol_hole(letter, grade, size):
 
 
 def _fits(ctx: Ctx) -> dict:
-    """Return the fits.
+    """Work out a fit such as ``H7/g6``: limits, play or interference.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The fits.
+        dict: A dictionary with ``text`` and ``data``.
 
     Raises:
-        MissingInput: When this point is reached.
+        MissingInput: If ``size is None``.
         ValueError: If ``grade not in IT``.
     """
     t = ctx.text
@@ -386,13 +386,13 @@ register(Calc("fits", "ISO limits and fits", "mfg",
 # --- tolerance stack-up -----------------------------------------------------------------------------------------------
 
 def _stack(ctx: Ctx) -> dict:
-    """Return the stack.
+    """Add up a chain of tolerances, at worst and by probability.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The stack.
+        dict: A dictionary with ``text`` and ``data``.
 
     Raises:
         MissingInput: If ``len(items) < 2``.
@@ -433,13 +433,13 @@ register(Calc("stackup", "a tolerance stack-up", "mfg",
 # --- sheet metal ------------------------------------------------------------------------------------------------------
 
 def _sheet(ctx: Ctx) -> dict:
-    """Return the sheet.
+    """Work out bend allowance and flat length of sheet metal.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The sheet.
+        dict: A dictionary with ``text`` and ``data``.
     """
     p = ctx.p
     th = p["t"]
@@ -485,13 +485,13 @@ RA = [(1, 0.025, "lapping, superfinishing"), (2, 0.05, "lapping, polishing"), (3
 
 
 def _roughness(ctx: Ctx) -> dict:
-    """Return the roughness.
+    """Explain a surface roughness and how it is made.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The roughness.
+        dict: A dictionary with ``text`` and ``data``.
 
     Raises:
         MissingInput: If ``not uin``.
@@ -553,13 +553,13 @@ GDT = {
 
 
 def _gdt(ctx: Ctx) -> dict:
-    """Return the gdt.
+    """Explain symbols of geometric tolerances, and work out a true position.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The gdt.
+        dict: A dictionary with ``text`` and ``data``.
     """
     t = ctx.text.lower()
     m = re.search(r"(?:dx|x)\s*[=:]?\s*([-\d.]+).*?(?:dy|y)\s*[=:]?\s*([-\d.]+)", t)
@@ -610,13 +610,13 @@ MOULD = {"abs": (35, 230, 60, 90, 0.11, 0.5), "pp": (25, 220, 40, 95, 0.09, 1.6)
 
 
 def _moulding(ctx: Ctx) -> dict:
-    """Return the moulding.
+    """Give wall thickness, draft and cooling time for moulded parts.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The moulding.
+        dict: A dictionary with ``text`` and ``data``.
 
     Raises:
         MissingInput: If ``key is None``.

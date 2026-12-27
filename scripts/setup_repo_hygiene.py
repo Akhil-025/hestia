@@ -54,7 +54,7 @@ def count_endings(data: bytes) -> tuple[int, int]:
 
 
 def iter_text_files(root: Path):
-    """Iter text files.
+    """Go through the text files, without those of Git and packages.
 
     Args:
         root (Path): Root directory to start from.
@@ -68,13 +68,13 @@ def iter_text_files(root: Path):
 
 
 def mixed_files(root: Path) -> list[tuple[Path, int, int]]:
-    """Return the mixed files.
+    """Find files with two kinds of line endings.
 
     Args:
         root (Path): Root directory to start from.
 
     Returns:
-        list[tuple[Path, int, int]]: The mixed files.
+        list[tuple[Path, int, int]]: The entries, each a ``tuple``.
     """
     out = []
     for p in iter_text_files(root):
@@ -95,7 +95,7 @@ def tally(root: Path) -> dict[str, int]:
         root (Path): Root directory to start from.
 
     Returns:
-        dict[str, int]: The result of tally.
+        dict[str, int]: A dictionary with ``crlf``, ``lf`` and ``mixed``.
     """
     t = {"crlf": 0, "lf": 0, "mixed": 0}
     for p in iter_text_files(root):
@@ -116,9 +116,9 @@ def normalise(path: Path, crlf: int, lf: int) -> str:
     """Rewrite *path* so every line uses its majority ending. Returns 'crlf' or 'lf'.
 
     Args:
-        path (Path): Rewrite *path* so every line uses its majority ending.
-        crlf (int): The crlf.
-        lf (int): The lf.
+        path (Path): Where the file is.
+        crlf (int): How many lines end in the Windows way.
+        lf (int): How many lines end in the Unix way.
 
     Returns:
         str: The cleaned value.
@@ -133,14 +133,14 @@ def normalise(path: Path, crlf: int, lf: int) -> str:
 
 
 def main(argv=None, root: Path = ROOT) -> int:
-    """Return the main.
+    """Set up the checks that run before each commit, and repair line endings.
 
     Args:
         argv: Command-line arguments (defaults to ``sys.argv``).
         root (Path): Root directory to start from. Defaults to ``ROOT``.
 
     Returns:
-        int: The main.
+        int: The exit code: 0 when all went well.
     """
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--gitattributes", action="store_true")

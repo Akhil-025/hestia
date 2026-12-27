@@ -72,8 +72,7 @@ def parse_iso(value: Any, default_tz: Any = timezone.utc) -> Optional[datetime]:
 
     Args:
         value (Any): The value to work on.
-        default_tz (Any): Parse a stored ISO timestamp into an aware datetime (naive values are read in
-            *default_tz*).
+        default_tz (Any): The time zone of times that name none. Defaults to ``timezone.utc``.
 
     Returns:
         Optional[datetime]: The parsed iso.
@@ -96,10 +95,10 @@ def to_iso(dt: datetime) -> str:
     """ISO string with whole-second precision (what the store compares on).
 
     Args:
-        dt (datetime): The dt.
+        dt (datetime): The time.
 
     Returns:
-        str: The value as iso.
+        str: ISO string with whole-second precision (what the store compares on).
     """
     return dt.replace(microsecond=0).isoformat()
 
@@ -108,13 +107,13 @@ def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     """Great-circle distance in metres.
 
     Args:
-        lat1 (float): The lat1.
-        lon1 (float): The lon1.
-        lat2 (float): The lat2.
-        lon2 (float): The lon2.
+        lat1 (float): How far north the first place is.
+        lon1 (float): How far east the first place is.
+        lat2 (float): How far north the second place is.
+        lon2 (float): How far east the second place is.
 
     Returns:
-        float: The haversine m.
+        float: The number.
     """
     r = 6_371_000.0
     p1, p2 = math.radians(lat1), math.radians(lat2)
@@ -129,7 +128,7 @@ def describe_when(dt: Optional[datetime], tz: Any, now: datetime) -> str:
     'Monday, October 12 at 9:00 AM'.
 
     Args:
-        dt (Optional[datetime]): The dt.
+        dt (Optional[datetime]): The time.
         tz (Any): Time zone to use.
         now (datetime): Current time (injectable for tests).
 
@@ -171,10 +170,10 @@ class Fired:
     place: Optional[str] = None
 
     def to_dict(self) -> dict[str, Any]:
-        """Convert to dict.
+        """Write it as a plain dictionary, so that it can be saved or sent.
 
         Returns:
-            dict[str, Any]: The value as dict.
+            dict[str, Any]: The fields by name.
         """
         return {
             "id": self.id,
@@ -240,8 +239,10 @@ class ReminderService:
             public_holiday_lookup (Optional[Callable[[str], Optional[str]]]): Optional ``callable(iso_date) ->
                 Optional[str]`` returning a holiday name. When given, public holidays count as holidays for
                 reminders flagged ``skip_holidays`` (user-marked days always count).
-            missed_grace (timedelta): The missed grace. Defaults to ``MISSED_GRACE``.
-            default_snooze (timedelta): The default snooze.
+            missed_grace (timedelta): How late a reminder may still be given. Defaults to
+                ``MISSED_GRACE``.
+            default_snooze (timedelta): How long a reminder is put off when you don't say it.
+                Defaults to ``DEFAULT_SNOOZE``.
         """
         self.store = store
         self.default_tz = default_tz
@@ -255,32 +256,32 @@ class ReminderService:
     # -- basics -----------------------------------------------------------
 
     def now(self) -> datetime:
-        """Return the now.
+        """The present time.
 
         Returns:
-            datetime: The now.
+            datetime: The present time.
         """
         return self._clock()
 
     def zone_for(self, row: dict[str, Any]) -> Any:
-        """Return the zone for.
+        """The time zone of a reminder.
 
         Args:
             row (dict[str, Any]): Database row.
 
         Returns:
-            Any: The zone for.
+            Any: The time zone of a reminder.
         """
         return to_zoneinfo(row.get("tz"), self.default_tz)
 
     def tz_name_for(self, row: dict[str, Any]) -> str:
-        """Return the tz name for.
+        """The name of a reminder's time zone.
 
         Args:
             row (dict[str, Any]): Database row.
 
         Returns:
-            str: The tz name for.
+            str: The name of a reminder's time zone.
         """
         name = row.get("tz")
         if name:
@@ -292,25 +293,25 @@ class ReminderService:
         return self.default_tz_name
 
     def _due_of(self, row: dict[str, Any]) -> Optional[datetime]:
-        """Return the due of.
+        """When a reminder is due.
 
         Args:
             row (dict[str, Any]): Database row.
 
         Returns:
-            Optional[datetime]: The due of.
+            Optional[datetime]: When a reminder is due.
         """
         return parse_iso(row.get("due_time"), self.zone_for(row))
 
     @staticmethod
     def _rule_of(row: dict[str, Any]) -> Optional[Recurrence]:
-        """Return the rule of.
+        """How a reminder repeats; None when it happens once.
 
         Args:
             row (dict[str, Any]): Database row.
 
         Returns:
-            Optional[Recurrence]: The rule of.
+            Optional[Recurrence]: How a reminder repeats; None when it happens once.
         """
         raw = row.get("recurrence")
         if not raw:
@@ -327,11 +328,11 @@ class ReminderService:
         name), or ``None`` if it doesn't.
 
         Args:
-            day (date): Why *day* counts as a holiday (a user label or public-holiday name), or ``None`` if it
-                doesn't.
+            day (date): The day it is about.
 
         Returns:
-            Optional[str]: The holiday label.
+            Optional[str]: Why *day* counts as a holiday (a user label or public-holiday name), or
+                ``None`` if it doesn't.
         """
         iso = day.isoformat()
         getter = getattr(self.store, "get_holiday", None)
@@ -358,11 +359,11 @@ class ReminderService:
         not a holiday. Returns ``(new_due, days_rolled)``.
 
         Args:
-            due (datetime): Roll *due* forward whole days (same wall-clock time) until it is not a holiday.
+            due (datetime): When it is due.
             tz (Any): Time zone to use.
 
         Returns:
-            tuple[datetime, int]: The next non holiday.
+            tuple[datetime, int]: The values, in a fixed order: ``datetime``, ``int``.
         """
         local = due.astimezone(tz)
         day = local.date()
@@ -397,17 +398,18 @@ class ReminderService:
             text (str): The text to work on.
             due (Optional[datetime]): *place* is ``{label, lat, lon, radius_m, armed}`` for a location
                 reminder (which has no *due*).
-            tz_name (Optional[str]): The tz name. Optional.
+            tz_name (Optional[str]): The name of the time zone, such as ``Asia/Kolkata``. Optional.
             rule (Optional[Recurrence]): The rule to apply. Optional.
-            skip_holidays (bool): If True, skip holidays. Defaults to ``False``.
+            skip_holidays (bool): Whether to move on to the next day when it is a holiday. Defaults
+                to ``False``.
             place (Optional[dict[str, Any]]): *place* is ``{label, lat, lon, radius_m, armed}`` for a location
                 reminder (which has no *due*). Optional.
-            ics_uid (Optional[str]): The ics uid. Optional.
-            snooze_of (Optional[int]): The snooze of. Optional.
-            snooze_count (int): The snooze count. Defaults to ``0``.
+            ics_uid (Optional[str]): The mark that the calendar gave the entry. Optional.
+            snooze_of (Optional[int]): The reminder that was put off. Optional.
+            snooze_count (int): How often it was put off. Defaults to ``0``.
 
         Returns:
-            int: The result.
+            int: The number.
         """
         place = place or {}
         return self.store.add_reminder_full(
@@ -439,7 +441,7 @@ class ReminderService:
             now (Optional[datetime]): Current time (injectable for tests). Optional.
 
         Returns:
-            list[Fired]: The result of tick.
+            list[Fired]: The entries, each a ``Fired``.
         """
         now = (now or self.now()).astimezone(timezone.utc)
         try:
@@ -459,14 +461,14 @@ class ReminderService:
         return fired
 
     def _process_due(self, row: dict[str, Any], now: datetime) -> Optional[Fired]:
-        """Process due.
+        """Handle a due reminder: announce it, skip it on a holiday, or move it to its next time.
 
         Args:
             row (dict[str, Any]): Database row.
             now (datetime): Current time (injectable for tests).
 
         Returns:
-            Optional[Fired]: The result of process due.
+            Optional[Fired]: The ``Fired``. None when there is nothing to give.
         """
         due = self._due_of(row)
         if due is None:
@@ -508,11 +510,11 @@ class ReminderService:
         self, row: dict[str, Any], due: datetime, tz: Any,
         rule: Optional[Recurrence], now: datetime,
     ) -> None:
-        """Skip for holiday.
+        """Move a reminder past a holiday.
 
         Args:
             row (dict[str, Any]): Database row.
-            due (datetime): The due.
+            due (datetime): When it is due.
             tz (Any): Time zone to use.
             rule (Optional[Recurrence]): The rule to apply.
             now (datetime): Current time (injectable for tests).
@@ -544,7 +546,7 @@ class ReminderService:
             lon (float): Longitude in degrees.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         row = self.store.get_reminder(reminder_id)
         if not row or row.get("place_lat") is None:
@@ -565,7 +567,7 @@ class ReminderService:
             now (Optional[datetime]): Current time (injectable for tests). Optional.
 
         Returns:
-            list[Fired]: The on location.
+            list[Fired]: The entries, each a ``Fired``.
         """
         now = (now or self.now()).astimezone(timezone.utc)
         fired: list[Fired] = []
@@ -613,12 +615,13 @@ class ReminderService:
 
         Args:
             reminder_id (Optional[int]): Identifier of the reminder. Optional.
-            text_hint (Optional[str]): The text hint. Optional.
-            duration (Optional[timedelta]): The duration. Optional.
+            text_hint (Optional[str]): Words from the reminder. Optional.
+            duration (Optional[timedelta]): For how long. Optional.
             now (Optional[datetime]): Current time (injectable for tests). Optional.
 
         Returns:
-            dict[str, Any]: The result of snooze.
+            dict[str, Any]: A dictionary with ``ok``, ``mode``, ``id``, ``text``, ``due``, ``tz``,
+                ``duration`` and ``snooze_count``.
         """
         now = (now or self.now()).astimezone(timezone.utc)
         duration = duration or self.default_snooze
@@ -678,10 +681,10 @@ class ReminderService:
 
         Args:
             row (dict[str, Any]): Database row.
-            since (datetime): The since.
+            since (datetime): The present time.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if fired instance, otherwise False.
         """
         if row.get("status") != "pending":
             return True
@@ -691,22 +694,22 @@ class ReminderService:
     # -- listing / cancelling ---------------------------------------------
 
     def list_pending(self) -> list[dict[str, Any]]:
-        """List pending.
+        """The open reminders.
 
         Returns:
-            list[dict[str, Any]]: The pending.
+            list[dict[str, Any]]: The open reminders.
         """
         return self.store.list_reminders("pending")
 
     def recently_missed(self, days: int = 7, now: Optional[datetime] = None) -> list[dict[str, Any]]:
-        """Return the recently missed.
+        """Reminders that came due while Hestia was off.
 
         Args:
             days (int): Number of days. Defaults to ``7``.
             now (Optional[datetime]): Current time (injectable for tests). Optional.
 
         Returns:
-            list[dict[str, Any]]: The recently missed.
+            list[dict[str, Any]]: Reminders that came due while Hestia was off.
         """
         now = (now or self.now()).astimezone(timezone.utc)
         cutoff = now - timedelta(days=days)
@@ -719,24 +722,24 @@ class ReminderService:
         return out
 
     def find_pending(self, text_hint: str) -> list[dict[str, Any]]:
-        """Find pending.
+        """Find open reminders by their words.
 
         Args:
-            text_hint (str): The text hint.
+            text_hint (str): Words from the reminder.
 
         Returns:
-            list[dict[str, Any]]: The pending.
+            list[dict[str, Any]]: Open reminders by their words.
         """
         return self.store.find_reminders_by_text(text_hint, status="pending")
 
     def cancel(self, reminder_id: int) -> bool:
-        """Cancel the ``ReminderService``.
+        """Cancel a reminder.
 
         Args:
             reminder_id (int): Identifier of the reminder.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if that was done, otherwise False.
         """
         return bool(self.store.set_reminder_status(reminder_id, "cancelled"))
 
@@ -770,7 +773,7 @@ class ReminderService:
         individually; all missed ones are folded into a single digest.
 
         Args:
-            fired (list[Fired]): The fired.
+            fired (list[Fired]): The reminders that are due now.
             now (Optional[datetime]): Current time (injectable for tests). Optional.
 
         Returns:
@@ -806,7 +809,8 @@ class ReminderService:
             now (Optional[datetime]): Current time (injectable for tests). Optional.
 
         Returns:
-            tuple[str, int, list[str]]: The result of export ics.
+            tuple[str, int, list[str]]: The values, in a fixed order: ``str``, ``int``,
+                ``list[str]``.
         """
         now = (now or self.now()).astimezone(timezone.utc)
         notes: list[str] = []
@@ -845,7 +849,7 @@ class ReminderService:
             now (Optional[datetime]): Current time (injectable for tests). Optional.
 
         Returns:
-            ImportResult: The result of import ics.
+            ImportResult: The ``ImportResult``.
         """
         now = (now or self.now()).astimezone(timezone.utc)
         items, notes = ics_mod.parse_ics(text)
@@ -859,10 +863,10 @@ class ReminderService:
         return result
 
     def _import_item(self, it: "ics_mod.ParsedItem", now: datetime, result: ImportResult) -> None:
-        """Import item.
+        """Take over one entry of a calendar file.
 
         Args:
-            it ('ics_mod.ParsedItem'): The it.
+            it ('ics_mod.ParsedItem'): The entry of the calendar.
             now (datetime): Current time (injectable for tests).
             result (ImportResult): Result to inspect.
         """

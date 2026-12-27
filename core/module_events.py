@@ -81,7 +81,9 @@ def make_envelope(topic: str, source: str, payload: Any, *, type_name: Optional[
         sensitivity (str): ``normal``, ``private`` or ``secret``. Defaults to ``'normal'``.
 
     Returns:
-        dict: The envelope.
+        dict: A dictionary with ``id``, ``uid``, ``topic``, ``type``, ``source``, ``ts``,
+            ``payload``, ``subject_ref``, ``schema_version``, ``correlation_id``, ``causation_id``
+            and ``sensitivity``.
     """
     from core import trace
     return {
@@ -105,7 +107,7 @@ class EventLedger:
         """Initialise the ``EventLedger``.
 
         Args:
-            size (int): The size. Defaults to ``200``.
+            size (int): How many events to remember. Defaults to ``200``.
         """
         self._lock = threading.Lock()
         self._recent: Deque[dict] = deque(maxlen=size)
@@ -114,7 +116,7 @@ class EventLedger:
         self._counts: Counter = Counter()
 
     def __call__(self, data: Any) -> None:       # bus wildcard callback
-        """Call the object.
+        """Listen to every event without doing anything, so that the event bus passes them all on.
 
         Args:
             data (Any): Input data.
@@ -122,22 +124,22 @@ class EventLedger:
         pass
 
     def record_published(self, envelope: dict) -> None:
-        """Record published.
+        """Note that an event was sent, without its content.
 
         Args:
-            envelope (dict): The envelope.
+            envelope (dict): The message with its number, sender and content.
         """
         with self._lock:
             self._counts[envelope["topic"]] += 1
             self._recent.append({k: envelope.get(k) for k in ("id", "topic", "type", "source", "ts", "correlation_id")})
 
     def record_dead_letter(self, envelope: dict, subscriber: str, error: BaseException) -> None:
-        """Record dead letter.
+        """Note that a listener failed to handle an event.
 
         Args:
-            envelope (dict): The envelope.
-            subscriber (str): The subscriber.
-            error (BaseException): The error.
+            envelope (dict): The message with its number, sender and content.
+            subscriber (str): Who should have heard it.
+            error (BaseException): What went wrong.
         """
         with self._lock:
             self._dead.append({
@@ -167,40 +169,40 @@ class EventLedger:
             return list(self._refused)
 
     def recent(self, limit: int = 20) -> list[dict]:
-        """Return the recent.
+        """List the latest events.
 
         Args:
             limit (int): Maximum number of items to return. Defaults to ``20``.
 
         Returns:
-            list[dict]: The recent.
+            list[dict]: The latest events.
         """
         with self._lock:
             return list(self._recent)[-limit:]
 
     def dead_letters(self) -> list[dict]:
-        """Return the dead letters.
+        """List the events that a listener failed on.
 
         Returns:
-            list[dict]: The dead letters.
+            list[dict]: The events that a listener failed on.
         """
         with self._lock:
             return list(self._dead)
 
     def counts(self) -> dict[str, int]:
-        """Return the counts.
+        """Count the events of each topic.
 
         Returns:
-            dict[str, int]: The counts.
+            dict[str, int]: What was collected, with ``str`` keys.
         """
         with self._lock:
             return dict(self._counts)
 
     def summary(self) -> str:
-        """Return the summary.
+        """Say in a sentence how many events were sent and which were most common.
 
         Returns:
-            str: The summary.
+            str: The finished text.
         """
         counts, dead = self.counts(), self.dead_letters()
         if not counts:
@@ -219,7 +221,7 @@ class ModuleEventPort:
         Args:
             bus: Event bus to publish to.
             module (str): The module to work with.
-            ledger (Optional[EventLedger]): The ledger. Optional.
+            ledger (Optional[EventLedger]): Remembers which events were handled. Optional.
         """
         self._bus = bus
         self._module = module
@@ -282,12 +284,12 @@ class ModuleEventPort:
 
 
 def publish_envelope(bus, ledger: Optional[EventLedger], env: dict) -> None:
-    """Publish envelope.
+    """Note an event in the ledger and send it to whoever listens.
 
     Args:
         bus: Event bus to publish to.
-        ledger (Optional[EventLedger]): The ledger.
-        env (dict): The env.
+        ledger (Optional[EventLedger]): Remembers which events were handled.
+        env (dict): The environment variables; the real ones when left out.
     """
     if ledger is not None:
         ledger.record_published(env)
@@ -319,14 +321,14 @@ def _bus_key(pattern: str) -> str:
 
 
 def topic_matches(pattern: str, topic: str) -> bool:
-    """Return the topic matches.
+    """Whether an event's topic fits a pattern such as ``apollo.*``.
 
     Args:
         pattern (str): Pattern to match.
-        topic (str): The topic.
+        topic (str): The name of the event.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if an event's topic fits a pattern such as ``apollo.*``, otherwise False.
     """
     if pattern == "*":
         return True
@@ -342,19 +344,19 @@ def _is_wild(pattern: str) -> bool:
         pattern (str): Pattern to match.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if wild, otherwise False.
     """
     return pattern == "*" or pattern.endswith(".*")
 
 
 def valid_pattern(pattern: str) -> bool:
-    """Return the valid pattern.
+    """Whether a pattern is well formed.
 
     Args:
         pattern (str): Pattern to match.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if a pattern is well formed, otherwise False.
     """
     if pattern == "*":
         return True
@@ -375,8 +377,8 @@ class ModuleEventWiring:
 
         Args:
             bus: Event bus to publish to.
-            guard: The guard.
-            ledger (Optional[EventLedger]): The ledger. Optional.
+            guard: Notices events that answer each other without end.
+            ledger (Optional[EventLedger]): Remembers which events were handled. Optional.
         """
         self.bus = bus
         self.guard = guard
@@ -390,10 +392,10 @@ class ModuleEventWiring:
         warning rather than failing registration.
 
         Args:
-            module: Give *module* its publishing port and subscribe its handlers.
+            module: The module.
 
         Returns:
-            list[str]: The result of attach.
+            list[str]: The patterns subscribed.
         """
         name = module.name
         try:
@@ -418,7 +420,7 @@ class ModuleEventWiring:
         return patterns
 
     def detach(self, name: str) -> None:
-        """Detach.
+        """Stop a module from listening.
 
         Args:
             name (str): Name to use.
@@ -440,13 +442,13 @@ class ModuleEventWiring:
             handler (Callable): Handler to call.
 
         Returns:
-            Callable: The callback.
+            Callable: A callback.
         """
         seen: dict = {}
         seen_lock = threading.Lock()
 
         def _deliver(data: Any) -> None:
-            """Deliver.
+            """Hand an event to a module's handler, through its circuit breaker.
 
             Args:
                 data (Any): Input data.
@@ -485,10 +487,10 @@ class ModuleEventWiring:
         return _deliver
 
     def subscriptions(self) -> dict[str, list[str]]:
-        """Return the subscriptions.
+        """List which module listens to what.
 
         Returns:
-            dict[str, list[str]]: The subscriptions.
+            dict[str, list[str]]: Which module listens to what.
         """
         with self._lock:
             return {m: [cb.__qualname__.split("[", 1)[1].rstrip("]") for _, cb in subs] for m, subs in self._subs.items()}

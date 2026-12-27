@@ -9,10 +9,10 @@ import logging
 import threading
 from typing import Any, Optional, List
 
-import chromadb
-
+from core import chroma
 from core.shared_models import get_sentence_transformer
 
+chromadb = chroma.load()
 logger = logging.getLogger(__name__)
 
 _COLLECTION_NAME = "mnemosyne_memory"
@@ -24,7 +24,7 @@ class MnemosyneVectorStore:
 
         Args:
             chroma_dir (str): Path of the chroma folder.
-            embedding_model (str): The embedding model.
+            embedding_model (str): The model that turns text into numbers.
         """
         self.chroma_dir = chroma_dir
         self.embedding_model_name = embedding_model
@@ -34,7 +34,7 @@ class MnemosyneVectorStore:
         logger.info(f"MnemosyneVectorStore initialized (dir={chroma_dir}, model={embedding_model})")
 
     def _initialize_chroma(self):
-        """Initialize chroma."""
+        """Open the search by meaning."""
         self.client = chromadb.PersistentClient(path=self.chroma_dir)
         self.collection = self.client.get_or_create_collection(
             name=_COLLECTION_NAME,
@@ -46,20 +46,20 @@ class MnemosyneVectorStore:
         the same weights instead of each loading their own copy of the same model.
 
         Returns:
-            Any: The embedder.
+            Any: The value of ``self._embedder``.
         """
         if self._embedder is None:
             self._embedder = get_sentence_transformer(self.embedding_model_name)
         return self._embedder
 
     def _embed(self, texts: List[str]) -> List[List[float]]:
-        """Embed the ``MnemosyneVectorStore``.
+        """Turn texts into numbers that carry their meaning.
 
         Args:
             texts (List[str]): The texts.
 
         Returns:
-            List[List[float]]: The result of embed.
+            List[List[float]]: The entries, each a ``List``.
         """
         embedder = self._get_embedder()
         emb = embedder.encode(texts, show_progress_bar=False)
@@ -75,7 +75,7 @@ class MnemosyneVectorStore:
 
         Args:
             text (str): Store *text* as the document.
-            metadata (dict): The metadata.
+            metadata (dict): More about the entry.
             doc_id (str): Identifier of the document.
             embed_text (Optional[str]): *embed_text*, when given, is what gets embedded instead (the
                 stored/returned document stays *text*). Optional.
@@ -96,15 +96,15 @@ class MnemosyneVectorStore:
             )
 
     def search(self, query: str, n_results: int = 5, where: dict = None) -> List[dict]:
-        """Search the ``MnemosyneVectorStore``.
+        """Find entries by their meaning.
 
         Args:
             query (str): The user's query.
             n_results (int): Number of results. Defaults to ``5``.
-            where (dict): The where. Optional.
+            where (dict): Only entries with these properties. Optional.
 
         Returns:
-            List[dict]: The requested value.
+            List[dict]: The entries, each a ``dict``.
         """
         if self.collection.count() == 0:
             return []
@@ -131,7 +131,7 @@ class MnemosyneVectorStore:
         ]
 
     def delete(self, doc_id: str) -> None:
-        """Delete the ``MnemosyneVectorStore``.
+        """Remove an entry.
 
         Args:
             doc_id (str): Identifier of the document.
@@ -145,11 +145,11 @@ class MnemosyneVectorStore:
         against search scores (e.g. the dedupe cut-off) stay valid.
 
         Args:
-            a (str): The a.
-            b (str): The b.
+            a (str): The first text.
+            b (str): The second text.
 
         Returns:
-            float: The similarity.
+            float: The number.
         """
         va, vb = self._embed([a, b])
         d = sum((x - y) ** 2 for x, y in zip(va, vb))
@@ -161,7 +161,7 @@ class MnemosyneVectorStore:
         embedded from the bare value; run this once to upgrade them.
 
         Returns:
-            int: The reembed facts.
+            int: The number.
         """
         with self._lock:
             raw = self.collection.get(where={"type": {"$eq": "fact"}}, include=["documents", "metadatas"])
@@ -192,10 +192,10 @@ class MnemosyneVectorStore:
         model's actual distance distribution for relevant vs. irrelevant pairs.
 
         Args:
-            distances (List[float]): The distances.
+            distances (List[float]): How far each result is from the question.
 
         Returns:
-            List[float]: The distances to scores.
+            List[float]: The entries, each a ``float``.
         """
         from math import isfinite
         return [1.0 / (1.0 + d) if isfinite(d) and d >= 0 else 0.0 for d in distances]

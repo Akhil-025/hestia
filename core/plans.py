@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from core import trace
+from core.safe_sqlite import SafeConnection
 
 logger = logging.getLogger(__name__)
 
@@ -125,7 +126,7 @@ class PlanStore:
         """
         if path:
             Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(str(path) if path else ":memory:", check_same_thread=False)
+        self._conn = sqlite3.connect(str(path) if path else ":memory:", check_same_thread=False, factory=SafeConnection)
         self._lock = threading.Lock()
         with self._lock, self._conn:
             self._conn.execute("CREATE TABLE IF NOT EXISTS plans (id TEXT PRIMARY KEY, status TEXT, "
@@ -146,7 +147,7 @@ class PlanStore:
         """Load one plan.
 
         Args:
-            plan_id (str): The plan id.
+            plan_id (str): The plan's name.
 
         Returns:
             Optional[Plan]: The plan, or None when it does not exist.
@@ -253,7 +254,7 @@ class PlanRunner:
         """Describe what a plan will do, in order.
 
         Args:
-            plan_id (str): The plan id.
+            plan_id (str): The plan's name.
 
         Returns:
             str: A numbered list of steps, marking those that will wait for a yes.
@@ -277,7 +278,7 @@ class PlanRunner:
         """Approve a proposed plan, or one step that is waiting for a yes.
 
         Args:
-            plan_id (str): The plan id.
+            plan_id (str): The plan's name.
             step (Optional[int]): Zero-based step to approve; the waiting step when omitted. Optional.
 
         Returns:
@@ -303,7 +304,7 @@ class PlanRunner:
         """Ask a running plan to stop before its next step.
 
         Args:
-            plan_id (str): The plan id.
+            plan_id (str): The plan's name.
         """
         with self._lock:
             self._paused.add(plan_id)
@@ -312,7 +313,7 @@ class PlanRunner:
         """Cancel a plan that has not finished. Steps already done stay done.
 
         Args:
-            plan_id (str): The plan id.
+            plan_id (str): The plan's name.
 
         Returns:
             Optional[Plan]: The cancelled plan, or None when it does not exist.
@@ -329,7 +330,7 @@ class PlanRunner:
         """Run a plan from its next step until it ends, pauses or needs a yes.
 
         Args:
-            plan_id (str): The plan id.
+            plan_id (str): The plan's name.
             stop_after (Optional[int]): Pause after this many steps have run in this call. Optional.
 
         Returns:
@@ -395,7 +396,7 @@ class PlanRunner:
         """Carry on with a paused plan.
 
         Args:
-            plan_id (str): The plan id.
+            plan_id (str): The plan's name.
 
         Returns:
             Plan: The plan in its new state.
@@ -406,7 +407,7 @@ class PlanRunner:
         """Undo everything a plan wrote, as one action.
 
         Args:
-            plan_id (str): The plan id.
+            plan_id (str): The plan's name.
 
         Returns:
             dict: The undo result (``ok``, ``text``, ``restored``, ``skipped``, ``steps``).

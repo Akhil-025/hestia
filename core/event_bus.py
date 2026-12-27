@@ -161,7 +161,8 @@ class EventBus:
         Args:
             event (str): The event to handle.
             callback (Callable[..., Any]): Function to call.
-            priority (int): The priority. Defaults to ``_DEFAULT_PRIORITY``.
+            priority (int): Who hears it first; higher comes first. Defaults to
+                ``_DEFAULT_PRIORITY``.
         """
         self.on(event, callback, priority=priority, one_shot=True)
 
@@ -226,7 +227,7 @@ class EventBus:
         One-shot subscriptions are removed before the thread is spawned.
 
         Args:
-            event (str): Fire all callbacks for *event* asynchronously (one daemon thread each).
+            event (str): The name of the event.
             data (Any): Input data. Optional.
 
         Raises:
@@ -242,7 +243,7 @@ class EventBus:
         """Fire all callbacks for *event* synchronously in the caller's thread.
 
         Args:
-            event (str): Fire all callbacks for *event* synchronously in the caller's thread.
+            event (str): The name of the event.
             data (Any): Input data. Optional.
 
         Raises:
@@ -275,10 +276,10 @@ class EventBus:
         """Return a snapshot of callbacks registered for *event*.
 
         Args:
-            event (str): Return a snapshot of callbacks registered for *event*.
+            event (str): The name of the event.
 
         Returns:
-            list[Callable[..., Any]]: The listeners for.
+            list[Callable[..., Any]]: A snapshot of callbacks registered for *event*.
         """
         _validate_event(event)
         with self._lock:
@@ -289,7 +290,7 @@ class EventBus:
         """Return a snapshot of all event names that have at least one subscriber.
 
         Returns:
-            list[str]: The events.
+            list[str]: A snapshot of all event names that have at least one subscriber.
         """
         with self._lock:
             return [e for e, subs in self._subscriptions.items() if subs]
@@ -298,10 +299,10 @@ class EventBus:
         """Return the number of subscriptions for *event*, or the total if *None*.
 
         Args:
-            event (Optional[str]): Return the number of subscriptions for *event*, or the total if *None*.
+            event (Optional[str]): The name of the event. Optional.
 
         Returns:
-            int: The subscriber count.
+            int: The number of subscriptions for *event*, or the total if *None*.
         """
         with self._lock:
             if event is not None:
@@ -322,12 +323,11 @@ class EventBus:
         before the list is returned.
 
         Args:
-            event (str): Return a deduplicated, ordered list of callbacks for *event* plus wildcard
-                subscribers.
-            remove_one_shots (bool): If True, remove one shots.
+            event (str): The name of the event.
+            remove_one_shots (bool): Whether to remove listeners that only wanted one event.
 
         Returns:
-            list[Callable[..., Any]]: The requested value.
+            list[Callable[..., Any]]: A deduplicated.
         """
         with self._lock:
             callbacks: list[Callable[..., Any]] = []
@@ -351,7 +351,7 @@ class EventBus:
         return callbacks
 
     def _spawn(self, event: str, callback: Callable[..., Any], data: Any) -> None:
-        """Spawn.
+        """Run a listener in the background, so that a slow one doesn't hold up the others.
 
         Args:
             event (str): The event to handle.
@@ -359,7 +359,7 @@ class EventBus:
             data (Any): Input data.
         """
         def _run() -> None:
-            """Run."""
+            """Call the listener and report its error instead of losing it."""
             try:
                 callback(data)
             except Exception as exc:
@@ -368,7 +368,7 @@ class EventBus:
         self._executor.submit(_run)
 
     def shutdown(self) -> None:
-       """Shutdown."""
+       """Wait for the running listeners and accept no more."""
        self._executor.shutdown(wait=True)  
 
     @staticmethod
@@ -392,7 +392,7 @@ class EventBus:
 # ---------------------------------------------------------------------------
 
 def _validate_event(event: str) -> None:
-    """Validate event.
+    """Refuse an empty event name.
 
     Args:
         event (str): The event to handle.
@@ -405,7 +405,7 @@ def _validate_event(event: str) -> None:
 
 
 def _validate_callback(callback: Callable[..., Any]) -> None:
-    """Validate callback.
+    """Refuse a listener that can't be called.
 
     Args:
         callback (Callable[..., Any]): Function to call.
@@ -421,10 +421,10 @@ def _callback_name(callback: Callable[..., Any]) -> str:
     """Return a human-readable name for *callback* for use in log messages.
 
     Args:
-        callback (Callable[..., Any]): Return a human-readable name for *callback* for use in log messages.
+        callback (Callable[..., Any]): The function that listens.
 
     Returns:
-        str: The callback name.
+        str: A human-readable name for *callback* for use in log messages.
     """
     return getattr(callback, "__qualname__", None) or repr(callback)
 

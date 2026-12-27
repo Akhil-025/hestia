@@ -354,7 +354,7 @@ def test_stl_roundtrip_and_mass_properties(tmp_path):
     ascii_ = tmp_path / "a.stl"
     ascii_.write_text("solid x\n" + "".join(
         "facet normal 0 0 0\nouter loop\n" + "".join(f"vertex {v[0]} {v[1]} {v[2]}\n" for v in tri) + "endloop\nendfacet\n"
-        for tri in geo.box(1, 1, 1)) + "endsolid x\n")
+        for tri in geo.box(1, 1, 1)) + "endsolid x\n", encoding="utf-8")
     assert geo.mass_properties(geo.load(ascii_))["volume"] == pytest.approx(1)
 
 
@@ -364,7 +364,7 @@ def test_obj_reader(tmp_path):
     Args:
         tmp_path: Pytest fixture giving a temporary directory.
     """
-    (tmp_path / "q.obj").write_text("v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n")
+    (tmp_path / "q.obj").write_text("v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n", encoding="utf-8")
     assert len(geo.load(tmp_path / "q.obj")) == 2
 
 
@@ -414,7 +414,7 @@ def test_step_header(tmp_path):
     step.write_text("ISO-10303-21;\nHEADER;\nFILE_NAME('bracket','2026-01-01',('me'),('org'),'pre','SOLIDWORKS 2024','');\n"
                     "FILE_SCHEMA(('AP214'));\nENDSEC;\nDATA;\n#1=PRODUCT('Bracket','Bracket','',(#2));\n"
                     "#3=MANIFOLD_SOLID_BREP('',#4);\n#5=ADVANCED_FACE('',(#6),#7,.T.);\n#7=PLANE('',#8);\n"
-                    "#9=CYLINDRICAL_SURFACE('',#10,5.);\n#11=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\nENDSEC;\n")
+                    "#9=CYLINDRICAL_SURFACE('',#10,5.);\n#11=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\nENDSEC;\n", encoding="utf-8")
     info = geo.step_info(step)
     assert info["solids"] == 1 and info["faces"] == 1 and info["units"] == "mm"
     assert info["originating_system"] == "SOLIDWORKS 2024" and info["surfaces"] == {"plane": 1, "cylindrical": 1}
@@ -468,13 +468,13 @@ def test_gcode_analysis(tmp_path):
         tmp_path: Pytest fixture giving a temporary directory.
     """
     p = tmp_path / "part.gcode"
-    p.write_text(GCODE)
+    p.write_text(GCODE, encoding="utf-8")
     g = pr.analyse_gcode(p, (220, 220, 250))
     assert g["hotend"] == 240 and g["bed"] == 80 and g["layers"] == 2 and g["retracts"] == 1
     assert g["extruded_mm"] == pytest.approx(10.0 - 0.8 + 0.8)
     assert g["print_mm"] == pytest.approx(50 + 50 + 50 + math.pi * 25)
     assert g["warnings"] == []
-    p.write_text(GCODE.replace("M104 S240", "M104 S195").replace("M109 S240", "M109 S195"))
+    p.write_text(GCODE.replace("M104 S240", "M104 S195").replace("M109 S240", "M109 S195"), encoding="utf-8")
     assert any("outside the usual" in w for w in pr.analyse_gcode(p)["warnings"])
 
 
@@ -512,11 +512,11 @@ def test_openfoam_log_converged_and_diverged(tmp_path):
         tmp_path: Pytest fixture giving a temporary directory.
     """
     ok = tmp_path / "log.simpleFoam"
-    ok.write_text(_foam_log())
+    ok.write_text(_foam_log(), encoding="utf-8")
     r = cfd.analyse_log(ok)
     assert r["converged"] and r["times"] == 40 and r["fields"]["Ux"]["orders_dropped"] > 3
     bad = tmp_path / "log.bad"
-    bad.write_text(_foam_log(diverge=True))
+    bad.write_text(_foam_log(diverge=True), encoding="utf-8")
     r = cfd.analyse_log(bad)
     assert not r["converged"] and ("rising" in r["verdict"] or "diverged" in r["verdict"])
     assert r["bounding"] == {"k": 1} and r["tips"]
@@ -546,7 +546,7 @@ def test_checkmesh(tmp_path):
         tmp_path: Pytest fixture giving a temporary directory.
     """
     p = tmp_path / "log.checkMesh"
-    p.write_text(CHECKMESH)
+    p.write_text(CHECKMESH, encoding="utf-8")
     r = cfd.analyse_checkmesh(p)
     assert r["cells"] == 300000 and r["non_ortho_max"] == 72.4 and r["skew_max"] == 5.2 and r["failed"] == 1
     assert any("nNonOrthogonalCorrectors" in w for w in r["warnings"])
@@ -680,7 +680,7 @@ def test_slicing_uses_prusaslicer_when_installed(ws, tmp_path, monkeypatch):
             The result of fake run.
         """
         seen["cmd"] = cmd
-        Path(cmd[cmd.index("--output") + 1]).write_text(GCODE)
+        Path(cmd[cmd.index("--output") + 1]).write_text(GCODE, encoding="utf-8")
         return 0, "ok"
     monkeypatch.setattr(tc, "which", lambda tool, extra=None: "/usr/bin/prusa-slicer" if tool == "prusaslicer" else None)
     monkeypatch.setattr(tc, "run", fake_run)
@@ -714,7 +714,7 @@ def test_step_converted_with_freecad_when_present(ws, tmp_path, monkeypatch):
     """
     step = tmp_path / "p.step"
     step.write_text("ISO-10303-21;\nHEADER;\nFILE_NAME('p','',(''),(''),'','FreeCAD','');\nFILE_SCHEMA(('AP214'));\nENDSEC;\n"
-                    "DATA;\n#1=MANIFOLD_SOLID_BREP('',#2);\nENDSEC;\n")
+                    "DATA;\n#1=MANIFOLD_SOLID_BREP('',#2);\nENDSEC;\n", encoding="utf-8")
 
     def fake_convert(exe, src, out, deflection=0.05, timeout=300):
         """Stand-in for ``fake_convert`` used by this test.
@@ -758,7 +758,7 @@ def test_gmsh_runs_when_installed(ws, tmp_path, monkeypatch):
         Returns:
             The result of fake run.
         """
-        Path(cmd[cmd.index("-o") + 1]).write_text("$MeshFormat")
+        Path(cmd[cmd.index("-o") + 1]).write_text("$MeshFormat", encoding="utf-8")
         return 0, "Info    : 1234 nodes 5678 elements"
     monkeypatch.setattr(tc, "which", lambda tool, extra=None: "/usr/bin/gmsh" if tool == "gmsh" else None)
     monkeypatch.setattr(tc, "run", fake_run)
@@ -773,7 +773,7 @@ def test_cfd_check_from_file_and_pasted_text(ws, tmp_path):
         ws: The ws.
         tmp_path: Pytest fixture giving a temporary directory.
     """
-    (tmp_path / "log.simpleFoam").write_text(_foam_log())
+    (tmp_path / "log.simpleFoam").write_text(_foam_log(), encoding="utf-8")
     assert "converged" in ws.cfd_check({}, "did my simulation converge? log.simpleFoam")["response"]
     assert "checkMesh" in ws.cfd_check({}, CHECKMESH)["response"]
 

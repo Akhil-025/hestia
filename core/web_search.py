@@ -26,12 +26,12 @@ def snippet(text: Any, query: str, width: int = 180) -> str:
     """A short excerpt of *text* around the first occurrence of the query.
 
     Args:
-        text (Any): A short excerpt of *text* around the first occurrence of the query.
+        text (Any): The text.
         query (str): The user's query.
-        width (int): Width in pixels. Defaults to ``180``.
+        width (int): How many characters to show. Defaults to ``180``.
 
     Returns:
-        str: The snippet.
+        str: A short excerpt of *text* around the first occurrence of the query.
     """
     text = re.sub(r"\s+", " ", str(text or "")).strip()
     if len(text) <= width:
@@ -45,28 +45,28 @@ def snippet(text: Any, query: str, width: int = 180) -> str:
 
 
 def _memory_hits(ui, q: str, limit: int) -> list[dict]:
-    """Return the memory hits.
+    """Search notes, facts and past conversations.
 
     Args:
-        ui: The ui.
+        ui: The web app, which knows all modules.
         q (str): The search query.
         limit (int): Maximum number of items to return.
 
     Returns:
-        list[dict]: The memory hits.
+        list[dict]: The entries, each a ``dict``.
     """
     mem = ui.memory
     hits: list[dict] = []
     seen: set[tuple] = set()
 
     def add(kind: str, title: str, text: Any, meta: dict) -> None:
-        """Add.
+        """Add a match, unless it is there already.
 
         Args:
             kind (str): Kind of item.
             title (str): Title text.
             text (Any): The text to work on.
-            meta (dict): The meta.
+            meta (dict): More about the result.
         """
         key = (kind, title, str(text)[:80])
         if key in seen:
@@ -102,15 +102,15 @@ def _memory_hits(ui, q: str, limit: int) -> list[dict]:
 
 
 def _athena_hits(ui, q: str, limit: int) -> list[dict]:
-    """Return the athena hits.
+    """Search the document library.
 
     Args:
-        ui: The ui.
+        ui: The web app, which knows all modules.
         q (str): The search query.
         limit (int): Maximum number of items to return.
 
     Returns:
-        list[dict]: The athena hits.
+        list[dict]: The entries, each a ``dict``.
     """
     return [{
         "source": "athena", "kind": "document",
@@ -122,15 +122,15 @@ def _athena_hits(ui, q: str, limit: int) -> list[dict]:
 
 
 def _iris_hits(ui, q: str, limit: int) -> list[dict]:
-    """Return the iris hits.
+    """Search the photos by caption and tags.
 
     Args:
-        ui: The ui.
+        ui: The web app, which knows all modules.
         q (str): The search query.
         limit (int): Maximum number of items to return.
 
     Returns:
-        list[dict]: The iris hits.
+        list[dict]: The entries, each a ``dict``.
     """
     out = []
     for r in ui.iris.search_records(q, limit):
@@ -149,13 +149,13 @@ def search_all(ui, query: str, limit: int = 8, timeout: float = DEFAULT_TIMEOUT)
     """Run the three searches in parallel; always returns a complete payload.
 
     Args:
-        ui: The ui.
+        ui: The web app, which knows all modules.
         query (str): The user's query.
         limit (int): Maximum number of items to return. Defaults to ``8``.
         timeout (float): Timeout in seconds. Defaults to ``DEFAULT_TIMEOUT``.
 
     Returns:
-        dict: The all.
+        dict: A dictionary with ``query``, ``groups`` and ``total``.
     """
     q = (query or "").strip()[:MAX_QUERY_LENGTH]
     limit = max(1, min(int(limit), 25))

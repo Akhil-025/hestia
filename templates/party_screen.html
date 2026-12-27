@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f1e6d3">
+<link rel="icon" href="/static/img/app-192.png">
+<link rel="stylesheet" href="/static/fonts.css">
+<title>Party screen - Hestia</title>
+<link rel="stylesheet" href="/static/page.css">
+<link rel="stylesheet" href="/static/party.css">
+<script src="/static/party.js"></script>
+</head>
+<body class="sofa">
+<main>
+<header><div id="head" class="muted">Party</div><span class="clock" id="clock"></span></header>
+<div class="bar"><i id="bar"></i></div>
+<div class="cols">
+  <div><div id="live"></div><div id="pad-box"></div><form id="words" hidden></form>
+    <div class="acts"><button id="sound" type="button" autofocus>Switch the sound on</button></div><p id="err" class="err" role="status"></p></div>
+  <aside><p class="muted" id="join"></p><ol class="table" id="scores"></ol></aside>
+</div>
+<audio id="tune" preload="auto"></audio>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id), h = Party.h; let qr = '', code = '', sound = false, playing = '';
+  const room = Party.make({ role: 'screen', act: async () => {}, fail: () => {}, root: { head: $('head'), live: $('live'), padBox: $('pad-box'), form: $('words'), bar: $('bar'), clock: $('clock') },
+    lobby: s => [h('div', { className: 'lobby' }, h('div', { className: 'qr' }, h('img', { src: qr, alt: 'QR code to join' })), h('div', {}, h('p', { className: 'muted' }, 'Scan it, or open'), h('p', { className: 'big' }, s.address.replace(/^https?:\/\//, '')), h('p', { className: 'muted' }, 'and enter'), h('p', { className: 'code' }, s.code))), h('p', { className: 'big' }, s.players.length ? s.players.map(p => p.name).join(', ') : 'Who is first?')] });
+  $('sound').onclick = () => { sound = true; $('sound').hidden = true; playing = ''; $('tune').play().catch(() => {}); Party.awake(); };
+  function tune(g) {
+    const url = g && g.phase === 'ask' && g.sound || '', a = $('tune');
+    if (url === playing) return;
+    playing = url;
+    if (!url) { a.pause(); return; }
+    a.src = url;
+    a.play().catch(() => { $('sound').hidden = false; $('err').textContent = sound ? 'The sample could not be played.' : ''; });
+  }
+  async function poll() {
+    try {
+      const k = sessionStorage.getItem('hestia_api_key'), r = await fetch(`/api/party/screen?qr=${qr ? code : ''}&` + room.params(), { headers: k ? { 'X-API-Key': k } : {} });
+      if (r.status === 401) { location.href = '/tv'; return; }
+      const s = await r.json();
+      if (!s.open) { $('sound').hidden = true; room.rest(); $('live').replaceChildren(h('p', { className: 'big' }, 'The party room is closed.'), h('p', { className: 'muted' }, 'Say "open the party room" to Hestia, or open /party.')); $('join').textContent = ''; $('scores').replaceChildren(); $('pad-box').replaceChildren(); tune(null); }
+      else {
+        $('sound').hidden = sound || Boolean(s.game && s.game.key !== 'tune');
+        if (s.qr) { qr = 'data:image/svg+xml;utf8,' + encodeURIComponent(s.qr); code = s.code; }
+        room.draw(s); tune(s.game);
+        $('join').textContent = s.game ? `Join: ${s.address.replace(/^https?:\/\//, '')} with ${s.code}` : '';
+        const rows = s.game ? s.game.scores.some(p => p.points) ? s.game.scores : [] : s.players.some(p => p.points) ? s.players : [];
+        $('scores').replaceChildren(...rows.slice(0, 10).map(p => h('li', {}, h('span', {}, p.name), h('b', {}, String(p.points)))));
+      }
+      if (!$('tune').paused || !s.open) $('err').textContent = '';
+    } catch (e) { $('err').textContent = 'Hestia does not answer. Trying again.'; }
+    setTimeout(poll, 900);
+  }
+  poll();
+})();
+</script>
+</body>
+</html>

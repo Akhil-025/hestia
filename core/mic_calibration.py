@@ -73,10 +73,10 @@ class CalibrationResult:
     notes: list = field(default_factory=list)
 
     def suggested(self) -> dict:
-        """Return the suggested.
+        """The settings to put into the config.
 
         Returns:
-            dict: The suggested.
+            dict: A dictionary with ``min_rms``, ``vad_aggressiveness`` and ``wake_sensitivity``.
         """
         return {
             "min_rms": self.min_rms,
@@ -97,7 +97,7 @@ def frame_rms_values(audio: np.ndarray, frame: int = FRAME) -> list[float]:
         frame (int): One frame of image or audio data. Defaults to ``FRAME``.
 
     Returns:
-        list[float]: The frame rms values.
+        list[float]: The entries, each a ``float``.
     """
     audio = np.asarray(audio).reshape(-1)
     out: list[float] = []
@@ -108,14 +108,14 @@ def frame_rms_values(audio: np.ndarray, frame: int = FRAME) -> list[float]:
 
 
 def _pct(values: Sequence[float], q: float) -> float:
-    """Return the pct.
+    """Read a percentile, such as the loudness below which 95 % of the room noise lies.
 
     Args:
         values (Sequence[float]): The values.
         q (float): The search query.
 
     Returns:
-        float: The pct.
+        float: A percentile.
     """
     return float(np.percentile(np.asarray(values, dtype=np.float64), q))
 
@@ -126,11 +126,11 @@ def _speech_active_p25(speech: Sequence[float], noise_p95: float) -> Optional[fl
     excluded before taking the percentile.
 
     Args:
-        speech (Sequence[float]): The speech.
-        noise_p95 (float): The noise p95.
+        speech (Sequence[float]): How loud it was while you spoke.
+        noise_p95 (float): How loud the room is when nobody speaks.
 
     Returns:
-        Optional[float]: The speech active p25.
+        Optional[float]: The number. None if ``len(active) < 3``.
     """
     active = [v for v in speech if v > max(noise_p95 * 1.5, 1.0)]
     if len(active) < 3:
@@ -157,10 +157,10 @@ def recommend_settings(
             the answer when available. Optional.
         echo_rms (Optional[Sequence[float]]): *noise_rms* is required; *speech_rms* and *echo_rms* sharpen the
             answer when available. Optional.
-        device (str): The device. Defaults to ``''``.
+        device (str): The microphone. Defaults to ``''``.
 
     Returns:
-        CalibrationResult: The result of recommend settings.
+        CalibrationResult: The ``CalibrationResult``.
     """
     notes: list[str] = []
     result = CalibrationResult(device=device, created=time.time())
@@ -225,7 +225,7 @@ def current_input_device_name() -> str:
     """Name of the default input device, or "" if it can't be determined.
 
     Returns:
-        str: The current input device name.
+        str: Name of the default input device, or "" if it can't be determined.
     """
     try:
         import sounddevice as sd
@@ -238,14 +238,14 @@ def current_input_device_name() -> str:
 
 
 def save_calibration(result: CalibrationResult, path: str = DEFAULT_PATH) -> str:
-    """Save calibration.
+    """Save the measured microphone settings.
 
     Args:
         result (CalibrationResult): Result to inspect.
         path (str): Filesystem path to work on. Defaults to ``DEFAULT_PATH``.
 
     Returns:
-        str: The result of save calibration.
+        str: The text.
     """
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
@@ -264,10 +264,11 @@ def load_calibration(
 
     Args:
         path (str): Filesystem path to work on. Defaults to ``DEFAULT_PATH``.
-        device (Optional[str]): The device. Optional.
+        device (Optional[str]): The microphone. Optional.
 
     Returns:
-        Optional[dict]: The calibration.
+        Optional[dict]: A dictionary with ``min_rms``, ``vad_aggressiveness`` and
+            ``wake_sensitivity``.
     """
     try:
         with open(path, "r", encoding="utf-8") as fh:
@@ -290,7 +291,7 @@ def load_calibration(
 
 
 def format_report(result: CalibrationResult) -> str:
-    """Format report as text.
+    """Write the result of the microphone test.
 
     Args:
         result (CalibrationResult): Result to inspect.
@@ -331,11 +332,11 @@ def record_rms(seconds: float, samplerate: int = SAMPLERATE) -> list[float]:
     """Record *seconds* from the default mic and return per-frame RMS.
 
     Args:
-        seconds (float): Record *seconds* from the default mic and return per-frame RMS.
-        samplerate (int): The samplerate. Defaults to ``SAMPLERATE``.
+        seconds (float): How many seconds to record.
+        samplerate (int): How many samples a second. Defaults to ``SAMPLERATE``.
 
     Returns:
-        list[float]: The result of record rms.
+        list[float]: The entries, each a ``float``.
     """
     import sounddevice as sd
 
@@ -366,21 +367,21 @@ def run_calibration(
     so tests can drive it without hardware or a terminal.
 
     Args:
-        tts: The tts. Optional.
+        tts: Turns text into speech. Optional.
         recorder (Recorder): *recorder*, *say* and *wait* are injectable so tests can drive it without
             hardware or a terminal. Defaults to ``record_rms``.
         say (Callable[[str], None]): *recorder*, *say* and *wait* are injectable so tests can drive it without
             hardware or a terminal. Defaults to ``print``.
         wait (Callable[[str], object]): *recorder*, *say* and *wait* are injectable so tests can drive it
             without hardware or a terminal. Defaults to ``input``.
-        quiet_seconds (float): The quiet seconds. Defaults to ``3.0``.
-        speech_seconds (float): The speech seconds. Defaults to ``4.0``.
-        echo_seconds (float): The echo seconds. Defaults to ``4.0``.
-        echo_phrase (str): The echo phrase.
-        device (Optional[str]): The device. Optional.
+        quiet_seconds (float): How long to listen to the quiet room. Defaults to ``3.0``.
+        speech_seconds (float): How long to listen to you. Defaults to ``4.0``.
+        echo_seconds (float): How long the echo test lasts, in seconds. Defaults to ``4.0``.
+        echo_phrase (str): What Hestia says for the echo test.
+        device (Optional[str]): The microphone. Optional.
 
     Returns:
-        CalibrationResult: The result of run calibration.
+        CalibrationResult: The recommendation.
     """
     if device is None:
         device = current_input_device_name()
@@ -418,7 +419,7 @@ def main(argv: Optional[list] = None) -> int:
         argv (Optional[list]): Command-line arguments (defaults to ``sys.argv``).
 
     Returns:
-        int: The main.
+        int: The exit code: 0 when all went well.
     """
     argv = list(sys.argv[1:] if argv is None else argv)
     path = DEFAULT_PATH

@@ -56,7 +56,8 @@ def correction_text(note: str) -> str:
         note (str): Note text.
 
     Returns:
-        str: The correction text.
+        str: The useful half of a correction: "that was wrong, I meant my sleep log" -> "my sleep
+            log".
     """
     text = " ".join(str(note or "").split())
     rest = _LEAD.sub("", text, count=1).strip(" .,!")
@@ -64,7 +65,7 @@ def correction_text(note: str) -> str:
 
 
 def normalise(text: str) -> str:
-    """Normalise.
+    """Write a request the way the learned phrases are stored.
 
     Args:
         text (str): The text to work on.
@@ -77,14 +78,14 @@ def normalise(text: str) -> str:
 
 
 def _similar(a: str, b: str) -> float:
-    """Return the similar.
+    """Rate how alike two requests are by the words they share.
 
     Args:
-        a (str): The a.
-        b (str): The b.
+        a (str): The first text.
+        b (str): The second text.
 
     Returns:
-        float: The similar.
+        float: The rating.
     """
     ta, tb = set(normalise(a).split()), set(normalise(b).split())
     if not ta or not tb:
@@ -93,10 +94,10 @@ def _similar(a: str, b: str) -> float:
 
 
 def _now() -> str:
-    """Return the now.
+    """The present time in UTC, as text.
 
     Returns:
-        str: The now.
+        str: The present time in UTC, as text.
     """
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -111,7 +112,9 @@ class Lesson:
 
 
 class Rectifier:
-    """Rectifier."""
+    """Learns from your corrections: a wording that you corrected goes to the right intent from then
+    on.
+    """
     def __init__(self, *, router: Optional[Callable[[str], tuple[str, float]]] = None,
                  retrain: Optional[Callable[[], Any]] = None, on_aliases_changed: Optional[Callable[[], Any]] = None,
                  labels_path: Path | str = DEFAULT_LABELS, learned_path: Path | str = DEFAULT_LEARNED,
@@ -120,14 +123,20 @@ class Rectifier:
         """Initialise the ``Rectifier``.
 
         Args:
-            router (Optional[Callable[[str], tuple[str, float]]]): The router. Optional.
-            retrain (Optional[Callable[[], Any]]): The retrain. Optional.
-            on_aliases_changed (Optional[Callable[[], Any]]): The on aliases changed. Optional.
-            labels_path (Path | str): Path of the labels. Defaults to ``DEFAULT_LABELS``.
-            learned_path (Path | str): Path of the learned. Defaults to ``DEFAULT_LEARNED``.
-            feedback_path (Path | str): Path of the feedback. Defaults to ``DEFAULT_FEEDBACK``.
-            promote_after (int): The promote after. Defaults to ``PROMOTE_AFTER``.
-            min_confidence (float): Minimum confidence. Defaults to ``0.6``.
+            router (Optional[Callable[[str], tuple[str, float]]]): Names the module that would
+                answer. Optional.
+            retrain (Optional[Callable[[], Any]]): Trains the classifier anew. Optional.
+            on_aliases_changed (Optional[Callable[[], Any]]): Is called when a phrase was learned or
+                forgotten. Optional.
+            labels_path (Path | str): The file with sentences that a person labelled. Defaults to
+                ``DEFAULT_LABELS``.
+            learned_path (Path | str): The file with the phrases that were learned. Defaults to
+                ``DEFAULT_LEARNED``.
+            feedback_path (Path | str): The file that keeps your corrections. Defaults to
+                ``DEFAULT_FEEDBACK``.
+            promote_after (int): After how many equal corrections a phrase is learned. Defaults to
+                ``PROMOTE_AFTER``.
+            min_confidence (float): How sure it must be, from 0 to 1, to count. Defaults to ``0.6``.
             clock (Callable[[], float]): Clock function returning the current time. Defaults to ``time.time``.
         """
         self.router = router
@@ -148,14 +157,12 @@ class Rectifier:
         """Learn from "that was wrong, I meant ..." about the previous *query* routed to *wrong_intent*.
 
         Args:
-            query (str): Learn from "that was wrong, I meant ..." about the previous *query* routed to
-                *wrong_intent*.
-            wrong_intent (str): Learn from "that was wrong, I meant ..." about the previous *query* routed to
-                *wrong_intent*.
+            query (str): What you said.
+            wrong_intent (str): The intent that was wrong.
             note (str): Note text.
 
         Returns:
-            Lesson: The result of learn.
+            Lesson: The ``Lesson``.
         """
         from modules.hecate.intent_registry import ALL_INTENTS
         query = " ".join(str(query or "").split())
@@ -192,7 +199,7 @@ class Rectifier:
         return Lesson(True, msg, correct, promoted)
 
     def _count_labels(self, query: str, intent: str) -> int:
-        """Count labels.
+        """Count how often a request was already corrected to the same intent.
 
         Args:
             query (str): The user's query.
@@ -209,14 +216,14 @@ class Rectifier:
         return n
 
     def _promote(self, query: str, intent: str) -> bool:
-        """Promote the ``Rectifier``.
+        """Learn a corrected phrase for good, except when the intent could do harm.
 
         Args:
             query (str): The user's query.
             intent (str): Intent name.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if that was done, otherwise False.
         """
         from core.intent_classifier import risky_for_guessing
         if risky_for_guessing(intent):
@@ -238,11 +245,11 @@ class Rectifier:
         """The intent your own config/intent_aliases.yaml already sends *key* to, if any (never overridden).
 
         Args:
-            key (str): The intent your own config/intent_aliases.yaml already sends *key* to, if any (never
-                overridden).
+            key (str): The phrase.
 
         Returns:
-            Optional[str]: The user alias owner.
+            Optional[str]: The intent your own config/intent_aliases.yaml already sends *key* to, if
+                any (never overridden). None if ``Exception`` is caught.
         """
         try:
             from core.intent_aliases import IntentAliasResolver
@@ -257,7 +264,7 @@ class Rectifier:
         """{normalised phrase: intent} learned so far.
 
         Returns:
-            dict[str, str]: The learned.
+            dict[str, str]: What was collected, with ``str`` keys.
         """
         if not self.learned_path.exists():
             return {}
@@ -276,7 +283,7 @@ class Rectifier:
         return out
 
     def _write_learned(self, data: dict[str, str]) -> None:
-        """Write learned.
+        """Save the learned phrases by intent, without ever leaving half a file.
 
         Args:
             data (dict[str, str]): Input data.
@@ -297,10 +304,10 @@ class Rectifier:
         """Remove the learned shortcut for *phrase*. Returns the intent it pointed to, or None.
 
         Args:
-            phrase (str): Remove the learned shortcut for *phrase*.
+            phrase (str): What you said.
 
         Returns:
-            Optional[str]: The result of forget.
+            Optional[str]: The intent it pointed to, or None.
         """
         key = normalise(phrase)
         with self._lock:
@@ -320,10 +327,10 @@ class Rectifier:
         """Drop these learned phrases (used by the self-check). Returns how many were removed.
 
         Args:
-            keys (list[str]): The keys.
+            keys (list[str]): The phrases.
 
         Returns:
-            int: The result of remove learned.
+            int: How many were removed.
         """
         with self._lock:
             data = self.learned()
@@ -335,10 +342,10 @@ class Rectifier:
         return n
 
     def summary(self) -> dict:
-        """Return the summary.
+        """Report what was learned, what is doubtful, and the latest corrections.
 
         Returns:
-            dict: The summary.
+            dict: A dictionary with ``corrections``, ``shortcuts``, ``doubted`` and ``recent``.
         """
         labels = [r for r in self._read_jsonl(self.labels_path) if r.get("source") == "correction"]
         doubts = [r for r in self._read_jsonl(self.feedback_path) if r.get("implicit")]
@@ -356,7 +363,7 @@ class Rectifier:
                 somewhere else, in which case the previous decision is marked doubtful.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         try:
             now = self._clock()
@@ -383,12 +390,12 @@ class Rectifier:
     # -- helpers -------------------------------------------------------------------------------------------------
 
     def _retrain_async(self) -> None:
-        """Retrain async."""
+        """Train the classifier again in the background."""
         if self.retrain is None:
             return
 
         def run():
-            """Run."""
+            """Train again; a failure is logged and changes nothing."""
             try:
                 self.retrain()
             except Exception:
@@ -396,7 +403,7 @@ class Rectifier:
         threading.Thread(target=run, daemon=True, name="rectifier-retrain").start()
 
     def _aliases_changed(self) -> None:
-        """Aliases changed."""
+        """Tell the understanding part that the learned phrases changed."""
         if self.on_aliases_changed is not None:
             try:
                 self.on_aliases_changed()
@@ -405,11 +412,11 @@ class Rectifier:
 
     @staticmethod
     def _append_jsonl(path: Path, rec: dict) -> None:
-        """Append jsonl.
+        """Add a record to a file with one JSON record per line.
 
         Args:
             path (Path): Filesystem path to work on.
-            rec (dict): The rec.
+            rec (dict): The entry to write.
         """
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "a", encoding="utf-8") as fh:
@@ -417,13 +424,13 @@ class Rectifier:
 
     @staticmethod
     def _read_jsonl(path: Path) -> list[dict]:
-        """Read jsonl.
+        """Read a file with one JSON record per line, and skip damaged lines.
 
         Args:
             path (Path): Filesystem path to work on.
 
         Returns:
-            list[dict]: The jsonl.
+            list[dict]: A file with one JSON record per line.
         """
         if not path.exists():
             return []

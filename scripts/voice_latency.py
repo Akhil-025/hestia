@@ -64,10 +64,10 @@ def percentile(values: Sequence[float], pct: float) -> float:
 
     Args:
         values (Sequence[float]): The values.
-        pct (float): The pct.
+        pct (float): Which percentile, from 0 to 100.
 
     Returns:
-        float: The percentile.
+        float: The number.
     """
     if not values:
         return 0.0
@@ -88,19 +88,19 @@ class StageStats:
 
     @property
     def p50(self) -> float:
-        """The p50.
+        """The usual time.
 
         Returns:
-            float: The p50.
+            float: The usual time.
         """
         return percentile(self.samples, 50)
 
     @property
     def p95(self) -> float:
-        """The p95.
+        """The time that 95 of 100 runs stay below.
 
         Returns:
-            float: The p95.
+            float: The time that 95 of 100 runs stay below.
         """
         return percentile(self.samples, 95)
 
@@ -112,13 +112,13 @@ def time_stage(fn: Callable[[], object], runs: int, *,
     measurement from the ones you care about.
 
     Args:
-        fn (Callable[[], object]): Milliseconds for each of *runs* calls to *fn*.
-        runs (int): Milliseconds for each of *runs* calls to *fn*.
+        fn (Callable[[], object]): The function to measure.
+        runs (int): How often to repeat it.
         clock (Callable[[], float]): Clock function returning the current time. Defaults to
             ``time.perf_counter``.
 
     Returns:
-        list[float]: The result of time stage.
+        list[float]: Milliseconds for each of *runs* calls to *fn*.
     """
     fn()
     out = []
@@ -139,10 +139,10 @@ def load_json_numbers(path: Path, defaults: Optional[dict] = None) -> dict[str, 
 
     Args:
         path (Path): Filesystem path to work on.
-        defaults (Optional[dict]): The defaults.
+        defaults (Optional[dict]): The values to use when the file has none. Optional.
 
     Returns:
-        dict[str, float]: The json numbers.
+        dict[str, float]: A ``{name: number}`` file.
     """
     base = dict(defaults or {})
     try:
@@ -159,7 +159,7 @@ def load_json_numbers(path: Path, defaults: Optional[dict] = None) -> dict[str, 
 
 
 def write_json(path: Path, data: dict) -> None:
-    """Write json.
+    """Save JSON without ever leaving half a file.
 
     Args:
         path (Path): Filesystem path to work on.
@@ -189,16 +189,17 @@ class Verdict:
 
 def judge(stats: StageStats, budget: dict[str, float], baseline: dict[str, float],
           tolerance: float = DEFAULT_TOLERANCE) -> Verdict:
-    """Return the judge.
+    """Judge one stage against its budget and the last good run.
 
     Args:
-        stats (StageStats): The stats.
-        budget (dict[str, float]): The budget.
-        baseline (dict[str, float]): The baseline.
-        tolerance (float): The tolerance. Defaults to ``DEFAULT_TOLERANCE``.
+        stats (StageStats): The measured times.
+        budget (dict[str, float]): The time allowed for each stage.
+        baseline (dict[str, float]): The times of the last good run.
+        tolerance (float): How much slower than the last good run is allowed, as a share. Defaults
+            to ``DEFAULT_TOLERANCE``.
 
     Returns:
-        Verdict: The judge.
+        Verdict: The verdict.
     """
     b = budget.get(stats.stage)
     base = baseline.get(stats.stage)
@@ -215,11 +216,11 @@ def judge(stats: StageStats, budget: dict[str, float], baseline: dict[str, float
 
 
 def format_report(stats: Sequence[StageStats], verdicts: Sequence[Verdict]) -> str:
-    """Format report as text.
+    """Write how long each step took.
 
     Args:
-        stats (Sequence[StageStats]): The stats.
-        verdicts (Sequence[Verdict]): The verdicts.
+        stats (Sequence[StageStats]): The measured times.
+        verdicts (Sequence[Verdict]): The results for each stage.
 
     Returns:
         str: The formatted report.
@@ -238,13 +239,13 @@ def format_report(stats: Sequence[StageStats], verdicts: Sequence[Verdict]) -> s
 
 
 def exit_code(verdicts: Sequence[Verdict]) -> int:
-    """Return the exit code.
+    """The number that tells the shell whether all stages were fast enough.
 
     Args:
-        verdicts (Sequence[Verdict]): The verdicts.
+        verdicts (Sequence[Verdict]): The results for each stage.
 
     Returns:
-        int: The exit code.
+        int: The number that tells the shell whether all stages were fast enough.
     """
     measured = [v for v in verdicts if v.status != "skipped"]
     if not measured:
@@ -263,7 +264,7 @@ def read_wav(path: str):
         path (str): Filesystem path to work on.
 
     Returns:
-        The wav.
+        In this order: ``audio`` and ``rate``.
 
     Raises:
         ValueError: If ``w.getsampwidth() != 2``.
@@ -287,10 +288,10 @@ def measure_stages(hestia, prompts: Sequence[str], runs: int, wav: Optional[str]
     """Time each stage on a booted Hestia; also each whole text turn.
 
     Args:
-        hestia: The hestia.
-        prompts (Sequence[str]): The prompts.
-        runs (int): The runs.
-        wav (Optional[str]): The wav. Optional.
+        hestia: The running assistant.
+        prompts (Sequence[str]): The sentences to test with.
+        runs (int): How often to repeat it.
+        wav (Optional[str]): The sound as a WAV file. Optional.
 
     Returns:
         tuple[list[StageStats], list[float]]: The computed stages.
@@ -313,10 +314,10 @@ def measure_stages(hestia, prompts: Sequence[str], runs: int, wav: Optional[str]
     counter = {"i": 0}
 
     def next_prompt() -> str:
-        """Helper used by ``measure_stages``: next prompt.
+        """The next test sentence.
 
         Returns:
-            str: The next prompt.
+            str: The next test sentence.
         """
         counter["i"] += 1
         return cycle[counter["i"] % len(cycle)]
@@ -328,10 +329,10 @@ def measure_stages(hestia, prompts: Sequence[str], runs: int, wav: Optional[str]
 
     # --- dispatch (nlu result computed outside the timer)
     def dispatch_once():
-        """Dispatch once.
+        """Answer one test sentence and measure the time.
 
         Returns:
-            The result of dispatch once.
+            The value of ``(time.perf_counter() - t0) * 1000.0``.
         """
         text = next_prompt()
         result = nlu.understand(text)
@@ -359,13 +360,13 @@ def measure_stages(hestia, prompts: Sequence[str], runs: int, wav: Optional[str]
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    """Return the main.
+    """Measure how long a spoken request takes, from the command line.
 
     Args:
         argv (Optional[list[str]]): Command-line arguments (defaults to ``sys.argv``).
 
     Returns:
-        int: The main.
+        int: What was measured.
     """
     ap = argparse.ArgumentParser(description="Voice round-trip latency against a budget.")
     ap.add_argument("--runs", type=int, default=10)

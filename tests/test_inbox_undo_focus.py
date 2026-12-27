@@ -36,7 +36,7 @@ class NotesModule:
         self.conn.executemany("INSERT INTO notes (body) VALUES (?)", [("milk",), ("eggs",), ("bread",)])
         self.conn.commit()
         self.state = tmp / "state.json"
-        self.state.write_text(json.dumps({"habits": {"read": {"streak": 5}, "run": {"streak": 2}}, "v": 1}))
+        self.state.write_text(json.dumps({"habits": {"read": {"streak": 5}, "run": {"streak": 2}}, "v": 1}), encoding="utf-8")
 
     def delete_notes(self, *bodies):
         """Delete notes.
@@ -167,15 +167,15 @@ class TestUndo:
         """
         j = UndoJournal()
         p = j.begin("notes", mod, "remove_habit")
-        data = json.loads(mod.state.read_text())
+        data = json.loads(mod.state.read_text(encoding="utf-8"))
         del data["habits"]["run"]
-        mod.state.write_text(json.dumps(data))
+        mod.state.write_text(json.dumps(data), encoding="utf-8")
         j.commit(p)
         data["habits"]["read"]["streak"] = 6               # an unrelated change since
         data["v"] = 2
-        mod.state.write_text(json.dumps(data))
+        mod.state.write_text(json.dumps(data), encoding="utf-8")
         assert j.undo_last()["restored"] == 1
-        after = json.loads(mod.state.read_text())
+        after = json.loads(mod.state.read_text(encoding="utf-8"))
         assert after["habits"]["run"] == {"streak": 2} and after["habits"]["read"]["streak"] == 6 and after["v"] == 2
 
     def test_nothing_changed_means_nothing_journalled(self, mod):
@@ -514,14 +514,14 @@ class TestProviders:
         items = ArtemisEngine(tracker=t, llm=object()).inbox_items()
         assert len(items) == 1 and "8-day streak" in items[0]["title"] and items[0]["priority"] == 2
 
-    def test_mnemosyne_and_hephaestus_are_safe_without_stores(self):
-        """Check that mnemosyne and hephaestus are safe without stores."""
-        from modules.hephaestus.engine import HephaestusEngine
+    def test_mnemosyne_and_prometheus_are_safe_without_stores(self):
+        """Check that mnemosyne and prometheus are safe without stores."""
+        from modules.prometheus.engine import PrometheusEngine
         from modules.mnemosyne.engine import MnemosyneEngine
         m = MnemosyneEngine.__new__(MnemosyneEngine)
         m.study_store = None
         assert m.inbox_items() == []
-        h = HephaestusEngine.__new__(HephaestusEngine)
+        h = PrometheusEngine.__new__(PrometheusEngine)
         h._monitor_store = None
         assert h.inbox_items() == []
         store = MagicMock()

@@ -37,13 +37,14 @@ class Para:
 
 
 def _runs_uniform(p) -> bool:
-    """Return the runs uniform.
+    """Whether a paragraph has one format throughout, so that it can be changed safely.
 
     Args:
-        p: The p.
+        p: The paragraph.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if a paragraph has one format throughout, so that it can be changed safely,
+            otherwise False.
     """
     keys = set()
     for r in p.runs:
@@ -57,13 +58,13 @@ def _runs_uniform(p) -> bool:
 
 
 def read_paragraphs(path: Path) -> list[Para]:
-    """Read paragraphs.
+    """Read a document's paragraphs.
 
     Args:
         path (Path): Filesystem path to work on.
 
     Returns:
-        list[Para]: The paragraphs.
+        list[Para]: A document's paragraphs.
     """
     ext = path.suffix.lower()
     if ext == ".docx":
@@ -115,13 +116,13 @@ def read_paragraphs(path: Path) -> list[Para]:
 
 
 def full_text(paras: list[Para]) -> str:
-    """Return the full text.
+    """Join the paragraphs that are text.
 
     Args:
-        paras (list[Para]): The paras.
+        paras (list[Para]): The paragraphs.
 
     Returns:
-        str: The full text.
+        str: The paragraphs that are text.
     """
     return "\n".join(p.text for p in paras if p.kind != "skip") if paras else ""
 
@@ -137,7 +138,7 @@ def safe_correction(before: str, after: str) -> tuple[bool, str]:
         after (str): Is *after* a correction of *before*, not a rewrite?
 
     Returns:
-        tuple[bool, str]: The safe correction.
+        tuple[bool, str]: The values, in a fixed order: ``bool``, ``str``.
     """
     if not after or not after.strip():
         return False, "empty"
@@ -176,8 +177,9 @@ class Proofreader:
         """Initialise the ``Proofreader``.
 
         Args:
-            correct (Callable[[str], Optional[str]]): The correct.
-            notify (Optional[Callable[[str], None]]): The notify. Optional.
+            correct (Callable[[str], Optional[str]]): Corrects one paragraph; None leaves it as it
+                is.
+            notify (Optional[Callable[[str], None]]): Gets the messages. Optional.
             min_chars (int): Minimum chars. Defaults to ``40``.
             max_paragraphs (int): Maximum paragraphs. Defaults to ``400``.
         """
@@ -190,22 +192,23 @@ class Proofreader:
 
     @property
     def running(self) -> bool:
-        """The running.
+        """Whether a document is being proofread.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if a document is being proofread, otherwise False.
         """
         return bool(self._thread and self._thread.is_alive())
 
     def start(self, path: Path, background: bool = True) -> Job:
-        """Start the ``Proofreader``.
+        """Begin to correct a document, usually in the background.
 
         Args:
             path (Path): Filesystem path to work on.
-            background (bool): If True, background. Defaults to ``True``.
+            background (bool): Whether to work in the background and return at once. Defaults to
+                ``True``.
 
         Returns:
-            Job: The result of start.
+            Job: The ``Job``.
         """
         self.job = Job(Path(path))
         if background:
@@ -216,7 +219,7 @@ class Proofreader:
         return self.job
 
     def _run_safe(self) -> None:
-        """Run safe."""
+        """Proofread in the background and tell you when it is done."""
         job = self.job
         try:
             self._run(job)
@@ -232,10 +235,10 @@ class Proofreader:
                 logger.debug("proofread notify failed", exc_info=True)
 
     def _run(self, job: Job) -> None:
-        """Run the ``Proofreader``.
+        """Correct a document, paragraph by paragraph.
 
         Args:
-            job (Job): The job.
+            job (Job): The work to do.
         """
         paras = read_paragraphs(job.path)
         todo = [p for p in paras if p.kind == "body" and len(p.text.strip()) >= self.min_chars][: self.max_paragraphs]
@@ -284,15 +287,15 @@ class Proofreader:
         job.status = "done"
 
     def _write_copy(self, src: Path, paras: list[Para], edits: dict[int, str]) -> Path:
-        """Write copy.
+        """Save a copy with the corrections; the original stays.
 
         Args:
             src (Path): Source path or text.
-            paras (list[Para]): The paras.
-            edits (dict[int, str]): The edits.
+            paras (list[Para]): The paragraphs.
+            edits (dict[int, str]): The new text for each paragraph that changed.
 
         Returns:
-            Path: The result of write copy.
+            Path: The ``Path``.
         """
         dest = _unique(src.with_name(f"{src.stem} (Hestia edits){src.suffix}"))
         if src.suffix.lower() == ".docx":
@@ -321,10 +324,10 @@ class Proofreader:
         return dest
 
     def summary(self) -> str:
-        """Return the summary.
+        """Say how far the proofreading is, or what came of it.
 
         Returns:
-            str: The summary.
+            str: The finished text.
         """
         j = self.job
         if j is None:
@@ -341,13 +344,13 @@ class Proofreader:
 
 
 def _unique(path: Path) -> Path:
-    """Return the unique.
+    """Find a free name by adding a number.
 
     Args:
         path (Path): Filesystem path to work on.
 
     Returns:
-        Path: The unique.
+        Path: A free name by adding a number.
     """
     if not path.exists():
         return path
@@ -366,13 +369,12 @@ def find_path(text: str, roots: tuple = ()) -> Optional[Path]:
     """A document path in *text* that exists: absolute, ~, relative, or just a name found under *roots*.
 
     Args:
-        text (str): A document path in *text* that exists: absolute, ~, relative, or just a name found under
-            *roots*.
-        roots (tuple): A document path in *text* that exists: absolute, ~, relative, or just a name found
-            under *roots*. Defaults to ``()``.
+        text (str): Your text.
+        roots (tuple): The folders to go through. Defaults to ``()``.
 
     Returns:
-        Optional[Path]: The path.
+        Optional[Path]: A document path in *text* that exists: absolute, ~, relative, or just a name
+            found under *roots*. None when there is nothing to give.
     """
     for m in _PATH.finditer(text or ""):
         raw = next(g for g in m.groups() if g)

@@ -25,13 +25,14 @@ _BOUND = re.compile(r"bounding (\w+), min: ([\deE.+-]+)")
 
 
 def analyse_log(path) -> dict:
-    """Analyse log.
+    """Read the log of a CFD run: does it converge, and what is wrong?
 
     Args:
         path: Filesystem path to work on.
 
     Returns:
-        dict: The result of analyse log.
+        dict: A dictionary with ``times``, ``last_time``, ``fields``, ``courant_max``,
+            ``continuity``, ``bounding``, ``fatal`` and ``ended``.
 
     Raises:
         ValueError: If ``'Solving for' not in text and 'iter' not in text.lower()``.
@@ -134,10 +135,10 @@ def analyse_log(path) -> dict:
 
 
 def format_log(r: dict) -> str:
-    """Format log as text.
+    """Write what a solver's log says, with tips.
 
     Args:
-        r (dict): The r.
+        r (dict): What was read from the file.
 
     Returns:
         str: The formatted log.
@@ -161,13 +162,14 @@ def format_log(r: dict) -> str:
 
 
 def analyse_checkmesh(path) -> dict:
-    """Analyse checkmesh.
+    """Read OpenFOAM's report on a mesh and say what is bad about it.
 
     Args:
         path: Filesystem path to work on.
 
     Returns:
-        dict: The result of analyse checkmesh.
+        dict: A dictionary with ``cells``, ``points``, ``faces``, ``non_ortho_max``,
+            ``non_ortho_avg``, ``skew_max``, ``aspect_max``, ``min_volume``, ``failed`` and ``ok``.
 
     Raises:
         ValueError: If ``'checkMesh' not in text and 'Checking geometry' not in text``.
@@ -203,10 +205,10 @@ def analyse_checkmesh(path) -> dict:
 
 
 def format_checkmesh(r: dict) -> str:
-    """Format checkmesh as text.
+    """Write what the check of a mesh found.
 
     Args:
-        r (dict): The r.
+        r (dict): What was read from the file.
 
     Returns:
         str: The formatted checkmesh.
@@ -233,14 +235,15 @@ def mesh_sizing(volume_mm3: float, area_mm2: Optional[float] = None, size_mm: Op
     """Tetrahedral estimates: a regular tet has volume s³/(6√2); real meshes average ~1.4× that per element.
 
     Args:
-        volume_mm3 (float): The volume mm3.
-        area_mm2 (Optional[float]): The area mm2. Optional.
-        size_mm (Optional[float]): The size mm. Optional.
-        target_elements (Optional[int]): The target elements. Optional.
-        smallest_feature_mm (Optional[float]): The smallest feature mm. Optional.
+        volume_mm3 (float): The volume in cubic millimetres.
+        area_mm2 (Optional[float]): The surface in square millimetres, if it is known. Optional.
+        size_mm (Optional[float]): The size in millimetres. Optional.
+        target_elements (Optional[int]): How many cells you want. Optional.
+        smallest_feature_mm (Optional[float]): The smallest detail in millimetres. Optional.
 
     Returns:
-        dict: The mesh sizing.
+        dict: A dictionary with ``size_mm``, ``elements``, ``nodes_linear``, ``nodes_quadratic``,
+            ``dof_quadratic`` and ``memory_gb``.
     """
     k = 1.4 / (6 * math.sqrt(2))
     if size_mm is None:
@@ -263,16 +266,16 @@ def mesh_sizing(volume_mm3: float, area_mm2: Optional[float] = None, size_mm: Op
 
 
 def gmsh_script(model: Path, size_mm: float, order: int = 2, min_size_mm: Optional[float] = None) -> str:
-    """Return the gmsh script.
+    """Write a Gmsh script for a mesh of one size.
 
     Args:
         model (Path): Name of the model to use.
-        size_mm (float): The size mm.
-        order (int): The order. Defaults to ``2``.
+        size_mm (float): The size in millimetres.
+        order (int): How exactly the elements follow curves: 1 or 2. Defaults to ``2``.
         min_size_mm (Optional[float]): Minimum size mm. Optional.
 
     Returns:
-        str: The gmsh script.
+        str: A Gmsh script for a mesh of one size.
 
     Raises:
         ValueError: Unless ``ext == '.stl'``.
@@ -301,12 +304,13 @@ def gci(values: list[float], sizes: Optional[list[float]] = None, cells: Optiona
 
     Args:
         values (list[float]): The values.
-        sizes (Optional[list[float]]): The sizes. Optional.
-        cells (Optional[list[float]]): The cells. Optional.
-        dim (int): The dim. Defaults to ``3``.
+        sizes (Optional[list[float]]): The size of the cells in each mesh. Optional.
+        cells (Optional[list[float]]): How many cells each mesh has. Optional.
+        dim (int): In how many directions the mesh gets finer: 2 or 3. Defaults to ``3``.
 
     Returns:
-        dict: The gci.
+        dict: A dictionary with ``order``, ``extrapolated``, ``gci_fine``, ``gci_medium``,
+            ``asymptotic_ratio``, ``oscillating``, ``r21``, ``r32`` and ``fine``.
 
     Raises:
         ValueError: If ``e21 == 0``.

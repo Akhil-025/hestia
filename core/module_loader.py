@@ -46,6 +46,23 @@ class with only the keyword arguments its own `__init__` declares (so a
 skill that wants neither `ollama_cfg` nor `memory` can have a bare
 `__init__(self)`).
 
+The plugin kit
+--------------
+A file can also say which sentences lead to it, and needs no class then (``python scripts/new_skill.py coin_flip`` writes one)::
+
+    from core.skills import Skills
+
+    PLUGIN = {"api": 1, "name": "coin", "version": "1.0", "about": "Tosses a coin", "risk": {"coin_flip": "READ"}}
+    SKILLS = Skills("coin")
+
+    @SKILLS.add("coin_flip", r"(?:toss|flip) a coin")
+    def flip(me, text, m):
+        return random.choice(("Heads.", "Tails."))
+
+``api`` is the version of this kit (``PLUGIN_API``); a file for another version is skipped with a note, so an update never
+runs a plugin it wasn't written for. Every ability needs a risk: READ, WRITE, EXTERNAL or DESTRUCTIVE. Hestia's own
+sentences come first. A plugin is ordinary Python with all of Hestia's rights, so only use files you trust.
+
 A skill that fails to import, isn't a `BaseModule` subclass, has a name
 collision with an already-registered module, or raises during
 construction is skipped with a logged warning — one broken skill file
@@ -56,6 +73,7 @@ from __future__ import annotations
 import importlib.util
 import inspect
 import logging
+import re
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
@@ -65,6 +83,8 @@ logger = logging.getLogger(__name__)
 
 _SKILL_CLASS_NAME = "Skill"
 _DEFAULT_SKILLS_DIR = Path("skills")
+#: Version of the plugin kit. It rises when a plugin written for the old one would break.
+PLUGIN_API = 1
 
 
 def discover_skills(
@@ -91,15 +111,13 @@ def discover_skills(
     accident (a copy-pasted filename) and a much worse one to debug.
 
     Args:
-        directory (str | Path | None): Import every `*.py` file directly under *directory*, instantiate its
-            `Skill` class (if any), and return the successfully constructed instances. Defaults to
-            ``_DEFAULT_SKILLS_DIR``.
+        directory (str | Path | None): The folder. Defaults to ``_DEFAULT_SKILLS_DIR``.
         ollama_cfg (Optional[dict]): Ollama settings (``model``, ``host``, ``port``). Optional.
         memory (Any): Memory engine to use. Optional.
         skip_names (Iterable[str]): Whether to skip names. Defaults to ``()``.
 
     Returns:
-        list[BaseModule]: The result of discover skills.
+        list[BaseModule]: The entries, each a ``BaseModule``.
     """
     skip = set(skip_names)
     path = Path(directory) if directory is not None else None
@@ -115,8 +133,10 @@ def discover_skills(
         skill_cls = _load_skill_class(file_path)
         if skill_cls is None:
             continue
-
-        instance = _instantiate(skill_cls, file_path, ollama_cfg, memory)
+        if not isinstance(skill_cls, type):                       # a file of the plugin kit
+            instance = _plugin(skill_cls, file_path.name, skip, memory, ollama_cfg)
+        else:
+            instance = _instantiate(skill_cls, file_path, ollama_cfg, memory)
         if instance is None:
             continue
 
@@ -125,7 +145,7 @@ def discover_skills(
                 "Skill %s (from %s) claims name %r, which is already "
                 "registered; skipping it to avoid silently shadowing an "
                 "existing module. Rename the skill's `name` attribute.",
-                skill_cls.__name__, file_path.name, instance.name,
+                getattr(skill_cls, "__name__", "?"), file_path.name, instance.name,
             )
             continue
 
@@ -138,14 +158,109 @@ def discover_skills(
     return skills
 
 
-def _load_skill_class(file_path: Path) -> Optional[type[BaseModule]]:
+class Plugin(BaseModule):
+    """A file of the plugin kit as a module."""
+
+    def __init__(self, about: dict, skills: Any, *, memory: Any = None, ollama_cfg: Optional[dict] = None) -> None:
+        """Wrap it.
+
+        Args:
+            about (dict): Its ``PLUGIN`` table.
+            skills (Any): Its ``SKILLS``.
+            memory (Any): Mnemosyne, for the plugin to use. Optional.
+            ollama_cfg (Optional[dict]): The language model's settings. Optional.
+        """
+        self.name, self.about, self.skills, self.memory, self.ollama_cfg = str(about["name"]), about, skills, memory, ollama_cfg
+
+    def can_handle(self, intent: str) -> bool:
+        """Whether an intent is this plugin's.
+
+        Args:
+            intent (str): What the request is about, such as ``chronos_set_reminder``.
+
+        Returns:
+            bool: True if so.
+        """
+        return self.skills.find(intent) is not None
+
+    def handle(self, intent: str, entities: dict, context: dict) -> dict:
+        """Answer.
+
+        Args:
+            intent (str): What the request is about, such as ``chronos_set_reminder``.
+            entities (dict): What was said.
+            context (dict): Unused.
+
+        Returns:
+            dict: The response.
+        """
+        return self.skills.handle(self, intent, entities or {})
+
+
+def check_plugin(about: Any, skills: Any) -> str:
+    """What is wrong with a plugin.
+
+    Args:
+        about (Any): Its ``PLUGIN`` table.
+        skills (Any): Its ``SKILLS``.
+
+    Returns:
+        str: The mistake, or nothing.
+    """
+    from core.skills import Skills
+    if not isinstance(about, dict) or not isinstance(skills, Skills):
+        return "it needs PLUGIN = {...} and SKILLS = Skills(name)"
+    if about.get("api") != PLUGIN_API:
+        return f"it was written for version {about.get('api')} of the plugin kit and this is {PLUGIN_API}"
+    name = str(about.get("name") or "")
+    if not re.fullmatch(r"[a-z][a-z0-9_]{1,30}", name) or skills.module != name:
+        return "its name must be lower case, and the same in PLUGIN and Skills(...)"
+    risk = about.get("risk") or {}
+    for i in skills.items:
+        if not i.startswith(name + "_"):
+            return f"{i} must start with {name}_"
+        if risk.get(i) not in ("READ", "WRITE", "EXTERNAL", "DESTRUCTIVE"):
+            return f"risk must say for {i} whether it is READ, WRITE, EXTERNAL or DESTRUCTIVE"
+    return "" if skills.items else "it has no abilities"
+
+
+def _plugin(module: Any, file: str, skip: set, memory: Any, ollama_cfg: Optional[dict]) -> Optional[BaseModule]:
+    """Take in a file of the plugin kit.
+
+    Args:
+        module (Any): The imported file.
+        file (str): Its name, for the log.
+        skip (set): Names that are taken.
+        memory (Any): Mnemosyne.
+        ollama_cfg (Optional[dict]): The language model's settings.
+
+    Returns:
+        Optional[BaseModule]: The module, or None when something is wrong.
+    """
+    from core import skills as frame
+    from modules.hecate import intent_registry as reg
+    about, own = getattr(module, "PLUGIN", None), getattr(module, "SKILLS", None)
+    wrong = check_plugin(about, own)
+    if not wrong and (str(about["name"]) in skip or any(i in reg.INTENT_MODULE_MAP and reg.INTENT_MODULE_MAP[i] != about["name"] for i in own.items)):
+        wrong = "its name or one of its abilities already exists"
+    if wrong:
+        logger.warning("Plugin %s is skipped: %s.", file, wrong)
+        return None
+    for i in own.items:
+        reg.INTENT_MODULE_MAP[i] = str(about["name"])
+        reg._RISK_OVERRIDES[i] = about["risk"][i]
+    frame.PLUGINS[:] = [p for p in frame.PLUGINS if p.module != own.module] + [own]
+    return Plugin(about, own, memory=memory, ollama_cfg=ollama_cfg)
+
+
+def _load_skill_class(file_path: Path) -> Any:
     """Import *file_path* as an isolated module and return its Skill class.
 
     Args:
-        file_path (Path): Import *file_path* as an isolated module and return its Skill class.
+        file_path (Path): Where the file is.
 
     Returns:
-        Optional[type[BaseModule]]: The skill class.
+        Any: The skill class; the imported file itself when it uses the plugin kit; None when it is neither.
     """
     module_name = f"hestia_skill_{file_path.stem}"
     try:
@@ -160,6 +275,8 @@ def _load_skill_class(file_path: Path) -> Optional[type[BaseModule]]:
         return None
 
     skill_cls = getattr(module, _SKILL_CLASS_NAME, None)
+    if skill_cls is None and hasattr(module, "PLUGIN"):
+        return module
     if skill_cls is None:
         logger.debug(
             "%s defines no top-level `Skill` class; not a skill file.", file_path.name
@@ -189,14 +306,14 @@ def _instantiate(
     keeping the skill contract smaller than a full module's.
 
     Args:
-        skill_cls (type[BaseModule]): Construct *skill_cls*, passing only the kwargs its own `__init__`
-            declares.
+        skill_cls (type[BaseModule]): The class of the added module.
         file_path (Path): Path of the file to work on.
         ollama_cfg (Optional[dict]): Ollama settings (``model``, ``host``, ``port``).
         memory (Any): Memory engine to use.
 
     Returns:
-        Optional[BaseModule]: The instantiate.
+        Optional[BaseModule]: The ``BaseModule``. None if ``Exception`` is caught or ``not
+            isinstance(instance, BaseModule)``.
     """
     try:
         params = inspect.signature(skill_cls.__init__).parameters

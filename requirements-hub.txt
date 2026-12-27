@@ -1,0 +1,45 @@
+# Hestia without the heavy optional parts, for a Raspberry Pi, a small server or Docker (see Dockerfile).
+#
+# Left out: PyTorch and sentence-transformers (so Athena, the documents module, is off), speech recognition and the
+# wake word (phones and computers can still dictate), OCR and Pluto's forecasting. Add any of them from requirements.txt.
+flask
+waitress
+fastapi>=0.103.0
+uvicorn>=0.23.2
+pydantic>=2.0
+pydantic-settings>=2.0
+requests
+pyyaml
+python-dotenv
+cryptography
+segno
+psutil>=5.9
+numpy
+scipy
+rank-bm25
+dateparser
+langdetect
+pronouncing
+pymupdf
+pdfplumber
+python-docx
+python-pptx
+EbookLib
+reportlab
+pillow
+pillow-heif
+imagehash
+python-telegram-bot[job-queue]
+google-api-python-client
+google-auth
+google-auth-oauthlib
+google-auth-httplib2
+ddgs>=9.0
+sympy
+pint
+CoolProp
+matplotlib
+openpyxl
+pandas
+scikit-learn
+keyring

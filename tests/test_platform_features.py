@@ -336,7 +336,7 @@ def test_people_and_lifelog():
     h = _knowledge()
     h._dispatch_knowledge("person_note", {}, "Priya is my manager and likes green tea")
     info = h._dispatch_knowledge("person_info", {}, "who is Priya")["response"]
-    assert "my manager" in info and "green tea" in info
+    assert "your manager" in info and "green tea" in info
     assert lifelog_line("habit.completed", {"name": "run", "streak": 4}) == "Did run (streak 4)"
     assert lifelog_line("expense.logged", {"amount": 5}) is None
     h.on_life_event(env("item.finished", {"kind": "book", "title": "Dune"}, "dionysus"))

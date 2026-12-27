@@ -84,8 +84,8 @@ def test_convert_currency_uppercases_and_strips_codes():
         convert_currency(100, " usd ", " eur ")
 
     params = mock_get.call_args.kwargs["params"]
-    assert params["from"] == "USD"
-    assert params["to"] == "EUR"
+    assert params["base"] == "USD"
+    assert params["symbols"] == "EUR"
 
 
 def test_convert_currency_raises_free_api_error_when_rate_missing():
@@ -329,24 +329,15 @@ def test_suggest_activity_falls_back_to_static_list_on_failure():
 
 def test_country_info_extracts_expected_fields():
     """Check that country info extracts expected fields."""
-    raw = [{
-        "name": {"common": "Japan"},
-        "capital": ["Tokyo"],
-        "region": "Asia",
-        "currencies": {"JPY": {}},
-        "languages": {"jpn": "Japanese"},
-        "population": 125000000,
-    }]
-    with patch("core.free_apis.requests.get", return_value=_ok_response(raw)):
+    with patch("core.free_apis.requests.get", side_effect=AssertionError("asked the internet")):
         result = country_info("Japan")
 
     assert result == {
         "name": "Japan",
         "capital": "Tokyo",
-        "region": "Asia",
+        "region": "Eastern Asia",
         "currencies": ["JPY"],
         "languages": ["Japanese"],
-        "population": 125000000,
     }
 
 

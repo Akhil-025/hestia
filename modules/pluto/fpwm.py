@@ -74,12 +74,13 @@ def fv(rate: float, nper: float, pmt: float = 0.0, pv: float = 0.0) -> float:
 
     Args:
         rate (float): Rate (as a fraction unless noted).
-        nper (float): The nper.
-        pmt (float): The pmt. Defaults to ``0.0``.
-        pv (float): The pv. Defaults to ``0.0``.
+        nper (float): How many payments there are.
+        pmt (float): What is paid each time. Defaults to ``0.0``.
+        pv (float): What it is worth now. Defaults to ``0.0``.
 
     Returns:
-        float: The fv.
+        float: Future value, positive result for positive pmt/pv (the sign convention is flipped
+            from Excel).
     """
     if rate == 0:
         return pv + pmt * nper
@@ -92,11 +93,11 @@ def pv_annuity(rate: float, nper: float, pmt: float) -> float:
 
     Args:
         rate (float): Rate (as a fraction unless noted).
-        nper (float): Present value of *nper* end-of-period payments of *pmt*.
-        pmt (float): Present value of *nper* end-of-period payments of *pmt*.
+        nper (float): How many payments there are.
+        pmt (float): What is paid each time.
 
     Returns:
-        float: The pv annuity.
+        float: Present value of *nper* end-of-period payments of *pmt*.
     """
     if rate == 0:
         return pmt * nper
@@ -108,12 +109,12 @@ def pmt_for_target(rate: float, nper: float, target: float, present: float = 0.0
 
     Args:
         rate (float): Rate (as a fraction unless noted).
-        nper (float): The nper.
-        target (float): Level end-of-period payment that grows *present* to *target*.
-        present (float): Level end-of-period payment that grows *present* to *target*. Defaults to ``0.0``.
+        nper (float): How many payments there are.
+        target (float): What you want to have in the end.
+        present (float): What you have already. Defaults to ``0.0``.
 
     Returns:
-        float: The pmt for target.
+        float: Level end-of-period payment that grows *present* to *target*.
     """
     need = target - present * (1 + rate) ** nper if rate else target - present
     if need <= 0:
@@ -131,7 +132,7 @@ def indian_money(value: float, symbol: str = "₹") -> str:
         symbol (str): Ticker symbol. Defaults to ``'₹'``.
 
     Returns:
-        str: The indian money.
+        str: The text.
     """
     if symbol != "₹":
         return money(value, symbol)
@@ -150,26 +151,26 @@ def indian_money(value: float, symbol: str = "₹") -> str:
 
 
 def _rate_ok(pct: float, lo: float = -50.0) -> bool:
-    """Rate ok.
+    """Whether a rate is possible.
 
     Args:
-        pct (float): The pct.
-        lo (float): The lo. Defaults to ``-50.0``.
+        pct (float): The rate in percent.
+        lo (float): The least allowed value. Defaults to ``-50.0``.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if a rate is possible, otherwise False.
     """
     return math.isfinite(pct) and lo <= pct <= MAX_RATE
 
 
 def _years_ok(y: float) -> bool:
-    """Return the years ok.
+    """Whether a number of years is possible.
 
     Args:
-        y (float): The y.
+        y (float): How many years.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if a number of years is possible, otherwise False.
     """
     return math.isfinite(y) and 0 < y <= MAX_YEARS
 
@@ -182,12 +183,12 @@ def emergency_fund(monthly_expenses: float, saved: Optional[float] = None) -> di
     """6-12 months of expenses; with *saved*, how many months that covers and the gap.
 
     Args:
-        monthly_expenses (float): The monthly expenses.
-        saved (Optional[float]): 6-12 months of expenses; with *saved*, how many months that covers and the
-            gap. Optional.
+        monthly_expenses (float): What you spend each month.
+        saved (Optional[float]): What you have saved. Optional.
 
     Returns:
-        dict: The emergency fund.
+        dict: A dictionary with ``monthly_expenses``, ``min``, ``max``, ``saved``,
+            ``months_covered``, ``gap_to_min`` and ``status``.
 
     Raises:
         ValueError: If ``not (math.isfinite(saved) and saved >= 0)``.
@@ -212,11 +213,12 @@ def real_return(nominal_pct: float, inflation_pct: float) -> dict:
     """Module 1: real return = nominal - inflation (the slide's formula), plus the exact Fisher figure.
 
     Args:
-        nominal_pct (float): The nominal pct.
-        inflation_pct (float): The inflation pct.
+        nominal_pct (float): The return before inflation, in percent.
+        inflation_pct (float): How much prices rise in a year, in percent.
 
     Returns:
-        dict: The real return.
+        dict: A dictionary with ``nominal_pct``, ``inflation_pct``, ``real_simple_pct``,
+            ``real_exact_pct`` and ``beats_inflation``.
 
     Raises:
         ValueError: If ``not (_rate_ok(nominal_pct) and _rate_ok(inflation_pct, lo=-10.0))``.
@@ -233,12 +235,12 @@ def inflate(amount: float, inflation_pct: float, years: float) -> float:
     """Cost of something that costs *amount* today, after *years* of inflation.
 
     Args:
-        amount (float): Cost of something that costs *amount* today, after *years* of inflation.
-        inflation_pct (float): The inflation pct.
-        years (float): Cost of something that costs *amount* today, after *years* of inflation.
+        amount (float): The amount to convert.
+        inflation_pct (float): How much prices rise in a year, in percent.
+        years (float): How many years.
 
     Returns:
-        float: The inflate.
+        float: Cost of something that costs *amount* today, after *years* of inflation.
     """
     return amount * (1 + inflation_pct / 100) ** years
 
@@ -247,12 +249,13 @@ def purchasing_power(amount: float, inflation_pct: float, years: float) -> float
     """What *amount* will buy, in today's money, after *years*. 1 lakh at 6% for 10 years is about 55,839.
 
     Args:
-        amount (float): What *amount* will buy, in today's money, after *years*.
-        inflation_pct (float): The inflation pct.
-        years (float): What *amount* will buy, in today's money, after *years*.
+        amount (float): The amount to convert.
+        inflation_pct (float): How much prices rise in a year, in percent.
+        years (float): How many years.
 
     Returns:
-        float: The purchasing power.
+        float: What *amount* will buy, in today's money, after *years*. 1 lakh at 6% for 10 years is
+            about 55,839.
     """
     return amount / (1 + inflation_pct / 100) ** years
 
@@ -264,13 +267,16 @@ def purchasing_power(amount: float, inflation_pct: float, years: float) -> float
 def emi(principal: float, annual_rate_pct: float, years: float) -> dict:
     """EMI = P r (1+r)^n / ((1+r)^n - 1), r monthly. Raises ValueError for silly inputs.
 
+    Say, for example: "what is the EMI on a 30 lakh home loan at 8.5 percent for 20 years".
+
     Args:
-        principal (float): The principal.
-        annual_rate_pct (float): The annual rate pct.
+        principal (float): What was borrowed.
+        annual_rate_pct (float): The interest per year in percent.
         years (float): Number of years.
 
     Returns:
-        dict: The emi.
+        dict: A dictionary with ``emi``, ``months``, ``total_repaid``, ``total_interest``,
+            ``principal``, ``annual_rate_pct`` and ``years``.
 
     Raises:
         ValueError: If ``n < 1``.
@@ -295,11 +301,11 @@ def emi_burden(emi_amount: float, monthly_income: float) -> dict:
     """Share of income going to EMIs, against the course's 35% cap.
 
     Args:
-        emi_amount (float): The emi amount.
-        monthly_income (float): The monthly income.
+        emi_amount (float): The monthly payment.
+        monthly_income (float): What you earn in a month.
 
     Returns:
-        dict: The emi burden.
+        dict: A dictionary with ``share``, ``within_cap`` and ``max_emi``.
     """
     share = emi_amount / monthly_income
     return {"share": share, "within_cap": share <= EMI_INCOME_CAP,
@@ -315,14 +321,14 @@ _REBATE = {r: (float(_IT[f"{r}_regime"]["rebate_limit"]), float(_IT[f"{r}_regime
 
 
 def slab_tax(taxable: float, slabs: tuple) -> float:
-    """Return the slab tax.
+    """Work out tax by its slabs.
 
     Args:
-        taxable (float): The taxable.
-        slabs (tuple): The slabs.
+        taxable (float): The income that is taxed.
+        slabs (tuple): The steps of the tax.
 
     Returns:
-        float: The slab tax.
+        float: The number.
     """
     tax, lower = 0.0, 0.0
     for upper, rate in slabs:
@@ -341,14 +347,14 @@ _SURCHARGE_NEW_CAP = float(_IT["surcharge"]["new_regime_cap"])
 
 
 def surcharge_rate(taxable: float, regime: str) -> float:
-    """Return the surcharge rate.
+    """The surcharge for a high income.
 
     Args:
-        taxable (float): The taxable.
-        regime (str): The regime.
+        taxable (float): The income that is taxed.
+        regime (str): The tax regime, ``old`` or ``new``.
 
     Returns:
-        float: The surcharge rate.
+        float: The surcharge for a high income.
     """
     rate = 0.0
     for threshold, r in _SURCHARGE_BANDS:
@@ -362,12 +368,13 @@ def surcharge_amount(taxable: float, regime: str, tax: float) -> float:
     at the band's threshold by more than the income above that threshold.
 
     Args:
-        taxable (float): The taxable.
-        regime (str): The regime.
-        tax (float): The tax.
+        taxable (float): The income that is taxed.
+        regime (str): The tax regime, ``old`` or ``new``.
+        tax (float): The tax before the surcharge.
 
     Returns:
-        float: The surcharge amount.
+        float: Surcharge on *tax*, with marginal relief: tax plus surcharge may not exceed the
+            tax-plus-surcharge at the band's threshold by more than the income above that threshold.
     """
     rate = surcharge_rate(taxable, regime)
     if rate == 0:
@@ -389,17 +396,18 @@ def tax_for(gross_salary: float, regime: str, deductions: float = 0.0, *,
     regimes and no 87A rebate.
 
     Args:
-        gross_salary (float): The gross salary.
-        regime (str): The regime.
+        gross_salary (float): Your salary for the year before tax.
+        regime (str): The tax regime, ``old`` or ``new``.
         deductions (float): *deductions* (80C, 80D, NPS...) count under the old regime only. Defaults to
             ``0.0``.
-        rebate (bool): If True, rebate. Defaults to ``True``.
+        rebate (bool): Whether to subtract the rebate for small incomes. Defaults to ``True``.
         course_mode (bool): ``course_mode`` reproduces the slides: a Rs 75,000 standard deduction under both
             regimes and no 87A rebate. Defaults to ``False``.
-        surcharge (bool): If True, surcharge. Defaults to ``True``.
+        surcharge (bool): Whether to add the surcharge for high incomes. Defaults to ``True``.
 
     Returns:
-        dict: The tax for.
+        dict: A dictionary with ``regime``, ``gross``, ``standard_deduction``, ``deductions``,
+            ``taxable``, ``slab_tax``, ``rebate``, ``surcharge``, ``cess`` and ``total``.
 
     Raises:
         ValueError: If ``not (math.isfinite(deductions) and deductions >= 0)``.
@@ -432,16 +440,17 @@ def tax_for(gross_salary: float, regime: str, deductions: float = 0.0, *,
 
 def compare_regimes(gross_salary: float, deductions: float = 0.0, *, course_mode: bool = False,
                     surcharge: bool = True) -> dict:
-    """Compare regimes.
+    """Compare the old and the new tax regime.
 
     Args:
-        gross_salary (float): The gross salary.
-        deductions (float): The deductions. Defaults to ``0.0``.
-        course_mode (bool): If True, course mode. Defaults to ``False``.
-        surcharge (bool): If True, surcharge. Defaults to ``True``.
+        gross_salary (float): Your salary for the year before tax.
+        deductions (float): What you can deduct from your income. Defaults to ``0.0``.
+        course_mode (bool): Whether to calculate as on the slides of the course. Defaults to
+            ``False``.
+        surcharge (bool): Whether to add the surcharge for high incomes. Defaults to ``True``.
 
     Returns:
-        dict: The result of compare regimes.
+        dict: A dictionary with ``old``, ``new``, ``better`` and ``saving``.
     """
     old = tax_for(gross_salary, "old", deductions, course_mode=course_mode, surcharge=surcharge)
     new = tax_for(gross_salary, "new", deductions, course_mode=course_mode, surcharge=surcharge)
@@ -460,7 +469,8 @@ def horizon_bucket(years: float) -> dict:
         years (float): Number of years.
 
     Returns:
-        dict: The horizon bucket.
+        dict: A dictionary with ``bucket``, ``focus``, ``suggest``, ``equity_pct`` and
+            ``default_return_pct``.
     """
     if years < 3:
         return {"bucket": "short term", "focus": "capital protection",
@@ -482,15 +492,19 @@ def goal_plan(target_today: float, years: float, inflation_pct: float, return_pc
     *target_today* is the cost in today's money; it is inflated to the goal date.
     *return_pct* defaults to the horizon bucket's assumption.
 
+    Say, for example: "how much should I save a month for a 20 lakh car in 5 years".
+
     Args:
         target_today (float): *target_today* is the cost in today's money; it is inflated to the goal date.
         years (float): Number of years.
-        inflation_pct (float): The inflation pct.
+        inflation_pct (float): How much prices rise in a year, in percent.
         return_pct (Optional[float]): *return_pct* defaults to the horizon bucket's assumption.
-        saved (float): The saved. Defaults to ``0.0``.
+        saved (float): What you have saved. Defaults to ``0.0``.
 
     Returns:
-        dict: The goal plan.
+        dict: A dictionary with ``target_today``, ``years``, ``inflation_pct``, ``return_pct``,
+            ``future_cost``, ``monthly_sip``, ``lump_sum_today``, ``saved``, ``bucket`` and
+            ``return_was_default``.
 
     Raises:
         ValueError: If ``not _rate_ok(rate)``.
@@ -527,15 +541,16 @@ def insurance_need(annual_income: float, *, loans: float = 0.0, education_goal: 
     """Two methods from the course: income multiple (10-15 x) and human life value (needs minus assets).
 
     Args:
-        annual_income (float): The annual income.
-        loans (float): The loans. Defaults to ``0.0``.
-        education_goal (float): The education goal. Defaults to ``0.0``.
-        living_corpus (float): The living corpus. Defaults to ``0.0``.
-        existing_investments (float): The existing investments. Defaults to ``0.0``.
-        existing_cover (float): The existing cover. Defaults to ``0.0``.
+        annual_income (float): What you earn in a year.
+        loans (float): What you still owe. Defaults to ``0.0``.
+        education_goal (float): What your children's education will cost. Defaults to ``0.0``.
+        living_corpus (float): What your family would need to live on. Defaults to ``0.0``.
+        existing_investments (float): What you have already saved. Defaults to ``0.0``.
+        existing_cover (float): The insurance you already have. Defaults to ``0.0``.
 
     Returns:
-        dict: The insurance need.
+        dict: A dictionary with ``multiple_low``, ``multiple_high``, ``needs``, ``hlv_cover``,
+            ``existing_cover``, ``extra_hlv``, ``extra_multiple_low`` and ``has_inputs_for_hlv``.
 
     Raises:
         ValueError: If ``not (math.isfinite(v) and 0 <= v <= MAX_AMOUNT)``.
@@ -565,17 +580,21 @@ def retirement_plan(current_age: float, retire_age: float, survival_age: float, 
     """Three steps: expenses at retirement, corpus needed, monthly investment (the "retirement EMI").
 
     Args:
-        current_age (float): The current age.
-        retire_age (float): The retire age.
-        survival_age (float): The survival age.
-        monthly_expense (float): The monthly expense.
-        inflation_pct (float): The inflation pct. Defaults to ``6.0``.
-        post_return_pct (float): The post return pct. Defaults to ``7.0``.
-        pre_return_pct (float): The pre return pct. Defaults to ``12.0``.
-        existing_corpus (float): The existing corpus. Defaults to ``0.0``.
+        current_age (float): Your age now.
+        retire_age (float): The age at which you stop working.
+        survival_age (float): The age until which the money must last.
+        monthly_expense (float): What you spend each month.
+        inflation_pct (float): How much prices rise in a year, in percent. Defaults to ``6.0``.
+        post_return_pct (float): The return in retirement, in percent. Defaults to ``7.0``.
+        pre_return_pct (float): The return until retirement, in percent. Defaults to ``12.0``.
+        existing_corpus (float): What you have already saved. Defaults to ``0.0``.
 
     Returns:
-        dict: The retirement plan.
+        dict: A dictionary with ``years_to_retirement``, ``years_in_retirement``,
+            ``expense_at_retirement``, ``corpus_needed``, ``monthly_sip``, ``pre_return_pct``,
+            ``post_return_pct``, ``inflation_pct``, ``existing_corpus``, ``fire``,
+            ``annual_withdrawal``, ``first_year_return``, ``corpus_grows`` and
+            ``sip_by_instrument``.
 
     Raises:
         ValueError: If ``not _rate_ok(p, lo=-10.0)``.
@@ -619,14 +638,16 @@ def two_bucket(corpus: float, monthly_expense: float, inflation_pct: float = 6.0
     PV(2%/12, 12*12, -100000), about 1.28 crore for 1 lakh a month.
 
     Args:
-        corpus (float): The corpus.
-        monthly_expense (float): The monthly expense.
-        inflation_pct (float): The inflation pct. Defaults to ``6.0``.
-        income_return_pct (float): The income return pct. Defaults to ``8.0``.
+        corpus (float): The money you have or need.
+        monthly_expense (float): What you spend each month.
+        inflation_pct (float): How much prices rise in a year, in percent. Defaults to ``6.0``.
+        income_return_pct (float): What the safe part brings in a year, in percent. Defaults to
+            ``8.0``.
         years (int): Number of years. Defaults to ``12``.
 
     Returns:
-        dict: The two bucket.
+        dict: A dictionary with ``income_bucket``, ``growth_bucket``, ``years``, ``covers_all`` and
+            ``real_rate_pct``.
 
     Raises:
         ValueError: If ``not (math.isfinite(corpus) and corpus > 0 and math.isfinite(monthly...``.
@@ -644,12 +665,13 @@ def sustainable_withdrawal(corpus: float, annual_withdrawal: float, return_pct: 
     """Average return > annual withdrawal means the corpus does not shrink (module 6).
 
     Args:
-        corpus (float): The corpus.
-        annual_withdrawal (float): The annual withdrawal.
-        return_pct (float): The return pct.
+        corpus (float): The money you have or need.
+        annual_withdrawal (float): What you take out each year.
+        return_pct (float): The return in a year, in percent.
 
     Returns:
-        dict: The sustainable withdrawal.
+        dict: A dictionary with ``annual_return``, ``annual_withdrawal``, ``net``,
+            ``withdrawal_rate`` and ``sustainable``.
     """
     gain = corpus * return_pct / 100
     return {"annual_return": gain, "annual_withdrawal": annual_withdrawal, "net": gain - annual_withdrawal,
@@ -666,10 +688,11 @@ def _num(entities: dict, *keys: str) -> Optional[float]:
 
     Args:
         entities (dict): Entities the NLU extracted for this request.
-        *keys (str): Extra positional arguments, passed through.
+        *keys (str): The names to try, in this order.
 
     Returns:
-        Optional[float]: The num.
+        Optional[float]: A signed plain number (age, years, rate) from the first key that has one.
+            None when there is nothing to give.
     """
     for k in keys:
         raw = entities.get(k)
@@ -687,14 +710,15 @@ def _num(entities: dict, *keys: str) -> Optional[float]:
 
 
 def _amt(entities: dict, *keys: str) -> Optional[float]:
-    """Return the amt.
+    """Read the first of several details as an amount.
 
     Args:
         entities (dict): Entities the NLU extracted for this request.
-        *keys (str): Extra positional arguments, passed through.
+        *keys (str): The names to try, in this order.
 
     Returns:
-        Optional[float]: The amt.
+        Optional[float]: The first of several details as an amount. None when there is nothing to
+            give.
     """
     for k in keys:
         v = parse_amount(entities.get(k))
@@ -716,31 +740,33 @@ class FPWMManager:
         Args:
             db (Any): Database handle.
             currency (str): Currency code. Defaults to ``'₹'``.
-            today_fn (Callable[[], date]): Callback for today. Defaults to ``date.today``.
+            today_fn (Callable[[], date]): Gives the present day; for tests. Defaults to
+                ``date.today``.
         """
         self.db = db
         self.currency = currency
         self._today = today_fn
 
     def _m(self, v: float) -> str:
-        """Return the m.
+        """Write an amount in Indian style.
 
         Args:
-            v (float): The v.
+            v (float): The amount.
 
         Returns:
-            str: The m.
+            str: An amount in Indian style.
         """
         return indian_money(v, self.currency)
 
     def _setting(self, key: str) -> Optional[float]:
-        """Return the setting.
+        """Read an amount from the settings.
 
         Args:
             key (str): Lookup key.
 
         Returns:
-            Optional[float]: The setting.
+            Optional[float]: An amount from the settings. None if ``self.db is None`` or
+                ``(TypeError, ValueError)`` is caught.
         """
         if self.db is None:
             return None
@@ -751,10 +777,11 @@ class FPWMManager:
         return v if math.isfinite(v) and v >= 0 else None
 
     def _avg_spend(self) -> Optional[float]:
-        """Return the avg spend.
+        """Your average spending in a month.
 
         Returns:
-            Optional[float]: The avg spend.
+            Optional[float]: Your average spending in a month. None if ``self.db is None`` or
+                ``Exception`` is caught.
         """
         if self.db is None:
             return None
@@ -812,7 +839,7 @@ class FPWMManager:
     # -- module 1 --------------------------------------------------------------
 
     def emergency_fund(self, entities: dict) -> dict:
-        """Return the emergency fund.
+        """Say how large your emergency fund should be and how far it is.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -842,7 +869,7 @@ class FPWMManager:
         return _reply(text, r, 0.9)
 
     def real_return(self, entities: dict) -> dict:
-        """Return the real return.
+        """Work out what a return is worth after inflation.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -874,7 +901,9 @@ class FPWMManager:
     # -- module 2 --------------------------------------------------------------
 
     def emi(self, entities: dict) -> dict:
-        """Return the emi.
+        """Work out the monthly payment of a loan.
+
+        Say, for example: "what is the EMI on a 30 lakh home loan at 8.5 percent for 20 years".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -926,7 +955,8 @@ class FPWMManager:
         """EMIs already being paid: the figure the user stated, else the sum of their saved loans.
 
         Returns:
-            float: The other emis.
+            float: EMIs already being paid: the figure the user stated, else the sum of their saved
+                loans.
         """
         stated = self._setting("monthly_emi")
         if stated is not None:
@@ -937,16 +967,18 @@ class FPWMManager:
             return 0.0
 
     def _income(self) -> Optional[float]:
-        """Return the income.
+        """Your monthly income, if you told it.
 
         Returns:
-            Optional[float]: The income.
+            Optional[float]: Your monthly income, if you told it.
         """
         return self._setting("monthly_income") or None
 
     @dated_reply
     def tax_regime(self, entities: dict) -> dict:
-        """Return the tax regime.
+        """Compare the old and the new tax regime for your income.
+
+        Say, for example: "compare the old and new tax regime on 12 lakh with 1.75 lakh deductions".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -987,7 +1019,9 @@ class FPWMManager:
     # -- module 3 --------------------------------------------------------------
 
     def goal_plan(self, entities: dict) -> dict:
-        """Return the goal plan.
+        """Work out what you must save each month for a goal.
+
+        Say, for example: "how much should I save a month for a 20 lakh car in 5 years".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1023,7 +1057,7 @@ class FPWMManager:
     # -- module 5 --------------------------------------------------------------
 
     def insurance_need(self, entities: dict) -> dict:
-        """Return the insurance need.
+        """Work out how much life insurance your family would need.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1062,7 +1096,7 @@ class FPWMManager:
     # -- module 6 --------------------------------------------------------------
 
     def retirement_plan(self, entities: dict) -> dict:
-        """Return the retirement plan.
+        """Work out what you must save for retirement.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1109,7 +1143,7 @@ class FPWMManager:
         return _reply(text, r, 0.88)
 
     def fire_number(self, entities: dict) -> dict:
-        """Fire number.
+        """Work out the amount on which you could live without working.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1143,7 +1177,7 @@ class FPWMManager:
         return _reply(text, {"rows": rows, "monthly_then": monthly_then, "income": income}, 0.88)
 
     def bucket_plan(self, entities: dict) -> dict:
-        """Return the bucket plan.
+        """Divide a retirement fund by when the money is needed.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.

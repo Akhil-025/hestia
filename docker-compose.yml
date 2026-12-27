@@ -1,0 +1,51 @@
+services:
+  hestia:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    environment:
+      TZ: "Asia/Kolkata"
+    volumes:
+      - ./config/laptop_config.yaml:/app/config/laptop_config.yaml:ro
+      - ./config/google_credentials.json:/app/config/google_credentials.json:ro
+      - hestia-data:/app/data
+      - hestia-logs:/app/logs
+    depends_on:
+      ollama:
+        condition: service_started
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+
+  ollama:
+    image: ollama/ollama
+    restart: unless-stopped
+    volumes:
+      - ollama:/root/.ollama
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    restart: unless-stopped
+    volumes:
+      - qdrant-data:/qdrant/storage
+
+volumes:
+  hestia-data:
+  hestia-logs:
+  ollama:
+  redis-data:
+  qdrant-data:

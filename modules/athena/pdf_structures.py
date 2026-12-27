@@ -75,7 +75,7 @@ def clean_cell(cell: Any) -> str:
     """One table cell as single-spaced text; None becomes empty.
 
     Args:
-        cell (Any): The cell.
+        cell (Any): The content of a table cell.
 
     Returns:
         str: The cleaned cell.
@@ -121,11 +121,11 @@ def table_to_texts(
         rows (list[list[str]]): Database rows.
         page (int): Page to work on.
         label (Optional[str]): Label text. Optional.
-        caption (Optional[str]): The caption. Optional.
-        max_chars (int): Maximum chars. Defaults to ``_MAX_TABLE_CHUNK_CHARS``.
+        caption (Optional[str]): The text beside the picture or table. Optional.
+        max_chars (int): How many characters at most. Defaults to ``_MAX_TABLE_CHUNK_CHARS``.
 
     Returns:
-        list[str]: The table to texts.
+        list[str]: A normalised table as one or more chunk texts.
     """
     header = [h or f"Column {i + 1}" for i, h in enumerate(rows[0])]
     title = f"{label or 'Table'} (page {page})"
@@ -206,15 +206,15 @@ def extract_page_captions(text: str) -> list[dict[str, str]]:
 
 
 def figure_text(label: str, page: int, caption: str) -> str:
-    """Return the figure text.
+    """Write a figure as a sentence that can be searched.
 
     Args:
         label (str): Label text.
         page (int): Page to work on.
-        caption (str): The caption.
+        caption (str): The text beside the picture or table.
 
     Returns:
-        str: The figure text.
+        str: A figure as a sentence that can be searched.
     """
     return f"{label} (page {page}): {caption}"
 
@@ -235,8 +235,8 @@ def extract_structures(
 
     Args:
         file_path (str): Path of the file to work on.
-        extract_tables (bool): If True, extract tables. Defaults to ``True``.
-        index_figures (bool): If True, index figures. Defaults to ``True``.
+        extract_tables (bool): Whether to read tables. Defaults to ``True``.
+        index_figures (bool): Whether to read the texts beside figures. Defaults to ``True``.
         max_pages (int): Maximum pages. Defaults to ``300``.
 
     Returns:
@@ -301,19 +301,20 @@ def extract_structures(
 
 def _chunk(text: str, file_path: str, file_name: str, page: int, total_pages: int,
            chunk_number: int, content_type: str) -> dict[str, Any]:
-    """Chunk.
+    """Build a passage with where it comes from.
 
     Args:
         text (str): The text to work on.
         file_path (str): Path of the file to work on.
-        file_name (str): The file name.
+        file_name (str): The name of the file.
         page (int): Page to work on.
-        total_pages (int): The total pages.
-        chunk_number (int): The chunk number.
-        content_type (str): The content type.
+        total_pages (int): How many pages there are.
+        chunk_number (int): The number of the passage.
+        content_type (str): The kind of content, such as ``table`` or ``figure``.
 
     Returns:
-        dict[str, Any]: The result of chunk.
+        dict[str, Any]: A dictionary with ``text``, ``file_name``, ``file_path``, ``page_number``,
+            ``chunk_number``, ``total_pages`` and ``content_type``.
     """
     return {
         "text": text,
@@ -349,7 +350,7 @@ def infer_content_type(query: str) -> Optional[str]:
         query (str): The user's query.
 
     Returns:
-        Optional[str]: The result of infer content type.
+        Optional[str]: The text.
     """
     m = _STRUCT_QUERY_RE.match(query or "")
     if not m:
@@ -370,10 +371,10 @@ def lexical_overlap(query: str, text: str) -> float:
 
     Args:
         query (str): The user's query.
-        text (str): Fraction of the query's content words that appear in *text* (0..1).
+        text (str): The text.
 
     Returns:
-        float: The lexical overlap.
+        float: Fraction of the query's content words that appear in *text* (0..1).
     """
     terms = {w for w in _WORD_RE.findall((query or "").lower()) if w not in _QUERY_FILLER}
     if not terms:

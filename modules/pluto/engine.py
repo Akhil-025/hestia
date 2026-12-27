@@ -109,10 +109,12 @@ class PlutoEngine(BaseModule):
     """
     Coordinator module routing to personal finance and market intelligence subsystems.
     """
+    SKILLS = "modules.pluto.skills"
 
     name = "pluto"
     QUERIES = {"month_spending": "query_month_spending", "bills_due": "query_bills_due",
-               "spend_spike": "query_spend_spike", "budget_left": "query_budget_left"}
+               "spend_spike": "query_spend_spike", "budget_left": "query_budget_left",
+               "daily_spending": "query_daily_spending"}
     EVENT_SUBSCRIPTIONS = {"receipt.detected": "on_receipt_detected"}
 
     _PF_INTENTS: frozenset[str] = frozenset({
@@ -508,31 +510,51 @@ class PlutoEngine(BaseModule):
         Args:
             config (Optional[PlutoConfig]): Configuration mapping. Optional.
             ollama_cfg (Optional[dict]): Ollama settings (``model``, ``host``, ``port``). Optional.
-            pf_manager (Optional[PersonalFinanceManager]): The pf manager. Optional.
-            mi_manager (Optional[MarketIntelligenceManager]): The mi manager. Optional.
-            llm_client (Optional[LLMClient]): The llm client. Optional.
-            kimi_client (Optional[Any]): The kimi client. Optional.
-            db_manager (Optional[DatabaseManager]): The db manager. Optional.
-            metrics (Optional[MetricsCollector]): The metrics. Optional.
-            portfolio_optimizer (Optional[Any]): The portfolio optimizer. Optional.
-            backtester (Optional[Any]): The backtester. Optional.
-            forecaster (Optional[Any]): The forecaster. Optional.
-            advisor (Optional[Any]): The advisor. Optional.
-            planner (Optional[Any]): The planner. Optional.
-            fpwm (Optional[Any]): The fpwm. Optional.
-            wealth (Optional[Any]): The wealth. Optional.
-            everyday (Optional[Any]): The everyday. Optional.
-            rebalancer (Optional[Any]): The rebalancer. Optional.
-            receipts (Optional[Any]): The receipts. Optional.
-            explainer (Optional[Any]): The explainer. Optional.
-            networth (Optional[Any]): The networth. Optional.
-            broker_sync (Optional[Any]): The broker sync. Optional.
-            price_alerts (Optional[Any]): The price alerts. Optional.
-            risk (Optional[Any]): The risk. Optional.
-            fixed_income (Optional[Any]): The fixed income. Optional.
-            fundamentals (Optional[Any]): The fundamentals. Optional.
-            quant (Optional[Any]): The quant. Optional.
-            lifeplan (Optional[Any]): The lifeplan. Optional.
+            pf_manager (Optional[PersonalFinanceManager]): The part of Pluto that does this work;
+                made on its own when left out.
+            mi_manager (Optional[MarketIntelligenceManager]): The part of Pluto that does this work;
+                made on its own when left out.
+            llm_client (Optional[LLMClient]): The language model. Optional.
+            kimi_client (Optional[Any]): The language model in the cloud, if you have one. Optional.
+            db_manager (Optional[DatabaseManager]): The money database. Optional.
+            metrics (Optional[MetricsCollector]): Counts and times the calls. Optional.
+            portfolio_optimizer (Optional[Any]): The part of Pluto that does this work; made on its
+                own when left out.
+            backtester (Optional[Any]): The part of Pluto that does this work; made on its own when
+                left out.
+            forecaster (Optional[Any]): The part of Pluto that does this work; made on its own when
+                left out.
+            advisor (Optional[Any]): The money advisor, if there is one. Optional.
+            planner (Optional[Any]): The part of Pluto that does this work; made on its own when
+                left out.
+            fpwm (Optional[Any]): The part of Pluto that does this work; made on its own when left
+                out.
+            wealth (Optional[Any]): The part of Pluto that does this work; made on its own when left
+                out.
+            everyday (Optional[Any]): The part of Pluto that does this work; made on its own when
+                left out.
+            rebalancer (Optional[Any]): The part of Pluto that does this work; made on its own when
+                left out.
+            receipts (Optional[Any]): The part of Pluto that does this work; made on its own when
+                left out.
+            explainer (Optional[Any]): The part of Pluto that does this work; made on its own when
+                left out.
+            networth (Optional[Any]): The part of Pluto that does this work; made on its own when
+                left out.
+            broker_sync (Optional[Any]): The part of Pluto that does this work; made on its own when
+                left out.
+            price_alerts (Optional[Any]): The part of Pluto that does this work; made on its own
+                when left out.
+            risk (Optional[Any]): The part of Pluto that does this work; made on its own when left
+                out.
+            fixed_income (Optional[Any]): The part of Pluto that does this work; made on its own
+                when left out.
+            fundamentals (Optional[Any]): The part of Pluto that does this work; made on its own
+                when left out.
+            quant (Optional[Any]): The part of Pluto that does this work; made on its own when left
+                out.
+            lifeplan (Optional[Any]): The part of Pluto that does this work; made on its own when
+                left out.
         """
         self.config = config or self._build_config(ollama_cfg)
         self.db_manager = db_manager or DatabaseManager(self.config)
@@ -618,10 +640,10 @@ class PlutoEngine(BaseModule):
 
         Args:
             name (str): Name to use.
-            asset_type (str): The asset type.
+            asset_type (str): The kind of investment: share, fund or cryptocurrency.
 
         Returns:
-            Optional[float]: The live price.
+            Optional[float]: The number.
         """
         try:
             return self.pf_manager._fetch_live_price(name, asset_type).price
@@ -631,57 +653,57 @@ class PlutoEngine(BaseModule):
 
     @staticmethod
     def _fx_rate(src: str, dst: str) -> float:
-        """Return the fx rate.
+        """The rate between two currencies.
 
         Args:
             src (str): Source path or text.
-            dst (str): The dst.
+            dst (str): The currency to change into.
 
         Returns:
-            float: The fx rate.
+            float: The rate between two currencies.
         """
         from core.free_apis import fx_rate
         return fx_rate(src, dst)
 
     def _receipt_category(self, description: str, amount: float) -> str:
-        """Return the receipt category.
+        """Guess the category of a receipt.
 
         Args:
-            description (str): The description.
+            description (str): What the money was spent on.
             amount (float): Amount of money.
 
         Returns:
-            str: The receipt category.
+            str: The category of a receipt.
         """
         return self.pf_manager._infer_category(description, amount)
 
     def _receipt_sanitize(self, text: str) -> str:
-        """Return the receipt sanitize.
+        """Make the text of a receipt safe to store.
 
         Args:
             text (str): The text to work on.
 
         Returns:
-            str: The receipt sanitize.
+            str: The text of a receipt safe to store.
         """
         return self.pf_manager._sanitize_input(text)
 
     def _market_db_connected(self) -> bool:
-        """Return the market db connected.
+        """Whether the database for market data is connected.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if the database for market data is connected, otherwise False.
         """
         return bool(getattr(self.db_manager, "_pg_pool", None))
 
     def _indicator_score(self, name: str) -> Optional[dict]:
-        """Return the indicator score.
+        """Rate a share by its indicators.
 
         Args:
             name (str): Name to use.
 
         Returns:
-            Optional[dict]: The indicator score.
+            Optional[dict]: The rating.
         """
         df = self.mi_manager.fetch_market_data(name.upper().strip())
         return self.mi_manager.generate_quant_score(df)
@@ -690,7 +712,7 @@ class PlutoEngine(BaseModule):
         """Heartbeat hook: a sentence when a portfolio risk limit is breached (once a day, quiet hours respected), else None.
 
         Returns:
-            Optional[str]: The result of check risk alerts.
+            Optional[str]: The text.
         """
         try:
             text = self.risk.check_alerts()
@@ -708,7 +730,7 @@ class PlutoEngine(BaseModule):
         Never raises; opt-in (silent until set_price_alert has been used).
 
         Returns:
-            Optional[str]: The result of check price alerts.
+            Optional[str]: The text.
         """
         try:
             text = self.price_alerts.check()
@@ -728,7 +750,7 @@ class PlutoEngine(BaseModule):
             db (Any): Database handle.
 
         Returns:
-            Optional[Path]: The result of export dir.
+            Optional[Path]: The ``Path``.
         """
         raw = getattr(db, "_db_path", None)
         return Path(raw).parent / "exports" if isinstance(raw, (str, Path)) else None
@@ -739,7 +761,7 @@ class PlutoEngine(BaseModule):
         Never raises; a failure here must not disturb the heartbeat's other jobs.
 
         Returns:
-            Optional[str]: The result of check bill alerts.
+            Optional[str]: The text.
         """
         try:
             text = self.everyday.check_bill_alerts()
@@ -757,7 +779,7 @@ class PlutoEngine(BaseModule):
         Never raises; a failure here must not disturb the heartbeat's other jobs.
 
         Returns:
-            Optional[str]: The result of check goal alerts.
+            Optional[str]: The text.
         """
         try:
             text = self.wealth.check_goal_alerts()
@@ -775,7 +797,7 @@ class PlutoEngine(BaseModule):
         Never raises; a failure here must not disturb the heartbeat's other jobs.
 
         Returns:
-            Optional[str]: The result of check budget alerts.
+            Optional[str]: The text.
         """
         try:
             text = self.planner.check_budget_alerts()
@@ -792,7 +814,7 @@ class PlutoEngine(BaseModule):
         """Financial advisor agent, created lazily (imports langchain_core).
 
         Returns:
-            Any: The advisor.
+            Any: Financial advisor agent, created lazily (imports langchain_core).
         """
         if self._advisor is None:
             from .advisor_agent import FinancialAdvisorAgent
@@ -818,7 +840,7 @@ class PlutoEngine(BaseModule):
             ollama_cfg (Optional[dict]): Ollama settings (``model``, ``host``, ``port``).
 
         Returns:
-            PlutoConfig: The config.
+            PlutoConfig: A PlutoConfig.
         """
         if not ollama_cfg:
             return PlutoConfig()
@@ -833,6 +855,8 @@ class PlutoEngine(BaseModule):
 
     def _autopilot_review(self) -> dict:
         """What autopilot would propose today, without proposing anything.
+
+        Say, for example: "what would money autopilot do today".
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -904,7 +928,7 @@ class PlutoEngine(BaseModule):
             intent (str): Intent name.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if this module handles *intent*, otherwise False.
         """
         return (
             intent in self._PF_INTENTS or
@@ -1029,7 +1053,7 @@ class PlutoEngine(BaseModule):
             if resolved_intent == "track_investment":
                 return self.pf_manager.track_investment(entities)
             if resolved_intent == "spending_report":
-                return self.pf_manager.spending_report()
+                return self.pf_manager.spending_answer(entities)
             if resolved_intent == "convert_currency":
                 return self.pf_manager.convert_currency(entities)
             if resolved_intent == "company_lookup":
@@ -1063,6 +1087,9 @@ class PlutoEngine(BaseModule):
                     "so I can't run that analysis. Start Postgres, or try \"explain my TCS "
                     "holding\", which reads Yahoo directly."
                 )
+            if intent == "analyze_asset":
+                return _err("I couldn't fetch the price history I need for that analysis. Check the ticker and your "
+                            "internet connection, then try again.")
             return _err("Something went wrong in the Pluto module.")
 
     def _handle_extra(self, intent: str, entities: dict) -> dict:
@@ -1129,14 +1156,15 @@ class PlutoEngine(BaseModule):
                 "confidence": 0.9}
 
     def _handle_planning(self, intent: str, entities: dict) -> dict:
-        """Handle planning.
+        """Send a planning request to the method that answers it.
 
         Args:
             intent (str): Intent name.
             entities (dict): Entities the NLU extracted for this request.
 
         Returns:
-            dict: The result of handle planning.
+            dict: The answer: its text (``response``), its ``data`` and the ``confidence`` that it
+                is right.
         """
         p = self.planner
         if intent == "set_budget":
@@ -1160,7 +1188,8 @@ class PlutoEngine(BaseModule):
         set). Full marks at or under it, dropping to 0 at twice it.
 
         Returns:
-            list[dict]: The daily score parts.
+            list[dict]: Today's spending against the daily share of your monthly budgets (only when
+                budgets are set).
         """
         try:
             import calendar
@@ -1186,7 +1215,7 @@ class PlutoEngine(BaseModule):
         """Bills overdue or due within a week, and budgets at 80% or more this month. Read-only.
 
         Returns:
-            list[dict]: The inbox items.
+            list[dict]: Bills overdue or due within a week, and budgets at 80% or more this month.
         """
         out: list[dict] = []
         try:
@@ -1281,6 +1310,24 @@ class PlutoEngine(BaseModule):
             out[cat] = {"limit": float(limit), "spent": round(s, 2), "left": round(float(limit) - s, 2)}
         return out
 
+    def query_daily_spending(self, params: dict) -> dict[str, float]:
+        """Spending per day, for other modules through the Query Port (the Oracle, when you allow it to use spending).
+
+        Args:
+            params (dict): What to ask for.
+
+        Returns:
+            dict[str, float]: ISO date to amount.
+        """
+        from datetime import date, timedelta
+        today = date.today()
+        rows = self.pf_manager.db.get_expenses_between((today - timedelta(days=max(1, min(730, int(params.get("days") or 120))))).isoformat(), (today + timedelta(days=1)).isoformat())
+        out: dict[str, float] = {}
+        for r in rows:
+            d = str(r.get("logged_at") or "")[:10]
+            out[d] = round(out.get(d, 0.0) + float(r.get("amount") or 0.0), 2)
+        return out
+
     def query_month_spending(self, params: dict) -> dict:
         """This month's spending by category, for other modules through the Query Port.
 
@@ -1306,7 +1353,7 @@ class PlutoEngine(BaseModule):
         """Return a lightweight context snapshot for NLU enrichment.
 
         Returns:
-            dict: The context.
+            dict: A lightweight context snapshot for NLU enrichment.
         """
         return self.pf_manager.get_context()
 
@@ -1314,6 +1361,6 @@ class PlutoEngine(BaseModule):
         """Return health status of all dependencies.
 
         Returns:
-            dict: The health check.
+            dict: Health status of all dependencies.
         """
         return self.health_checker.check_all()

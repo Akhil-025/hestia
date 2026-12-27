@@ -1,11 +1,15 @@
+"""The health records: sleep, moods, workouts, weight, water, meals, pain and goals (SQLite)."""
+
 # modules/apollo/db.py
 
 import sqlite3
 import threading
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
 from core import crypto_store as _cs  # free-text notes encrypted at rest when enabled
+from core.safe_sqlite import SafeConnection
 
 
 # ── schema migrations ─────────────────────────────────────
@@ -16,13 +20,13 @@ from core import crypto_store as _cs  # free-text notes encrypted at rest when e
 # is harmless. Never edit a shipped migration; append a new one.
 
 def _add_column_if_missing(conn, table: str, column: str, decl: str) -> None:
-    """Add column if missing.
+    """Add a column to an older database.
 
     Args:
         conn: Open database connection.
-        table (str): The table.
-        column (str): The column.
-        decl (str): The decl.
+        table (str): The name of the table.
+        column (str): The name of the column.
+        decl (str): The type of the new column.
     """
     cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
     if column not in cols:
@@ -97,7 +101,7 @@ class ApolloDB:
         """
         self._lock = threading.Lock()
         self.db_path = str(db_path)
-        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        self._conn = sqlite3.connect(db_path, check_same_thread=False, factory=SafeConnection)
         # Decrypts `notes` on read (plain rows pass through unchanged).
         self._conn.row_factory = _cs.DecryptingRow
         with self._conn:
@@ -106,7 +110,7 @@ class ApolloDB:
         self._migrate()
 
     def _migrate(self) -> None:
-        """Migrate the ``ApolloDB``."""
+        """Bring an older database up to the present form."""
         version = self._conn.execute("PRAGMA user_version").fetchone()[0]
         for target, step in enumerate(MIGRATIONS, start=1):
             if target <= version:
@@ -117,15 +121,15 @@ class ApolloDB:
 
     @property
     def schema_version(self) -> int:
-        """The schema version.
+        """The version of the database's structure.
 
         Returns:
-            int: The schema version.
+            int: The version of the database's structure.
         """
         return self._conn.execute("PRAGMA user_version").fetchone()[0]
 
     def _init_schema(self):
-        """Initialise schema."""
+        """Create the tables that don't exist yet."""
         with self._conn:
             self._conn.executescript("""
 CREATE TABLE IF NOT EXISTS workouts (
@@ -142,6 +146,14 @@ CREATE TABLE IF NOT EXISTS sleep_logs (
     quality     TEXT,
     notes       TEXT,
     logged_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS device_health (
+    device      TEXT    NOT NULL,
+    what        TEXT    NOT NULL,
+    day         TEXT    NOT NULL,
+    entry       INTEGER NOT NULL,
+    PRIMARY KEY (device, what, day)
 );
 
 CREATE TABLE IF NOT EXISTS mood_logs (
@@ -182,16 +194,16 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
 
     def log_workout(self, type_: str, duration: int, notes: str,
                     logged_at: Optional[str] = None) -> int:
-        """Log workout.
+        """Save a workout.
 
         Args:
-            type_ (str): The type.
-            duration (int): The duration.
+            type_ (str): Which kind it is.
+            duration (int): How many minutes it took.
             notes (str): Notes text.
-            logged_at (Optional[str]): The logged at. Optional.
+            logged_at (Optional[str]): When it happened; now when left out.
 
         Returns:
-            int: The result of log workout.
+            int: The number of the new entry.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -202,13 +214,13 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
             return cur.lastrowid
 
     def get_workouts(self, days: int = 7) -> list[dict]:
-        """Return the workouts.
+        """The workouts of the last days, the newest first.
 
         Args:
             days (int): Number of days. Defaults to ``7``.
 
         Returns:
-            list[dict]: The workouts.
+            list[dict]: The workouts of the last days, the newest first.
         """
         cur = self._conn.execute(
             """
@@ -221,13 +233,13 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
         return [dict(r) for r in cur.fetchall()]
 
     def workout_count(self, days: int = 7) -> int:
-        """Return the workout count.
+        """Count the workouts of the last days.
 
         Args:
             days (int): Number of days. Defaults to ``7``.
 
         Returns:
-            int: The workout count.
+            int: How many workouts of the last days.
         """
         cur = self._conn.execute(
             """
@@ -245,19 +257,19 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
                   wake_time: Optional[str] = None,
                   rating: Optional[int] = None,
                   logged_at: Optional[str] = None) -> int:
-        """Log sleep.
+        """Save a night, with bed and wake times where known.
 
         Args:
             hours (float): Duration in hours.
-            quality (str): The quality.
+            quality (str): How well you slept.
             notes (str): Notes text.
-            bed_time (Optional[str]): The bed time. Optional.
-            wake_time (Optional[str]): The wake time. Optional.
-            rating (Optional[int]): The rating. Optional.
-            logged_at (Optional[str]): The logged at. Optional.
+            bed_time (Optional[str]): When you went to bed. Optional.
+            wake_time (Optional[str]): When you got up. Optional.
+            rating (Optional[int]): How well you slept, from 1 to 10. Optional.
+            logged_at (Optional[str]): When it happened; now when left out.
 
         Returns:
-            int: The result of log sleep.
+            int: The number of the new entry.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -269,13 +281,13 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
             return cur.lastrowid
 
     def get_sleep(self, days: int = 7) -> list[dict]:
-        """Return the sleep.
+        """The nights of the last days, the newest first.
 
         Args:
             days (int): Number of days. Defaults to ``7``.
 
         Returns:
-            list[dict]: The sleep.
+            list[dict]: The nights of the last days, the newest first.
         """
         cur = self._conn.execute(
             """
@@ -288,13 +300,13 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
         return [dict(r) for r in cur.fetchall()]
 
     def avg_sleep(self, days: int = 7) -> Optional[float]:
-        """Return the avg sleep.
+        """The average hours of sleep in the last days.
 
         Args:
             days (int): Number of days. Defaults to ``7``.
 
         Returns:
-            Optional[float]: The avg sleep.
+            Optional[float]: The average hours of sleep in the last days.
         """
         cur = self._conn.execute(
             """
@@ -310,15 +322,15 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
 
     def log_mood(self, mood: str, notes: str,
                  logged_at: Optional[str] = None) -> int:
-        """Log mood.
+        """Save a mood.
 
         Args:
-            mood (str): The mood.
+            mood (str): How you felt.
             notes (str): Notes text.
-            logged_at (Optional[str]): The logged at. Optional.
+            logged_at (Optional[str]): When it happened; now when left out.
 
         Returns:
-            int: The result of log mood.
+            int: The number of the new entry.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -329,13 +341,13 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
             return cur.lastrowid
 
     def get_mood(self, days: int = 7) -> list[dict]:
-        """Return the mood.
+        """The moods of the last days, the newest first.
 
         Args:
             days (int): Number of days. Defaults to ``7``.
 
         Returns:
-            list[dict]: The mood.
+            list[dict]: The moods of the last days, the newest first.
         """
         cur = self._conn.execute(
             """
@@ -348,13 +360,13 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
         return [dict(r) for r in cur.fetchall()]
 
     def recent_moods(self, limit: int = 5) -> list[str]:
-        """Return the recent moods.
+        """The latest moods, for noticing a run of bad ones.
 
         Args:
             limit (int): Maximum number of items to return. Defaults to ``5``.
 
         Returns:
-            list[str]: The recent moods.
+            list[str]: The latest moods, for noticing a run of bad ones.
         """
         cur = self._conn.execute(
             "SELECT mood FROM mood_logs ORDER BY logged_at DESC LIMIT ?",
@@ -369,12 +381,12 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
         """Weight is always persisted in kg; unit conversion happens in the engine.
 
         Args:
-            weight_kg (float): The weight kg.
+            weight_kg (float): The weight in kilograms.
             notes (str): Notes text.
-            logged_at (Optional[str]): The logged at. Optional.
+            logged_at (Optional[str]): When it happened; now when left out.
 
         Returns:
-            int: The result of log weight.
+            int: The number of the new entry.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -385,13 +397,13 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
             return cur.lastrowid
 
     def get_weight(self, days: int = 30) -> list[dict]:
-        """Return the weight.
+        """The weights of the last days.
 
         Args:
             days (int): Number of days. Defaults to ``30``.
 
         Returns:
-            list[dict]: The weight.
+            list[dict]: The weights of the last days.
         """
         cur = self._conn.execute(
             """
@@ -404,7 +416,7 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
         return [dict(r) for r in cur.fetchall()]
 
     def latest_weight(self) -> Optional[dict]:
-        """Return the latest weight.
+        """The latest weight.
 
         Returns:
             Optional[dict]: The latest weight.
@@ -419,7 +431,7 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
         """The second-most-recent entry, used to compute a log-to-log delta.
 
         Returns:
-            Optional[dict]: The previous weight.
+            Optional[dict]: The second-most-recent entry, used to compute a log-to-log delta.
         """
         cur = self._conn.execute(
             "SELECT * FROM weight_logs ORDER BY logged_at DESC LIMIT 1 OFFSET 1"
@@ -430,14 +442,14 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
     # ── water ─────────────────────────────────────────────
 
     def log_water(self, amount_ml: int, logged_at: Optional[str] = None) -> int:
-        """Log water.
+        """Save a drink of water.
 
         Args:
-            amount_ml (int): The amount ml.
-            logged_at (Optional[str]): The logged at. Optional.
+            amount_ml (int): The amount in millilitres.
+            logged_at (Optional[str]): When it happened; now when left out.
 
         Returns:
-            int: The result of log water.
+            int: The number of the new entry.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -447,28 +459,32 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
             )
             return cur.lastrowid
 
-    def water_today(self) -> int:
-        """Return the water today.
+    def water_today(self, since_utc: Optional[str] = None) -> int:
+        """The water drunk since midnight, in ml.
+
+        Args:
+            since_utc (Optional[str]): Start of your day in UTC ("YYYY-MM-DD HH:MM:SS"). The UTC day when omitted.
 
         Returns:
-            int: The water today.
+            int: The water drunk since midnight, in ml.
         """
         cur = self._conn.execute(
             """
             SELECT COALESCE(SUM(amount_ml), 0) FROM water_logs
-            WHERE date(logged_at) = date('now')
-            """
+            WHERE datetime(logged_at) >= COALESCE(?, datetime('now', 'start of day'))
+            """,
+            (since_utc,),
         )
         return int(cur.fetchone()[0])
 
     def get_water(self, days: int = 7) -> list[dict]:
-        """Return the water.
+        """The drinks of the last days.
 
         Args:
             days (int): Number of days. Defaults to ``7``.
 
         Returns:
-            list[dict]: The water.
+            list[dict]: The drinks of the last days.
         """
         cur = self._conn.execute(
             """
@@ -490,8 +506,8 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
         the pace baseline.
 
         Args:
-            goal_type (str): The goal type.
-            target_value (float): The target value.
+            goal_type (str): The kind of goal, such as steps.
+            target_value (float): What you want to reach.
             start_value (Optional[float]): ``start_value``/``deadline`` are kept from the previous row when
                 not supplied, so re-setting a target doesn't wipe the pace baseline. Optional.
             deadline (Optional[str]): ``start_value``/``deadline`` are kept from the previous row when not
@@ -512,13 +528,13 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
             )
 
     def get_goal(self, goal_type: str) -> Optional[dict]:
-        """Return the goal.
+        """Your goal of one kind, such as steps or sleep.
 
         Args:
-            goal_type (str): The goal type.
+            goal_type (str): The kind of goal, such as steps.
 
         Returns:
-            Optional[dict]: The goal.
+            Optional[dict]: Your goal of one kind, such as steps or sleep.
         """
         cur = self._conn.execute(
             "SELECT * FROM health_goals WHERE goal_type = ?", (goal_type,)
@@ -527,10 +543,10 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
         return dict(row) if row else None
 
     def get_all_goals(self) -> list[dict]:
-        """Return the all goals.
+        """All your health goals.
 
         Returns:
-            list[dict]: The all goals.
+            list[dict]: All your health goals.
         """
         cur = self._conn.execute("SELECT * FROM health_goals ORDER BY goal_type")
         return [dict(r) for r in cur.fetchall()]
@@ -544,7 +560,7 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
             days (int): Number of days. Defaults to ``60``.
 
         Returns:
-            list[str]: The workout dates.
+            list[str]: Distinct calendar dates (YYYY-MM-DD, newest first) with >=1 workout.
         """
         cur = self._conn.execute(
             """
@@ -559,16 +575,16 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
     # ── profile (units and settings) ──────────────────────
 
     def get_profile(self) -> dict:
-        """Return the profile.
+        """What you told Apollo about yourself, such as height and units.
 
         Returns:
-            dict: The profile.
+            dict: What you told Apollo about yourself, such as height and units.
         """
         cur = self._conn.execute("SELECT key, value FROM profile")
         return {r["key"]: r["value"] for r in cur.fetchall()}
 
     def set_profile(self, key: str, value: str) -> None:
-        """Set profile.
+        """Remember something about you, such as height or units.
 
         Args:
             key (str): Lookup key.
@@ -591,20 +607,20 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
                  grams: Optional[float] = None, estimated: bool = False,
                  source: Optional[str] = None, notes: Optional[str] = None,
                  logged_at: Optional[str] = None) -> int:
-        """Log meal.
+        """Save a meal with its calories and whether they are an estimate.
 
         Args:
             name (str): Name to use.
-            kcal (Optional[float]): The kcal.
-            protein_g (Optional[float]): The protein g. Optional.
-            grams (Optional[float]): The grams. Optional.
-            estimated (bool): If True, estimated. Defaults to ``False``.
+            kcal (Optional[float]): The energy in kilocalories.
+            protein_g (Optional[float]): The protein in grams. Optional.
+            grams (Optional[float]): How much it was, in grams. Optional.
+            estimated (bool): Whether the energy is only an estimate. Defaults to ``False``.
             source (Optional[str]): Where the data came from. Optional.
             notes (Optional[str]): Notes text. Optional.
-            logged_at (Optional[str]): The logged at. Optional.
+            logged_at (Optional[str]): When it happened; now when left out.
 
         Returns:
-            int: The result of log meal.
+            int: The number of the new entry.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -617,13 +633,13 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
             return cur.lastrowid
 
     def get_meals(self, days: int = 7) -> list[dict]:
-        """Return the meals.
+        """The meals of the last days.
 
         Args:
             days (int): Number of days. Defaults to ``7``.
 
         Returns:
-            list[dict]: The meals.
+            list[dict]: The meals of the last days.
         """
         cur = self._conn.execute(
             """
@@ -639,16 +655,16 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
 
     def log_pain(self, area: str, severity: int, notes: Optional[str] = None,
                  logged_at: Optional[str] = None) -> int:
-        """Log pain.
+        """Save a pain with its place and strength.
 
         Args:
-            area (str): The area.
-            severity (int): The severity.
+            area (str): The part of the body.
+            severity (int): How strong the pain was, from 1 to 10.
             notes (Optional[str]): Notes text. Optional.
-            logged_at (Optional[str]): The logged at. Optional.
+            logged_at (Optional[str]): When it happened; now when left out.
 
         Returns:
-            int: The result of log pain.
+            int: The number of the new entry.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -659,14 +675,14 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
             return cur.lastrowid
 
     def get_pain(self, days: int = 30, area: Optional[str] = None) -> list[dict]:
-        """Return the pain.
+        """The pains of the last days, perhaps only in one place.
 
         Args:
             days (int): Number of days. Defaults to ``30``.
-            area (Optional[str]): The area. Optional.
+            area (Optional[str]): Only pain in this part of the body. Optional.
 
         Returns:
-            list[dict]: The pain.
+            list[dict]: The pains of the last days, perhaps only in one place.
         """
         sql = ("SELECT * FROM pain_logs "
                "WHERE logged_at >= datetime('now', ? || ' days')")
@@ -679,6 +695,46 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
 
     # ── imported steps ────────────────────────────────────
 
+    #: What a device may hand in once a day: the table, its column, and the words for the entry.
+    _FROM_DEVICE = {"sleep_hours": ("sleep_logs", "hours"), "weight_kg": ("weight_logs", "weight_kg"),
+                    "workout_minutes": ("workouts", "duration"), "water_ml": ("water_logs", "amount_ml")}
+
+    def from_device(self, device: str, name: str, what: str, value: float, day: str) -> str:
+        """Keep a day's figure from a phone or watch. Sending the same day again corrects it instead of adding to it.
+
+        Args:
+            device (str): The device's id.
+            name (str): Its name, for the note.
+            what (str): ``sleep_hours``, ``weight_kg``, ``workout_minutes`` or ``water_ml``.
+            value (float): The figure.
+            day (str): The day, as YYYY-MM-DD.
+
+        Returns:
+            str: ``inserted``, ``updated``, ``unchanged`` or ``ignored``.
+        """
+        if what not in self._FROM_DEVICE or value <= 0:
+            return "ignored"
+        table, column = self._FROM_DEVICE[what]
+        value = value if what in ("sleep_hours", "weight_kg") else int(round(value))
+        row = self._conn.execute("SELECT entry FROM device_health WHERE device=? AND what=? AND day=?", (device, what, day)).fetchone()
+        if row is not None:
+            old = self._conn.execute(f"SELECT {column} FROM {table} WHERE id=?", (row[0],)).fetchone()
+            if old is None:                                 # you deleted the entry; don't bring it back
+                return "ignored"
+            if old[0] == value:
+                return "unchanged"
+            with self._lock, self._conn:
+                self._conn.execute(f"UPDATE {table} SET {column}=? WHERE id=?", (value, row[0]))
+            return "updated"
+        now = datetime.now(timezone.utc)
+        at = None if day >= now.date().isoformat() else f"{day} 06:00:00"
+        note = f"from {name}"
+        entry = {"sleep_hours": lambda: self.log_sleep(float(value), "", note, logged_at=at), "weight_kg": lambda: self.log_weight(float(value), note, logged_at=at),
+                 "workout_minutes": lambda: self.log_workout("workout", int(value), note, logged_at=at), "water_ml": lambda: self.log_water(int(value), logged_at=at)}[what]()
+        with self._lock, self._conn:
+            self._conn.execute("INSERT INTO device_health (device, what, day, entry) VALUES (?, ?, ?, ?)", (device, what, day, entry))
+        return "inserted"
+
     def upsert_steps(self, day: str, steps: int,
                      source: Optional[str] = None) -> str:
         """Insert or replace one day's steps. Returns inserted/updated/unchanged
@@ -686,11 +742,11 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
 
         Args:
             day (str): The day to use.
-            steps (int): The steps.
+            steps (int): How many steps you walked.
             source (Optional[str]): Where the data came from. Optional.
 
         Returns:
-            str: The result of upsert steps.
+            str: The text.
         """
         with self._lock, self._conn:
             row = self._conn.execute(
@@ -712,13 +768,13 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
             return "updated"
 
     def get_steps(self, days: int = 30) -> list[dict]:
-        """Return the steps.
+        """The steps of each of the last days.
 
         Args:
             days (int): Number of days. Defaults to ``30``.
 
         Returns:
-            list[dict]: The steps.
+            list[dict]: The steps of each of the last days.
         """
         cur = self._conn.execute(
             """
@@ -733,13 +789,13 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
     # ── reminder state (heartbeat markers) ────────────────
 
     def get_state(self, key: str) -> Optional[str]:
-        """Return the state.
+        """Read a note that Apollo left for himself, such as when he last reminded you.
 
         Args:
             key (str): Lookup key.
 
         Returns:
-            Optional[str]: The state.
+            Optional[str]: A note that Apollo left for himself.
         """
         row = self._conn.execute(
             "SELECT value FROM reminder_state WHERE key = ?", (key,)
@@ -747,7 +803,7 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
         return row["value"] if row else None
 
     def set_state(self, key: str, value: str) -> None:
-        """Set state.
+        """Leave a note, such as when Apollo last reminded you.
 
         Args:
             key (str): Lookup key.

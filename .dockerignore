@@ -1,0 +1,13 @@
+.git
+.env
+*.env
+.venv
+**/__pycache__
+data
+logs
+models
+config/google_credentials.json
+config/laptop_config.yaml
+secrets_report.json
+tests
+companion/android/signing.jks

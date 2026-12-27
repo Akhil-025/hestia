@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f1e6d3">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/img/app-apple.png">
+<link rel="icon" href="/static/img/app-192.png">
+<link rel="stylesheet" href="/static/fonts.css">
+<title>Live - Hestia</title>
+<script>try{const t=localStorage.getItem('hestia_theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="stylesheet" href="/static/page.css">
+<script src="/static/app.js"></script>
+<style>
+#text{min-height:40vh;font-size:24px;line-height:1.45}
+#text .maybe{color:var(--muted)}
+video{width:100%;max-height:60vh;background:#000;border-radius:12px;display:block}
+.tabs{display:flex;gap:8px;margin-bottom:16px}.tabs button[aria-selected=true]{background:var(--on);border-color:var(--on);color:var(--on-text)}
+form{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}form input{flex:1;min-width:180px}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Live</h1><a href="/">Back to Hestia</a></header>
+<div class="tabs" role="tablist"><button role="tab" id="tabCap" aria-selected="true" aria-controls="cap">Captions</button><button role="tab" id="tabCam" aria-selected="false" aria-controls="cam">Camera</button></div>
+<section id="cap" role="tabpanel" aria-labelledby="tabCap">
+<div class="top"><button class="main" id="go">Start captions</button><label>Language <select id="lang">{% for k, v in languages.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label><button id="copy" hidden>Copy text</button></div>
+<p class="muted" id="capSay" aria-live="polite">Hestia writes down what is said near this device. Grey words may still change. The sound isn't kept.</p>
+<div class="paper" id="text" style="margin-top:12px"></div>
+</section>
+<section id="cam" role="tabpanel" aria-labelledby="tabCam" hidden>
+<video id="view" playsinline muted></video>
+<form id="ask"><input id="q" placeholder="What do you see?" aria-label="Question about the picture" maxlength="500"><button class="main" id="look">Ask</button><button type="button" id="turn">Other camera</button></form>
+<p id="said" aria-live="polite" style="margin-top:14px;font-size:18px"></p>
+<p class="muted">One picture is sent to your own computer when you ask, and it isn't kept.</p>
+</section>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  let stream = null, side = 'environment', run = null;
+  const why = e => !isSecureContext ? 'The browser gives the microphone and camera only to pages opened over https or on the computer itself. The Devices page shows the simple way.' : e.name === 'NotAllowedError' ? 'The browser blocks it. Allow it in the site settings.' : e.name === 'NotFoundError' ? 'This device has none.' : e.message;
+  const wav = (parts, n, rate) => {
+    const b = new ArrayBuffer(44 + n * 2), v = new DataView(b), s = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    s(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); s(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); s(36, 'data'); v.setUint32(40, n * 2, true);
+    let o = 44; for (const p of parts) for (const x of p) { v.setInt16(o, Math.max(-1, Math.min(1, x)) * 32767, true); o += 2; }
+    return b;
+  };
+  const sound = async (url, body) => { const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body }), d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'Hestia answered ' + r.status); return d; };
+  function tab(cam) {
+    $('cap').hidden = cam; $('cam').hidden = !cam; $('tabCap').setAttribute('aria-selected', !cam); $('tabCam').setAttribute('aria-selected', cam);
+    if (cam) { if (run) stop(); camera(); } else if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  }
+  $('tabCap').onclick = () => tab(false); $('tabCam').onclick = () => tab(true);
+  async function camera() {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    try { if (!navigator.mediaDevices) throw new Error('No camera here'); stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: side, width: { ideal: 1280 } } }); $('view').srcObject = stream; await $('view').play(); $('said').textContent = ''; } catch (e) { $('said').textContent = why(e); }
+  }
+  $('turn').onclick = () => { side = side === 'environment' ? 'user' : 'environment'; camera(); };
+  $('ask').onsubmit = async e => {
+    e.preventDefault();
+    const v = $('view'); if (!stream || !v.videoWidth) { camera(); return; }
+    const c = document.createElement('canvas'), k = Math.min(1, 1280 / v.videoWidth); c.width = v.videoWidth * k; c.height = v.videoHeight * k; c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    const f = new FormData(); f.append('picture', await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85)), 'seen.jpg'); if ($('q').value.trim()) f.append('question', $('q').value.trim());
+    $('look').disabled = true; $('said').textContent = 'Looking';
+    try { $('said').textContent = (await HestiaApp.json('/api/see', 'POST', f)).answer; } catch (x) { $('said').textContent = x.message; }
+    $('look').disabled = false;
+  };
+  function stop() { run.off = true; run.src.disconnect(); run.node.disconnect(); run.mic.getTracks().forEach(t => t.stop()); run.ctx.close(); run = null; $('go').textContent = 'Start captions'; }
+  $('go').onclick = async () => {
+    if (run) { stop(); return; }
+    try {
+      if (!navigator.mediaDevices) throw new Error('No microphone here');
+      const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }), ctx = new (window.AudioContext || webkitAudioContext)(), src = ctx.createMediaStreamSource(mic), node = ctx.createScriptProcessor(4096, 1, 1), me = run = { mic, ctx, src, node, off: false };
+      $('go').textContent = 'Stop'; $('capSay').textContent = 'Listening';
+      let parts = [], n = 0, quiet = 0, loud = false, id = Math.random().toString(36).slice(2), line = null, busy = false, floor = 0.01;
+      const step = ctx.sampleRate / 16000;
+      const send = async end => {
+        if (busy && !end) return;
+        const body = wav(parts, n, 16000), my = id, el = line;
+        if (end) { parts = []; n = 0; loud = false; quiet = 0; id = Math.random().toString(36).slice(2); line = null; }
+        busy = true;
+        try { const r = await sound(`/api/captions?id=${my}&lang=${$('lang').value}${end ? '&end=1' : ''}`, body); if (el && !r.busy) { el.textContent = r.sure + ' '; const m = document.createElement('span'); if (end) el.textContent += r.maybe; else { m.className = 'maybe'; m.textContent = r.maybe; el.append(m); } if (end && !el.textContent.trim()) el.remove(); $('copy').hidden = false; } }
+        catch (e) { $('capSay').textContent = e.message; if (/no speech recognition|only understands/.test(e.message) && run) stop(); }
+        busy = false;
+      };
+      let since = 0;
+      node.onaudioprocess = e => {
+        if (me.off) return;
+        const x = e.inputBuffer.getChannelData(0), y = new Float32Array(Math.floor(x.length / step));
+        let sum = 0;
+        for (let i = 0; i < y.length; i++) { const a = i * step, j = Math.floor(a); y[i] = x[j] + (a - j) * ((x[j + 1] ?? x[j]) - x[j]); sum += y[i] * y[i]; }
+        const level = Math.sqrt(sum / y.length);
+        if (level < floor * 2) floor = floor * 0.95 + level * 0.05;
+        if (level > Math.max(0.008, floor * 3)) { quiet = 0; if (!loud) { loud = true; line = document.createElement('p'); $('text').append(line); } } else quiet += y.length / 16000;
+        if (!loud) { parts = parts.slice(-3); n = parts.reduce((a, p) => a + p.length, 0); }
+        parts.push(y); n += y.length; since += y.length / 16000;
+        if (loud && (quiet > 0.9 || n > 16000 * 25)) { since = 0; send(true); } else if (loud && since > 0.9) { since = 0; send(false); }
+      };
+      src.connect(node); node.connect(ctx.destination);
+    } catch (e) { $('capSay').textContent = why(e); }
+  };
+  $('copy').onclick = async () => { await navigator.clipboard.writeText([...$('text').children].map(p => p.textContent.trim()).join('\n')); $('copy').textContent = 'Copied'; setTimeout(() => { $('copy').textContent = 'Copy text'; }, 1500); };
+  if (location.hash === '#camera') tab(true);
+})();
+</script>
+</body>
+</html>

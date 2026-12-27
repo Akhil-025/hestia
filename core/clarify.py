@@ -27,7 +27,7 @@ def ambiguous_search_question(text: str) -> Optional[str]:
         text (str): The text to work on.
 
     Returns:
-        Optional[str]: The ambiguous search question.
+        Optional[str]: Question for a bare "search X" naming no source, else None.
     """
     m = _BARE_SEARCH_RE.match(text or "")
     if m and not _SOURCE_WORD_RE.search(text or ""):
@@ -43,10 +43,10 @@ def clarification_for(text: str, intent: str, confidence: float) -> Optional[str
     Args:
         text (str): The text to work on.
         intent (str): Intent name.
-        confidence (float): The confidence.
+        confidence (float): How sure Hestia was, from 0 to 1.
 
     Returns:
-        Optional[str]: The clarification for.
+        Optional[str]: A clarifying question, or None.
     """
     if intent != "chat" and confidence >= 0.5:
         return None

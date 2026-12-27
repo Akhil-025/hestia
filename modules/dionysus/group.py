@@ -46,7 +46,7 @@ def parse_availability(text: object) -> frozenset:
     """Slots named in ``text`` as a frozenset of (day, part). Never raises.
 
     Args:
-        text (object): Slots named in ``text`` as a frozenset of (day, part).
+        text (object): The text.
 
     Returns:
         frozenset: The parsed availability.
@@ -80,10 +80,10 @@ def parse_availability(text: object) -> frozenset:
 
 
 def format_slot(slot: tuple) -> str:
-    """Format slot as text.
+    """Write a time as weekday and part of the day.
 
     Args:
-        slot (tuple): The slot.
+        slot (tuple): The time.
 
     Returns:
         str: The formatted slot.
@@ -120,7 +120,8 @@ def overlap(people: dict) -> dict:
             float|None}.
 
     Returns:
-        dict: The overlap.
+        dict: A dictionary with ``known``, ``unreadable``, ``everyone``, ``partial``, ``likes``,
+            ``vetoed``, ``avoid`` and ``budget_cap``.
     """
     known = {n: p for n, p in people.items() if p.get("slots")}
     unreadable = sorted(n for n, p in people.items() if not p.get("slots"))
@@ -153,16 +154,16 @@ def overlap(people: dict) -> dict:
 
 
 def render_plan(group: str, people: dict, result: dict, currency: str = "\u20b9") -> str:
-    """Render plan.
+    """Write the plan for a group: when, where and who gets what they like.
 
     Args:
-        group (str): The group.
-        people (dict): The people.
+        group (str): The name of the group.
+        people (dict): Who can come when.
         result (dict): Result to inspect.
         currency (str): Currency code. Defaults to ``'₹'``.
 
     Returns:
-        str: The plan.
+        str: The plan for a group.
     """
     n = len(people)
     lines = [f"Group '{group}': {n} {'person' if n == 1 else 'people'} ({', '.join(sorted(people))})."]

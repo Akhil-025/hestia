@@ -19,10 +19,10 @@ MIN_LENGTH = 8
 
 
 def main() -> int:
-    """Return the main.
+    """Ask for a password and print its hash for the config.
 
     Returns:
-        int: The main.
+        int: The exit code: 0 when all went well.
     """
     try:
         from werkzeug.security import generate_password_hash

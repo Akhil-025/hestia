@@ -8,10 +8,13 @@ from __future__ import annotations
 import json
 import logging
 import re
+import threading
+import time
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
+from core.request_origin import as_typed
 from modules.base import BaseModule
 from .config import get_config
 from .db import MnemosyneDB
@@ -53,7 +56,7 @@ def _utc_now() -> str:
     """Return the current UTC time as an ISO-8601 string.
 
     Returns:
-        str: The utc now.
+        str: The current UTC time as an ISO-8601 string.
     """
     return datetime.now(timezone.utc).isoformat()
 
@@ -65,7 +68,7 @@ def _readable(key: str) -> str:
         key (str): Lookup key.
 
     Returns:
-        str: The readable.
+        str: The converted value.
     """
     return key.replace("_", " ")
 
@@ -74,10 +77,10 @@ def _months_delta(months: float):
     """A timedelta approximating *months* calendar months (30.44 days/month average).
 
     Args:
-        months (float): A timedelta approximating *months* calendar months (30.44 days/month average).
+        months (float): How many months.
 
     Returns:
-        The months delta.
+        A timedelta approximating *months* calendar months (30.44 days/month average).
     """
     from datetime import timedelta
     return timedelta(days=months * 30.44)
@@ -116,10 +119,10 @@ def _relative_day(ts: datetime) -> str:
     """'today' / 'yesterday' / 'on Tuesday' / 'on 2026-01-15' relative to now, for provenance phrasing.
 
     Args:
-        ts (datetime): The ts.
+        ts (datetime): The time.
 
     Returns:
-        str: The relative day.
+        str: The text.
     """
     now = datetime.now(timezone.utc)
     if ts.tzinfo is None:
@@ -139,12 +142,12 @@ def _relative_day(ts: datetime) -> str:
 # ---------------------------------------------------------------------------
 
 def _ok(response: str, data: Optional[dict] = None, confidence: float = 0.9) -> dict:
-    """Return the ok.
+    """Build a normal answer.
 
     Args:
         response (str): Response to inspect.
         data (Optional[dict]): Input data. Optional.
-        confidence (float): The confidence. Defaults to ``0.9``.
+        confidence (float): How sure the answer is, from 0 to 1. Defaults to ``0.9``.
 
     Returns:
         dict: Response dict with the reply text under ``response``.
@@ -153,7 +156,7 @@ def _ok(response: str, data: Optional[dict] = None, confidence: float = 0.9) -> 
 
 
 def _miss(response: str = "I don't have anything on that.") -> dict:
-    """Return the miss.
+    """Build an answer for something that wasn't found.
 
     Args:
         response (str): Response to inspect. Defaults to ``"I don't have anything on that."``.
@@ -179,12 +182,13 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
     - Delegate periodic summarisation to an optional Summariser.
     - Expose a stable `handle` / `can_handle` interface for the dispatcher.
     """
+    SKILLS = "modules.mnemosyne.skills"
 
     name = "mnemosyne"
     # Athena announces new papers and followed topics; Mnemosyne keeps the digest note and the interest.
     QUERIES = {"preference": "query_preference", "device_location": "query_device_location",
                "location_label": "query_location_label", "context_facts": "query_context_facts",
-               "recall": "query_recall", "recent_notes": "query_recent_notes"}
+               "recall": "query_recall", "recent_notes": "query_recent_notes", "allergies": "query_allergies", "diet": "query_diet"}
     EVENT_SUBSCRIPTIONS = {"paper.discovered": "on_papers_discovered", "topic.followed": "on_topic_followed",
                            "topic.unfollowed": "on_topic_unfollowed", "fact.observed": "on_fact_observed",
                            # The lifelog: what you did, as other modules report it (modules/mnemosyne/knowledge.py).
@@ -209,7 +213,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         """Initialise the ``MnemosyneEngine``.
 
         Args:
-            hestia_llm (Any): The hestia llm.
+            hestia_llm (Any): Hestia's language model.
         """
         self.config = get_config()
         self.db = MnemosyneDB(self.config.db_path)
@@ -259,7 +263,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
             intent (str): Intent name.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if this module handles *intent*, otherwise False.
         """
         return intent in self._INTENTS
 
@@ -334,7 +338,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
     # ------------------------------------------------------------------
 
     def _handle_recall(self, query: str) -> dict:
-        """Handle recall.
+        """Answer what is remembered about something.
 
         Args:
             query (str): The user's query.
@@ -352,6 +356,8 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         (present but empty) rather than omitting it — a plain default only covers the missing-key case
         and `.strip()` on None would raise, turning this into a generic "something went wrong" instead
         of falling through to recall.
+
+        Say, for example: "what do you know about me" or "tell me about myself".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -385,7 +391,10 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         return _ok(response or "I don't have anything on that.", confidence=0.85)
 
     def _handle_learn_fact(self, entities: dict) -> dict:
-        """Handle learn fact.
+        """Save a fact about you, and say when it contradicts an older one.
+
+        Say, for example: "learn this fact: my sister's name is Priya" or "remember that I'm
+        allergic to peanuts".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -432,7 +441,12 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         if hedged:
             confidence = _HEDGED_CONFIDENCE
 
+        value = as_typed(value)                                  # "Nashik", not "nashik"
+        before = getattr(self.db, "get_fact", lambda _k: None)(key)
         result = self.learn(key, value, confidence=confidence)
+
+        if before and str(before).lower() != value.lower() and not key.startswith("user_") and not result["deduplicated"]:
+            return _ok(f"Changed: your {_readable(key)} is now {value} (it was {before}).", confidence=0.95, data={"previous": before})
 
         if result["deduplicated"]:
             other = _readable(result["matched_key"])
@@ -466,6 +480,8 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         call shows what's about to be forgotten and asks for confirmation
         instead of deleting immediately — forgetting is not undoable, and
         doubly so for a bulk delete.
+
+        Say, for example: "forget that I'm allergic to peanuts".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -515,7 +531,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         return _ok(f"Forgotten: {_readable(key)}.", confidence=0.9)
 
     def _handle_forget_matching(self, entities: dict, pattern: str) -> dict:
-        """Handle forget matching.
+        """Find the facts that a request to forget means, and ask before deleting.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -562,10 +578,10 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         """Persist an interaction and trigger summarisation if due.
 
         Args:
-            user_text (str): The user text.
-            hestia_response (str): The hestia response.
+            user_text (str): What you said.
+            hestia_response (str): What Hestia answered.
             intent (str): Intent name.
-            source_device (str): The source device. Defaults to ``'hestia'``.
+            source_device (str): The device you spoke to. Defaults to ``'hestia'``.
         """
         if not user_text or not hestia_response:
             logger.warning("push() called with empty user_text or hestia_response; skipping.")
@@ -573,11 +589,55 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
 
         self.db.push_interaction(user_text, hestia_response, intent, source_device)
 
+        self._last_push = time.monotonic()
         if self.summariser and self.summariser.should_summarise():
+            if self.summarise_when_quiet:
+                self._summarise_later()
+                return
             try:
                 self.summariser.run()
             except Exception:
                 logger.exception("Summarisation failed; continuing without it.")
+
+    def route_personal(self, text: str) -> Optional[dict]:
+        """Recognise a request about a fact or note you stored (modules/mnemosyne/route.py).
+
+        Args:
+            text (str): The request.
+
+        Returns:
+            Optional[dict]: ``intent`` and ``entities``, or None.
+        """
+        from .route import personal_route
+        return personal_route(text, self.db)
+
+    #: Set by the running assistant. The summary takes the language model 10 to 40 seconds, and your next request would wait for it.
+    summarise_when_quiet = False
+    _QUIET_SECONDS = 90.0
+    _LONGEST_WAIT = 1800.0
+    _last_push = 0.0
+    _summary_waits = False
+
+    def _summarise_later(self) -> None:
+        """Write the summary once you have been quiet for a while, on a thread of its own."""
+        if self._summary_waits:
+            return
+        self._summary_waits = True
+
+        def work() -> None:
+            """Wait for a quiet moment, then summarise."""
+            began = time.monotonic()
+            try:
+                while time.monotonic() - self._last_push < self._QUIET_SECONDS and time.monotonic() - began < self._LONGEST_WAIT:
+                    time.sleep(min(5.0, self._QUIET_SECONDS))
+                if self.summariser is not None:
+                    self.summariser.run()
+            except Exception:
+                logger.exception("Summarisation failed; continuing without it.")
+            finally:
+                self._summary_waits = False
+
+        threading.Thread(target=work, daemon=True, name="MnemosyneSummary").start()
 
     def remember(self, query: str, n: int = 5) -> str:
         """Semantic recall over summaries and facts.
@@ -590,7 +650,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
             n (int): How many items to return. Defaults to ``5``.
 
         Returns:
-            str: The result of remember.
+            str: A natural-language string or an empty string when nothing is found .
         """
         if not query or not query.strip():
             return ""
@@ -685,7 +745,8 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
             n (int): How many items to return. Defaults to ``5``.
 
         Returns:
-            list[dict]: The web results.
+            list[dict]: Memories reached through the memory web, shaped like the other recall
+                results.
         """
         web_recall = getattr(self, "web_recall", None)
         if not callable(web_recall):
@@ -722,7 +783,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
             n (int): How many items to return. Defaults to ``5``.
 
         Returns:
-            list[dict]: The keyword recall.
+            list[dict]: The entries, each a ``dict``.
         """
         try:
             from core.text_rank import BM25, terms
@@ -762,13 +823,12 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         the last few exchanges. Empty when memory holds nothing useful. Read-only (recall does not bump counts).
 
         Args:
-            query (str): Compact context for a chat reply: the user's name, what's relevant to *query*, facts
-                marked important, and the last few exchanges. Defaults to ``''``.
-            recent (int): The recent. Defaults to ``3``.
+            query (str): The words to look for. Defaults to ``''``.
+            recent (int): How many of the latest facts to include. Defaults to ``3``.
             k (int): How many items to return. Defaults to ``5``.
 
         Returns:
-            str: The personal context.
+            str: The text.
         """
         lines: list[str] = []
         try:
@@ -796,6 +856,8 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
                     continue
                 seen.add(key)
                 if meta.get("type") == "fact":
+                    if not self._may_use(str(meta.get("key", "")), str(r.get("text", "")), query):
+                        continue
                     relevant.append(f"- {_readable(meta.get('key', ''))}: {r.get('text', '')}")
                 elif r.get("text"):
                     relevant.append(f"- earlier: {str(r['text'])[:220]}")
@@ -806,7 +868,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
                          and f.get("key") != "user_name"]
         except Exception:
             important = []
-        for f in important[:3]:
+        for f in [f for f in important if self._may_use(f["key"], str(f["value"]), query)][:3]:
             line = f"- {_readable(f['key'])}: {f['value']}"
             if line not in relevant:
                 relevant.append(line)
@@ -817,7 +879,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         if callable(web_recall):
             shown = "\n".join(relevant)
             for r in web_recall(query, n=4):
-                if r.kind == "fact" and r.label.split(":")[-1].strip() in shown:
+                if r.kind == "fact" and (r.label.split(":")[-1].strip() in shown or not self._may_use(r.label.split(":")[0], r.label.partition(":")[2], query)):
                     continue
                 body = r.label if r.kind == "fact" else (r.text or r.label).replace("\n", " ")[:220]
                 linked.append(f"- {body}" + (f" (linked through {r.why()})" if r.why() else ""))
@@ -835,6 +897,25 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
                     conv.append(f"Hestia: {str(t.get('response'))[:240]}")
             lines.append("Recent conversation:\n" + "\n".join(conv))
         return "\n".join(lines)
+
+    @staticmethod
+    def _may_use(key: str, value: str, query: str) -> bool:
+        """Whether a fact may go into this prompt (secrets never; private facts only when asked about, and not for guests).
+
+        Args:
+            key (str): The fact's key.
+            value (str): Its value.
+            query (str): What was asked.
+
+        Returns:
+            bool: True if so.
+        """
+        from modules.mnemosyne.memory_skills import may_use
+        try:
+            return may_use(key, value, query)
+        except Exception:
+            logger.debug("privacy check failed", exc_info=True)
+            return False
 
     def learn(
         self, key: str, value: str, source: str = "user",
@@ -859,10 +940,10 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
             key (str): Lookup key.
             value (str): The value to work on.
             source (str): Where the data came from. Defaults to ``'user'``.
-            confidence (Optional[float]): The confidence. Optional.
+            confidence (Optional[float]): How sure the answer is, from 0 to 1. Optional.
 
         Returns:
-            dict: The result of learn.
+            dict: A dictionary with ``deduplicated``, ``matched_key`` and ``conflict``.
 
         Raises:
             ValueError: If ``not key or not value``.
@@ -961,14 +1042,14 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         """Write a summary to SQLite and embed it in the vector store.
 
         Args:
-            period_start (str): The period start.
-            period_end (str): The period end.
+            period_start (str): When the time begins.
+            period_end (str): When the time ends.
             content (str): Content to work on.
-            topic (str): The topic.
-            interaction_count (int): The interaction count.
+            topic (str): The subject.
+            interaction_count (int): How many exchanges were summed up.
 
         Returns:
-            int: The result of add summary.
+            int: A summary to SQLite and embed it in the vector store.
 
         Raises:
             ValueError: If ``not content or not content.strip()``.
@@ -994,21 +1075,21 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         return summary_id
 
     def get_unsummarised(self, limit: int = 50) -> list[dict]:
-        """Return the unsummarised.
+        """Conversations that aren't part of a summary yet.
 
         Args:
             limit (int): Maximum number of items to return. Defaults to ``50``.
 
         Returns:
-            list[dict]: The unsummarised.
+            list[dict]: Conversations that aren't part of a summary yet.
         """
         return self.db.get_unsummarised(limit)
 
     def mark_summarised(self, ids: list[int]) -> None:
-        """Mark summarised.
+        """Mark conversations as summed up.
 
         Args:
-            ids (list[int]): The ids.
+            ids (list[int]): The marks of the entries.
         """
         if ids:
             self.db.mark_summarised(ids)
@@ -1063,7 +1144,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         """Facts due for spaced-repetition review today. Read-only.
 
         Returns:
-            list[dict]: The inbox items.
+            list[dict]: Facts due for spaced-repetition review today.
         """
         store = getattr(self, "study_store", None)
         if store is None:
@@ -1081,7 +1162,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         recall finds them again.
 
         Args:
-            restored (dict): The restored.
+            restored (dict): What was put back.
         """
         if not self.vector_store:
             return
@@ -1134,12 +1215,35 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         """The most useful facts about the user, as text for a prompt.
 
         Args:
-            params (dict): Optional ``limit`` (default 8).
+            params (dict): What to ask for.
 
         Returns:
             str: One fact per line.
         """
         return self.get_top_facts_for_context(limit=int(params.get("limit") or 8)) or ""
+
+    def query_diet(self, params: dict) -> list[str]:
+        """Facts about you that name a way of eating, such as vegetarian, for whoever plans food.
+
+        Args:
+            params (dict): Unused.
+
+        Returns:
+            list[str]: ``key: value`` each; facts about other people are left out.
+        """
+        return [f"{f['key']}: {f['value']}".replace("_", " ") for f in self.db.get_all_facts(limit=5000)
+                if re.search(r"\b(?:vegetarian|vegan|eggetarian|pescatarian|jain food|gluten[- ]free|halal)\b", f"{f['key']} {f['value']}".replace("_", " "), re.I) and re.match(r"(?:user|my|i|diet|food)\b|is\b|vegetarian|vegan|eggetarian", f["key"].replace("_", " "), re.I)]
+
+    def query_allergies(self, params: dict) -> list[str]:
+        """Facts that mention an allergy or intolerance, for whoever suggests food.
+
+        Args:
+            params (dict): Unused.
+
+        Returns:
+            list[str]: One ``key: value`` each.
+        """
+        return [f"{f['key']}: {f['value']}" for f in self.db.get_all_facts(limit=5000) if re.search(r"allerg|intoleran", f"{f['key']} {f['value']}", re.I)]
 
     def query_recall(self, params: dict) -> str:
         """What Hestia remembers about a topic.
@@ -1156,7 +1260,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         """The latest notes the user took.
 
         Args:
-            params (dict): Optional ``limit`` (default 8).
+            params (dict): What to ask for.
 
         Returns:
             list[str]: Note texts, newest first.
@@ -1227,7 +1331,9 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         Never raises; returns an empty dict on failure.
 
         Returns:
-            dict: The context.
+            dict: A dictionary with ``mnemosyne_facts``, ``mnemosyne_goals``,
+                ``mnemosyne_summaries``, ``mnemosyne_recent``, ``mnemosyne_top_facts`` and
+                ``device_location``.
         """
         try:
             s = self.status()
@@ -1315,7 +1421,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         breaking every caller of get_context().
 
         Returns:
-            Optional[dict]: The device location.
+            Optional[dict]: The last known {"lat", "lon", "source", "label", "updated_at"} dict.
         """
         raw = self.db.get_fact(self._DEVICE_LOCATION_KEY)
         if not raw:
@@ -1345,7 +1451,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
             timeout (float): Timeout in seconds. Defaults to ``3.0``.
 
         Returns:
-            Optional[dict]: The result of ensure device location via ip.
+            Optional[dict]: A dictionary with the details. None when there is nothing to give.
         """
         existing = self.get_device_location()
         if existing is not None:
@@ -1392,7 +1498,8 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
             timeout (float): Timeout in seconds. Defaults to ``4.0``.
 
         Returns:
-            Optional[str]: The location label.
+            Optional[str]: Short place name for the live device location (e.g. None if ``not loc``
+                or ``Exception`` is caught.
         """
         loc = self.get_device_location()
         if not loc:
@@ -1422,7 +1529,8 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         """Return aggregate statistics using SQL COUNT queries.
 
         Returns:
-            dict: The stats.
+            dict: A dictionary with ``total_interactions``, ``notes``, ``facts_known`` and
+                ``unique_intents``.
         """
         try:
             s = self.status()
@@ -1444,7 +1552,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
             limit (int): Maximum number of items to return. Defaults to ``5``.
 
         Returns:
-            list[dict]: The recent.
+            list[dict]: The most recent interactions (matches legacy HestiaMemory API).
         """
         try:
             return self.db.get_recent_interactions(limit)
@@ -1460,7 +1568,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
             default (Any): Value to fall back to. Optional.
 
         Returns:
-            Any: The preference.
+            Any: What came out of it.
         """
         try:
             value = self.db.get_fact(key)
@@ -1473,7 +1581,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         """Return live counts for facts, active goals, and summaries.
 
         Returns:
-            dict: The status.
+            dict: A dictionary with ``facts``, ``active_goals`` and ``summaries``.
         """
         try:
             stats = self.db.get_memory_stats()
@@ -1487,16 +1595,17 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
             return {"facts": 0, "active_goals": 0, "summaries": 0}
         
     def get_top_facts_for_context(self, limit: int = 5) -> str:
-        """Return the top facts for context.
+        """The facts that matter most, as text for a language model; private ones are left out.
 
         Args:
             limit (int): Maximum number of items to return. Defaults to ``5``.
 
         Returns:
-            str: The top facts for context.
+            str: The facts that matter most, as text for a language model; private ones are left
+                out.
         """
         try:
-            facts = self.get_top_facts_scored(limit)
+            facts = [f for f in self.get_top_facts_scored(limit + 10) if self._may_use(f["key"], str(f["value"]), "")][:limit]
         except Exception:
             logger.exception("Failed to fetch top facts")
             return ""
@@ -1534,7 +1643,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         absorb unit conversions.
 
         Args:
-            fact (dict): The fact.
+            fact (dict): The fact to rate.
             now (Optional[datetime]): Current time (injectable for tests). Optional.
 
         Returns:
@@ -1580,7 +1689,8 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
             limit (int): Maximum number of items to return. Defaults to ``5``.
 
         Returns:
-            list[dict]: The top facts scored.
+            list[dict]: Facts ranked by _score_fact, highest first — the replacement for pure
+                recency.
         """
         candidates = self.db.get_facts_for_scoring(limit=max(limit * 10, 50))
         now = datetime.now(timezone.utc)
@@ -1592,10 +1702,10 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
 
         Args:
             key (str): Lookup key.
-            importance (float): The importance.
+            importance (float): How important it is.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         return self.db.set_fact_importance(key, importance)
 
@@ -1615,10 +1725,10 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         qualifying was already flagged from a previous run).
 
         Args:
-            months (float): Flag facts not accessed in *months* months. Defaults to ``_DEFAULT_STALE_MONTHS``.
+            months (float): How many months. Defaults to ``_DEFAULT_STALE_MONTHS``.
 
         Returns:
-            list[dict]: The result of run decay check.
+            list[dict]: The newly flagged facts .
         """
         cutoff = (datetime.now(timezone.utc) - _months_delta(months)).isoformat()
         try:
@@ -1640,7 +1750,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
             limit (int): Maximum number of items to return. Defaults to ``50``.
 
         Returns:
-            list[dict]: The stale facts for review.
+            list[dict]: The entries, each a ``dict``.
         """
         try:
             return self.db.get_flagged_stale_facts(limit)
@@ -1674,7 +1784,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
             value (str): The value to work on.
 
         Returns:
-            Optional[dict]: The result of check for contradiction.
+            Optional[dict]: A dictionary with the details. None if ``Exception`` is caught.
         """
         import difflib
 
@@ -1725,7 +1835,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         Args:
             key (str): Lookup key.
             value (str): The value to work on.
-            metadata (dict): The metadata.
+            metadata (dict): More about the entry.
         """
         import inspect
         add = self.vector_store.add
@@ -1744,7 +1854,8 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         re-embedded (0 when the store doesn't support it).
 
         Returns:
-            int: The result of reindex facts.
+            int: One-shot upgrade: re-embed existing facts with their key so recall by key works for
+                facts learned before that change.
         """
         fn = getattr(self.vector_store, "reembed_facts", None)
         if not callable(fn):
@@ -1764,10 +1875,11 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
 
         Args:
             key (str): Lookup key.
-            value (str): Return an existing DIFFERENT key whose stored value closely matches *value*, or None.
+            value (str): The value.
 
         Returns:
-            Optional[str]: The duplicate value.
+            Optional[str]: An existing DIFFERENT key whose stored value closely matches *value*, or
+                None.
         """
         if not self.vector_store:
             return None
@@ -1823,15 +1935,13 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         malformed one — never raises trying to build this).
 
         Args:
-            created_at (Optional[str]): The created at.
+            created_at (Optional[str]): When it was made.
             source (Optional[str]): Where the data came from.
-            confidence (Optional[float]): *confidence* below _LOW_CONFIDENCE and a *stale* flag are voiced
-                too, so recall can say it is unsure. Optional.
-            stale (bool): *confidence* below _LOW_CONFIDENCE and a *stale* flag are voiced too, so recall can
-                say it is unsure. Defaults to ``False``.
+            confidence (Optional[float]): How sure the answer is, from 0 to 1. Optional.
+            stale (bool): Whether the fact may be out of date. Defaults to ``False``.
 
         Returns:
-            str: The provenance phrase.
+            str: The text.
         """
         parts = []
         if created_at:
@@ -1867,10 +1977,11 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         CoreModule/MnemosyneEngine's intent handler).
 
         Args:
-            date_str (str): The date str.
+            date_str (str): The day as you said it.
 
         Returns:
-            str: The result of recall on date.
+            str: A first-class dated query — "what did I say on Tuesday" — distinct from semantic
+                search (remember()), which has no notion of "on this specific day" at all.
         """
         try:
             interactions = self.db.get_interactions_on_date(date_str)
@@ -1888,11 +1999,11 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
     })
 
     def _format_dated_recall(self, interactions: list[dict], facts: list[dict]) -> str:
-        """Format dated recall as text.
+        """Write what was talked about on a day.
 
         Args:
-            interactions (list[dict]): The interactions.
-            facts (list[dict]): The facts.
+            interactions (list[dict]): The exchanges.
+            facts (list[dict]): The facts to use.
 
         Returns:
             str: The formatted dated recall.
@@ -1917,7 +2028,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
             end: End of the range.
 
         Returns:
-            str: The result of recall between.
+            str: Dated recall over an inclusive LOCAL date range; "" when nothing was recorded.
         """
         from .dates import local_day_bounds_utc
 
@@ -1938,10 +2049,10 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         """Fact keys containing *pattern* as a substring — candidates for bulk forget.
 
         Args:
-            pattern (str): Fact keys containing *pattern* as a substring — candidates for bulk forget.
+            pattern (str): A part of the name to look for.
 
         Returns:
-            list[str]: The matching facts.
+            list[str]: Fact keys containing *pattern* as a substring — candidates for bulk forget.
         """
         try:
             return self.db.search_fact_keys(pattern)
@@ -1957,10 +2068,10 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         vector-store delete must not abort the rest of the batch.
 
         Args:
-            keys (list[str]): Forget every fact in *keys* (SQL row + vector store entry each).
+            keys (list[str]): The names of the details to try, in this order.
 
         Returns:
-            list[str]: The result of forget matching.
+            list[str]: The keys actually removed.
         """
         removed = []
         for key in keys:
@@ -1979,10 +2090,10 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         """Full facts/goals/summaries dump (no row cap). Reachable via the export_memory intent, /api/mnemosyne/export and scripts/export_memory.py.
 
         Args:
-            fmt (str): The fmt. Defaults to ``'json'``.
+            fmt (str): The kind of file. Defaults to ``'json'``.
 
         Returns:
-            str: The result of export memory.
+            str: Full facts/goals/summaries dump (no row cap).
         """
         from .export import build_export
         return build_export(self.db, fmt)
@@ -1991,11 +2102,11 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         """Write a timestamped export; returns {path, format, facts, summaries, goals}.
 
         Args:
-            fmt (str): The fmt. Defaults to ``'json'``.
+            fmt (str): The kind of file. Defaults to ``'json'``.
             directory (Optional[str]): Directory to work in. Optional.
 
         Returns:
-            dict: The result of export memory to file.
+            dict: A timestamped export.
         """
         from pathlib import Path
         from .export import write_export
@@ -2012,7 +2123,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         already had, plus the size/cost signals that method didn't cover.
 
         Returns:
-            dict: The memory dashboard.
+            dict: A dictionary with the details.
         """
         try:
             stats = self.db.get_memory_stats()
@@ -2056,16 +2167,16 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
             now (Optional[datetime]): Current time (injectable for tests). Optional.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         gap = timedelta(days=self._DIGEST_GAP_DAYS[period])
         now = now or datetime.now(timezone.utc)
 
         def parse(ts: Optional[str]) -> Optional[datetime]:
-            """Parse.
+            """Read a saved time.
 
             Args:
-                ts (Optional[str]): The ts.
+                ts (Optional[str]): The time.
 
             Returns:
                 Optional[datetime]: The parsed value.
@@ -2096,7 +2207,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         generation failed — logged either way, never raised.
 
         Args:
-            period (str): The period. Defaults to ``'weekly'``.
+            period (str): ``week`` or ``month``. Defaults to ``'weekly'``.
 
         Returns:
             Optional[str]: The generated periodic digest.

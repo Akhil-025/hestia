@@ -1,7 +1,10 @@
+"""What Metis wrote and corrected, and how you write (SQLite)."""
+
 # modules/metis/db.py
 
 import sqlite3
 import threading
+from core.safe_sqlite import SafeConnection
 
 
 class MetisDB:
@@ -24,14 +27,14 @@ class MetisDB:
             db_path (str): Path of the SQLite database file.
         """
         self._lock = threading.Lock()
-        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        self._conn = sqlite3.connect(db_path, check_same_thread=False, factory=SafeConnection)
         self._conn.row_factory = sqlite3.Row
         with self._conn:
             self._conn.execute("PRAGMA journal_mode=WAL;")
         self._init_schema()
 
     def _init_schema(self):
-        """Initialise schema."""
+        """Create the tables that don't exist yet."""
         with self._conn:
             self._conn.executescript("""
 CREATE TABLE IF NOT EXISTS items (
@@ -73,19 +76,19 @@ CREATE TABLE IF NOT EXISTS style_profile (
     def save(self, type_: str, content: str, title: str = "",
               input_preview: str = "", input_chars: int = 0,
               output_chars: int = 0, metadata: str = "") -> int:
-        """Save the ``MetisDB``.
+        """Save a piece of work.
 
         Args:
-            type_ (str): The type.
+            type_ (str): Which kind it is.
             content (str): Content to work on.
             title (str): Title text. Defaults to ``''``.
-            input_preview (str): The input preview. Defaults to ``''``.
-            input_chars (int): The input chars. Defaults to ``0``.
-            output_chars (int): The output chars. Defaults to ``0``.
-            metadata (str): The metadata. Defaults to ``''``.
+            input_preview (str): The first words of your text. Defaults to ``''``.
+            input_chars (int): How long your text was, in characters. Defaults to ``0``.
+            output_chars (int): How long the result is, in characters. Defaults to ``0``.
+            metadata (str): More about the work, as JSON. Defaults to ``''``.
 
         Returns:
-            int: The result of save.
+            int: The number of the new entry.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -101,14 +104,14 @@ CREATE TABLE IF NOT EXISTS style_profile (
             return cur.lastrowid
 
     def get_recent(self, type_: str, limit: int = 10) -> list[dict]:
-        """Return the recent.
+        """The latest texts of one kind.
 
         Args:
-            type_ (str): The type.
+            type_ (str): Which kind it is.
             limit (int): Maximum number of items to return. Defaults to ``10``.
 
         Returns:
-            list[dict]: The recent.
+            list[dict]: The latest texts of one kind.
         """
         cur = self._conn.execute(
             """
@@ -121,13 +124,13 @@ CREATE TABLE IF NOT EXISTS style_profile (
         return [dict(r) for r in cur.fetchall()]
 
     def get_all(self, limit: int = 50) -> list[dict]:
-        """Return the all.
+        """The latest texts of every kind.
 
         Args:
             limit (int): Maximum number of items to return. Defaults to ``50``.
 
         Returns:
-            list[dict]: The all.
+            list[dict]: The latest texts of every kind.
         """
         cur = self._conn.execute(
             """
@@ -139,13 +142,13 @@ CREATE TABLE IF NOT EXISTS style_profile (
         return [dict(r) for r in cur.fetchall()]
 
     def get_item(self, item_id: int) -> dict | None:
-        """Return the item.
+        """Read one text.
 
         Args:
             item_id (int): Identifier of the item.
 
         Returns:
-            dict | None: The item.
+            dict | None: One text.
         """
         cur = self._conn.execute("SELECT * FROM items WHERE id=?", (item_id,))
         row = cur.fetchone()
@@ -155,10 +158,10 @@ CREATE TABLE IF NOT EXISTS style_profile (
         """Newest item of *type_* (id breaks same-second ties).
 
         Args:
-            type_ (str): Newest item of *type_* (id breaks same-second ties).
+            type_ (str): Which kind it is.
 
         Returns:
-            dict | None: The latest.
+            dict | None: Newest item of *type_* (id breaks same-second ties).
         """
         cur = self._conn.execute(
             "SELECT * FROM items WHERE type=? ORDER BY logged_at DESC, id DESC LIMIT 1",
@@ -173,15 +176,15 @@ CREATE TABLE IF NOT EXISTS style_profile (
 
     def add_style_sample(self, text: str, label: str = "",
                          word_count: int = 0) -> int:
-        """Add style sample.
+        """Save a piece of your own writing to learn from.
 
         Args:
             text (str): The text to work on.
             label (str): Label text. Defaults to ``''``.
-            word_count (int): The word count. Defaults to ``0``.
+            word_count (int): How many words it has. Defaults to ``0``.
 
         Returns:
-            int: The result of add style sample.
+            int: The number of the new entry.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -197,7 +200,7 @@ CREATE TABLE IF NOT EXISTS style_profile (
             limit (int): Maximum number of items to return. Defaults to ``200``.
 
         Returns:
-            list[dict]: The style samples.
+            list[dict]: Samples oldest-first, so a profile rebuild is order-stable.
         """
         cur = self._conn.execute(
             "SELECT * FROM style_samples ORDER BY id ASC LIMIT ?", (limit,)
@@ -205,11 +208,11 @@ CREATE TABLE IF NOT EXISTS style_profile (
         return [dict(r) for r in cur.fetchall()]
 
     def save_style_profile(self, profile_json: str, sample_count: int) -> None:
-        """Save style profile.
+        """Save what was learned about your style.
 
         Args:
-            profile_json (str): The profile json.
-            sample_count (int): The sample count.
+            profile_json (str): How you write, as JSON.
+            sample_count (int): How many of your texts were read.
         """
         with self._lock, self._conn:
             self._conn.execute(
@@ -225,10 +228,10 @@ CREATE TABLE IF NOT EXISTS style_profile (
             )
 
     def get_style_profile(self) -> dict | None:
-        """Return the style profile.
+        """What is known about your style.
 
         Returns:
-            dict | None: The style profile.
+            dict | None: What is known about your style.
         """
         row = self._conn.execute(
             "SELECT * FROM style_profile WHERE id=1"
@@ -239,7 +242,7 @@ CREATE TABLE IF NOT EXISTS style_profile (
         """Delete every sample and the profile. Returns samples removed.
 
         Returns:
-            int: The result of clear style.
+            int: The number.
         """
         with self._lock, self._conn:
             n = self._conn.execute("SELECT COUNT(*) AS n FROM style_samples").fetchone()["n"]
@@ -252,7 +255,7 @@ CREATE TABLE IF NOT EXISTS style_profile (
         an overall total. Used by the `writing_stats` intent.
 
         Returns:
-            dict: The stats.
+            dict: A dictionary with ``by_type`` and ``total``.
         """
         cur = self._conn.execute(
             """

@@ -38,13 +38,13 @@ def expected_fraction(now_min: int, wake_min: int, sleep_min: int) -> float:
     waking window; 0 before waking, 1 after bedtime).
 
     Args:
-        now_min (int): Fraction of the daily target expected by *now_min* (linear over the waking window; 0
-            before waking, 1 after bedtime).
-        wake_min (int): The wake min.
-        sleep_min (int): The sleep min.
+        now_min (int): The present minute of the day.
+        wake_min (int): The minute of the day at which you get up.
+        sleep_min (int): The minute of the day at which you go to bed.
 
     Returns:
-        float: The expected fraction.
+        float: Fraction of the daily target expected by *now_min* (linear over the waking window; 0
+            before waking, 1 after bedtime).
     """
     if sleep_min <= wake_min:
         return 1.0
@@ -61,14 +61,15 @@ def hydration_status(
     """Actual intake vs the pace needed to reach *goal_ml* by bedtime.
 
     Args:
-        total_ml (float): The total ml.
-        goal_ml (float): Actual intake vs the pace needed to reach *goal_ml* by bedtime.
-        now_min (int): The now min.
-        wake_min (int): The wake min.
-        sleep_min (int): The sleep min.
+        total_ml (float): How much you drank, in millilitres.
+        goal_ml (float): How much you want to drink in a day, in millilitres.
+        now_min (int): The present minute of the day.
+        wake_min (int): The minute of the day at which you get up.
+        sleep_min (int): The minute of the day at which you go to bed.
 
     Returns:
-        dict[str, Any]: The hydration status.
+        dict[str, Any]: A dictionary with ``total_ml``, ``goal_ml``, ``expected_ml``, ``behind_ml``,
+            ``ahead_ml``, ``fraction_of_day`` and ``phase``.
     """
     if now_min < wake_min or now_min >= sleep_min:
         phase = "quiet"
@@ -103,15 +104,16 @@ def nudge_decision(
     per day, and not within ``cooldown_min`` of the previous nudge.
 
     Args:
-        status (dict[str, Any]): Status value.
+        status (dict[str, Any]): How much you drank and should have.
         state (dict[str, Any]): Current state.
         now (datetime): Current time (injectable for tests).
-        threshold_ml (float): The threshold ml. Defaults to ``400.0``.
-        cooldown_min (int): The cooldown min. Defaults to ``90``.
-        daily_cap (int): The daily cap. Defaults to ``4``.
+        threshold_ml (float): How far behind you must be, in millilitres. Defaults to ``400.0``.
+        cooldown_min (int): How many minutes to wait between two reminders. Defaults to ``90``.
+        daily_cap (int): How many reminders a day are allowed. Defaults to ``4``.
 
     Returns:
-        tuple[bool, str, dict[str, Any]]: The result of nudge decision.
+        tuple[bool, str, dict[str, Any]]: The values, in a fixed order: ``bool``, ``str``,
+            ``dict[str, Any]``.
     """
     today = now.date().isoformat()
     count = int(state.get("count", 0)) if state.get("date") == today else 0
@@ -137,13 +139,13 @@ def nudge_decision(
 
 
 def iso_week_key(d: date) -> str:
-    """Return the iso week key.
+    """Name a day's week, such as ``2026-W05``.
 
     Args:
-        d (date): The d.
+        d (date): The day.
 
     Returns:
-        str: The iso week key.
+        str: A day's week.
     """
     year, week, _ = d.isocalendar()
     return f"{year}-W{week:02d}"
@@ -159,12 +161,12 @@ def weekly_due(
 
     Args:
         now (datetime): Current time (injectable for tests).
-        last_key (Optional[str]): The last key.
-        weekday (int): True once per ISO week, on/after *weekday* at/after *hour*. Defaults to ``6``.
-        hour (int): True once per ISO week, on/after *weekday* at/after *hour*. Defaults to ``18``.
+        last_key (Optional[str]): The week in which it was last done.
+        weekday (int): The day of the week; Monday is 0. Defaults to ``6``.
+        hour (int): The hour, from 0 to 23. Defaults to ``18``.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True for yes, False for no.
     """
     if last_key == iso_week_key(now.date()):
         return False
@@ -178,11 +180,11 @@ def every_n_days_due(today: date, last_iso: Optional[str], n: int) -> bool:
 
     Args:
         today (date): Today's date (injectable for tests).
-        last_iso (Optional[str]): The last iso.
-        n (int): How many items to return.
+        last_iso (Optional[str]): The day it was last done.
+        n (int): After how many days it is due.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True for yes, False for no.
     """
     if n <= 0:
         return False

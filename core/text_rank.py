@@ -13,25 +13,25 @@ same only s t don now tell show give find me please explain describe know want l
 
 
 def terms(text: str) -> list[str]:
-    """Return the terms.
+    """Take the words that carry meaning out of a text.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        list[str]: The terms.
+        list[str]: The words, without fillers.
     """
     return [w for w in re.findall(r"[a-z0-9][a-z0-9.+#-]*", (text or "").lower()) if w not in STOP and len(w) > 1]
 
 
 def stem(w: str) -> str:
-    """Return the stem.
+    """Cut a word's ending, so that "bearing" and "bearings" meet.
 
     Args:
-        w (str): The w.
+        w (str): The word.
 
     Returns:
-        str: The stem.
+        str: The finished text.
     """
     w = w.rstrip(".")
     for suf in ("ingly", "edly", "ation", "ments", "ment", "ness", "ings", "ing", "ies", "ied", "ers", "est", "ed", "es", "ly", "s"):
@@ -41,15 +41,15 @@ def stem(w: str) -> str:
 
 
 def chunk(text: str, size: int = 700, overlap: int = 120) -> list[str]:
-    """Chunk.
+    """Cut a text into overlapping pieces at paragraphs and sentences.
 
     Args:
         text (str): The text to work on.
-        size (int): The size. Defaults to ``700``.
-        overlap (int): The overlap. Defaults to ``120``.
+        size (int): How many words a piece has. Defaults to ``700``.
+        overlap (int): How many words two pieces share. Defaults to ``120``.
 
     Returns:
-        list[str]: The result of chunk.
+        list[str]: The entries, each a ``str``.
     """
     paras = [p.strip() for p in re.split(r"\n\s*\n|\n(?=[A-Z#*•-])", text or "") if len(p.strip()) > 30]
     out, cur = [], ""
@@ -74,14 +74,14 @@ def chunk(text: str, size: int = 700, overlap: int = 120) -> list[str]:
 
 
 class BM25:
-    """BM25."""
+    """Rates how well texts fit a question by the words they share, the rare ones counting more."""
     def __init__(self, docs: list[str], k1: float = 1.4, b: float = 0.75):
         """Initialise the ``BM25``.
 
         Args:
             docs (list[str]): Documents to work on.
-            k1 (float): The k1. Defaults to ``1.4``.
-            b (float): The b. Defaults to ``0.75``.
+            k1 (float): How much repeated words count. Defaults to ``1.4``.
+            b (float): How much long texts are held back. Defaults to ``0.75``.
         """
         self.toks = [[stem(t) for t in terms(d)] for d in docs]
         self.N = len(docs)
@@ -94,7 +94,7 @@ class BM25:
         self.k1, self.b = k1, b
 
     def score(self, query: str) -> list[float]:
-        """Score the ``BM25``.
+        """Rate how well each text fits the words, by the usual BM25 formula.
 
         Args:
             query (str): The user's query.
@@ -116,13 +116,13 @@ class BM25:
 
 
 def sentences(text: str) -> list[str]:
-    """Return the sentences.
+    """Split a text into sentences.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        list[str]: The sentences.
+        list[str]: The parts.
     """
     text = re.sub(r"\s+", " ", text or "").strip()
     parts = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\[])", text)
@@ -133,11 +133,11 @@ def coverage(claim: str, source: str) -> float:
     """Share of the claim's content words that appear in the source (stem match).
 
     Args:
-        claim (str): The claim.
+        claim (str): The statement to check.
         source (str): Where the data came from.
 
     Returns:
-        float: The coverage.
+        float: Share of the claim's content words that appear in the source (stem match).
     """
     cw = {stem(t) for t in terms(re.sub(r"\[\d+\]", "", claim)) if not t.isdigit()}
     if not cw:
@@ -147,13 +147,13 @@ def coverage(claim: str, source: str) -> float:
 
 
 def numbers(text: str) -> set:
-    """Return the numbers.
+    """Find the numbers in a text.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        set: The numbers.
+        set: The numbers in a text.
     """
     out = set()
     for m in re.finditer(r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)(?![\w])", re.sub(r"\[\d+\]", "", text or "")):

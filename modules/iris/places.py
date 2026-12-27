@@ -15,16 +15,16 @@ logger = logging.getLogger(__name__)
 
 
 class Places:
-    """Places."""
+    """Finds the name of the place where a photo was taken."""
     def __init__(self, db=None, online: bool = False, http_get: Optional[Callable] = None,
                  user_agent: str = "Hestia-Iris/1.0 (personal photo library)"):
         """Initialise the ``Places``.
 
         Args:
             db: Database handle. Optional.
-            online (bool): If True, online. Defaults to ``False``.
-            http_get (Optional[Callable]): The http get. Optional.
-            user_agent (str): The user agent.
+            online (bool): Whether the internet may be asked. Defaults to ``False``.
+            http_get (Optional[Callable]): Fetches an address; for tests. Optional.
+            user_agent (str): How Hestia introduces herself to the service.
         """
         self.db = db
         self.online = online
@@ -36,10 +36,10 @@ class Places:
         self._mem: dict = {}
 
     def _offline(self):
-        """Return the offline.
+        """The list of places on this computer, if its package is installed.
 
         Returns:
-            The offline.
+            The list of places on this computer, if its package is installed.
         """
         if not self._rg_checked:
             self._rg_checked = True
@@ -52,35 +52,35 @@ class Places:
 
     @property
     def available(self) -> bool:
-        """The available.
+        """Whether places can be named.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if places can be named, otherwise False.
         """
         return self._offline() is not None or self.online
 
     @staticmethod
     def _cell(lat: float, lon: float) -> tuple:
-        """Return the cell.
+        """Round coordinates to about a kilometre, so that neighbours share a name.
 
         Args:
             lat (float): Latitude in degrees.
             lon (float): Longitude in degrees.
 
         Returns:
-            tuple: The cell.
+            tuple: The values, in a fixed order.
         """
         return (round(lat, 2), round(lon, 2))
 
     def name(self, lat: float, lon: float) -> Optional[str]:
-        """Name the ``Places``.
+        """Name the place at a position, and remember it.
 
         Args:
             lat (float): Latitude in degrees.
             lon (float): Longitude in degrees.
 
         Returns:
-            Optional[str]: The result of name.
+            Optional[str]: The place at a position.
         """
         key = self._cell(lat, lon)
         if key in self._mem:
@@ -107,14 +107,14 @@ class Places:
         return name
 
     def _nominatim(self, lat: float, lon: float) -> Optional[str]:
-        """Return the nominatim.
+        """Ask OpenStreetMap for the name of a place.
 
         Args:
             lat (float): Latitude in degrees.
             lon (float): Longitude in degrees.
 
         Returns:
-            Optional[str]: The nominatim.
+            Optional[str]: The finished text. None if ``Exception`` is caught.
         """
         http = self._http
         if http is None:

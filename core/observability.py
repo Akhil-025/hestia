@@ -86,7 +86,7 @@ def new_request_id() -> str:
     """Generate, set as current, and return a fresh short request id.
 
     Returns:
-        str: The request id.
+        str: The text.
     """
     rid = uuid.uuid4().hex[:8]
     _request_id.set(rid)
@@ -97,7 +97,7 @@ def current_request_id() -> str:
     """Return the in-flight request id, or ``"-"`` outside any request.
 
     Returns:
-        str: The current request id.
+        str: The in-flight request id.
     """
     return _request_id.get()
 
@@ -106,7 +106,7 @@ def set_request_id(rid: str) -> None:
     """Adopt an externally supplied request id (e.g. an HTTP header).
 
     Args:
-        rid (str): The rid.
+        rid (str): The number of the request.
     """
     _request_id.set(rid or "-")
 
@@ -122,13 +122,13 @@ class RequestIdFilter(logging.Filter):
     """
 
     def filter(self, record: logging.LogRecord) -> bool:
-        """Filter the ``RequestIdFilter``.
+        """Put the number of the request into every log line.
 
         Args:
             record (logging.LogRecord): The record to work on.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if that was done, otherwise False.
         """
         if not hasattr(record, "request_id"):
             record.request_id = current_request_id()
@@ -154,7 +154,7 @@ class _JsonlLog:
 
         Args:
             filename (str): Name of the file.
-            logger_name (str): The logger name.
+            logger_name (str): The name of the log.
         """
         self._log = logging.getLogger(logger_name)
         self._log.propagate = False
@@ -194,15 +194,15 @@ class _JsonlLog:
 
     @property
     def enabled(self) -> bool:
-        """The enabled.
+        """Whether this log is being written.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if this log is being written, otherwise False.
         """
         return self._enabled
 
     def write(self, record: dict[str, Any]) -> None:
-        """Write the ``_JsonlLog``.
+        """Write one entry to the log; a failure never stops Hestia.
 
         Args:
             record (dict[str, Any]): The record to work on.
@@ -242,13 +242,11 @@ def _read_jsonl_since(path: Path, cutoff_ts: float) -> list[dict[str, Any]]:
     volume.
 
     Args:
-        path (Path): Read *path* as JSONL, returning records whose ``ts`` field parses to a timestamp at or
-            after *cutoff_ts*.
-        cutoff_ts (float): Read *path* as JSONL, returning records whose ``ts`` field parses to a timestamp at
-            or after *cutoff_ts*.
+        path (Path): Where the file is.
+        cutoff_ts (float): Only what is on the right side of this time.
 
     Returns:
-        list[dict[str, Any]]: The jsonl since.
+        list[dict[str, Any]]: The entries, each a ``dict``.
     """
     out: list[dict[str, Any]] = []
     try:
@@ -334,15 +332,16 @@ class Diagnostics:
         Args:
             query (str): The user's query.
             intent (str): Intent name.
-            confidence (float): The confidence.
+            confidence (float): How sure the decision was, from 0 to 1.
             module (str): The module to work with.
-            reason (str): The reason. Defaults to ``''``.
-            latency_ms (float): The latency ms. Defaults to ``0.0``.
+            reason (str): Why. Defaults to ``''``.
+            latency_ms (float): How long it took, in milliseconds. Defaults to ``0.0``.
             source (str): Where the data came from. Defaults to ``'nlu'``.
-            checked (Optional[list]): The checked. Optional.
+            checked (Optional[list]): What was looked at before the decision. Optional.
 
         Returns:
-            dict[str, Any]: The result of record classification.
+            dict[str, Any]: A dictionary with ``ts``, ``request_id``, ``query``, ``intent``,
+                ``confidence``, ``module``, ``script``, ``reason``, ``latency_ms`` and ``source``.
         """
         record = {
             "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -374,10 +373,10 @@ class Diagnostics:
         return record
 
     def attach_rectifier(self, rectifier) -> None:
-        """Attach rectifier.
+        """Connect the part that learns from corrections, so that it shows in the report.
 
         Args:
-            rectifier: The rectifier.
+            rectifier: Corrects what was understood, from your corrections.
         """
         self._rectifier = rectifier
 
@@ -387,7 +386,7 @@ class Diagnostics:
         """Most recent routing record, or None if nothing routed yet.
 
         Returns:
-            Optional[dict[str, Any]]: The last decision.
+            Optional[dict[str, Any]]: Most recent routing record, or None if nothing routed yet.
         """
         with self._lock:
             return dict(self._ring[-1]) if self._ring else None
@@ -396,10 +395,10 @@ class Diagnostics:
         """Up to *limit* most recent routing records, newest last.
 
         Args:
-            limit (int): Up to *limit* most recent routing records, newest last. Defaults to ``10``.
+            limit (int): How many to give. Defaults to ``10``.
 
         Returns:
-            list[dict[str, Any]]: The recent decisions.
+            list[dict[str, Any]]: Up to *limit* most recent routing records, newest last.
         """
         with self._lock:
             items = list(self._ring)
@@ -457,7 +456,8 @@ class Diagnostics:
         routing looks wrong ("did it even consider my documents?").
 
         Returns:
-            str: The result of audit last.
+            str: The ordered list of everything Hecate examined before the previous answer ("what
+                did you check before answering that?").
         """
         with self._lock:
             items = list(self._ring)
@@ -495,7 +495,7 @@ class Diagnostics:
             note (str): Note text. Defaults to ``''``.
 
         Returns:
-            str: The result of record feedback.
+            str: The confirmation string the ``report_mistake`` intent speaks back.
         """
         target = None
         with self._lock:
@@ -529,7 +529,7 @@ class Diagnostics:
         """Number of feedback records on disk (0 if the log is unwritable).
 
         Returns:
-            int: The feedback count.
+            int: Number of feedback records on disk (0 if the log is unwritable).
         """
         path = _DEFAULT_LOG_DIR / "feedback.jsonl"
         try:
@@ -559,13 +559,13 @@ class Diagnostics:
         window is silently missed rather than the call failing.
 
         Args:
-            hours (float): Routing records from the last *hours* with confidence below *threshold*, read
-                straight from ``logs/routing.jsonl``. Defaults to ``24.0``.
-            threshold (float): Routing records from the last *hours* with confidence below *threshold*, read
-                straight from ``logs/routing.jsonl``. Defaults to ``0.6``.
+            hours (float): How many hours to look back. Defaults to ``24.0``.
+            threshold (float): Below which certainty a decision counts as unsure. Defaults to
+                ``0.6``.
 
         Returns:
-            list[dict[str, Any]]: The low confidence since.
+            list[dict[str, Any]]: Routing records from the last *hours* with confidence below
+                *threshold*, read straight from ``logs/routing.jsonl``.
         """
         path = _DEFAULT_LOG_DIR / "routing.jsonl"
         cutoff = datetime.now(timezone.utc).timestamp() - hours * 3600
@@ -594,7 +594,7 @@ class Diagnostics:
             threshold (float): Threshold to compare against. Defaults to ``0.6``.
 
         Returns:
-            int: The result of write review queue.
+            int: The number of NEW entries appended.
         """
         candidates = self.low_confidence_since(hours=hours, threshold=threshold)
         if not candidates:
@@ -638,7 +638,8 @@ class Diagnostics:
         and for a future "review my low-confidence queue" intent to speak.
 
         Returns:
-            str: The result of review queue summary.
+            str: Prose summary of the review queue, for the heartbeat's log line and for a future
+                "review my low-confidence queue" intent to speak.
         """
         queue_path = _DEFAULT_LOG_DIR / self._REVIEW_QUEUE_FILE
         try:
@@ -686,7 +687,7 @@ class Diagnostics:
             min_samples (int): Minimum samples. Defaults to ``_MIN_SAMPLES_FOR_ACCURACY``.
 
         Returns:
-            dict[str, dict[str, Any]]: The per intent accuracy.
+            dict[str, dict[str, Any]]: What was collected, with ``str`` keys.
         """
         cutoff = datetime.now(timezone.utc).timestamp() - days * 86400
 
@@ -730,10 +731,11 @@ class Diagnostics:
         Args:
             days (float): Number of days. Defaults to ``7.0``.
             min_samples (int): Minimum samples. Defaults to ``_MIN_SAMPLES_FOR_ACCURACY``.
-            top_n (int): The *top_n* lowest-accuracy intents over the window, worst first. Defaults to ``5``.
+            top_n (int): How many to give. Defaults to ``5``.
 
         Returns:
-            list[tuple[str, dict[str, Any]]]: The worst performing intents.
+            list[tuple[str, dict[str, Any]]]: The *top_n* lowest-accuracy intents over the window,
+                worst first.
         """
         accuracy = self.per_intent_accuracy(days=days, min_samples=min_samples)
         ranked = sorted(
@@ -751,7 +753,7 @@ class Diagnostics:
             days (float): Number of days. Defaults to ``7.0``.
 
         Returns:
-            str: The weekly accuracy summary.
+            str: The text.
         """
         accuracy = self.per_intent_accuracy(days=days)
         if not accuracy:
@@ -789,11 +791,12 @@ class Diagnostics:
         ``state`` is one of:
           ``ready``     — the module says it's usable right now
           ``degraded``  — the module is registered but reports not ready
-          ``unknown``   — the module exposes no health method at all
+          ``running``   — it is loaded; it has no health check of its own
+          ``unknown``   — the registry names it but it isn't there
           ``error``     — asking it raised
 
         Returns:
-            dict[str, dict[str, Any]]: The module status.
+            dict[str, dict[str, Any]]: One place reporting every registered module's health.
         """
         orch = self._orchestrator
         if orch is None:
@@ -829,8 +832,8 @@ class Diagnostics:
 
             if probe_name is None:
                 # No health method. Registration is itself the only signal
-                # we have — report that honestly rather than claiming ready.
-                entry["state"] = "unknown"
+                # we have — reported as "running", not as "ready".
+                entry["state"] = "running"
                 entry["probe"] = None
             else:
                 try:
@@ -856,7 +859,7 @@ class Diagnostics:
         """Prose version of ``module_status`` for the spoken/chat reply.
 
         Returns:
-            str: The status summary.
+            str: Prose version of ``module_status`` for the spoken/chat reply.
         """
         status = self.module_status()
         if not status:
@@ -866,11 +869,13 @@ class Diagnostics:
         for name, info in sorted(status.items()):
             by_state.setdefault(info["state"], []).append(name)
 
-        lines = [f"{len(status)} module(s) registered."]
-        for state in ("ready", "degraded", "error", "unknown"):
+        lines = [f"{len(status)} modules are loaded."]
+        for state, words in (("ready", "Ready"), ("running", "Running"), ("degraded", "Not working fully"), ("error", "Failing"), ("unknown", "Unknown")):
             names = by_state.get(state)
             if names:
-                lines.append(f"{state}: {', '.join(names)}")
+                lines.append(f"{words}: {', '.join(names)}")
+        for name, why in sorted((getattr(self._orchestrator, "unavailable", None) or {}).items()):
+            lines.append(f"Not started: {name}. {why}")
         return "\n".join(lines)
 
 
@@ -908,7 +913,7 @@ class Timer:
         """Leave the context, cleaning up.
 
         Args:
-            *exc (Any): Extra positional arguments, passed through.
+            *exc (Any): The error that ended the block, if any; not used.
         """
         self.ms = (time.perf_counter() - self._start) * 1000.0
 
@@ -941,25 +946,25 @@ class StageTimings:
             lambda: collections.deque(maxlen=self._max))
 
     def record(self, stage: str, ms: float) -> None:
-        """Record the ``StageTimings``.
+        """Note how long a step took.
 
         Args:
-            stage (str): The stage.
-            ms (float): The ms.
+            stage (str): The step, such as ``understand``.
+            ms (float): How long it took, in milliseconds.
         """
         with self._lock:
             self._samples[stage].append(float(ms))
 
     @staticmethod
     def _pct(sorted_vals: list[float], p: float) -> float:
-        """Return the pct.
+        """Read a percentile from sorted times.
 
         Args:
-            sorted_vals (list[float]): The sorted vals.
-            p (float): The p.
+            sorted_vals (list[float]): The values, the smallest first.
+            p (float): Which percentile, from 0 to 100.
 
         Returns:
-            float: The pct.
+            float: A percentile from sorted times.
         """
         if not sorted_vals:
             return 0.0
@@ -967,10 +972,10 @@ class StageTimings:
         return sorted_vals[i]
 
     def summary(self) -> dict[str, dict[str, float]]:
-        """Return the summary.
+        """Report how long each stage takes and whether it stays within its budget.
 
         Returns:
-            dict[str, dict[str, float]]: The summary.
+            dict[str, dict[str, float]]: What was collected, with ``str`` keys.
         """
         with self._lock:
             snap = {k: sorted(v) for k, v in self._samples.items()}
@@ -984,7 +989,7 @@ class StageTimings:
         return out
 
     def format(self) -> str:
-        """Format the value as text.
+        """Write the times of all steps as a table.
 
         Returns:
             str: The formatted text.
@@ -995,7 +1000,7 @@ class StageTimings:
         return "\n".join(rows) or "(no samples yet)"
 
     def reset(self) -> None:
-        """Reset the ``StageTimings``."""
+        """Forget all measured times."""
         with self._lock:
             self._samples.clear()
 

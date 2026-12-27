@@ -32,12 +32,13 @@ def _make_page(
 
     Args:
         text (str): The text to work on.
-        page_number (int): The page number.
+        page_number (int): The number of the page.
         file_path (str): Path of the file to work on.
-        total_pages (int): The total pages.
+        total_pages (int): How many pages there are.
 
     Returns:
-        PageData: The page.
+        PageData: A dictionary with ``text``, ``page_number``, ``file_name``, ``file_path`` and
+            ``total_pages``.
     """
     return {
         "text": text,
@@ -94,7 +95,7 @@ def _from_docx(file_path: str) -> List[PageData]:
         file_path (str): Path of the file to work on.
 
     Returns:
-        List[PageData]: The from docx.
+        List[PageData]: The entries, each a ``PageData``.
     """
     from docx import Document
 
@@ -112,7 +113,7 @@ def _from_pptx(file_path: str) -> List[PageData]:
         file_path (str): Path of the file to work on.
 
     Returns:
-        List[PageData]: The from pptx.
+        List[PageData]: The entries, each a ``PageData``.
     """
     from pptx import Presentation
 
@@ -140,7 +141,7 @@ def _from_text(file_path: str) -> List[PageData]:
         file_path (str): Path of the file to work on.
 
     Returns:
-        List[PageData]: The from text.
+        List[PageData]: The entries, each a ``PageData``.
     """
     with open(file_path, "r", encoding="utf-8", errors="replace") as f:
         text = f.read()
@@ -165,17 +166,17 @@ class _HTMLTextExtractor(HTMLParser):
         self.parts: List[str] = []
 
     def handle_starttag(self, tag: str, attrs: Any) -> None:
-        """Handle starttag.
+        """Begin a new line where a block of the page begins.
 
         Args:
-            tag (str): The tag.
-            attrs (Any): The attrs.
+            tag (str): The name of the tag.
+            attrs (Any): The attributes of the tag.
         """
         if tag.lower() in self._BLOCK_TAGS:
             self.parts.append("\n")
 
     def handle_data(self, data: str) -> None:
-        """Handle data.
+        """Collect the text between the tags.
 
         Args:
             data (str): Input data.
@@ -183,10 +184,10 @@ class _HTMLTextExtractor(HTMLParser):
         self.parts.append(data)
 
     def get_text(self) -> str:
-        """Return the text.
+        """The page's text in one piece.
 
         Returns:
-            str: The text.
+            str: The page's text in one piece.
         """
         raw = "".join(self.parts)
         return re.sub(r"\s+", " ", raw).strip()
@@ -199,7 +200,7 @@ def _from_epub(file_path: str) -> List[PageData]:
         file_path (str): Path of the file to work on.
 
     Returns:
-        List[PageData]: The from epub.
+        List[PageData]: The entries, each a ``PageData``.
     """
     import ebooklib
     from ebooklib import epub

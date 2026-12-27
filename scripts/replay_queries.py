@@ -77,7 +77,7 @@ def anonymise(text: str, names: Iterable[str] = ()) -> str:
         names (Iterable[str]): The names. Defaults to ``()``.
 
     Returns:
-        str: The anonymise.
+        str: The finished text.
     """
     out = text or ""
     out = _EMAIL.sub("<email>", out)
@@ -104,13 +104,13 @@ class Row:
 
 
 def _norm_query(q: str) -> str:
-    """Return the norm query.
+    """Write a request without capitals and double spaces, for comparing.
 
     Args:
         q (str): The search query.
 
     Returns:
-        str: The norm query.
+        str: A request without capitals and double spaces.
     """
     return re.sub(r"\s+", " ", q.strip().lower())
 
@@ -134,9 +134,9 @@ def extract_rows(
     Args:
         records (Iterable[dict]): Records to work on.
         names (Iterable[str]): The names. Defaults to ``()``.
-        min_confidence (float): Minimum confidence. Defaults to ``0.0``.
+        min_confidence (float): How sure it must be, from 0 to 1, to count. Defaults to ``0.0``.
         limit (Optional[int]): Newest records are kept when *limit* bites. Optional.
-        valid_intents (Optional[Iterable[str]]): The valid intents. Optional.
+        valid_intents (Optional[Iterable[str]]): The intents that exist. Optional.
 
     Returns:
         list[Row]: The parsed rows.
@@ -173,13 +173,13 @@ def extract_rows(
 
 
 def read_jsonl(path: Path) -> list[dict]:
-    """Read jsonl.
+    """Read a file with one JSON record per line.
 
     Args:
         path (Path): Filesystem path to work on.
 
     Returns:
-        list[dict]: The jsonl.
+        list[dict]: A file with one JSON record per line.
     """
     out = []
     try:
@@ -200,13 +200,13 @@ def read_jsonl(path: Path) -> list[dict]:
 
 
 def load_corpus(path: Path) -> list[Row]:
-    """Load corpus.
+    """Read the collected requests with the right intent.
 
     Args:
         path (Path): Filesystem path to work on.
 
     Returns:
-        list[Row]: The corpus.
+        list[Row]: The collected requests with the right intent.
     """
     rows = []
     for obj in read_jsonl(path):
@@ -217,7 +217,7 @@ def load_corpus(path: Path) -> list[Row]:
 
 
 def write_corpus(path: Path, rows: Sequence[Row]) -> None:
-    """Write corpus.
+    """Save collected requests.
 
     Args:
         path (Path): Filesystem path to work on.
@@ -244,10 +244,10 @@ class Outcome:
 
     @property
     def correct(self) -> bool:
-        """The correct.
+        """Whether the intent was right.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if the intent was right, otherwise False.
         """
         return self.got == self.expected
 
@@ -257,10 +257,10 @@ def replay(rows: Sequence[Row], classify: Callable[[str], str]) -> list[Outcome]
 
     Args:
         rows (Sequence[Row]): Database rows.
-        classify (Callable[[str], str]): The classify.
+        classify (Callable[[str], str]): Names the intent of a request.
 
     Returns:
-        list[Outcome]: The result of replay.
+        list[Outcome]: The group it belongs to.
     """
     out = []
     for r in rows:
@@ -273,14 +273,15 @@ def replay(rows: Sequence[Row], classify: Callable[[str], str]) -> list[Outcome]
 
 
 def accuracy(outcomes: Sequence[Outcome], verified_only: bool = False) -> Optional[float]:
-    """Return the accuracy.
+    """The share of right answers, perhaps only among checked requests.
 
     Args:
-        outcomes (Sequence[Outcome]): The outcomes.
-        verified_only (bool): If True, verified only. Defaults to ``False``.
+        outcomes (Sequence[Outcome]): The results of each request.
+        verified_only (bool): Whether only requests that a person checked count. Defaults to
+            ``False``.
 
     Returns:
-        Optional[float]: The accuracy.
+        Optional[float]: The share of right answers, perhaps only among checked requests.
     """
     pool = [o for o in outcomes if o.verified] if verified_only else list(outcomes)
     return sum(o.correct for o in pool) / len(pool) if pool else None
@@ -296,23 +297,23 @@ class Comparison:
 
     @property
     def clean(self) -> bool:
-        """The clean.
+        """Whether nothing got worse.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if nothing got worse, otherwise False.
         """
         return not self.regressions
 
 
 def compare(now: Sequence[Outcome], before: Sequence[Outcome]) -> Comparison:
-    """Compare.
+    """Compare two runs: what became right, wrong or only different.
 
     Args:
         now (Sequence[Outcome]): Current time (injectable for tests).
-        before (Sequence[Outcome]): The before.
+        before (Sequence[Outcome]): The results of the earlier run.
 
     Returns:
-        Comparison: The result of compare.
+        Comparison: The comparison.
     """
     prev = {o.query: o for o in before}
     reg, fix, chg, new = [], [], [], 0
@@ -331,25 +332,25 @@ def compare(now: Sequence[Outcome], before: Sequence[Outcome]) -> Comparison:
 
 
 def outcomes_to_json(outcomes: Sequence[Outcome]) -> str:
-    """Return the outcomes to json.
+    """Write results as JSON.
 
     Args:
-        outcomes (Sequence[Outcome]): The outcomes.
+        outcomes (Sequence[Outcome]): The results of each request.
 
     Returns:
-        str: The outcomes to json.
+        str: The finished text.
     """
     return json.dumps([asdict(o) for o in outcomes], indent=1, ensure_ascii=False)
 
 
 def outcomes_from_json(text: str) -> list[Outcome]:
-    """Return the outcomes from json.
+    """Read results from JSON.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        list[Outcome]: The outcomes from json.
+        list[Outcome]: The entries, each a ``Outcome``.
     """
     try:
         raw = json.loads(text)
@@ -364,12 +365,13 @@ def outcomes_from_json(text: str) -> list[Outcome]:
 
 def format_report(outcomes: Sequence[Outcome], cmp: Optional[Comparison] = None,
                   verified_only: bool = False, show: int = 15) -> str:
-    """Format report as text.
+    """Write what became better or worse.
 
     Args:
-        outcomes (Sequence[Outcome]): The outcomes.
-        cmp (Optional[Comparison]): The cmp. Optional.
-        verified_only (bool): If True, verified only. Defaults to ``False``.
+        outcomes (Sequence[Outcome]): The results of each request.
+        cmp (Optional[Comparison]): The comparison with the earlier run. Optional.
+        verified_only (bool): Whether only requests that a person checked count. Defaults to
+            ``False``.
         show (int): Whether to show. Defaults to ``15``.
 
     Returns:
@@ -405,13 +407,13 @@ def format_report(outcomes: Sequence[Outcome], cmp: Optional[Comparison] = None,
 # ---------------------------------------------------------------------------
 
 def _build_classifier(args) -> Callable[[str], str]:
-    """Build classifier.
+    """Prepare the function that names a request's intent.
 
     Args:
         args: Parsed command-line arguments.
 
     Returns:
-        Callable[[str], str]: The classifier.
+        Callable[[str], str]: The function that names a request's intent.
 
     Raises:
         ConnectionError: If ``not nlu._health_check()``.
@@ -431,13 +433,13 @@ def _build_classifier(args) -> Callable[[str], str]:
 
 
 def _cmd_extract(args) -> int:
-    """Return the cmd extract.
+    """Collect past requests from the log, without names and figures.
 
     Args:
         args: Parsed command-line arguments.
 
     Returns:
-        int: The cmd extract.
+        int: Past requests from the log.
     """
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
@@ -460,13 +462,13 @@ def _cmd_extract(args) -> int:
 
 
 def _cmd_run(args) -> int:
-    """Return the cmd run.
+    """Run the collected requests again and compare.
 
     Args:
         args: Parsed command-line arguments.
 
     Returns:
-        int: The cmd run.
+        int: The exit code: 0 when all went well.
     """
     rows = [r for r in load_corpus(Path(args.corpus)) if r.verified or not args.verified_only]
     if not rows:
@@ -501,13 +503,13 @@ def _cmd_run(args) -> int:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    """Return the main.
+    """Collect or replay past requests, from the command line.
 
     Args:
         argv (Optional[list[str]]): Command-line arguments (defaults to ``sys.argv``).
 
     Returns:
-        int: The main.
+        int: The exit code: 0 when all went well.
     """
     ap = argparse.ArgumentParser(description="Replay anonymised past queries against the NLU.")
     sub = ap.add_subparsers(dest="cmd", required=True)

@@ -33,11 +33,11 @@ def india_band(pm25: Optional[float], pm10: Optional[float]) -> Optional[str]:
     """The worse of the PM2.5 and PM10 CPCB categories.
 
     Args:
-        pm25 (Optional[float]): The pm25.
-        pm10 (Optional[float]): The pm10.
+        pm25 (Optional[float]): Fine dust up to 2.5 micrometres, in micrograms per cubic metre.
+        pm10 (Optional[float]): Fine dust up to 10 micrometres, in micrograms per cubic metre.
 
     Returns:
-        Optional[str]: The india band.
+        Optional[str]: The worse of the PM2.5 and PM10 CPCB categories.
     """
     worst = -1
     for value, col in ((pm25, 1), (pm10, 2)):
@@ -51,13 +51,13 @@ def india_band(pm25: Optional[float], pm10: Optional[float]) -> Optional[str]:
 
 
 def us_band(aqi: Optional[float]) -> Optional[str]:
-    """Return the us band.
+    """Name an air quality index on the American scale.
 
     Args:
-        aqi (Optional[float]): The aqi.
+        aqi (Optional[float]): The air quality index; None when it is unknown.
 
     Returns:
-        Optional[str]: The us band.
+        Optional[str]: An air quality index on the American scale. None if ``aqi is None``.
     """
     if aqi is None:
         return None
@@ -65,16 +65,16 @@ def us_band(aqi: Optional[float]) -> Optional[str]:
 
 
 def fetch_air(lat: float, lon: float, tz: str, http: Callable = None) -> dict:
-    """Fetch air.
+    """Fetch the air quality of a place.
 
     Args:
         lat (float): Latitude in degrees.
         lon (float): Longitude in degrees.
         tz (str): Time zone to use.
-        http (Callable): The http. Optional.
+        http (Callable): Fetches an address; for tests. Optional.
 
     Returns:
-        dict: The air.
+        dict: The air quality of a place.
     """
     if http is None:
         import requests
@@ -87,13 +87,13 @@ def fetch_air(lat: float, lon: float, tz: str, http: Callable = None) -> dict:
 
 
 def describe_air(data: dict, place: str, now: datetime, in_india: bool = True) -> tuple[str, dict]:
-    """Describe air.
+    """Say how the air is and whom it bothers.
 
     Args:
         data (dict): Input data.
-        place (str): The place.
+        place (str): The name of the place.
         now (datetime): Current time (injectable for tests).
-        in_india (bool): If True, in india. Defaults to ``True``.
+        in_india (bool): Whether to use the Indian scale for air quality. Defaults to ``True``.
 
     Returns:
         tuple[str, dict]: The text.
@@ -139,16 +139,16 @@ def describe_air(data: dict, place: str, now: datetime, in_india: bool = True) -
 
 
 def fetch_sun(lat: float, lon: float, tz: str, http: Callable = None) -> dict:
-    """Fetch sun.
+    """Fetch sunrise, sunset and UV of a place.
 
     Args:
         lat (float): Latitude in degrees.
         lon (float): Longitude in degrees.
         tz (str): Time zone to use.
-        http (Callable): The http. Optional.
+        http (Callable): Fetches an address; for tests. Optional.
 
     Returns:
-        dict: The sun.
+        dict: A dictionary with the details.
     """
     if http is None:
         import requests
@@ -160,13 +160,13 @@ def fetch_sun(lat: float, lon: float, tz: str, http: Callable = None) -> dict:
 
 
 def _uv_word(uv: float) -> str:
-    """Return the uv word.
+    """Say what a UV index means for you.
 
     Args:
-        uv (float): The uv.
+        uv (float): The UV index.
 
     Returns:
-        str: The uv word.
+        str: The finished text.
     """
     if uv < 3:
         return "low"
@@ -180,11 +180,11 @@ def _uv_word(uv: float) -> str:
 
 
 def describe_sun(data: dict, place: str, now: datetime) -> tuple[str, dict]:
-    """Describe sun.
+    """Say when the sun rises and sets, and how strong it gets.
 
     Args:
         data (dict): Input data.
-        place (str): The place.
+        place (str): The name of the place.
         now (datetime): Current time (injectable for tests).
 
     Returns:
@@ -223,34 +223,34 @@ def _hm(dt: datetime) -> str:
     """'6:05 AM' on every platform (Windows strftime has no dash flag).
 
     Args:
-        dt (datetime): The dt.
+        dt (datetime): The time.
 
     Returns:
-        str: The hm.
+        str: The text.
     """
     return dt.strftime("%I:%M %p").lstrip("0")
 
 
 def _h(dt: datetime) -> str:
-    """Return the h.
+    """Write a full hour.
 
     Args:
-        dt (datetime): The dt.
+        dt (datetime): The time.
 
     Returns:
-        str: The h.
+        str: A full hour.
     """
     return dt.strftime("%I %p").lstrip("0")
 
 
 def _mins(td: timedelta) -> str:
-    """Return the mins.
+    """Write a length of time as hours and minutes.
 
     Args:
-        td (timedelta): The td.
+        td (timedelta): The length of time.
 
     Returns:
-        str: The mins.
+        str: A length of time as hours and minutes.
     """
     m = int(td.total_seconds() // 60)
     h, m = divmod(m, 60)

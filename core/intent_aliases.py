@@ -95,7 +95,7 @@ def fix_trigger_typo(q: str) -> str:
         q (str): *q* must already be normalised.
 
     Returns:
-        str: The result of fix trigger typo.
+        str: The text.
     """
     head, _, rest = q.partition(" ")
     if not head or head in _TRIGGER_WORDS:
@@ -142,9 +142,10 @@ class IntentAliasResolver:
 
         Args:
             path (str | Path | None): Filesystem path to work on. Defaults to ``_DEFAULT_PATH``.
-            aliases (Optional[dict[str, Any]]): The aliases. Optional.
-            valid_intents (Optional[frozenset[str]]): The valid intents. Optional.
-            learned_path (str | Path | None): Path of the learned. Defaults to ``'default'``.
+            aliases (Optional[dict[str, Any]]): Fixed phrases and the intent of each. Optional.
+            valid_intents (Optional[frozenset[str]]): The intents that exist. Optional.
+            learned_path (str | Path | None): The file with the phrases that were learned. Defaults
+                to ``'default'``.
         """
         self._valid = valid_intents if valid_intents is not None else ALL_INTENTS
         self._exact: dict[str, str] = {}
@@ -164,13 +165,13 @@ class IntentAliasResolver:
 
     @staticmethod
     def _load(path: str | Path | None) -> dict[str, Any]:
-        """Load the ``IntentAliasResolver``.
+        """Read the phrases from the file; nothing when there is none.
 
         Args:
             path (str | Path | None): Filesystem path to work on.
 
         Returns:
-            dict[str, Any]: The requested value.
+            dict[str, Any]: What was read.
         """
         if path is None:
             return {}
@@ -196,19 +197,20 @@ class IntentAliasResolver:
         intent isn't registered, or when it deletes data or acts outside Hestia.
 
         Args:
-            raw (dict[str, Any]): The raw.
+            raw (dict[str, Any]): The phrases from the file.
         """
         try:
             from core.intent_classifier import risky_for_guessing
         except Exception:
             def risky_for_guessing(_i):
-                """Helper used by ``_add_learned``: risky for guessing.
+                """Treat every intent as risky when the registry can't be read, so that none is
+                guessed.
 
                 Args:
-                    _i: The i.
+                    _i: The intent; not used.
 
                 Returns:
-                    The risky for guessing.
+                    The value of ``True``.
                 """
                 return True
         for intent, entries in (raw or {}).items():
@@ -233,7 +235,7 @@ class IntentAliasResolver:
                 match: contains
 
         Args:
-            raw (dict[str, Any]): The raw.
+            raw (dict[str, Any]): The phrases from the file.
         """
         for intent, entries in raw.items():
             if not isinstance(intent, str):
@@ -283,7 +285,7 @@ class IntentAliasResolver:
         """Total number of loaded alias phrases.
 
         Returns:
-            int: The count.
+            int: Total number of loaded alias phrases.
         """
         return len(self._exact) + len(self._prefix) + len(self._contains)
 
@@ -291,7 +293,7 @@ class IntentAliasResolver:
         """All (phrase, intent) pairs, e.g. to seed example retrieval.
 
         Returns:
-            list[tuple[str, str]]: The phrases.
+            list[tuple[str, str]]: All (phrase, intent) pairs, e.g. to seed example retrieval.
         """
         out = [(p, i) for p, i in self._exact.items()]
         out += list(self._prefix) + list(self._contains)
@@ -301,10 +303,10 @@ class IntentAliasResolver:
         """Return the aliased intent for *text*, or None if no alias matches.
 
         Args:
-            text (str): Return the aliased intent for *text*, or None if no alias matches.
+            text (str): The request.
 
         Returns:
-            Optional[str]: The result of resolve.
+            Optional[str]: The aliased intent for *text*, or None if no alias matches.
         """
         q = fix_trigger_typo(normalise(text))
         if not q:

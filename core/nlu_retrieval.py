@@ -27,13 +27,13 @@ _STOP = frozenset("a an the to of for my me i is it and or in on at with please"
 
 
 def tokenize(text: str) -> List[str]:
-    """Tokenize.
+    """Split a text into words and pairs of neighbouring words.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        List[str]: The result of tokenize.
+        List[str]: The parts.
     """
     toks = [t for t in _TOKEN_RE.findall((text or "").lower())]
     toks = [t for t in toks if t not in _STOP and len(t) > 1]
@@ -51,9 +51,9 @@ class ExampleRetriever:
 
         Args:
             path (str | Path | None): Filesystem path to work on. Defaults to ``'config/nlu_examples.yaml'``.
-            examples (Optional[List[dict]]): The examples. Optional.
+            examples (Optional[List[dict]]): Example sentences with the right intent. Optional.
             notes (Optional[Dict[str, str]]): Notes text. Optional.
-            valid_intents (Optional[Iterable[str]]): The valid intents. Optional.
+            valid_intents (Optional[Iterable[str]]): The intents that exist. Optional.
         """
         if examples is None:
             examples, notes = self._load(path)
@@ -68,13 +68,13 @@ class ExampleRetriever:
 
     @staticmethod
     def _load(path):
-        """Load the ``ExampleRetriever``.
+        """Read the example sentences from the file.
 
         Args:
             path: Filesystem path to work on.
 
         Returns:
-            The requested value.
+            What was read.
         """
         try:
             import yaml
@@ -103,7 +103,7 @@ class ExampleRetriever:
         return len(self.examples)
 
     def _build(self) -> None:
-        """Build the ``ExampleRetriever``."""
+        """Work out for every example how much each word says about it."""
         docs = [Counter(tokenize(e["utterance"])) for e in self.examples]
         df: Counter = Counter()
         for d in docs:
@@ -113,26 +113,26 @@ class ExampleRetriever:
         self._vecs = [self._vec(d) for d in docs]
 
     def _vec(self, counts: Counter) -> Dict[str, float]:
-        """Return the vec.
+        """Weigh the words of a text by how rare they are.
 
         Args:
-            counts (Counter): The counts.
+            counts (Counter): How often each word occurs.
 
         Returns:
-            Dict[str, float]: The vec.
+            Dict[str, float]: What was collected, with ``str`` keys.
         """
         v = {t: (1 + math.log(c)) * self._idf.get(t, 1.0) for t, c in counts.items()}
         norm = math.sqrt(sum(x * x for x in v.values())) or 1.0
         return {t: x / norm for t, x in v.items()}
 
     def _scores(self, text: str) -> List[tuple]:
-        """Return the scores.
+        """Rate how alike each example and a request are, the best first.
 
         Args:
             text (str): The text to work on.
 
         Returns:
-            List[tuple]: The scores.
+            List[tuple]: The rating.
         """
         q = self._vec(Counter(tokenize(text)))
         if not q:
@@ -146,14 +146,14 @@ class ExampleRetriever:
         return out
 
     def top(self, text: str, k: int = 8) -> List[dict]:
-        """Return the top.
+        """The examples most like a request.
 
         Args:
             text (str): The text to work on.
             k (int): How many items to return. Defaults to ``8``.
 
         Returns:
-            List[dict]: The top.
+            List[dict]: The examples most like a request.
         """
         return [self.examples[i] for _, i in self._scores(text)[:k]]
 
@@ -165,11 +165,10 @@ class ExampleRetriever:
         Args:
             text (str): The text to work on.
             k (int): How many items to return. Defaults to ``12``.
-            extra (Sequence[str]): Top-k distinct intents by best example score; ``extra`` (e.g. Defaults to
-                ``()``.
+            extra (Sequence[str]): More words to compare with. Defaults to ``()``.
 
         Returns:
-            List[str]: The candidate intents.
+            List[str]: The entries, each a ``str``.
         """
         best: Dict[str, float] = defaultdict(float)
         for s, i in self._scores(text)[:60]:
@@ -187,14 +186,14 @@ class ExampleRetriever:
         return out
 
     def notes_for(self, examples: Sequence[dict], max_chars: int = 1200) -> str:
-        """Return the notes for.
+        """Collect the notes that belong to some examples, up to a length.
 
         Args:
-            examples (Sequence[dict]): The examples.
-            max_chars (int): Maximum chars. Defaults to ``1200``.
+            examples (Sequence[dict]): Example sentences with the right intent.
+            max_chars (int): How many characters at most. Defaults to ``1200``.
 
         Returns:
-            str: The notes for.
+            str: The notes that belong to some examples.
         """
         seen, parts, used = set(), [], 0
         for e in examples:
@@ -211,11 +210,11 @@ class ExampleRetriever:
 
     @staticmethod
     def format_examples(examples: Sequence[dict], with_response: bool) -> str:
-        """Format examples as text.
+        """Write examples in the form in which the language model gets them.
 
         Args:
-            examples (Sequence[dict]): The examples.
-            with_response (bool): If True, with response.
+            examples (Sequence[dict]): Example sentences with the right intent.
+            with_response (bool): Whether to include the answer in each example.
 
         Returns:
             str: The formatted examples.

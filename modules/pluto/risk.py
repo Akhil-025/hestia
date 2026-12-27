@@ -108,28 +108,28 @@ LIMIT_KEYS = tuple(DEFAULT_CONFIG["default_limits"])
 # =============================================================================
 
 def _num(v: Any, lo: float = -1e12, hi: float = 1e12) -> bool:
-    """Return the num.
+    """Whether a value is a number within limits.
 
     Args:
-        v (Any): The v.
-        lo (float): The lo. Defaults to ``-1000000000000.0``.
-        hi (float): The hi. Defaults to ``1000000000000.0``.
+        v (Any): The value.
+        lo (float): The least allowed value. Defaults to ``-1000000000000.0``.
+        hi (float): The greatest allowed value. Defaults to ``1000000000000.0``.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if a value is a number within limits, otherwise False.
     """
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and lo <= v <= hi
 
 
 def _valid(name: str, v: Any) -> bool:
-    """Return the valid.
+    """Whether a setting from the config makes sense.
 
     Args:
         name (str): Name to use.
-        v (Any): The v.
+        v (Any): The value.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if a setting from the config makes sense, otherwise False.
     """
     if name == "asset_classes":
         return isinstance(v, dict) and all(k in CLASSES and isinstance(ws, list) and all(isinstance(w, str) for w in ws)
@@ -167,7 +167,7 @@ def load_risk_config(path: Optional[os.PathLike] = None) -> tuple[dict, list[str
         path (Optional[os.PathLike]): Filesystem path to work on. Optional.
 
     Returns:
-        tuple[dict, list[str]]: The risk config.
+        tuple[dict, list[str]]: In this order: ``cfg`` and ``problems``.
 
     Raises:
         ValueError: If ``not isinstance(raw, dict)``.
@@ -201,12 +201,12 @@ def classify(type_: str, name: str = "", cfg: Optional[dict] = None) -> str:
     """Asset class from the logged type (then the name). First match in config order wins; default 'other'.
 
     Args:
-        type_ (str): The type.
+        type_ (str): Which kind it is.
         name (str): Name to use. Defaults to ``''``.
         cfg (Optional[dict]): Configuration mapping. Optional.
 
     Returns:
-        str: The result of classify.
+        str: Asset class from the logged type (then the name).
     """
     cfg = cfg or DEFAULT_CONFIG
     for text in (str(type_ or "").lower(), str(name or "").lower()):
@@ -227,10 +227,12 @@ def series_from(obj: Any) -> tuple[Optional[list[str]], np.ndarray]:
     {"date": ..., "close": ...} rows. Non-positive and non-finite prices are dropped. Raises ValueError if unusable.
 
     Args:
-        obj (Any): The obj.
+        obj (Any): The value to turn into something simple.
 
     Returns:
-        tuple[Optional[list[str]], np.ndarray]: The series from.
+        tuple[Optional[list[str]], np.ndarray]: (dates or None, prices) from a pandas
+            Series/DataFrame, a {date: price} dict, a list of numbers, or a list of {"date": ...,
+            "close": ...} rows.
 
     Raises:
         ValueError: If ``len(keep) < MIN_POINTS``.
@@ -283,10 +285,10 @@ def align(series: dict[str, tuple[Optional[list[str]], np.ndarray]]) -> tuple[li
     """Names and a (T x N) price matrix. Dated series are joined on common dates; otherwise the last common length.
 
     Args:
-        series (dict[str, tuple[Optional[list[str]], np.ndarray]]): The series.
+        series (dict[str, tuple[Optional[list[str]], np.ndarray]]): The past prices.
 
     Returns:
-        tuple[list[str], np.ndarray]: The result of align.
+        tuple[list[str], np.ndarray]: Names and a (T x N) price matrix.
     """
     names = list(series)
     if not names:
@@ -311,13 +313,13 @@ def align(series: dict[str, tuple[Optional[list[str]], np.ndarray]]) -> tuple[li
 # =============================================================================
 
 def daily_returns(prices: np.ndarray) -> np.ndarray:
-    """Return the daily returns.
+    """The change from each day to the next.
 
     Args:
         prices (np.ndarray): Price series.
 
     Returns:
-        np.ndarray: The daily returns.
+        np.ndarray: The change from each day to the next.
     """
     p = np.asarray(prices, dtype=float)
     return p[1:] / p[:-1] - 1.0
@@ -327,12 +329,12 @@ def historical_var(returns: np.ndarray, conf: float = 0.95) -> float:
     """Loss (positive fraction) not exceeded with probability *conf*, from the empirical distribution.
 
     Args:
-        returns (np.ndarray): The returns.
-        conf (float): Loss (positive fraction) not exceeded with probability *conf*, from the empirical
-            distribution. Defaults to ``0.95``.
+        returns (np.ndarray): The daily returns.
+        conf (float): How sure the figure should be, such as 0.95. Defaults to ``0.95``.
 
     Returns:
-        float: The historical var.
+        float: Loss (positive fraction) not exceeded with probability *conf*, from the empirical
+            distribution.
     """
     r = np.asarray(returns, dtype=float)
     return max(0.0, -float(np.quantile(r, 1 - conf)))
@@ -342,11 +344,11 @@ def historical_cvar(returns: np.ndarray, conf: float = 0.95) -> float:
     """Expected shortfall: the average loss on the days worse than the VaR.
 
     Args:
-        returns (np.ndarray): The returns.
-        conf (float): The conf. Defaults to ``0.95``.
+        returns (np.ndarray): The daily returns.
+        conf (float): How sure the figure should be, such as 0.95. Defaults to ``0.95``.
 
     Returns:
-        float: The historical cvar.
+        float: Expected shortfall: the average loss on the days worse than the VaR.
     """
     r = np.asarray(returns, dtype=float)
     cut = np.quantile(r, 1 - conf)
@@ -355,15 +357,15 @@ def historical_cvar(returns: np.ndarray, conf: float = 0.95) -> float:
 
 
 def parametric_var(mu: float, sigma: float, conf: float = 0.95) -> float:
-    """Return the parametric var.
+    """The loss that is only exceeded on bad days, if changes follow the bell curve.
 
     Args:
-        mu (float): The mu.
-        sigma (float): The sigma.
-        conf (float): The conf. Defaults to ``0.95``.
+        mu (float): The return to expect.
+        sigma (float): How much the values go up and down.
+        conf (float): How sure the figure should be, such as 0.95. Defaults to ``0.95``.
 
     Returns:
-        float: The parametric var.
+        float: The loss that is only exceeded on bad days, if changes follow the bell curve.
     """
     return max(0.0, -(mu + NormalDist().inv_cdf(1 - conf) * sigma))
 
@@ -372,23 +374,23 @@ def scale_horizon(one_day: float, days: int) -> float:
     """Square-root-of-time scaling (assumes independent days; real crashes cluster, so treat as a floor).
 
     Args:
-        one_day (float): The one day.
+        one_day (float): The loss for one day.
         days (int): Number of days.
 
     Returns:
-        float: The result of scale horizon.
+        float: The number.
     """
     return min(1.0, one_day * math.sqrt(days))
 
 
 def max_drawdown(values: np.ndarray) -> float:
-    """Return the max drawdown.
+    """The deepest fall from a peak.
 
     Args:
         values (np.ndarray): The values.
 
     Returns:
-        float: The max drawdown.
+        float: The deepest fall from a peak.
     """
     v = np.asarray(values, dtype=float)
     peak = np.maximum.accumulate(v)
@@ -396,14 +398,14 @@ def max_drawdown(values: np.ndarray) -> float:
 
 
 def beta(asset_r: np.ndarray, market_r: np.ndarray) -> Optional[float]:
-    """Return the beta.
+    """How strongly a holding moves with the market.
 
     Args:
-        asset_r (np.ndarray): The asset r.
-        market_r (np.ndarray): The market r.
+        asset_r (np.ndarray): The daily returns of the holding.
+        market_r (np.ndarray): The daily returns of the market.
 
     Returns:
-        Optional[float]: The beta.
+        Optional[float]: How strongly a holding moves with the market. None if ``n < MIN_POINTS``.
     """
     a, m = np.asarray(asset_r, float), np.asarray(market_r, float)
     n = min(a.size, m.size)
@@ -415,14 +417,14 @@ def beta(asset_r: np.ndarray, market_r: np.ndarray) -> Optional[float]:
 
 
 def sharpe_sortino(r: np.ndarray, rf_annual_pct: float) -> tuple[Optional[float], Optional[float]]:
-    """Return the sharpe sortino.
+    """Rate the return for the risk that was taken.
 
     Args:
-        r (np.ndarray): The r.
-        rf_annual_pct (float): The rf annual pct.
+        r (np.ndarray): The daily returns.
+        rf_annual_pct (float): What safe money brings in a year, in percent.
 
     Returns:
-        tuple[Optional[float], Optional[float]]: The sharpe sortino.
+        tuple[Optional[float], Optional[float]]: The rating.
     """
     r = np.asarray(r, float)
     if r.size < MIN_POINTS:
@@ -439,11 +441,11 @@ def component_risk(cov: np.ndarray, w: np.ndarray) -> np.ndarray:
     """Each holding's share of portfolio variance (sums to 1). Negative = it is reducing risk.
 
     Args:
-        cov (np.ndarray): The cov.
-        w (np.ndarray): The w.
+        cov (np.ndarray): How the holdings move together.
+        w (np.ndarray): The share of each holding.
 
     Returns:
-        np.ndarray: The component risk.
+        np.ndarray: Each holding's share of portfolio variance (sums to 1).
     """
     w = np.asarray(w, float)
     total = float(w @ cov @ w)
@@ -453,15 +455,15 @@ def component_risk(cov: np.ndarray, w: np.ndarray) -> np.ndarray:
 
 
 def correlated_pairs(names: list[str], returns: np.ndarray, threshold: float = 0.8) -> list[tuple[str, str, float]]:
-    """Return the correlated pairs.
+    """Find holdings that move almost alike.
 
     Args:
         names (list[str]): The names.
-        returns (np.ndarray): The returns.
+        returns (np.ndarray): The daily returns.
         threshold (float): Threshold to compare against. Defaults to ``0.8``.
 
     Returns:
-        list[tuple[str, str, float]]: The correlated pairs.
+        list[tuple[str, str, float]]: The entries, each a ``tuple``.
     """
     if returns.shape[1] < 2:
         return []
@@ -477,13 +479,13 @@ def correlated_pairs(names: list[str], returns: np.ndarray, threshold: float = 0
 
 
 def concentration(weights: dict[str, float]) -> dict:
-    """Return the concentration.
+    """Measure how much depends on the largest holdings.
 
     Args:
-        weights (dict[str, float]): The weights.
+        weights (dict[str, float]): How much each part counts.
 
     Returns:
-        dict: The concentration.
+        dict: A dictionary with ``hhi``, ``effective_n``, ``top``, ``top1`` and ``top3``.
     """
     w = {k: v for k, v in weights.items() if v > 0}
     tot = sum(w.values())
@@ -499,12 +501,13 @@ def stress(positions: list["Position"], shocks: dict, debt_duration: float = 4.0
     -duration x change (a holding's own duration when known); anything unlisted falls back to 'other' when given, else 0.
 
     Args:
-        positions (list['Position']): The positions.
-        shocks (dict): The shocks.
-        debt_duration (float): The debt duration. Defaults to ``4.0``.
+        positions (list['Position']): The holdings.
+        shocks (dict): How far each kind of investment falls.
+        debt_duration (float): How strongly bonds react to interest rates, in years. Defaults to
+            ``4.0``.
 
     Returns:
-        dict: The stress.
+        dict: A dictionary with ``before``, ``after``, ``change``, ``change_pct`` and ``rows``.
     """
     rows, total_before, total_after = [], 0.0, 0.0
     for p in positions:
@@ -540,15 +543,16 @@ def bootstrap_paths(daily: np.ndarray, days: int, n: int, seed: int = 7, block: 
     clustering of bad days).
 
     Args:
-        daily (np.ndarray): The daily.
-        days (int): Growth multipliers after *days*, from n block-bootstrapped paths of past daily returns
-            (blocks keep some of the clustering of bad days).
-        n (int): How many items to return.
+        daily (np.ndarray): The daily returns.
+        days (int): How many days ahead.
+        n (int): How many lives or courses to simulate.
         seed (int): Random seed. Defaults to ``7``.
-        block (int): The block. Defaults to ``5``.
+        block (int): How many days are drawn together, so that bad days stay together. Defaults to
+            ``5``.
 
     Returns:
-        np.ndarray: The result of bootstrap paths.
+        np.ndarray: Growth multipliers after *days*, from n block-bootstrapped paths of past daily
+            returns (blocks keep some of the clustering of bad days).
     """
     r = np.asarray(daily, float)
     rng = np.random.default_rng(seed)
@@ -559,17 +563,17 @@ def bootstrap_paths(daily: np.ndarray, days: int, n: int, seed: int = 7, block: 
 
 
 def parametric_paths(mu_annual: float, vol_annual: float, days: int, n: int, seed: int = 7) -> np.ndarray:
-    """Return the parametric paths.
+    """Simulate many possible courses of a value.
 
     Args:
-        mu_annual (float): The mu annual.
-        vol_annual (float): The vol annual.
+        mu_annual (float): The return expected in a year.
+        vol_annual (float): How much the value goes up and down in a year.
         days (int): Number of days.
-        n (int): How many items to return.
+        n (int): How many lives or courses to simulate.
         seed (int): Random seed. Defaults to ``7``.
 
     Returns:
-        np.ndarray: The parametric paths.
+        np.ndarray: The values, as an array.
     """
     rng = np.random.default_rng(seed)
     t = days / TRADING_DAYS
@@ -582,17 +586,18 @@ def goal_odds(current: float, monthly: float, months: int, target: float, mu_ann
     """Monthly lognormal simulation of a pot with a fixed monthly contribution. Probability of ending >= target.
 
     Args:
-        current (float): The current.
-        monthly (float): The monthly.
+        current (float): What you have now.
+        monthly (float): What you put aside each month.
         months (int): Number of months.
         target (float): The target to act on.
-        mu_annual (float): The mu annual.
-        vol_annual (float): The vol annual.
-        n (int): How many items to return. Defaults to ``4000``.
+        mu_annual (float): The return expected in a year.
+        vol_annual (float): How much the value goes up and down in a year.
+        n (int): How many lives or courses to simulate. Defaults to ``4000``.
         seed (int): Random seed. Defaults to ``11``.
 
     Returns:
-        dict: The goal odds.
+        dict: A dictionary with ``probability``, ``median``, ``p10``, ``p90``, ``sip_for_80`` and
+            ``sip_for_90``.
 
     Raises:
         ValueError: If ``not all((math.isfinite(x) and x >= 0 for x in (current, monthly, ta...``.
@@ -606,13 +611,13 @@ def goal_odds(current: float, monthly: float, months: int, target: float, mu_ann
     growth = np.exp((m_mu - m_vol ** 2 / 2) + m_vol * rng.standard_normal((n, months)))
 
     def finals(sip: float) -> np.ndarray:
-        """Helper used by ``goal_odds``: finals.
+        """What each simulated life ends with.
 
         Args:
-            sip (float): The sip.
+            sip (float): What is put aside each month.
 
         Returns:
-            np.ndarray: The finals.
+            np.ndarray: What each simulated life ends with.
         """
         pot = np.full(n, float(current))
         for k in range(months):
@@ -622,13 +627,13 @@ def goal_odds(current: float, monthly: float, months: int, target: float, mu_ann
     f = finals(monthly)
 
     def sip_for(prob: float) -> float:
-        """Helper used by ``goal_odds``: sip for.
+        """The monthly saving that reaches the goal with this certainty.
 
         Args:
-            prob (float): The prob.
+            prob (float): How sure it should be, from 0 to 1.
 
         Returns:
-            float: The sip for.
+            float: The monthly saving that reaches the goal with this certainty.
         """
         lo, hi = 0.0, max(target / months * 2, monthly * 4, 1.0)
         while (finals(hi) >= target).mean() < prob and hi < 1e10:
@@ -647,14 +652,14 @@ def goal_odds(current: float, monthly: float, months: int, target: float, mu_ann
 
 
 def liquidity_ladder(positions: list["Position"], days_by_class: dict) -> dict:
-    """Return the liquidity ladder.
+    """Work out how much could be turned into money within a day, a week, a month and longer.
 
     Args:
-        positions (list['Position']): The positions.
-        days_by_class (dict): The days by class.
+        positions (list['Position']): The holdings.
+        days_by_class (dict): How many days it takes to sell each kind of investment.
 
     Returns:
-        dict: The liquidity ladder.
+        dict: How much could be turned into money within a day.
     """
     buckets = {"1 day": 1, "1 week": 7, "1 month": 30, "3 months": 90}
     out = {}
@@ -668,22 +673,22 @@ def check_limits(snapshot: dict, limits: dict) -> list[dict]:
     """[{limit, value, threshold, breached, text}] for every limit that can be evaluated.
 
     Args:
-        snapshot (dict): The snapshot.
-        limits (dict): The limits.
+        snapshot (dict): The state of your portfolio.
+        limits (dict): Your limits.
 
     Returns:
-        list[dict]: The result of check limits.
+        list[dict]: The entries, each a ``dict``.
     """
     rows = []
 
     def row(key, value, threshold, breached, text):
-        """Helper used by ``check_limits``: row.
+        """Add a line to the check of your limits.
 
         Args:
             key: Lookup key.
             value: The value to work on.
             threshold: Threshold to compare against.
-            breached: The breached.
+            breached: Whether the limit is broken.
             text: The text to work on.
         """
         rows.append({"limit": key, "value": value, "threshold": threshold, "breached": breached, "text": text})
@@ -746,14 +751,16 @@ class RiskManager:
         Args:
             db (Any): Database handle.
             currency (str): Currency code. Defaults to ``'₹'``.
-            history_fn (Optional[Callable[..., Any]]): Callback for history. Optional.
-            price_fn (Optional[Callable[[str, str], Optional[float]]]): Callback for price. Optional.
-            today_fn (Callable[[], date]): Callback for today. Defaults to ``date.today``.
-            now_fn (Callable[[], datetime]): Callback for now. Defaults to ``datetime.now``.
+            history_fn (Optional[Callable[..., Any]]): Fetches past prices. Optional.
+            price_fn (Optional[Callable[[str, str], Optional[float]]]): Fetches a price. Optional.
+            today_fn (Callable[[], date]): Gives the present day; for tests. Defaults to
+                ``date.today``.
+            now_fn (Callable[[], datetime]): Gives the present time; for tests. Defaults to
+                ``datetime.now``.
             export_dir (Optional[Path]): Path of the export folder. Optional.
-            config_path (Optional[os.PathLike]): Path of the config. Optional.
-            cache_seconds (float): The cache seconds. Defaults to ``3600.0``.
-            sims (int): The sims. Defaults to ``4000``.
+            config_path (Optional[os.PathLike]): The settings file. Optional.
+            cache_seconds (float): How many seconds a result is kept. Defaults to ``3600.0``.
+            sims (int): How many lives or futures to simulate. Defaults to ``4000``.
         """
         self.db = db
         self.currency = currency
@@ -772,13 +779,13 @@ class RiskManager:
     # ------------------------------------------------------------ small helpers
 
     def _m(self, v: float) -> str:
-        """Return the m.
+        """Write an amount in Indian style.
 
         Args:
-            v (float): The v.
+            v (float): The amount.
 
         Returns:
-            str: The m.
+            str: An amount in Indian style.
         """
         try:
             from .fpwm import indian_money
@@ -788,12 +795,12 @@ class RiskManager:
 
     @staticmethod
     def _reply(text: str, data: Optional[dict] = None, confidence: float = 0.85) -> dict:
-        """Reply the ``RiskManager``.
+        """Build an answer.
 
         Args:
             text (str): The text to work on.
             data (Optional[dict]): Input data. Optional.
-            confidence (float): The confidence. Defaults to ``0.85``.
+            confidence (float): How sure the answer is, from 0 to 1. Defaults to ``0.85``.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -801,13 +808,14 @@ class RiskManager:
         return {"response": text, "data": data or {}, "confidence": confidence}
 
     def _setting(self, key: str) -> Optional[float]:
-        """Return the setting.
+        """Read an amount from the settings.
 
         Args:
             key (str): Lookup key.
 
         Returns:
-            Optional[float]: The setting.
+            Optional[float]: An amount from the settings. None if ``(TypeError, ValueError,
+                AttributeError)`` is caught or ``Exception`` is caught.
         """
         try:
             v = self.db.get_setting(key) if self.db is not None else None
@@ -820,10 +828,10 @@ class RiskManager:
             return None
 
     def limits(self) -> dict:
-        """Return the limits.
+        """Your limits for risk.
 
         Returns:
-            dict: The limits.
+            dict: Your limits for risk.
         """
         out = dict(self.cfg["default_limits"])
         for k in LIMIT_KEYS:
@@ -833,10 +841,11 @@ class RiskManager:
         return out
 
     def _monthly_expenses(self) -> Optional[float]:
-        """Return the monthly expenses.
+        """What you spend in a month, from the settings or your records.
 
         Returns:
-            Optional[float]: The monthly expenses.
+            Optional[float]: What you spend in a month, from the settings or your records. None if
+                ``Exception`` is caught.
         """
         v = self._setting("monthly_expenses")
         if v:
@@ -856,10 +865,10 @@ class RiskManager:
     # ------------------------------------------------------------ positions and prices
 
     def positions(self) -> list[Position]:
-        """Return the positions.
+        """Your holdings at today's value.
 
         Returns:
-            list[Position]: The positions.
+            list[Position]: Your holdings at today's value.
         """
         rows = []
         try:
@@ -906,7 +915,8 @@ class RiskManager:
         """Bonds from the bond book (modules/pluto/fixed_income.py), valued at their recorded price, with duration.
 
         Returns:
-            list[Position]: The bond positions.
+            list[Position]: Bonds from the bond book (modules/pluto/fixed_income.py), valued at
+                their recorded price, with duration.
         """
         try:
             bonds = list(self.db.get_bonds()) if self.db is not None and hasattr(self.db, "get_bonds") else []
@@ -931,13 +941,14 @@ class RiskManager:
         return out
 
     def _history(self, name: str) -> Optional[tuple[Optional[list[str]], np.ndarray]]:
-        """Return the history.
+        """The past prices of a holding, fetched once a while.
 
         Args:
             name (str): Name to use.
 
         Returns:
-            Optional[tuple[Optional[list[str]], np.ndarray]]: The history.
+            Optional[tuple[Optional[list[str]], np.ndarray]]: The past prices of a holding, fetched
+                once a while. None if ``self.history_fn is None`` or ``Exception`` is caught.
         """
         if self.history_fn is None:
             return None
@@ -965,13 +976,14 @@ class RiskManager:
     # ------------------------------------------------------------ the analysis everything uses
 
     def analyse(self, with_market: bool = True) -> dict:
-        """Analyse the ``RiskManager``.
+        """Work out everything about your portfolio's risk in one go.
 
         Args:
-            with_market (bool): If True, with market. Defaults to ``True``.
+            with_market (bool): Whether to fetch prices too. Defaults to ``True``.
 
         Returns:
-            dict: The result of analyse.
+            dict: A dictionary with ``positions``, ``total``, ``weights``, ``class_weights``,
+                ``priced_share``, ``concentration``, ``market`` and ``gaps``.
         """
         pos = self.positions()
         total = sum(p.value for p in pos)
@@ -997,14 +1009,16 @@ class RiskManager:
         return out
 
     def _market(self, pos: list[Position], snap: dict) -> Optional[dict]:
-        """Return the market.
+        """Bring the prices of all holdings to the same days.
 
         Args:
-            pos (list[Position]): The pos.
-            snap (dict): The snap.
+            pos (list[Position]): The holdings.
+            snap (dict): What is known about the holdings.
 
         Returns:
-            Optional[dict]: The market.
+            Optional[dict]: A dictionary; the first of its keys are ``names``, ``days``,
+                ``covered_value``, ``covered_share``, ``returns``, ``asset_returns``, ``weights``,
+                ``vol_annual``, ``return_annual`` and ``var``. None if ``not series``.
         """
         series, gaps = {}, []
         for p in pos:
@@ -1064,7 +1078,7 @@ class RiskManager:
     # ------------------------------------------------------------ replies
 
     def _empty(self) -> dict:
-        """Return the empty.
+        """Say that there are no investments yet, and how to add one.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -1074,13 +1088,13 @@ class RiskManager:
                            confidence=0.5)
 
     def _coverage_note(self, a: dict) -> str:
-        """Return the coverage note.
+        """Say for which part of your money prices were missing.
 
         Args:
-            a (dict): The a.
+            a (dict): The analysis of the portfolio.
 
         Returns:
-            str: The coverage note.
+            str: The finished text.
         """
         notes = []
         if a["priced_share"] < 0.999:
@@ -1091,7 +1105,7 @@ class RiskManager:
         return (" Note: " + "; ".join(notes) + ".") if notes else ""
 
     def risk_dashboard(self, entities: Optional[dict] = None) -> dict:
-        """Return the risk dashboard.
+        """Give an overview of your portfolio's risk.
 
         Args:
             entities (Optional[dict]): Entities the NLU extracted for this request. Optional.
@@ -1138,7 +1152,7 @@ class RiskManager:
         return self._reply(text, self._public(a), 0.85)
 
     def value_at_risk(self, entities: Optional[dict] = None) -> dict:
-        """Return the value at risk.
+        """Say how much you could lose on a bad day and in a bad month.
 
         Args:
             entities (Optional[dict]): Entities the NLU extracted for this request. Optional.
@@ -1164,13 +1178,13 @@ class RiskManager:
         return self._reply(text + self._coverage_note(a) + " " + DISCLAIMER, self._public(a), 0.85)
 
     def _scenario_key(self, raw: Any) -> Optional[str]:
-        """Return the scenario key.
+        """Find the crisis that a request names.
 
         Args:
-            raw (Any): The raw.
+            raw (Any): The value as you said it.
 
         Returns:
-            Optional[str]: The scenario key.
+            Optional[str]: The crisis that a request names. None when there is nothing to give.
         """
         t = str(raw or "").lower()
         if not t:
@@ -1187,7 +1201,7 @@ class RiskManager:
         return None
 
     def stress_test(self, entities: Optional[dict] = None) -> dict:
-        """Return the stress test.
+        """Show what past crises would do to your holdings.
 
         Args:
             entities (Optional[dict]): Entities the NLU extracted for this request. Optional.
@@ -1226,7 +1240,7 @@ class RiskManager:
         return self._reply(text, {"scenarios": results}, 0.85)
 
     def monte_carlo(self, entities: Optional[dict] = None) -> dict:
-        """Return the monte carlo.
+        """Simulate many futures of your portfolio.
 
         Args:
             entities (Optional[dict]): Entities the NLU extracted for this request. Optional.
@@ -1265,10 +1279,10 @@ class RiskManager:
         """Value-weighted long-run return and volatility of the current mix (volatilities combined as if correlated 0.5).
 
         Args:
-            a (dict): The a.
+            a (dict): The analysis of the portfolio.
 
         Returns:
-            tuple[float, float]: The blend.
+            tuple[float, float]: The values, in a fixed order: ``float``, ``float``.
         """
         ass = self.cfg["assumptions"]
         ws = a["class_weights"]
@@ -1279,7 +1293,10 @@ class RiskManager:
         return mu, float(math.sqrt(max(0.0, s @ corr @ s)))
 
     def goal_probability(self, entities: Optional[dict] = None) -> dict:
-        """Return the goal probability.
+        """Say how likely you are to reach a goal.
+
+        Say, for example: "what is the chance I reach 50 lakh in 10 years with 20000 a month" or
+        "what are the odds my house goal gets funded if I put 25000 a month".
 
         Args:
             entities (Optional[dict]): Entities the NLU extracted for this request. Optional.
@@ -1341,7 +1358,7 @@ class RiskManager:
         return self._reply(text, r | {"target": target, "months": months}, 0.82)
 
     def correlation_check(self, entities: Optional[dict] = None) -> dict:
-        """Return the correlation check.
+        """Say which of your holdings move together.
 
         Args:
             entities (Optional[dict]): Entities the NLU extracted for this request. Optional.
@@ -1372,7 +1389,7 @@ class RiskManager:
                                   "matrix": np.round(c, 3).tolist()}, 0.85)
 
     def concentration_check(self, entities: Optional[dict] = None) -> dict:
-        """Return the concentration check.
+        """Say how much depends on single holdings.
 
         Args:
             entities (Optional[dict]): Entities the NLU extracted for this request. Optional.
@@ -1394,7 +1411,7 @@ class RiskManager:
         return self._reply(text + self._coverage_note(a), self._public(a), 0.86)
 
     def risk_contribution(self, entities: Optional[dict] = None) -> dict:
-        """Return the risk contribution.
+        """Say which holdings bring the most risk.
 
         Args:
             entities (Optional[dict]): Entities the NLU extracted for this request. Optional.
@@ -1420,7 +1437,7 @@ class RiskManager:
                            {"contributions": m["contributions"]}, 0.85)
 
     def performance_attribution(self, entities: Optional[dict] = None) -> dict:
-        """Return the performance attribution.
+        """Say which holdings brought the gain or loss.
 
         Args:
             entities (Optional[dict]): Entities the NLU extracted for this request. Optional.
@@ -1443,7 +1460,7 @@ class RiskManager:
         return self._reply(text, {"rows": rows, "total": total}, 0.82)
 
     def liquidity_check(self, entities: Optional[dict] = None) -> dict:
-        """Return the liquidity check.
+        """Say how fast your holdings could be turned into money.
 
         Args:
             entities (Optional[dict]): Entities the NLU extracted for this request. Optional.
@@ -1470,7 +1487,7 @@ class RiskManager:
         return self._reply(text + self._coverage_note(a), {"ladder": lad, "liquid_months": a["liquid_months"]}, 0.86)
 
     def set_risk_limits(self, entities: Optional[dict] = None) -> dict:
-        """Set risk limits.
+        """Set your limits for risk.
 
         Args:
             entities (Optional[dict]): Entities the NLU extracted for this request. Optional.
@@ -1514,20 +1531,20 @@ class RiskManager:
 
     @staticmethod
     def _limits_text(lim: dict) -> str:
-        """Return the limits text.
+        """Write the limits as a sentence.
 
         Args:
-            lim (dict): The lim.
+            lim (dict): Your limits.
 
         Returns:
-            str: The limits text.
+            str: The limits as a sentence.
         """
         return (f"single holding at most {lim['max_single_holding_pct']:g}%, any asset class at most {lim['max_asset_class_pct']:g}%, "
                 f"crypto at most {lim['max_crypto_pct']:g}%, one-day 95% VaR at most {lim['max_var_95_pct']:g}%, "
                 f"at least {lim['min_liquid_months']:g} months of expenses raisable within a week")
 
     def risk_limits_check(self, entities: Optional[dict] = None) -> dict:
-        """Return the risk limits check.
+        """Check your portfolio against your limits.
 
         Args:
             entities (Optional[dict]): Entities the NLU extracted for this request. Optional.
@@ -1550,7 +1567,7 @@ class RiskManager:
         Uses no network (no VaR) and stays silent until the user has positions. Never raises.
 
         Returns:
-            Optional[str]: The result of check alerts.
+            Optional[str]: The text. None when there is nothing to give.
         """
         try:
             now = self._now()
@@ -1574,7 +1591,7 @@ class RiskManager:
     # ------------------------------------------------------------ report
 
     def risk_report(self, entities: Optional[dict] = None) -> dict:
-        """Return the risk report.
+        """Save a risk report as a page.
 
         Args:
             entities (Optional[dict]): Entities the NLU extracted for this request. Optional.
@@ -1602,13 +1619,15 @@ class RiskManager:
     # ------------------------------------------------------------ data for the UI / replies
 
     def _public(self, a: dict) -> dict:
-        """Return the public.
+        """Keep the figures of an analysis that matter outside.
 
         Args:
-            a (dict): The a.
+            a (dict): The analysis of the portfolio.
 
         Returns:
-            dict: The public.
+            dict: A dictionary with ``total``, ``class_weights``, ``weights``, ``priced_share``,
+                ``concentration``, ``liquidity``, ``liquid_months``, ``limits``, ``gaps``,
+                ``positions`` and ``market``.
         """
         m = a["market"]
         return {
@@ -1627,30 +1646,30 @@ class RiskManager:
 # =============================================================================
 
 def render_html(a: dict, scen: dict, mc: Optional[dict], limits: dict, money: Callable[[float], str], when: datetime) -> str:
-    """Render html.
+    """Write the risk report as a page.
 
     Args:
-        a (dict): The a.
-        scen (dict): The scen.
-        mc (Optional[dict]): The mc.
-        limits (dict): The limits.
-        money (Callable[[float], str]): The money.
+        a (dict): The analysis of the portfolio.
+        scen (dict): The results for each crisis.
+        mc (Optional[dict]): The simulated futures.
+        limits (dict): Your limits.
+        money (Callable[[float], str]): Writes an amount of money.
         when (datetime): When it should happen.
 
     Returns:
-        str: The html.
+        str: The risk report as a page.
     """
     e = html.escape
 
     def table(head: Iterable[str], rows: Iterable[Iterable[Any]]) -> str:
-        """Helper used by ``render_html``: table.
+        """Write a table for the page.
 
         Args:
-            head (Iterable[str]): The head.
+            head (Iterable[str]): The titles of the columns.
             rows (Iterable[Iterable[Any]]): Database rows.
 
         Returns:
-            str: The table.
+            str: A table for the page.
         """
         h = "".join(f"<th>{e(str(x))}</th>" for x in head)
         b = "".join("<tr>" + "".join(f"<td>{e(str(c))}</td>" for c in r) + "</tr>" for r in rows)

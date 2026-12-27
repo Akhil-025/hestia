@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
+from core.safe_sqlite import SafeConnection
 
 STATUSES = ("planned", "done", "cancelled")
 
@@ -55,7 +56,7 @@ class TimeBlocks:
         path = str(db_path)
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(path, check_same_thread=False)
+        self._conn = sqlite3.connect(path, check_same_thread=False, factory=SafeConnection)
         self._conn.row_factory = sqlite3.Row
         self._lock = threading.Lock()
         with self._lock, self._conn:
@@ -102,7 +103,7 @@ class TimeBlocks:
 
         Args:
             start (datetime): From.
-            end (datetime): To.
+            end (datetime): The end of the time.
             status (Optional[str]): Only this status; None for all. Defaults to ``'planned'``.
 
         Returns:
@@ -121,7 +122,7 @@ class TimeBlocks:
         """Planned blocks on *day*, as busy stretches.
 
         Args:
-            day (date): The day.
+            day (date): The day it is about.
             tz (Any): Time zone.
 
         Returns:
@@ -134,7 +135,7 @@ class TimeBlocks:
         """Planned blocks on *day* as agenda items.
 
         Args:
-            day (date): The day.
+            day (date): The day it is about.
             tz (Any): Time zone.
 
         Returns:

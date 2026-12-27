@@ -43,7 +43,7 @@ def _load_cv2():
     """OpenCV, or None if it's missing or its native library is broken.
 
     Returns:
-        The cv2.
+        The package OpenCV.
     """
     try:
         import cv2
@@ -90,7 +90,7 @@ def probe_video(path: "str | Path") -> Optional[VideoInfo]:
         path ('str | Path'): Filesystem path to work on.
 
     Returns:
-        Optional[VideoInfo]: The result of probe video.
+        Optional[VideoInfo]: Length and size of a video, or None if it can't be opened.
     """
     cv2 = _load_cv2()
     if cv2 is None:
@@ -121,11 +121,11 @@ def sample_positions(frame_count: int, n: int) -> list[int]:
     last isn't the end card). Fewer than *n* if the video is shorter.
 
     Args:
-        frame_count (int): The frame count.
+        frame_count (int): How many pictures the video has.
         n (int): Fewer than *n* if the video is shorter.
 
     Returns:
-        list[int]: The result of sample positions.
+        list[int]: The entries, each a ``int``.
     """
     if frame_count <= 0 or n <= 0:
         return []
@@ -147,15 +147,12 @@ def sample_frames(
     opened, or its length is unknown.
 
     Args:
-        path ('str | Path'): Write up to *n* evenly spaced frames from *path* as JPEGs in *out_dir* and return
-            their paths in order.
-        out_dir ('str | Path'): Write up to *n* evenly spaced frames from *path* as JPEGs in *out_dir* and
-            return their paths in order.
-        n (int): Write up to *n* evenly spaced frames from *path* as JPEGs in *out_dir* and return their paths
-            in order. Defaults to ``DEFAULT_FRAMES``.
+        path ('str | Path'): Where the file is.
+        out_dir ('str | Path'): The folder for the result.
+        n (int): How many pictures to take. Defaults to ``DEFAULT_FRAMES``.
 
     Returns:
-        list[Path]: The result of sample frames.
+        list[Path]: The entries, each a ``Path``.
     """
     cv2 = _load_cv2()
     if cv2 is None:
@@ -211,10 +208,11 @@ def mean_embedding(vectors: Sequence[Sequence[float]]) -> Optional[list[float]]:
     frame from dominating. None for no usable input.
 
     Args:
-        vectors (Sequence[Sequence[float]]): The normalised average of unit-length versions of *vectors*.
+        vectors (Sequence[Sequence[float]]): The figures that carry the meaning of each picture.
 
     Returns:
-        Optional[list[float]]: The mean embedding.
+        Optional[list[float]]: The normalised average of unit-length versions of *vectors*. None if
+            ``not usable`` or ``norm == 0``.
     """
     usable = []
     for v in vectors or []:
@@ -239,11 +237,11 @@ def video_embedding(
     """One CLIP embedding for a video: the mean of its frames' embeddings.
 
     Args:
-        embedder: The embedder.
-        frames (Sequence['str | Path']): The frames.
+        embedder: Turns text into numbers that carry its meaning; loaded when left out.
+        frames (Sequence['str | Path']): The pictures.
 
     Returns:
-        Optional[list[float]]: The video embedding.
+        Optional[list[float]]: One CLIP embedding for a video: the mean of its frames' embeddings.
     """
     vectors = []
     for frame in frames:
@@ -272,7 +270,7 @@ def combine_frame_results(
         max_tags (int): Maximum tags. Defaults to ``10``.
 
     Returns:
-        tuple[str, list[str], str]: The result of combine frame results.
+        tuple[str, list[str], str]: In this order: ``caption``, ``tags`` and ``mood``.
     """
     captions: list[str] = []
     seen_caps: set[str] = set()

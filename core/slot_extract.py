@@ -5,7 +5,8 @@ Deterministic regex slot extraction for entity-bearing commands.
 Runs before the LLM, like the existing
 ``save_name`` fast path. Aliases only set the *intent*; these patterns also
 fill the entities the module needs, which is why "Log an expense: Rs500 for
-groceries" used to re-ask for the amount.
+groceries" used to re-ask for the amount. Amounts may be in digits, shorthand
+("2k", "1.5 lakh") or words ("four hundred fifty").
 
 ``extract_slots(text)`` returns ``{"intent": ..., "entities": {...}}`` or
 ``None``. Question-form input (ends with '?' or starts with an interrogative)
@@ -30,7 +31,7 @@ def is_question(text: str) -> bool:
         text (str): The text to work on.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if question, otherwise False.
     """
     t = (text or "").strip()
     return t.endswith("?") or bool(_INTERROGATIVE_RE.match(t))
@@ -78,8 +79,59 @@ _WHEN_RE = re.compile(
     r"thursday|friday|saturday|sunday)\b", re.I)
 
 
+_NOTE_TO_RE = re.compile(r"^\s*(?:please\s+)?(?:take|make)\s+(?:a\s+)?note\s+to\s+(?!self\b)", re.I)
+_SELF_NOTE_RE = re.compile(r"^\s*(?:(?:take|make)\s+(?:a\s+)?)?note\s+to\s+(?:self|myself)\s*[:,\-]?\s*(?P<c>\S.*?)\s*$", re.I | re.S)
+_SELF_TIME_RE = re.compile(
+    r"\bat\s+\d|\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b(?:tomorrow|tonight|today|noon|midnight)\b|\bin\s+\d+\s+(?:min|hour|day|week)|"
+    r"\b(?:on\s+|next\s+)?(?:mon|tues|wednes|thurs|fri|satur|sun)day\b", re.I)
+
+_UNITS = {w: i for i, w in enumerate(
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
+    "eighteen nineteen".split())}
+_TENS = {w: 10 * i for i, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)}
+_SCALES = {"hundred": 100, "thousand": 1_000, "lakh": 100_000, "lakhs": 100_000, "lac": 100_000, "crore": 10_000_000,
+           "crores": 10_000_000, "million": 1_000_000}
+_NUM_WORD = r"(?:" + "|".join([*_UNITS, *_TENS, *_SCALES]) + r")"
+_SPOKEN_EXPENSE_RE = re.compile(
+    r"^\s*(?:please\s+)?(?:(?:log|add|record|track)\s+(?:an?\s+)?expense|i\s+(?:spent|paid)|spent|paid)\s*[:\-]?\s*(?:of\s+)?"
+    rf"(?P<cur>{_CUR})?\s*(?P<amt>(?:an?\s+)?{_NUM_WORD}(?:[\s-]+(?:and\s+)?{_NUM_WORD})*|\d[\d,]*(?:\.\d+)?\s*(?:k|thousand|lakhs?|lac|crores?))"
+    r"\s*(?P<cur2>rs\.?|inr|rupees?|bucks)?\s+(?:for|on|towards)\s+(?P<d>\S.*?)\s*[.!]*\s*$", re.I)
+
+
+def words_to_number(text: str) -> Optional[float]:
+    """A number written in words, Indian scales included: "four hundred fifty" -> 450, "two lakh" -> 200000.
+
+    Args:
+        text (str): The words.
+
+    Returns:
+        Optional[float]: The number, or None when any word isn't part of one.
+    """
+    total = current = 0
+    seen = False
+    for w in re.findall(r"[a-z]+", (text or "").lower()):
+        if w in ("and", "a", "an"):
+            if w != "and" and not seen:
+                current = 1
+            continue
+        if w in _UNITS or w in _TENS:
+            if w in _UNITS and current == 1 and not seen:
+                current = 0
+            current += _UNITS.get(w, _TENS.get(w, 0))
+        elif w == "hundred":
+            current = (current or 1) * 100
+        elif w in _SCALES:
+            total += (current or 1) * _SCALES[w]
+            current = 0
+        else:
+            return None
+        seen = True
+    return float(total + current) if seen else None
+
+
 def extract_slots(text: str) -> Optional[dict]:
-    """Extract slots.
+    """Read a note, reminder or goal straight from its wording, without a language model; None for
+    anything else.
 
     Args:
         text (str): The text to work on.
@@ -101,8 +153,15 @@ def extract_slots(text: str) -> Optional[dict]:
     # "make a note that I am vegetarian" is a durable fact about the user
     # (learn_fact, via the alias list), not a free-form note.
     if m and not re.search(r"\b(?:note|jot down|write down)\s+that\s+(?:i|my)\b", text, re.I):
-        return {"intent": "take_note",
-                "entities": {"content": m.group("c").strip()}}
+        content = m.group("c").strip()
+        if _NOTE_TO_RE.match(text):                  # "take a note to buy milk" -> "buy milk"
+            content = re.sub(r"^to\s+", "", content, flags=re.I)
+        return {"intent": "take_note", "entities": {"content": content}}
+
+    # "note to self: call the dentist" has no time, so it's a note; with a time it is a reminder.
+    m = _SELF_NOTE_RE.match(text)
+    if m and not _SELF_TIME_RE.search(m.group("c")):
+        return {"intent": "take_note", "entities": {"content": m.group("c").strip()}}
 
     for rx in (_EVENT_A_RE, _EVENT_B_RE):
         m = rx.match(text)
@@ -129,6 +188,15 @@ def extract_slots(text: str) -> Optional[dict]:
                       flags=re.I)
         return {"intent": "pluto_log_expense",
                 "entities": {"amount": amount, "description": desc}}
+    m = _SPOKEN_EXPENSE_RE.match(text)
+    if m:
+        said = m.group("amt")
+        value = words_to_number(said) if not said[0].isdigit() else None
+        desc = re.sub(r"^(?:my|the|a|an)\s+", "", m.group("d").strip(), flags=re.I)
+        if value or said[0].isdigit():               # "2k" and "1.5 lakh" are read by Pluto's own parser
+            return {"intent": "pluto_log_expense",
+                    "entities": {"amount": f"{value:g}" if value and value < 1e6 else (str(value) if value else said.replace(",", "")),
+                                 "description": desc}}
     return None
 
 
@@ -149,6 +217,7 @@ WRITE_TO_READ = {
     "save_name": "get_user_info",
     "remove_habit": "list_habits",
     "delete_notes": "get_notes",
+    "mnemosyne_person_note": "mnemosyne_person_info",
 }
 
 
@@ -157,12 +226,11 @@ def guard_write_intent(intent: str, text: str) -> str:
     for a question-form utterance, else *intent* unchanged.
 
     Args:
-        intent (str): Return the intent to use: the read twin if a write intent was chosen for a question-form
-            utterance, else *intent* unchanged.
+        intent (str): What the request is about, such as ``chronos_set_reminder``.
         text (str): The text to work on.
 
     Returns:
-        str: The result of guard write intent.
+        str: The intent to use.
     """
     target = WRITE_TO_READ.get(intent)
     if target and _READ_QUESTION_RE.match(text or ""):

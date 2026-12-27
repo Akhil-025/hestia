@@ -28,6 +28,7 @@ import threading
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Optional
+from core.safe_sqlite import SafeConnection
 
 # SM-2 constants (Wozniak, 1990).
 _INITIAL_EASE = 2.5
@@ -57,13 +58,13 @@ def sm2_update(ease: float, interval_days: int, reps: int, quality: int) -> dict
     often than an easy one once it recovers).
 
     Args:
-        ease (float): The ease.
-        interval_days (int): The interval days.
-        reps (int): The reps.
-        quality (int): The quality.
+        ease (float): How easy the card was so far.
+        interval_days (int): The days until the last review.
+        reps (int): How often you knew it in a row.
+        quality (int): How well you knew it, from 0 to 5.
 
     Returns:
-        dict: The sm2 update.
+        dict: A dictionary with ``ease``, ``interval_days``, ``reps`` and ``lapsed``.
     """
     quality = max(0, min(5, int(quality)))
     ease = float(ease) if ease else _INITIAL_EASE
@@ -98,13 +99,13 @@ def sm2_update(ease: float, interval_days: int, reps: int, quality: int) -> dict
 
 
 def _norm(text: str) -> str:
-    """Return the norm.
+    """Write a text without capitals and marks, for comparing.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        str: The norm.
+        str: A text without capitals and marks.
     """
     return " ".join(
         "".join(c if c.isalnum() or c.isspace() else " " for c in (text or "").lower()).split()
@@ -121,11 +122,11 @@ def grade_recall(answer: str, expected: str) -> int:
     a harsh grade is corrected in front of the user rather than hidden.
 
     Args:
-        answer (str): The answer.
-        expected (str): The expected.
+        answer (str): The text of the answer.
+        expected (str): The right answer.
 
     Returns:
-        int: The result of grade recall.
+        int: The number.
     """
     import difflib
 
@@ -146,13 +147,13 @@ def grade_recall(answer: str, expected: str) -> int:
 
 
 def _today(today: Optional[date]) -> date:
-    """Return the today.
+    """Today, unless a test sets another day.
 
     Args:
         today (Optional[date]): Today's date (injectable for tests).
 
     Returns:
-        date: The today.
+        date: Today, unless a test sets another day.
     """
     return today or date.today()
 
@@ -184,7 +185,7 @@ class StudyStore:
         """
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
-        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        self._conn = sqlite3.connect(db_path, check_same_thread=False, factory=SafeConnection)
         self._conn.row_factory = sqlite3.Row
         with self._conn:
             self._conn.executescript(_SCHEMA)
@@ -203,7 +204,7 @@ class StudyStore:
             today (Optional[date]): Today's date (injectable for tests). Optional.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if there was something to change, otherwise False.
 
         Raises:
             ValueError: If ``not fact_key``.
@@ -224,13 +225,13 @@ class StudyStore:
             return cur.rowcount > 0
 
     def remove_card(self, fact_key: str) -> bool:
-        """Remove card.
+        """Remove a study card.
 
         Args:
-            fact_key (str): The fact key.
+            fact_key (str): The name of the fact.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if there was something to change, otherwise False.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -239,13 +240,13 @@ class StudyStore:
             return cur.rowcount > 0
 
     def get_card(self, fact_key: str) -> Optional[dict]:
-        """Return the card.
+        """Read a study card.
 
         Args:
-            fact_key (str): The fact key.
+            fact_key (str): The name of the fact.
 
         Returns:
-            Optional[dict]: The card.
+            Optional[dict]: A study card.
         """
         row = self._conn.execute(
             "SELECT * FROM study_cards WHERE fact_key = ?", (fact_key,)
@@ -253,13 +254,13 @@ class StudyStore:
         return dict(row) if row else None
 
     def list_cards(self, limit: int = 200) -> list[dict]:
-        """List cards.
+        """The study cards, the ones due first.
 
         Args:
             limit (int): Maximum number of items to return. Defaults to ``200``.
 
         Returns:
-            list[dict]: The cards.
+            list[dict]: The study cards, the ones due first.
         """
         cur = self._conn.execute(
             "SELECT * FROM study_cards ORDER BY due_date ASC, fact_key ASC LIMIT ?",
@@ -273,11 +274,11 @@ class StudyStore:
         """Cards due on or before *today*, most overdue first.
 
         Args:
-            today (Optional[date]): Cards due on or before *today*, most overdue first. Optional.
+            today (Optional[date]): The day that counts as today. Optional.
             limit (int): Maximum number of items to return. Defaults to ``50``.
 
         Returns:
-            list[dict]: The due cards.
+            list[dict]: Cards due on or before *today*, most overdue first.
         """
         day = _today(today).isoformat()
         cur = self._conn.execute(
@@ -301,11 +302,12 @@ class StudyStore:
         Args:
             fact_key (str): Returns the updated card, or None if *fact_key* isn't a study card (never raises
                 for an unknown key — a misheard reference must not crash a review session).
-            quality (int): The quality.
+            quality (int): How well you knew it, from 0 to 5.
             today (Optional[date]): Today's date (injectable for tests). Optional.
 
         Returns:
-            Optional[dict]: The result of review.
+            Optional[dict]: The updated card, or None if *fact_key* isn't a study card . None if
+                ``card is None``.
         """
         card = self.get_card(fact_key)
         if card is None:
@@ -332,13 +334,13 @@ class StudyStore:
         return self.get_card(fact_key)
 
     def stats(self, today: Optional[date] = None) -> dict:
-        """Return the stats.
+        """Count the cards: all, due and new.
 
         Args:
             today (Optional[date]): Today's date (injectable for tests). Optional.
 
         Returns:
-            dict: The stats.
+            dict: A dictionary with ``total``, ``due`` and ``new``.
         """
         day = _today(today).isoformat()
         row = self._conn.execute(

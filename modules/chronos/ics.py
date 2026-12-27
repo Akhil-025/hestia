@@ -49,7 +49,7 @@ def escape_text(value: str) -> str:
         value (str): The value to work on.
 
     Returns:
-        str: The result of escape text.
+        str: The finished text.
     """
     return (
         (value or "")
@@ -63,13 +63,13 @@ def escape_text(value: str) -> str:
 
 
 def unescape_text(value: str) -> str:
-    """Return the unescape text.
+    """Read the special characters in a calendar file's text.
 
     Args:
         value (str): The value to work on.
 
     Returns:
-        str: The unescape text.
+        str: The special characters in a calendar file's text.
     """
     out: list[str] = []
     i = 0
@@ -90,11 +90,10 @@ def fold_line(line: str) -> str:
     multi-byte UTF-8 sequence, joining segments with CRLF + one space.
 
     Args:
-        line (str): Fold *line* at 75 **octets** (not characters) without ever splitting a multi-byte UTF-8
-            sequence, joining segments with CRLF + one space.
+        line (str): The line of the calendar file.
 
     Returns:
-        str: The result of fold line.
+        str: The text.
     """
     encoded = line.encode("utf-8")
     if len(encoded) <= _FOLD_LIMIT:
@@ -115,10 +114,10 @@ def fold_line(line: str) -> str:
 
 
 def _fmt_utc(dt: datetime) -> str:
-    """Format utc as text.
+    """Write a time in the form that calendars use.
 
     Args:
-        dt (datetime): The dt.
+        dt (datetime): The time.
 
     Returns:
         str: The formatted utc.
@@ -146,12 +145,13 @@ def build_ics(
       ``description``   str|None
 
     Args:
-        items (Iterable[dict[str, Any]]): Serialise *items* to an iCalendar document (CRLF line endings).
+        items (Iterable[dict[str, Any]]): The entries.
         now (Optional[datetime]): Current time (injectable for tests). Optional.
-        calendar_name (str): The calendar name. Defaults to ``'Hestia reminders'``.
+        calendar_name (str): The name that the calendar app shows. Defaults to ``'Hestia
+            reminders'``.
 
     Returns:
-        str: The ics.
+        str: The text.
     """
     stamp = _fmt_utc(now or datetime.now(timezone.utc))
     lines: list[str] = [
@@ -221,7 +221,7 @@ def unfold(text: str) -> list[str]:
         text (str): The text to work on.
 
     Returns:
-        list[str]: The unfold.
+        list[str]: The entries, each a ``str``.
     """
     raw = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     out: list[str] = []
@@ -241,7 +241,7 @@ def _split_property(line: str) -> tuple[str, dict[str, str], str]:
         line (str): One line of text.
 
     Returns:
-        tuple[str, dict[str, str], str]: The result of split property.
+        tuple[str, dict[str, str], str]: In this order: ``name``, ``params`` and ``value``.
     """
     in_quotes = False
     colon = -1
@@ -301,14 +301,14 @@ def parse_duration(value: str) -> Optional[timedelta]:
 def _parse_dt(
     value: str, params: dict[str, str]
 ) -> tuple["datetime | date", Optional[str], bool, bool, Optional[str]]:
-    """Parse dt.
+    """Read a date or time of a calendar file.
 
     Gives (value, tzid, is_utc, is_all_day, warning). Raises ValueError if
     the value is unparseable.
 
     Args:
         value (str): The value to work on.
-        params (dict[str, str]): The params.
+        params (dict[str, str]): The details beside the date, such as its time zone.
 
     Returns:
         The parsed dt.
@@ -356,10 +356,10 @@ def parse_ics(text: str) -> tuple[list[ParsedItem], list[str]]:
     cur: Optional[dict[str, Any]] = None
 
     def finish(component: dict[str, Any]) -> None:
-        """Finish.
+        """Add a finished entry to the list.
 
         Args:
-            component (dict[str, Any]): The component.
+            component (dict[str, Any]): The kind of calendar entry that is read.
         """
         try:
             item = _component_to_item(component)
@@ -400,13 +400,14 @@ def parse_ics(text: str) -> tuple[list[ParsedItem], list[str]]:
 
 
 def _component_to_item(comp: dict[str, Any]) -> Optional[ParsedItem]:
-    """Return the component to item.
+    """Turn an entry of a calendar file into a reminder.
 
     Args:
-        comp (dict[str, Any]): The comp.
+        comp (dict[str, Any]): One entry of the calendar file.
 
     Returns:
-        Optional[ParsedItem]: The component to item.
+        Optional[ParsedItem]: The ``ParsedItem``. None if ``status == 'CANCELLED'`` or
+            ``'RECURRENCE-ID' in props``.
 
     Raises:
         ValueError: When the wrapped operation fails.
@@ -486,10 +487,10 @@ def own_reminder_id(uid: Optional[str]) -> Optional[int]:
     """If *uid* is one Chronos itself exported, the reminder id inside it.
 
     Args:
-        uid (Optional[str]): If *uid* is one Chronos itself exported, the reminder id inside it.
+        uid (Optional[str]): The mark that the calendar gave the entry.
 
     Returns:
-        Optional[int]: The own reminder id.
+        Optional[int]: The number. None if ``not uid``.
     """
     if not uid:
         return None
@@ -504,6 +505,6 @@ def make_uid(reminder_id: int) -> str:
         reminder_id (int): Identifier of the reminder.
 
     Returns:
-        str: The uid.
+        str: A uid.
     """
     return f"hestia-reminder-{reminder_id}@{UID_DOMAIN}"

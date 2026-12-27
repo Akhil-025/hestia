@@ -103,7 +103,7 @@ class TestCommand:
         """
         req = tmp_path / "requirements.txt"
         if not req.exists():
-            req.write_text("a\nb\n")
+            req.write_text("a\nb\n", encoding="utf-8")
         lock = tmp_path / "requirements.lock"
         return F.main(["--requirements", str(req), "--lock", str(lock), *args], versions.get, lambda n: []), lock
 
@@ -115,7 +115,7 @@ class TestCommand:
         """
         v = {"a": "1.0", "b": "2.0"}
         rc, lock = self._run(tmp_path, [], v)
-        assert rc == 0 and F.parse_lock(lock.read_text()) == v
+        assert rc == 0 and F.parse_lock(lock.read_text(encoding="utf-8")) == v
         assert self._run(tmp_path, ["--check"], v)[0] == 0
 
     def test_check_detects_an_upgrade(self, tmp_path, capsys):
@@ -163,9 +163,9 @@ class TestCommand:
         Args:
             tmp_path: Pytest fixture giving a temporary directory.
         """
-        (tmp_path / "requirements.txt").write_text("pytest\nPyYAML\n")
+        (tmp_path / "requirements.txt").write_text("pytest\nPyYAML\n", encoding="utf-8")
         rc = F.main(["--requirements", str(tmp_path / "requirements.txt"), "--lock", str(tmp_path / "x.lock")])
-        locked = F.parse_lock((tmp_path / "x.lock").read_text())
+        locked = F.parse_lock((tmp_path / "x.lock").read_text(encoding="utf-8"))
         assert rc == 0 and "pytest" in locked and "pyyaml" in locked and "pluggy" in locked
 
 
@@ -249,10 +249,10 @@ class TestHygiene:
             capsys: Pytest fixture capturing stdout and stderr.
         """
         H.main(["--gitattributes"], tmp_path)
-        assert "* text=auto" in (tmp_path / ".gitattributes").read_text()
-        (tmp_path / ".gitattributes").write_text("# mine\n")
+        assert "* text=auto" in (tmp_path / ".gitattributes").read_text(encoding="utf-8")
+        (tmp_path / ".gitattributes").write_text("# mine\n", encoding="utf-8")
         H.main(["--gitattributes"], tmp_path)
-        assert (tmp_path / ".gitattributes").read_text() == "# mine\n"
+        assert (tmp_path / ".gitattributes").read_text(encoding="utf-8") == "# mine\n"
         assert "already exists" in capsys.readouterr().out
 
     def test_tally_counts_whole_files_by_ending(self, tmp_path):

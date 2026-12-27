@@ -75,7 +75,7 @@ def parse_amount(raw: Any) -> Optional[float]:
     bools, or anything above ``MAX_AMOUNT``. Never raises.
 
     Args:
-        raw (Any): The raw.
+        raw (Any): The value as you said it.
 
     Returns:
         Optional[float]: The parsed amount.
@@ -115,7 +115,7 @@ def money(value: float, symbol: str = "₹") -> str:
         symbol (str): Ticker symbol. Defaults to ``'₹'``.
 
     Returns:
-        str: The money.
+        str: The text.
     """
     return f"{symbol}{value:,.0f}"
 
@@ -150,10 +150,10 @@ def month_bounds(today: date) -> tuple[date, date]:
     """First day of *today*'s month and first day of the next.
 
     Args:
-        today (date): First day of *today*'s month and first day of the next.
+        today (date): The day that counts as today.
 
     Returns:
-        tuple[date, date]: The month bounds.
+        tuple[date, date]: In this order: ``start`` and ``nxt``.
     """
     start = today.replace(day=1)
     nxt = date(start.year + (start.month == 12), start.month % 12 + 1, 1)
@@ -164,10 +164,10 @@ def days_left_in_month(today: date) -> int:
     """Days remaining in the month including *today* (never below 1).
 
     Args:
-        today (date): Days remaining in the month including *today* (never below 1).
+        today (date): The day that counts as today.
 
     Returns:
-        int: The days left in month.
+        int: Days remaining in the month including *today* (never below 1).
     """
     _, nxt = month_bounds(today)
     return max(1, (nxt - today).days)
@@ -177,22 +177,23 @@ def financial_year_bounds(start_year: int) -> tuple[date, date]:
     """Indian financial year starting April of *start_year*: (first day, first day after).
 
     Args:
-        start_year (int): Indian financial year starting April of *start_year*: (first day, first day after).
+        start_year (int): The year in which it begins.
 
     Returns:
-        tuple[date, date]: The financial year bounds.
+        tuple[date, date]: Indian financial year starting April of *start_year*: (first day, first
+            day after).
     """
     return date(start_year, 4, 1), date(start_year + 1, 4, 1)
 
 
 def current_financial_year_start(today: date) -> int:
-    """Return the current financial year start.
+    """The year in which the current financial year began.
 
     Args:
         today (date): Today's date (injectable for tests).
 
     Returns:
-        int: The current financial year start.
+        int: The year in which the current financial year began.
     """
     return today.year if today.month >= 4 else today.year - 1
 
@@ -201,7 +202,7 @@ def parse_financial_year(raw: Any, today: date) -> Optional[int]:
     """"2025-26", "2025/26", "FY2025", "2025" -> 2025; empty -> the current year; junk -> None.
 
     Args:
-        raw (Any): The raw.
+        raw (Any): The value as you said it.
         today (date): Today's date (injectable for tests).
 
     Returns:
@@ -250,12 +251,11 @@ def add_months(d: date, months: int) -> date:
     """*d* plus whole calendar months, clamped to the target month's last day (Jan 31 + 1 -> Feb 28).
 
     Args:
-        d (date): *d* plus whole calendar months, clamped to the target month's last day (Jan 31 + 1 -> Feb
-            28).
+        d (date): The day.
         months (int): Number of months.
 
     Returns:
-        date: The result of add months.
+        date: The date.
     """
     index = d.year * 12 + (d.month - 1) + months
     year, month = divmod(index, 12)
@@ -265,13 +265,14 @@ def add_months(d: date, months: int) -> date:
 
 
 def _cadence_for(gap: float) -> Optional[tuple[str, float]]:
-    """Return the cadence for.
+    """Name how often a payment comes: weekly, monthly or yearly.
 
     Args:
-        gap (float): The gap.
+        gap (float): The usual number of days between payments.
 
     Returns:
-        Optional[tuple[str, float]]: The cadence for.
+        Optional[tuple[str, float]]: In this order: ``name`` and ``per_month``. None when there is
+            nothing to give.
     """
     for name, lo, hi, per_month in _CADENCES:
         if lo <= gap <= hi:
@@ -290,11 +291,11 @@ def detect_recurring(expenses: Iterable[dict], today: date) -> list[dict]:
     the typical one by more than 5%). Newest-active first, then by monthly cost.
 
     Args:
-        expenses (Iterable[dict]): Subscriptions and other regular charges found in *expenses*.
+        expenses (Iterable[dict]): The expenses.
         today (date): Today's date (injectable for tests).
 
     Returns:
-        list[dict]: The result of detect recurring.
+        list[dict]: Subscriptions and other regular charges found in *expenses*.
     """
     groups: dict[str, list[tuple[date, float, str]]] = defaultdict(list)
     for row in expenses:
@@ -360,12 +361,12 @@ def upcoming_recurring_total(recurring: Iterable[dict], today: date,
     """Recurring charges expected after *today* and before the month ends.
 
     Args:
-        recurring (Iterable[dict]): The recurring.
-        today (date): Recurring charges expected after *today* and before the month ends.
-        only_categories (Optional[set[str]]): The only categories. Optional.
+        recurring (Iterable[dict]): The payments that come again and again.
+        today (date): The day that counts as today.
+        only_categories (Optional[set[str]]): Only these categories. Optional.
 
     Returns:
-        float: The upcoming recurring total.
+        float: Recurring charges expected after *today* and before the month ends.
     """
     _, nxt = month_bounds(today)
     total = 0.0
@@ -392,11 +393,11 @@ def budget_status(budgets: dict[str, float], spent: dict[str, float]) -> list[di
     the budget's own spelling is what is shown. Worst first.
 
     Args:
-        budgets (dict[str, float]): The budgets.
-        spent (dict[str, float]): The spent.
+        budgets (dict[str, float]): The monthly budget of each category.
+        spent (dict[str, float]): What was spent.
 
     Returns:
-        list[dict]: The budget status.
+        list[dict]: One row per budget: spent, percent used, remaining and a state.
     """
     spent_l = {k.lower(): v for k, v in spent.items()}
     rows = []
@@ -415,13 +416,14 @@ def safe_to_spend(budget: float, spent: float, upcoming: float, today: date) -> 
     """What is left per day, after money already spent and recurring bills still to come.
 
     Args:
-        budget (float): The budget.
-        spent (float): The spent.
-        upcoming (float): The upcoming.
+        budget (float): What you want to spend this month.
+        spent (float): What was spent.
+        upcoming (float): What must still be paid this month.
         today (date): Today's date (injectable for tests).
 
     Returns:
-        dict: The safe to spend.
+        dict: A dictionary with ``budget``, ``spent``, ``upcoming_recurring``, ``remaining``,
+            ``days_left``, ``per_day`` and ``overspent``.
     """
     left_days = days_left_in_month(today)
     remaining = budget - spent - upcoming
@@ -438,28 +440,29 @@ def safe_to_spend(budget: float, spent: float, upcoming: float, today: date) -> 
 # ---------------------------------------------------------------------------
 
 def _clamp(x: float, lo: float = 0.0, hi: float = 1.0) -> float:
-    """Return the clamp.
+    """Keep a number within limits.
 
     Args:
-        x (float): The x.
-        lo (float): The lo. Defaults to ``0.0``.
-        hi (float): The hi. Defaults to ``1.0``.
+        x (float): The value.
+        lo (float): The least allowed value. Defaults to ``0.0``.
+        hi (float): The greatest allowed value. Defaults to ``1.0``.
 
     Returns:
-        float: The clamp.
+        float: The number.
     """
     return max(lo, min(hi, x))
 
 
 def savings_rate_score(income: float, avg_monthly_spend: float) -> Optional[dict]:
-    """Return the savings rate score.
+    """Rate how much of your income you save.
 
     Args:
-        income (float): The income.
-        avg_monthly_spend (float): The avg monthly spend.
+        income (float): What you earn in a month.
+        avg_monthly_spend (float): What you spend in an average month.
 
     Returns:
-        Optional[dict]: The savings rate score.
+        Optional[dict]: A dictionary with ``name``, ``value``, ``score`` and ``detail``. None if
+            ``income <= 0``.
     """
     if income <= 0:
         return None
@@ -472,10 +475,11 @@ def volatility_score(weekly_totals: list[float]) -> Optional[dict]:
     """Steadier week-to-week spending scores higher. Needs four or more weeks.
 
     Args:
-        weekly_totals (list[float]): The weekly totals.
+        weekly_totals (list[float]): What was spent in each week.
 
     Returns:
-        Optional[dict]: The volatility score.
+        Optional[dict]: A dictionary with ``name``, ``value``, ``score`` and ``detail``. None if
+            ``len(weekly_totals) < 4`` or ``mean <= 0``.
     """
     if len(weekly_totals) < 4:
         return None
@@ -491,10 +495,11 @@ def diversification_score(holding_values: list[float]) -> Optional[dict]:
     """Spread across holdings, by cost. One holding scores 0; five equal ones score 100.
 
     Args:
-        holding_values (list[float]): The holding values.
+        holding_values (list[float]): What each holding is worth.
 
     Returns:
-        Optional[dict]: The diversification score.
+        Optional[dict]: A dictionary with ``name``, ``value``, ``score`` and ``detail``. None if
+            ``not values``.
     """
     values = [v for v in holding_values if v > 0 and math.isfinite(v)]
     if not values:
@@ -510,11 +515,12 @@ def emergency_fund_score(saved: float, avg_monthly_spend: float) -> Optional[dic
     """Months of expenses covered by liquid savings. Six months (FPWM module 1) scores full marks.
 
     Args:
-        saved (float): The saved.
-        avg_monthly_spend (float): The avg monthly spend.
+        saved (float): What you have saved.
+        avg_monthly_spend (float): What you spend in an average month.
 
     Returns:
-        Optional[dict]: The emergency fund score.
+        Optional[dict]: A dictionary with ``name``, ``value``, ``score`` and ``detail``. None when
+            there is nothing to give.
     """
     if avg_monthly_spend <= 0 or saved < 0 or not math.isfinite(saved):
         return None
@@ -527,11 +533,12 @@ def debt_burden_score(monthly_emi: float, income: float) -> Optional[dict]:
     """EMIs as a share of income. Up to 35% (FPWM module 2) is acceptable; 70% or more scores zero.
 
     Args:
-        monthly_emi (float): The monthly emi.
-        income (float): The income.
+        monthly_emi (float): What you pay for loans each month.
+        income (float): What you earn in a month.
 
     Returns:
-        Optional[dict]: The debt burden score.
+        Optional[dict]: A dictionary with ``name``, ``value``, ``score`` and ``detail``. None when
+            there is nothing to give.
     """
     if income <= 0 or monthly_emi < 0 or not math.isfinite(monthly_emi):
         return None
@@ -554,10 +561,10 @@ def health_score(components: list[Optional[dict]]) -> dict:
     one number alone isn't a health score.
 
     Args:
-        components (list[Optional[dict]]): The components.
+        components (list[Optional[dict]]): The parts of the score; None when one is unknown.
 
     Returns:
-        dict: The health score.
+        dict: A dictionary with ``score``, ``components``, ``missing`` and ``label``.
     """
     weights = {**_HEALTH_WEIGHTS, **_OPTIONAL_HEALTH_WEIGHTS}
     have = [c for c in components if c and c["name"] in weights]
@@ -581,10 +588,10 @@ def weekly_totals(expenses: Iterable[dict], today: date, weeks: int = 8) -> list
     Args:
         expenses (Iterable[dict]): The expenses.
         today (date): Today's date (injectable for tests).
-        weeks (int): Spend per full 7-day block over the last *weeks* weeks, oldest first. Defaults to ``8``.
+        weeks (int): How many weeks. Defaults to ``8``.
 
     Returns:
-        list[float]: The weekly totals.
+        list[float]: Spend per full 7-day block over the last *weeks* weeks, oldest first.
     """
     rows = []
     for e in expenses:
@@ -614,11 +621,11 @@ def monthly_spend_average(expenses: Iterable[dict], today: date, months: int = 3
     Args:
         expenses (Iterable[dict]): The expenses.
         today (date): Today's date (injectable for tests).
-        months (int): Average spend over the last *months* COMPLETE calendar months that have any spending.
-            Defaults to ``3``.
+        months (int): How many months. Defaults to ``3``.
 
     Returns:
-        Optional[float]: The monthly spend average.
+        Optional[float]: Average spend over the last *months* COMPLETE calendar months that have any
+            spending. None if ``not complete``.
     """
     per: dict[tuple[int, int], float] = defaultdict(float)
     for e in expenses:
@@ -653,13 +660,14 @@ def scenario(monthly: float, years: int, annual_return_pct: float,
     ``ValueError`` for inputs outside sensible bounds.
 
     Args:
-        monthly (float): Value of investing *monthly* for *years* at a constant annual return.
-        years (int): Value of investing *monthly* for *years* at a constant annual return.
-        annual_return_pct (float): The annual return pct.
-        initial (float): The initial. Defaults to ``0.0``.
+        monthly (float): What you put aside each month.
+        years (int): How many years.
+        annual_return_pct (float): The return per year in percent.
+        initial (float): What you begin with. Defaults to ``0.0``.
 
     Returns:
-        dict: The scenario.
+        dict: A dictionary with ``final``, ``contributed``, ``gain``, ``years``,
+            ``annual_return_pct`` and ``table``.
 
     Raises:
         ValueError: If ``monthly == 0 and initial == 0``.
@@ -724,10 +732,11 @@ def expense_hint(category: str, description: str) -> str:
 
     Args:
         category (str): Category name.
-        description (str): The description.
+        description (str): What the money was spent on.
 
     Returns:
-        str: The expense hint.
+        str: Pointer for the tax_hint column: the category hint, else a description keyword hint,
+            else ''.
     """
     hint = _TAX_HINTS.get(str(category).lower())
     if hint:
@@ -746,21 +755,21 @@ def csv_safe(value: Any) -> str:
         value (Any): The value to work on.
 
     Returns:
-        str: The csv safe.
+        str: The text.
     """
     text = "" if value is None else str(value)
     return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
 
 
 def investment_hint(name: str, type_: str) -> str:
-    """Return the investment hint.
+    """Say which tax rule an investment may fall under.
 
     Args:
         name (str): Name to use.
-        type_ (str): The type.
+        type_ (str): Which kind it is.
 
     Returns:
-        str: The investment hint.
+        str: The finished text.
     """
     blob = f"{name} {type_}".lower()
     if "elss" in blob:
@@ -776,12 +785,12 @@ def write_tax_csvs(directory: Path, fy_start: int, expenses: list[dict],
 
     Args:
         directory (Path): Directory to work in.
-        fy_start (int): The fy start.
+        fy_start (int): The year in which the financial year began.
         expenses (list[dict]): The expenses.
         investments (list[dict]): The investments.
 
     Returns:
-        list[Path]: The result of write tax csvs.
+        list[Path]: The entries, each a ``Path``.
     """
     label = f"FY{fy_start}-{str(fy_start + 1)[-2:]}"
     directory.mkdir(parents=True, exist_ok=True)
@@ -812,12 +821,12 @@ def write_tax_csvs(directory: Path, fy_start: int, expenses: list[dict],
 # ---------------------------------------------------------------------------
 
 def _reply(text: str, data: Optional[dict] = None, confidence: float = 0.9) -> dict:
-    """Reply.
+    """Build an answer.
 
     Args:
         text (str): The text to work on.
         data (Optional[dict]): Input data. Optional.
-        confidence (float): The confidence. Defaults to ``0.9``.
+        confidence (float): How sure the answer is, from 0 to 1. Defaults to ``0.9``.
 
     Returns:
         dict: Response dict with the reply text under ``response``.
@@ -837,8 +846,10 @@ class PlanningManager:
             db (Any): Database handle.
             currency (str): Currency code. Defaults to ``'₹'``.
             export_dir (Optional[Path]): Path of the export folder. Optional.
-            today_fn (Callable[[], date]): Callback for today. Defaults to ``date.today``.
-            now_fn (Callable[[], datetime]): Callback for now. Defaults to ``datetime.now``.
+            today_fn (Callable[[], date]): Gives the present day; for tests. Defaults to
+                ``date.today``.
+            now_fn (Callable[[], datetime]): Gives the present time; for tests. Defaults to
+                ``datetime.now``.
         """
         self.db = db
         self.currency = currency
@@ -847,26 +858,26 @@ class PlanningManager:
         self._now = now_fn
 
     def _m(self, v: float) -> str:
-        """Return the m.
+        """Write an amount in your currency.
 
         Args:
-            v (float): The v.
+            v (float): The amount.
 
         Returns:
-            str: The m.
+            str: An amount in your currency.
         """
         return money(v, self.currency)
 
     # -- helpers -------------------------------------------------------------
 
     def _canonical_category(self, raw: str) -> str:
-        """Return the canonical category.
+        """Match a category to the usual names.
 
         Args:
-            raw (str): The raw.
+            raw (str): The value as you said it.
 
         Returns:
-            str: The canonical category.
+            str: The text.
         """
         from .personal_finance import _CATEGORY_KEYWORDS
         key = (raw or "").strip().lower()
@@ -878,26 +889,26 @@ class PlanningManager:
         return " ".join(w.capitalize() for w in key.split())[:40]
 
     def _month_spend(self, today: date) -> dict[str, float]:
-        """Return the month spend.
+        """Add up this month's spending by category.
 
         Args:
             today (date): Today's date (injectable for tests).
 
         Returns:
-            dict[str, float]: The month spend.
+            dict[str, float]: This month's spending by category.
         """
         start, nxt = month_bounds(today)
         rows = self.db.get_totals_between(start.isoformat(), nxt.isoformat())
         return {r["category"]: float(r["total"]) for r in rows}
 
     def _recurring(self, today: date) -> list[dict]:
-        """Return the recurring.
+        """Find payments that come again and again.
 
         Args:
             today (date): Today's date (injectable for tests).
 
         Returns:
-            list[dict]: The recurring.
+            list[dict]: The entries, each a ``dict``.
         """
         rows = self.db.get_expenses_between("1970-01-01", (today + timedelta(days=1)).isoformat())
         found = detect_recurring(rows, today)
@@ -911,7 +922,7 @@ class PlanningManager:
     # -- intents ---------------------------------------------------------------
 
     def set_budget(self, entities: dict) -> dict:
-        """Set budget.
+        """Set a monthly budget for a category.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -937,7 +948,7 @@ class PlanningManager:
                       {"category": category, "monthly_limit": amount}, 0.95)
 
     def budget_status(self, entities: Optional[dict] = None) -> dict:
-        """Return the budget status.
+        """Say how far each budget is used.
 
         Args:
             entities (Optional[dict]): Entities the NLU extracted for this request. Optional.
@@ -968,7 +979,7 @@ class PlanningManager:
         return _reply(head + "\n" + "\n".join(lines), {"budgets": rows}, 0.95)
 
     def recurring_expenses(self) -> dict:
-        """Return the recurring expenses.
+        """List the payments that come again and again.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -994,7 +1005,7 @@ class PlanningManager:
         return _reply(text, {"recurring": found, "monthly_total": total}, 0.85)
 
     def safe_to_spend(self) -> dict:
-        """Return the safe to spend.
+        """Say what you can still spend this month and per day.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -1029,7 +1040,7 @@ class PlanningManager:
         return _reply(text, r, 0.9)
 
     def set_income(self, entities: dict) -> dict:
-        """Set income.
+        """Save your monthly income.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1045,10 +1056,11 @@ class PlanningManager:
                       {"monthly_income": amount}, 0.95)
 
     def _income(self) -> Optional[float]:
-        """Return the income.
+        """Your monthly income, if you told it.
 
         Returns:
-            Optional[float]: The income.
+            Optional[float]: Your monthly income, if you told it. None if ``(TypeError,
+                ValueError)`` is caught.
         """
         raw = self.db.get_setting("monthly_income")
         try:
@@ -1058,13 +1070,13 @@ class PlanningManager:
         return v if math.isfinite(v) and v > 0 else None
 
     def _profile_number(self, key: str) -> Optional[float]:
-        """Profile number.
+        """Read a figure of your finances.
 
         Args:
             key (str): Lookup key.
 
         Returns:
-            Optional[float]: The result of profile number.
+            Optional[float]: A figure of your finances.
         """
         try:
             v = float(self.db.get_setting(key))
@@ -1079,7 +1091,7 @@ class PlanningManager:
         return v if v is not None and math.isfinite(v) and v >= 0 else None
 
     def financial_health(self) -> dict:
-        """Return the financial health.
+        """Rate your finances and say what would help most.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -1117,7 +1129,7 @@ class PlanningManager:
         return _reply(text, result, 0.85)
 
     def scenario_plan(self, entities: dict) -> dict:
-        """Return the scenario plan.
+        """Show what saving monthly comes to under different returns.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1167,7 +1179,7 @@ class PlanningManager:
         return _reply(text, data, 0.9)
 
     def export_tax(self, entities: dict) -> dict:
-        """Export tax.
+        """Save the year's expenses and investments for your tax return.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1204,7 +1216,8 @@ class PlanningManager:
         returned and nothing is recorded, so the alert comes out later.
 
         Returns:
-            Optional[str]: The result of check budget alerts.
+            Optional[str]: Text to speak when a budget newly crosses 80% or its limit this month,
+                else None.
         """
         now = self._now()
         lo, hi = QUIET_HOURS

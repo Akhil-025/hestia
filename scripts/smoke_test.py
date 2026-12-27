@@ -85,10 +85,10 @@ def looks_like_error(reply: object) -> Optional[str]:
     """Why *reply* is not an acceptable answer, or None if it is.
 
     Args:
-        reply (object): Why *reply* is not an acceptable answer, or None if it is.
+        reply (object): The answer.
 
     Returns:
-        Optional[str]: The looks like error.
+        Optional[str]: Why *reply* is not an acceptable answer, or None if it is.
     """
     if reply is None:
         return "no reply"
@@ -103,7 +103,7 @@ def looks_like_error(reply: object) -> Optional[str]:
 
 
 def evaluate(query: str, reply: object, seconds: float, max_seconds: float) -> QueryResult:
-    """Evaluate.
+    """Judge one answer: an error, too slow, or fine.
 
     Args:
         query (str): The user's query.
@@ -112,7 +112,7 @@ def evaluate(query: str, reply: object, seconds: float, max_seconds: float) -> Q
         max_seconds (float): Maximum seconds.
 
     Returns:
-        QueryResult: The result of evaluate.
+        QueryResult: The verdict.
     """
     problem = looks_like_error(reply)
     if problem is None and seconds > max_seconds:
@@ -132,13 +132,13 @@ def run_queries(
 
     Args:
         ask (Callable[[str], object]): Send each query through *ask*.
-        queries (Sequence[str]): The queries.
+        queries (Sequence[str]): The requests to test.
         max_seconds (float): Maximum seconds. Defaults to ``60.0``.
         clock (Callable[[], float]): Clock function returning the current time. Defaults to
             ``time.perf_counter``.
 
     Returns:
-        list[QueryResult]: The result of run queries.
+        list[QueryResult]: The entries, each a ``QueryResult``.
     """
     results: list[QueryResult] = []
     for q in queries:
@@ -157,10 +157,10 @@ def routing_problem(decision: object) -> Optional[str]:
     """Why a ``resolve_only`` result is not an acceptable routing, or None.
 
     Args:
-        decision (object): The decision.
+        decision (object): What the routing decided.
 
     Returns:
-        Optional[str]: The routing problem.
+        Optional[str]: Why a ``resolve_only`` result is not an acceptable routing, or None.
     """
     if not isinstance(decision, dict):
         return "no routing decision"
@@ -180,16 +180,16 @@ def run_routing_only(
     *,
     clock: Callable[[], float] = time.perf_counter,
 ) -> list[QueryResult]:
-    """Run routing only.
+    """Test only where requests go, without answering them.
 
     Args:
-        resolve (Callable[[str], object]): The resolve.
-        queries (Sequence[str]): The queries.
+        resolve (Callable[[str], object]): Names the module and intent of a request.
+        queries (Sequence[str]): The requests to test.
         clock (Callable[[], float]): Clock function returning the current time. Defaults to
             ``time.perf_counter``.
 
     Returns:
-        list[QueryResult]: The result of run routing only.
+        list[QueryResult]: The entries, each a ``QueryResult``.
     """
     results: list[QueryResult] = []
     for q in queries:
@@ -216,14 +216,14 @@ def load_queries(path: str) -> list[str]:
         path (str): Filesystem path to work on.
 
     Returns:
-        list[str]: The queries.
+        list[str]: One query per line; blank lines and ``#`` comments are ignored.
     """
     lines = Path(path).read_text(encoding="utf-8").splitlines()
     return [ln.strip() for ln in lines if ln.strip() and not ln.strip().startswith("#")]
 
 
 def format_report(results: Sequence[QueryResult]) -> str:
-    """Format report as text.
+    """Write which questions were answered well.
 
     Args:
         results (Sequence[QueryResult]): The results.
@@ -247,13 +247,13 @@ def format_report(results: Sequence[QueryResult]) -> str:
 
 
 def exit_code(results: Sequence[QueryResult]) -> int:
-    """Return the exit code.
+    """The number that tells the shell whether all went well.
 
     Args:
         results (Sequence[QueryResult]): The results.
 
     Returns:
-        int: The exit code.
+        int: The number that tells the shell whether all went well.
     """
     return 0 if results and all(r.ok for r in results) else 1
 
@@ -263,10 +263,10 @@ def boot_hestia(config_path: Optional[str] = None):
     rest of this module must stay importable without it.
 
     Args:
-        config_path (Optional[str]): Path of the config. Optional.
+        config_path (Optional[str]): The settings file. Optional.
 
     Returns:
-        The boot hestia.
+        What came out of it.
     """
     root = Path(__file__).resolve().parent.parent
     if str(root) not in sys.path:
@@ -276,13 +276,13 @@ def boot_hestia(config_path: Optional[str] = None):
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    """Return the main.
+    """Start Hestia, ask her the usual questions and judge the answers.
 
     Args:
         argv (Optional[list[str]]): Command-line arguments (defaults to ``sys.argv``).
 
     Returns:
-        int: The main.
+        int: The exit code: 0 when all went well.
     """
     ap = argparse.ArgumentParser(description="Boot Hestia and send canonical queries.")
     ap.add_argument("--config", default=None, help="config file (default: main.py's default)")

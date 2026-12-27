@@ -250,7 +250,7 @@ def test_missing_and_corrupt_files_do_not_raise(tmp_path):
             {"file_name": "gone.pdf", "subject": "s", "module": "m", "file_path": str(tmp_path / "gone.pdf")}]
     g = cg.CitationGraphService(_Rag(srcs), str(tmp_path / "c.json")).build()
     assert {n["status"] for n in g["nodes"]} == {"unreadable", "missing"} and g["links"] == []
-    assert not (tmp_path / "c.json").read_text() or "bad.pdf" not in (tmp_path / "c.json").read_text()
+    assert not (tmp_path / "c.json").read_text(encoding="utf-8") or "bad.pdf" not in (tmp_path / "c.json").read_text(encoding="utf-8")
 
 
 def test_markdown_paper_files_are_cited_by_arxiv_id(tmp_path):
@@ -396,8 +396,8 @@ def test_layout_is_deterministic_and_keeps_nodes_in_bounds(tmp_path):
     var y = CitationLayout.layout(mk(), links, {width:900,height:600,mode:'year'});
     console.log(JSON.stringify({ok: ok, ordered: y[0].x < y[1].x && y[1].x < y[2].x}));
     """
-    f = tmp_path / "t.js"; f.write_text(script)
-    out = subprocess.run(["node", str(f)], capture_output=True, text=True, timeout=30)
+    f = tmp_path / "t.js"; f.write_text(script, encoding="utf-8")
+    out = subprocess.run(["node", str(f)], capture_output=True, text=True, timeout=30, encoding="utf-8", errors="replace")
     assert json.loads(out.stdout.strip().splitlines()[-1]) == {"ok": True, "ordered": True}, out.stderr
 
 

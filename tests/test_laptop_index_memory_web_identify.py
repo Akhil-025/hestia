@@ -36,15 +36,15 @@ def laptop(tmp_path, monkeypatch):
     docs.mkdir(parents=True)
     (home / "AppData").mkdir()
     (home / ".ssh").mkdir()
-    (home / ".ssh" / "id_rsa").write_text("-----BEGIN RSA PRIVATE KEY-----")
-    (home / "AppData" / "cache.txt").write_text("Nafion appdata noise")
-    (docs / "notes.md").write_text("Nafion 212 membrane gave peak power density 0.82 W/cm2 at 80 C.")
-    (home / "Documents" / ".env").write_text("API_TOKEN=abc")
-    (home / "Documents" / "keys.txt").write_text("server key -----BEGIN OPENSSH PRIVATE KEY----- xyz")
+    (home / ".ssh" / "id_rsa").write_text("-----BEGIN RSA PRIVATE KEY-----", encoding="utf-8")
+    (home / "AppData" / "cache.txt").write_text("Nafion appdata noise", encoding="utf-8")
+    (docs / "notes.md").write_text("Nafion 212 membrane gave peak power density 0.82 W/cm2 at 80 C.", encoding="utf-8")
+    (home / "Documents" / ".env").write_text("API_TOKEN=abc", encoding="utf-8")
+    (home / "Documents" / "keys.txt").write_text("server key -----BEGIN OPENSSH PRIVATE KEY----- xyz", encoding="utf-8")
     (home / "Documents" / "Gearbox_Assembly-v3.SLDASM").write_bytes(b"\x00\x01binary")
     (home / "Documents" / "bracket.step").write_text(
         "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Motor mount bracket'),'2;1');\nFILE_NAME('bracket.step','2026',('Arjun'),(''),'','','');\n"
-        "ENDSEC;\nDATA;\n#1=PRODUCT('MOTOR_MOUNT','Motor mount','',(#2));\nENDSEC;")
+        "ENDSEC;\nDATA;\n#1=PRODUCT('MOTOR_MOUNT','Motor mount','',(#2));\nENDSEC;", encoding="utf-8")
     with zipfile.ZipFile(home / "Documents" / "report.docx", "w") as z:
         z.writestr("word/document.xml", '<w:document xmlns:w="x"><w:body><w:p><w:r><w:t>Bipolar plates were graphite '
                                         'composite.</w:t></w:r></w:p></w:body></w:document>')
@@ -57,8 +57,8 @@ def laptop(tmp_path, monkeypatch):
     d.save(home / "Documents" / "test.pdf")
     usb = tmp_path / "usb"
     usb.mkdir()
-    (usb / "old_lab.txt").write_text("Lab 3 tensile test: yield strength of 6061-T6 was 276 MPa.")
-    (usb / "copy_notes.md").write_text((docs / "notes.md").read_text())
+    (usb / "old_lab.txt").write_text("Lab 3 tensile test: yield strength of 6061-T6 was 276 MPa.", encoding="utf-8")
+    (usb / "copy_notes.md").write_text((docs / "notes.md").read_text(encoding="utf-8"), encoding="utf-8")
     cfg = sc.ScoutConfig(db_path=str(tmp_path / "idx.db"), throttle_s=0, pause_on_battery=False)
     roots = [(str(home), "home"), (str(usb), "removable")]
     s = sc.Scout(cfg, roots_fn=lambda c: [r for r in roots if os.path.exists(r[0])])
@@ -128,7 +128,7 @@ class TestScout:
         again = laptop.scout.scan()
         assert again["walk"]["new"] == again["walk"]["changed"] == 0 and sum(again["read"].values()) == 0
         f = laptop.usb / "old_lab.txt"
-        f.write_text("Lab 3: the yield strength of 7075-T6 was 503 MPa, much higher.")
+        f.write_text("Lab 3: the yield strength of 7075-T6 was 503 MPa, much higher.", encoding="utf-8")
         os.utime(f, (time.time() + 5, time.time() + 5))
         again = laptop.scout.scan()
         assert again["walk"]["changed"] == 1
@@ -193,8 +193,8 @@ class TestScout:
         me, other = users / "arjun", users / "guest2"
         (me / "Documents").mkdir(parents=True)
         (other / "Documents").mkdir(parents=True)
-        (me / "Documents" / "mine.txt").write_text("my own thesis notes")
-        (other / "Documents" / "theirs.txt").write_text("someone else's thesis notes")
+        (me / "Documents" / "mine.txt").write_text("my own thesis notes", encoding="utf-8")
+        (other / "Documents" / "theirs.txt").write_text("someone else's thesis notes", encoding="utf-8")
         monkeypatch.setattr(sc.Path, "home", classmethod(lambda cls: me))
         s = sc.Scout(sc.ScoutConfig(db_path=str(tmp_path / "i.db"), throttle_s=0, pause_on_battery=False),
                      roots_fn=lambda c: [(str(users), "fixed")])
@@ -223,7 +223,7 @@ class TestScout:
             tmp_path: Pytest fixture giving a temporary directory.
         """
         p = tmp_path / "c.yaml"
-        p.write_text("athena:\n  laptop_scan:\n    roots: ['/x']\n    max_chars: 1000\n    include_code: false\n")
+        p.write_text("athena:\n  laptop_scan:\n    roots: ['/x']\n    max_chars: 1000\n    include_code: false\n", encoding="utf-8")
         cfg = sc.ScoutConfig.load(str(p))
         assert cfg.roots == ["/x"] and cfg.max_chars == 1000 and cfg.include_code is False
 

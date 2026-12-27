@@ -81,10 +81,6 @@ SECRETS: List[SecretSpec] = [
     SecretSpec("omdb", ("OMDB_API_KEY",), 365, (
         "OMDb keys cannot be rotated in place: request a new one at omdbapi.com and update OMDB_API_KEY.",
     )),
-    SecretSpec("spotify", ("SPOTIFY_CLIENT_ID", "SPOTIFY_CLIENT_SECRET"), 365, (
-        "Spotify developer dashboard -> your app -> Settings -> reset the client secret.",
-        "Update SPOTIFY_CLIENT_SECRET and restart.",
-    )),
     SecretSpec("ieee", ("IEEE_API_KEY",), 365, (
         "Request a replacement key from the IEEE developer portal and update IEEE_API_KEY.",
         "Check it with python scripts/check_ieee.py.",
@@ -103,13 +99,13 @@ BY_NAME = {s.name: s for s in SECRETS}
 # ── state ────────────────────────────────────────────────────────────────────
 
 def load_state(path: Path = STATE_PATH) -> Dict[str, str]:
-    """Load state.
+    """Read when each key was last changed.
 
     Args:
         path (Path): Filesystem path to work on. Defaults to ``STATE_PATH``.
 
     Returns:
-        Dict[str, str]: The state.
+        Dict[str, str]: When each key was last changed.
     """
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -119,7 +115,7 @@ def load_state(path: Path = STATE_PATH) -> Dict[str, str]:
 
 
 def save_state(state: Dict[str, str], path: Path = STATE_PATH) -> None:
-    """Save state.
+    """Save when each key was last changed.
 
     Args:
         state (Dict[str, str]): Current state.
@@ -135,11 +131,11 @@ def _load_dotenv_into(env: Dict[str, str], path: Path) -> Dict[str, str]:
     """Merge simple KEY=VALUE lines of a .env file under the real environment.
 
     Args:
-        env (Dict[str, str]): The env.
+        env (Dict[str, str]): The environment variables; the real ones when left out.
         path (Path): Filesystem path to work on.
 
     Returns:
-        Dict[str, str]: The dotenv into.
+        Dict[str, str]: What was collected, with ``str`` keys.
     """
     merged: Dict[str, str] = {}
     try:
@@ -168,7 +164,7 @@ class Row:
 
 
 def _parse_date(text: str) -> Optional[date]:
-    """Parse date.
+    """Read a date; None when it isn't one.
 
     Args:
         text (str): The text to work on.
@@ -184,16 +180,16 @@ def _parse_date(text: str) -> Optional[date]:
 
 def evaluate(env: Dict[str, str], state: Dict[str, str], today: date,
              specs: List[SecretSpec] = SECRETS) -> List[Row]:
-    """Evaluate.
+    """Work out which keys should be changed.
 
     Args:
-        env (Dict[str, str]): The env.
+        env (Dict[str, str]): The environment variables; the real ones when left out.
         state (Dict[str, str]): Current state.
         today (date): Today's date (injectable for tests).
-        specs (List[SecretSpec]): The specs. Defaults to ``SECRETS``.
+        specs (List[SecretSpec]): The keys to look after. Defaults to ``SECRETS``.
 
     Returns:
-        List[Row]: The result of evaluate.
+        List[Row]: Which keys should be changed.
     """
     rows: List[Row] = []
     for spec in specs:
@@ -231,7 +227,8 @@ def google_token_row(path: Path, now: datetime) -> Optional[Row]:
         now (datetime): Current time (injectable for tests).
 
     Returns:
-        Optional[Row]: The google token row.
+        Optional[Row]: Google OAuth token: a refresh token that is missing or an access-token expiry
+            far in the past. None if ``not path.is_file()``.
     """
     if not path.is_file():
         return None
@@ -265,13 +262,13 @@ def google_token_row(path: Path, now: datetime) -> Optional[Row]:
 
 
 def render(rows: List[Row]) -> str:
-    """Render.
+    """Write the state of the keys as a table.
 
     Args:
         rows (List[Row]): Database rows.
 
     Returns:
-        str: The result.
+        str: The state of the keys as a table.
     """
     width = max(len(r.name) for r in rows)
     out = [f"{'secret':<{width}}  {'status':<11}  detail", "-" * (width + 40)]
@@ -288,16 +285,16 @@ def render(rows: List[Row]) -> str:
 # ── commands ─────────────────────────────────────────────────────────────────
 
 def cmd_status(args, env, today, state) -> int:
-    """Return the cmd status.
+    """Show which keys should be changed.
 
     Args:
         args: Parsed command-line arguments.
-        env: The env.
+        env: The environment variables; the real ones when left out.
         today: Today's date (injectable for tests).
         state: Current state.
 
     Returns:
-        int: The cmd status.
+        int: Which keys should be changed.
     """
     rows = evaluate(env, state, today)
     g = google_token_row(Path(args.google_token), datetime.now(timezone.utc))
@@ -308,14 +305,14 @@ def cmd_status(args, env, today, state) -> int:
 
 
 def cmd_checklist(args, **_) -> int:
-    """Return the cmd checklist.
+    """Show how to change one key.
 
     Args:
         args: Parsed command-line arguments.
-        **_: Extra keyword arguments, passed through.
+        **_: Anything else; not used.
 
     Returns:
-        int: The cmd checklist.
+        int: How to change one key.
     """
     spec = BY_NAME.get(args.name)
     if not spec:
@@ -330,17 +327,17 @@ def cmd_checklist(args, **_) -> int:
 
 
 def cmd_record(args, today, state, state_path, **_) -> int:
-    """Return the cmd record.
+    """Note that a key was changed.
 
     Args:
         args: Parsed command-line arguments.
         today: Today's date (injectable for tests).
         state: Current state.
-        state_path: Path of the state.
-        **_: Extra keyword arguments, passed through.
+        state_path: The file that remembers the last run.
+        **_: Anything else; not used.
 
     Returns:
-        int: The cmd record.
+        int: The exit code: 0 when all went well.
     """
     spec = BY_NAME.get(args.name)
     if not spec:
@@ -357,13 +354,13 @@ def cmd_record(args, today, state, state_path, **_) -> int:
 
 
 def cmd_make_data_key(**_) -> int:
-    """Return the cmd make data key.
+    """Make a new key for encrypting the data.
 
     Args:
-        **_: Extra keyword arguments, passed through.
+        **_: Anything else; not used.
 
     Returns:
-        int: The cmd make data key.
+        int: A new key for encrypting the data.
     """
     from cryptography.fernet import Fernet  # cryptography is already a dependency
     print(Fernet.generate_key().decode())
@@ -378,11 +375,11 @@ def cmd_reencrypt(args, env, **_) -> int:
 
     Args:
         args: Parsed command-line arguments.
-        env: The env.
-        **_: Extra keyword arguments, passed through.
+        env: The environment variables; the real ones when left out.
+        **_: Anything else; not used.
 
     Returns:
-        int: The cmd reencrypt.
+        int: The exit code: 0 when all went well.
     """
     import shutil
     import sqlite3
@@ -421,10 +418,10 @@ def cmd_reencrypt(args, env, **_) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Build parser.
+    """Describe the options of the command line.
 
     Returns:
-        argparse.ArgumentParser: The parser.
+        argparse.ArgumentParser: The options of the command line.
     """
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--state", default=str(STATE_PATH), help="rotation dates file")
@@ -446,14 +443,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[List[str]] = None, today: Optional[date] = None) -> int:
-    """Return the main.
+    """Look after keys and passwords, from the command line.
 
     Args:
         argv (Optional[List[str]]): Command-line arguments (defaults to ``sys.argv``).
         today (Optional[date]): Today's date (injectable for tests). Optional.
 
     Returns:
-        int: The main.
+        int: The exit code: 0 when all went well.
     """
     args = build_parser().parse_args(argv)
     cmd = args.cmd or "status"

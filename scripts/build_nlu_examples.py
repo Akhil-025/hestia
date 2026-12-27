@@ -16,7 +16,7 @@ DST = ROOT / "config" / "nlu_examples.yaml"
 
 
 def parse(text: str):
-    """Parse.
+    """Read sections and examples from the prompt.
 
     Args:
         text (str): The text to work on.
@@ -58,10 +58,10 @@ def parse(text: str):
 
 
 def main() -> int:
-    """Return the main.
+    """Turn the prompt's examples into a list that can be searched.
 
     Returns:
-        int: The main.
+        int: The exit code: 0 when all went well.
     """
     import yaml
     sections, examples = parse(SRC.read_text(encoding="utf-8"))

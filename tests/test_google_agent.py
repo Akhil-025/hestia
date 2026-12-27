@@ -11,6 +11,7 @@ entirely) — this covers the actual business logic without needing any
 real Google credentials. A dedicated TestAuthenticate class separately
 fakes the OAuth library imports to cover authenticate() itself.
 """
+import os
 import sys
 import types
 from datetime import datetime, timedelta, timezone
@@ -503,7 +504,7 @@ class TestAuthenticate:
         )
 
         token_path = tmp_path / "token.json"
-        token_path.write_text("{}")
+        token_path.write_text("{}", encoding="utf-8")
         agent = ga.HestiaGoogleAgent(
             credentials_path=tmp_path / "creds.json", token_path=token_path
         )
@@ -530,7 +531,7 @@ class TestAuthenticate:
         _install_fake_google_oauth_libs(monkeypatch, credentials_cls=creds_cls)
 
         token_path = tmp_path / "token.json"
-        token_path.write_text("{}")
+        token_path.write_text("{}", encoding="utf-8")
         agent = ga.HestiaGoogleAgent(
             credentials_path=tmp_path / "creds.json", token_path=token_path
         )
@@ -575,13 +576,13 @@ class TestAuthenticate:
         token_dir = tmp_path / "sub"
         token_dir.mkdir()
         token_path = token_dir / "token.json"
-        token_path.write_text("{}")  # pre-existing cached token -> skips full OAuth flow
+        token_path.write_text("{}", encoding="utf-8")  # pre-existing cached token -> skips full OAuth flow
         agent = ga.HestiaGoogleAgent(
             credentials_path=tmp_path / "creds.json", token_path=token_path
         )
         agent.authenticate()
 
         assert token_path.exists()
-        assert token_path.read_text() == '{"token": "abc"}'
+        assert token_path.read_text(encoding="utf-8") == '{"token": "abc"}'
         mode = token_path.stat().st_mode & 0o777
-        assert mode == 0o600
+        assert mode == 0o600 or os.name == "nt"        # Windows keeps the folder's own rights

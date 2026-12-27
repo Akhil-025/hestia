@@ -41,13 +41,13 @@ REMOTE_INTENTS = {"delete_events", "hermes_delete_events"}
 # ---------------------------------------------------------------------------
 
 def _db_file(conn: sqlite3.Connection) -> Optional[Path]:
-    """Return the db file.
+    """Find the file behind a database connection.
 
     Args:
         conn (sqlite3.Connection): Open database connection.
 
     Returns:
-        Optional[Path]: The db file.
+        Optional[Path]: The file behind a database connection. None when there is nothing to give.
     """
     try:
         for _seq, name, path in conn.execute("PRAGMA database_list"):
@@ -64,11 +64,13 @@ def discover_data_files(obj: Any, max_depth: int = 3) -> tuple[list[Path], list[
     this by defining ``undo_paths() -> list[str | Path]``.
 
     Args:
-        obj (Any): The obj.
+        obj (Any): The object whose files are looked for.
         max_depth (int): Maximum depth. Defaults to ``3``.
 
     Returns:
-        tuple[list[Path], list[Path]]: The result of discover data files.
+        tuple[list[Path], list[Path]]: (SQLite database files, JSON state files) that *obj* (a
+            module) uses, found by walking its attributes: open ``sqlite3.Connection`` objects and
+            path attributes ending in ``.json`` / ``.db``.
     """
     custom = getattr(obj, "undo_paths", None)
     if callable(custom):
@@ -129,13 +131,13 @@ def discover_data_files(obj: Any, max_depth: int = 3) -> tuple[list[Path], list[
 # ---------------------------------------------------------------------------
 
 def _tables(conn: sqlite3.Connection) -> list[str]:
-    """Return the tables.
+    """List the tables whose changes can be undone.
 
     Args:
         conn (sqlite3.Connection): Open database connection.
 
     Returns:
-        list[str]: The tables.
+        list[str]: The tables whose changes can be undone.
     """
     rows = conn.execute("SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()
     virtual = {n for n, sql in rows if sql and sql.upper().startswith("CREATE VIRTUAL")}
@@ -156,7 +158,7 @@ def snapshot_db(path: Path) -> dict[str, dict]:
         path (Path): Filesystem path to work on.
 
     Returns:
-        dict[str, dict]: The result of snapshot db.
+        dict[str, dict]: What was collected, with ``str`` keys.
     """
     conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
     try:
@@ -214,12 +216,12 @@ def diff_json(before: Any, after: Any, path: tuple = ()) -> list[tuple[tuple, An
     dicts so that removing one habit is one entry, not "the whole file changed".
 
     Args:
-        before (Any): The before.
-        after (Any): The after.
+        before (Any): The data before the change.
+        after (Any): The data after the change.
         path (tuple): Filesystem path to work on. Defaults to ``()``.
 
     Returns:
-        list[tuple[tuple, Any, Any]]: The result of diff json.
+        list[tuple[tuple, Any, Any]]: The entries, each a ``tuple``.
     """
     out: list[tuple[tuple, Any, Any]] = []
     if isinstance(before, dict) and isinstance(after, dict):
@@ -235,14 +237,14 @@ def diff_json(before: Any, after: Any, path: tuple = ()) -> list[tuple[tuple, An
 
 
 def _get(obj: Any, path: tuple) -> Any:
-    """Return the value.
+    """Read a value deep inside nested data.
 
     Args:
-        obj (Any): The obj.
+        obj (Any): The object to look into.
         path (tuple): Filesystem path to work on.
 
     Returns:
-        Any: The requested value.
+        Any: A value deep inside nested data.
     """
     for k in path:
         if not isinstance(obj, dict) or k not in obj:
@@ -252,15 +254,15 @@ def _get(obj: Any, path: tuple) -> Any:
 
 
 def _set(obj: Any, path: tuple, value: Any) -> bool:
-    """Set.
+    """Set a value deep inside nested data.
 
     Args:
-        obj (Any): The obj.
+        obj (Any): The object to look into.
         path (tuple): Filesystem path to work on.
         value (Any): The value to work on.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if that was done, otherwise False.
     """
     for k in path[:-1]:
         if not isinstance(obj, dict):
@@ -291,18 +293,18 @@ class UndoEntry:
 
     @property
     def empty(self) -> bool:
-        """The empty.
+        """Whether the action changed nothing.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if the action changed nothing, otherwise False.
         """
         return not self.db_changes and not self.json_changes
 
     def summary(self) -> str:
-        """Return the summary.
+        """Say what an undo would bring back.
 
         Returns:
-            str: The summary.
+            str: The finished text.
         """
         rows = sum(len(t["deleted"]) + len(t["changed"]) + len(t.get("added", {}))
                    for d in self.db_changes.values() for t in d.values())
@@ -331,9 +333,9 @@ class UndoJournal:
         """Initialise the ``UndoJournal``.
 
         Args:
-            window_minutes (float): The window minutes. Defaults to ``30``.
+            window_minutes (float): How many minutes a change can be undone. Defaults to ``30``.
             max_entries (int): Maximum entries. Defaults to ``20``.
-            enabled (bool): If True, enabled. Defaults to ``True``.
+            enabled (bool): Whether this is switched on. Defaults to ``True``.
             clock (Callable[[], float]): Clock function returning the current time. Defaults to ``time.time``.
         """
         self.window = max(1.0, float(window_minutes)) * 60
@@ -345,12 +347,12 @@ class UndoJournal:
 
     def configure(self, window_minutes: Optional[float] = None, max_entries: Optional[int] = None,
                   enabled: Optional[bool] = None) -> None:
-        """Configure.
+        """Set how long and how many actions can be undone.
 
         Args:
-            window_minutes (Optional[float]): The window minutes. Optional.
+            window_minutes (Optional[float]): How many minutes a change can be undone. Optional.
             max_entries (Optional[int]): Maximum entries. Optional.
-            enabled (Optional[bool]): The enabled. Optional.
+            enabled (Optional[bool]): Whether undoing is on; None leaves it as it is.
         """
         if window_minutes is not None:
             self.window = max(1.0, float(window_minutes)) * 60
@@ -366,7 +368,7 @@ class UndoJournal:
         """Snapshot *module*'s data before a destructive call. Never raises; None means nothing to journal.
 
         Args:
-            module_name (str): The module name.
+            module_name (str): The name of the module.
             module (Any): The module object whose databases and JSON files are snapshotted.
             intent (str): Intent name.
             label (str): Label text. Defaults to ``''``.
@@ -374,7 +376,7 @@ class UndoJournal:
             track_added (bool): If True, rows the action adds are removed again on undo. Defaults to ``False``.
 
         Returns:
-            Optional[_Pending]: The begin.
+            Optional[_Pending]: The state before the change. None when there is nothing to give.
         """
         if not self.enabled or intent in REMOTE_INTENTS:
             return None
@@ -404,10 +406,10 @@ class UndoJournal:
         """Compare with the state after the call and keep the difference. Never raises.
 
         Args:
-            pending (Optional[_Pending]): The pending.
+            pending (Optional[_Pending]): The state before the change.
 
         Returns:
-            Optional[UndoEntry]: The result of commit.
+            Optional[UndoEntry]: The comparison. None when there is nothing to give.
         """
         if pending is None:
             return None
@@ -444,10 +446,10 @@ class UndoJournal:
     # -- reading ------------------------------------------------------------
 
     def available(self) -> list[UndoEntry]:
-        """Return the available.
+        """The actions that can still be undone, the latest first.
 
         Returns:
-            list[UndoEntry]: The available.
+            list[UndoEntry]: The actions that can still be undone, the latest first.
         """
         now = self._clock()
         with self._lock:
@@ -459,10 +461,10 @@ class UndoJournal:
         """Undo the newest undoable entry (of *module*, if given). Returns {"ok", "text", "restored", "skipped"}.
 
         Args:
-            module (Optional[str]): Undo the newest undoable entry (of *module*, if given). Optional.
+            module (Optional[str]): The name of the module. Optional.
 
         Returns:
-            dict: The result of undo last.
+            dict: A dictionary with the details.
         """
         entries = [e for e in self.available() if module is None or e.module == module]
         if not entries:
@@ -472,13 +474,13 @@ class UndoJournal:
         return self.undo(entries[0])
 
     def undo(self, entry: UndoEntry) -> dict:
-        """Undo the ``UndoJournal``.
+        """Undo a change, except where something was changed again since.
 
         Args:
-            entry (UndoEntry): The entry.
+            entry (UndoEntry): The change to undo.
 
         Returns:
-            dict: The result of undo.
+            dict: A dictionary with ``ok``, ``text``, ``restored``, ``skipped`` and ``module``.
         """
         restored = skipped = 0
         notes: list[str] = []

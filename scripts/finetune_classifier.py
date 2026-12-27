@@ -55,12 +55,12 @@ def split_train_val(examples, frac: float = VAL_FRACTION, seed: int = 0):
     validation never sees a near-copy of what it is judging.
 
     Args:
-        examples: The examples.
-        frac (float): The frac. Defaults to ``VAL_FRACTION``.
+        examples: Example sentences with the right intent.
+        frac (float): The share of examples to keep for the test. Defaults to ``VAL_FRACTION``.
         seed (int): Random seed. Defaults to ``0``.
 
     Returns:
-        The result of split train val.
+        In this order: ``train`` and ``val``.
     """
     from core.classifier_backends import AUGMENT_SOURCE, _group
     by_intent: dict[str, set] = {}
@@ -76,10 +76,10 @@ def split_train_val(examples, frac: float = VAL_FRACTION, seed: int = 0):
 
 
 def check_dependencies() -> Optional[str]:
-    """Check dependencies.
+    """Name the packages that training needs and that are missing.
 
     Returns:
-        Optional[str]: The result of check dependencies.
+        Optional[str]: The packages that training needs and that are missing.
     """
     missing = []
     for mod in ("torch", "transformers"):
@@ -111,14 +111,14 @@ def run_finetune(
     exist so tests can run it without torch; the real ones are the defaults.
 
     Args:
-        base_model (str): The base model.
-        epochs (int): The epochs.
-        batch_size (int): The batch size.
-        device (str): The device.
+        base_model (str): The language model to train further.
+        epochs (int): How many times the examples are gone through.
+        batch_size (int): How many examples are learned from at once.
+        device (str): The device that calculates: ``cpu``, ``cuda`` or ``auto``.
         out_dir (Path): Path of the out folder.
-        augment (bool): If True, augment.
-        promote (bool): If True, promote.
-        report_path (Path): Path of the report. Defaults to ``REPORT_PATH``.
+        augment (bool): Whether to train with made-up variants too.
+        promote (bool): Whether to use the new model if it is better.
+        report_path (Path): The file with the report. Defaults to ``REPORT_PATH``.
         out (Callable[[str], None]): Where to write the output. Defaults to ``print``.
         train_fn: ``train_fn`` / ``scorer_fn`` / ``examples`` / ``cases`` exist so tests can run it without
             torch; the real ones are the defaults.
@@ -130,7 +130,7 @@ def run_finetune(
             torch; the real ones are the defaults.
 
     Returns:
-        int: The result of run finetune.
+        int: The whole pipeline.
     """
     from core.classifier_backends import choose_thresholds
     from core.classifier_data import collect_examples, evaluate_on_golden, gate_decision, wilson_interval
@@ -220,14 +220,14 @@ def run_finetune(
 
 
 def main(argv: Optional[list[str]] = None, **injected) -> int:
-    """Return the main.
+    """Train a small model on Hestia's requests, from the command line.
 
     Args:
         argv (Optional[list[str]]): Command-line arguments (defaults to ``sys.argv``).
         **injected: Extra keyword arguments, passed through.
 
     Returns:
-        int: The main.
+        int: The exit code: 0 when all went well.
     """
     ap = argparse.ArgumentParser(description="Fine-tune a small transformer intent classifier (gated).")
     ap.add_argument("--base", default="distilbert-base-uncased")

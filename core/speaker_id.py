@@ -63,33 +63,33 @@ DEFAULT_GUEST_ALLOW = ("dionysus", "metis", "orpheus")
 # ── features ─────────────────────────────────────────────────────────────────
 
 def _mel_filterbank(sr: int) -> np.ndarray:
-    """Return the mel filterbank.
+    """Build the filters that divide sound the way the ear does.
 
     Args:
         sr (int): Sample rate in Hz.
 
     Returns:
-        np.ndarray: The mel filterbank.
+        np.ndarray: The filters that divide sound the way the ear does.
     """
     def hz_to_mel(f):
-        """Helper used by ``_mel_filterbank``: hz to mel.
+        """Convert a frequency to the ear's scale.
 
         Args:
             f: Open file handle.
 
         Returns:
-            The hz to mel.
+            The converted value.
         """
         return 2595.0 * np.log10(1.0 + f / 700.0)
 
     def mel_to_hz(m):
-        """Helper used by ``_mel_filterbank``: mel to hz.
+        """Convert from the ear's scale to a frequency.
 
         Args:
-            m: The m.
+            m: The pitch on the scale of hearing.
 
         Returns:
-            The mel to hz.
+            The converted value.
         """
         return 700.0 * (10 ** (m / 2595.0) - 1.0)
 
@@ -109,10 +109,10 @@ _FB_CACHE: dict = {}
 
 
 def _dct_matrix() -> np.ndarray:
-    """Return the dct matrix.
+    """Build the matrix that turns the ear's bands into a short description of a voice.
 
     Returns:
-        np.ndarray: The dct matrix.
+        np.ndarray: The matrix that turns the ear's bands into a short description of a voice.
     """
     n = np.arange(_N_MELS)
     k = np.arange(_N_MFCC)[:, None]
@@ -120,25 +120,25 @@ def _dct_matrix() -> np.ndarray:
 
 
 def voiced_frame_count(audio: np.ndarray) -> int:
-    """Return the voiced frame count.
+    """Count the pieces of a recording in which somebody speaks.
 
     Args:
         audio (np.ndarray): Audio samples.
 
     Returns:
-        int: The voiced frame count.
+        int: How many pieces of a recording in which somebody speaks.
     """
     return int(_voiced_mask(_frames(np.asarray(audio, dtype=np.float64))).sum())
 
 
 def _frames(x: np.ndarray) -> np.ndarray:
-    """Return the frames.
+    """Cut a recording into short overlapping pieces.
 
     Args:
-        x (np.ndarray): The x.
+        x (np.ndarray): The sound samples.
 
     Returns:
-        np.ndarray: The frames.
+        np.ndarray: The values, as an array.
     """
     if len(x) < _FRAME:
         return np.empty((0, _FRAME))
@@ -148,13 +148,13 @@ def _frames(x: np.ndarray) -> np.ndarray:
 
 
 def _voiced_mask(frames: np.ndarray) -> np.ndarray:
-    """Return the voiced mask.
+    """Mark the pieces that are clearly louder than the background.
 
     Args:
-        frames (np.ndarray): The frames.
+        frames (np.ndarray): The pieces of sound.
 
     Returns:
-        np.ndarray: The voiced mask.
+        np.ndarray: The values, as an array.
     """
     if len(frames) == 0:
         return np.zeros(0, dtype=bool)
@@ -175,7 +175,8 @@ def voiceprint(audio, sr: int = SAMPLE_RATE) -> Optional[np.ndarray]:
         sr (int): Sample rate in Hz. Defaults to ``SAMPLE_RATE``.
 
     Returns:
-        Optional[np.ndarray]: The voiceprint.
+        Optional[np.ndarray]: Feature vector (mean and std of MFCCs 1..19 over voiced frames), or
+            None if there is too little speech to say anything.
     """
     x = np.asarray(audio, dtype=np.float64).ravel()
     if sr != SAMPLE_RATE or len(x) == 0 or not np.isfinite(x).all():
@@ -206,27 +207,27 @@ class Profile:
     created: str = ""
 
     def distance(self, vec: np.ndarray) -> float:
-        """Return the distance.
+        """How far a voice is from this profile; smaller is more alike.
 
         Args:
             vec (np.ndarray): Embedding vector.
 
         Returns:
-            float: The distance.
+            float: How far a voice is from this profile; smaller is more alike.
         """
         return float(np.linalg.norm(vec - self.centroid))
 
 
 def build_profile(name: str, vectors: List[np.ndarray], role: str = OWNER) -> Profile:
-    """Build profile.
+    """Make a voice profile from at least three recordings.
 
     Args:
         name (str): Name to use.
         vectors (List[np.ndarray]): Embedding vectors.
-        role (str): The role. Defaults to ``OWNER``.
+        role (str): What the person may do. Defaults to ``OWNER``.
 
     Returns:
-        Profile: The profile.
+        Profile: A voice profile from at least three recordings.
 
     Raises:
         ValueError: If ``len(vectors) < 3``.
@@ -255,10 +256,10 @@ class ProfileStore:
         self._lock = threading.Lock()
 
     def load(self) -> List[Profile]:
-        """Load the ``ProfileStore``.
+        """Read the voices that Hestia knows.
 
         Returns:
-            List[Profile]: The requested value.
+            List[Profile]: What was read.
         """
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
@@ -273,10 +274,10 @@ class ProfileStore:
             return []
 
     def save(self, profiles: Iterable[Profile]) -> None:
-        """Save the ``ProfileStore``.
+        """Save the voices, readable only for you.
 
         Args:
-            profiles (Iterable[Profile]): The profiles.
+            profiles (Iterable[Profile]): The voices that were learned.
         """
         payload = {"version": 1, "profiles": {
             p.name: {"role": p.role, "centroid": [round(float(v), 6) for v in p.centroid],
@@ -293,22 +294,22 @@ class ProfileStore:
             os.replace(tmp, self.path)
 
     def add(self, profile: Profile) -> None:
-        """Add the ``ProfileStore``.
+        """Add a voice; one with the same name is replaced.
 
         Args:
-            profile (Profile): The profile.
+            profile (Profile): The voice that was learned.
         """
         keep = [p for p in self.load() if p.name.lower() != profile.name.lower()]
         self.save(keep + [profile])
 
     def remove(self, name: str) -> bool:
-        """Remove the ``ProfileStore``.
+        """Forget a voice.
 
         Args:
             name (str): Name to use.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if that was done, otherwise False.
         """
         profiles = self.load()
         keep = [p for p in profiles if p.name.lower() != name.lower()]
@@ -333,7 +334,7 @@ class Identity:
         """Whether owner.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if owner, otherwise False.
         """
         return self.role == OWNER
 
@@ -356,18 +357,18 @@ class GuestPolicy:
             cfg (Optional[dict]): Configuration mapping.
 
         Returns:
-            'GuestPolicy': The from config.
+            'GuestPolicy': An instance from config.
         """
         cfg = cfg or {}
 
         def s(key):
-            """Helper used by ``from_config``: s.
+            """Read a list of names from the config.
 
             Args:
                 key: Lookup key.
 
             Returns:
-                The s.
+                A list of names from the config.
             """
             v = cfg.get(key)
             if isinstance(v, str):
@@ -381,14 +382,14 @@ class GuestPolicy:
                    allow_repeat=bool(cfg.get("allow_repeat", False)))
 
     def allows(self, intent: str, module: Optional[str]) -> bool:
-        """Return whether it allows so.
+        """Whether a guest may ask for this.
 
         Args:
             intent (str): Intent name.
             module (Optional[str]): The module to work with.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if a guest may ask for this, otherwise False.
         """
         intent_l = (intent or "").lower()
         if intent_l in self.deny_intents:
@@ -410,10 +411,10 @@ class SpeakerID:
 
         Args:
             store (ProfileStore): Storage backend.
-            margin (float): The margin. Defaults to ``2.5``.
+            margin (float): How far the best voice must lead the second. Defaults to ``2.5``.
             min_floor (float): Minimum floor. Defaults to ``0.5``.
-            guest (Optional[GuestPolicy]): The guest. Optional.
-            module_for_intent: The module for intent. Optional.
+            guest (Optional[GuestPolicy]): What people may do whom Hestia doesn't know. Optional.
+            module_for_intent: Names the module of an intent. Optional.
         """
         self.store = store
         self.margin = float(margin)
@@ -429,7 +430,8 @@ class SpeakerID:
             cfg (Optional[dict]): Configuration mapping.
 
         Returns:
-            Optional['SpeakerID']: The from config.
+            Optional['SpeakerID']: An instance from config. None if ``not cfg.get('enabled',
+                False)``.
         """
         cfg = cfg or {}
         if not cfg.get("enabled", False):
@@ -439,22 +441,22 @@ class SpeakerID:
                    guest=GuestPolicy.from_config(cfg.get("guest")))
 
     def enrolled(self) -> List[Profile]:
-        """Return the enrolled.
+        """The voices that are known.
 
         Returns:
-            List[Profile]: The enrolled.
+            List[Profile]: The voices that are known.
         """
         return self.store.load()
 
     def identify(self, audio, sr: int = SAMPLE_RATE) -> Identity:
-        """Identify the ``SpeakerID``.
+        """Find out who speaks by comparing the voice with those that Hestia knows.
 
         Args:
             audio: Audio samples.
             sr (int): Sample rate in Hz. Defaults to ``SAMPLE_RATE``.
 
         Returns:
-            Identity: The result of identify.
+            Identity: The ``Identity``.
         """
         profiles = self.store.load()
         if not profiles:
@@ -485,11 +487,11 @@ class SpeakerID:
         """A sentence to say instead of acting, or None if this speaker may proceed.
 
         Args:
-            identity (Identity): The identity.
+            identity (Identity): Who is speaking.
             intent (str): Intent name.
 
         Returns:
-            Optional[str]: The refusal for.
+            Optional[str]: A sentence to say instead of acting, or None if this speaker may proceed.
         """
         if identity.is_owner:
             return None
@@ -505,25 +507,25 @@ class SpeakerID:
                 "Ask me by typing, or let the owner ask.")
 
     def may_repeat(self, identity: Identity) -> bool:
-        """Return the may repeat.
+        """Whether this speaker may have the last answer repeated.
 
         Args:
-            identity (Identity): The identity.
+            identity (Identity): Who is speaking.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if this speaker may have the last answer repeated, otherwise False.
         """
         return identity.is_owner or self.guest_policy.allow_repeat
 
 
 def _registry_module_for_intent(intent: str) -> Optional[str]:
-    """Return the registry module for intent.
+    """Find the module of an intent.
 
     Args:
         intent (str): Intent name.
 
     Returns:
-        Optional[str]: The registry module for intent.
+        Optional[str]: The module of an intent.
     """
     from modules.hecate.intent_registry import module_for_intent
     return module_for_intent(intent)
@@ -541,14 +543,14 @@ ENROL_PROMPTS = (
 
 
 def record_fixed(seconds: float = 4.0, sr: int = SAMPLE_RATE) -> np.ndarray:
-    """Record fixed.
+    """Record from the microphone for a fixed time.
 
     Args:
         seconds (float): Duration in seconds. Defaults to ``4.0``.
         sr (int): Sample rate in Hz. Defaults to ``SAMPLE_RATE``.
 
     Returns:
-        np.ndarray: The result of record fixed.
+        np.ndarray: The values, as an array.
     """
     import sounddevice as sd
     rec = sd.rec(int(seconds * sr), samplerate=sr, channels=1, dtype="float32")
@@ -564,7 +566,7 @@ def enroll_interactive(store: ProfileStore, name: str, role: str = OWNER,
     Args:
         store (ProfileStore): Storage backend.
         name (str): Name to use.
-        role (str): The role. Defaults to ``OWNER``.
+        role (str): What the person may do. Defaults to ``OWNER``.
         record: ``record``, ``ask`` and ``say`` are injectable so tests need no microphone. Defaults to
             ``record_fixed``.
         ask: ``record``, ``ask`` and ``say`` are injectable so tests need no microphone. Defaults to
@@ -573,7 +575,7 @@ def enroll_interactive(store: ProfileStore, name: str, role: str = OWNER,
             ``print``.
 
     Returns:
-        Optional[Profile]: The enroll interactive.
+        Optional[Profile]: The ``Profile``. None if ``len(vectors) < 3``.
     """
     say(f"Enrolling '{name}'. Use your normal speaking voice, in the room and at the "
         f"distance you usually talk to Hestia. {len(ENROL_PROMPTS)} short phrases.")

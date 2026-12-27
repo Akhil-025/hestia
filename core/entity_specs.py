@@ -43,7 +43,7 @@ SPECS: Dict[str, Tuple[F, ...]] = {
     "remove_habit": (F("name", required=True, aliases=("habit", "content", "task", "title")),),
     "add_goal": (F("name", required=True, aliases=("goal", "content", "task", "title")),),
     "remove_goal": (F("name", required=True, aliases=("goal", "content", "task", "title")),),
-    "set_reminder": (F("task", required=True, aliases=("content", "reminder", "note")),
+    "set_reminder": (F("task", required=True, aliases=("content", "reminder", "note", "text", "title", "message", "what")),
                      F("date"), F("time")),
     "create_event": (F("title", required=True, aliases=("name", "event", "summary")),
                      F("date"), F("time"), F("location")),
@@ -53,7 +53,7 @@ SPECS: Dict[str, Tuple[F, ...]] = {
     "apollo_log_weight": (F("weight", "num", True, ("mass", "kg", "lbs", "value")),),
     "apollo_log_mood": (F("mood", required=True, aliases=("emotion", "feeling")),),
     "get_weather": (F("location", aliases=("city", "place")),),
-    "hephaestus_search_web": (F("query", required=True, aliases=("topic", "q")),),
+    "prometheus_search_web": (F("query", required=True, aliases=("topic", "q")),),
     "athena_search": (F("query", required=True, aliases=("topic", "subject")),),
     "iris_search": (F("query", required=True, aliases=("object", "subject", "topic")),),
     "iris_find_person": (F("person", required=True, aliases=("name",)),),
@@ -67,13 +67,13 @@ SPECS: Dict[str, Tuple[F, ...]] = {
 
 
 def _to_str(v: Any) -> str:
-    """Convert to str.
+    """Read a value as text.
 
     Args:
-        v (Any): The v.
+        v (Any): The value.
 
     Returns:
-        str: The value as str.
+        str: The text.
     """
     if isinstance(v, (list, tuple, set)):
         return ", ".join(str(x).strip() for x in v if str(x).strip())
@@ -81,13 +81,13 @@ def _to_str(v: Any) -> str:
 
 
 def _to_num(v: Any):
-    """Convert to num.
+    """Read a value as a number.
 
     Args:
-        v (Any): The v.
+        v (Any): The value.
 
     Returns:
-        The value as num.
+        The number.
     """
     if isinstance(v, bool):
         return None
@@ -103,13 +103,13 @@ def _to_num(v: Any):
 
 
 def _to_bool(v: Any):
-    """Convert to bool.
+    """Read a value as yes or no.
 
     Args:
-        v (Any): The v.
+        v (Any): The value.
 
     Returns:
-        The value as bool.
+        True or False.
     """
     if isinstance(v, bool):
         return v
@@ -129,7 +129,8 @@ def requires_entities(intent: str) -> bool:
         intent (str): Intent name.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if the intent has a required entity (so a classifier-only guess, which extracts
+            no entities, is not enough), otherwise False.
     """
     return any(f.required for f in SPECS.get(intent, ()))
 
@@ -145,7 +146,7 @@ def _clean_placeholders(intent: str, ents: Dict[str, Any]) -> Dict[str, Any]:
 
     Args:
         intent (str): Intent name.
-        ents (Dict[str, Any]): The ents.
+        ents (Dict[str, Any]): The details that were read.
 
     Returns:
         Dict[str, Any]: The cleaned placeholders.
@@ -161,14 +162,15 @@ def _clean_placeholders(intent: str, ents: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def apply_spec(intent: str, entities: Any) -> Tuple[Dict[str, Any], List[str]]:
-    """Apply spec.
+    """Fill in and convert an intent's details by its description, and name the required ones that
+    are missing.
 
     Args:
         intent (str): Intent name.
         entities (Any): Entities the NLU extracted for this request.
 
     Returns:
-        Tuple[Dict[str, Any], List[str]]: The result of apply spec.
+        Tuple[Dict[str, Any], List[str]]: In this order: ``ents`` and ``missing``.
     """
     ents: Dict[str, Any] = dict(entities) if isinstance(entities, dict) else {}
     ents = _clean_placeholders(intent, ents)

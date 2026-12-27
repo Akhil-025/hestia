@@ -58,13 +58,13 @@ _RELIABLE_YEAR_SOURCES = ("arxiv", "front-matter")
 # ---------------------------------------------------------------------------
 
 def _page_lines(page) -> list[tuple[str, float]]:
-    """Page lines.
+    """Read a page's lines with their size, to recognise headings.
 
     Args:
         page: Page to work on.
 
     Returns:
-        list[tuple[str, float]]: The result of page lines.
+        list[tuple[str, float]]: A page's lines with their size.
     """
     lines = []
     for block in (page.get_text("dict") or {}).get("blocks", []):
@@ -77,14 +77,14 @@ def _page_lines(page) -> list[tuple[str, float]]:
 
 
 def _read_pdf(path: str, file_name: str) -> tuple[bib.Identity, list[bib.Reference], str]:
-    """Read pdf.
+    """Find the reference list in a PDF.
 
     Args:
         path (str): Filesystem path to work on.
-        file_name (str): The file name.
+        file_name (str): The name of the file.
 
     Returns:
-        tuple[bib.Identity, list[bib.Reference], str]: The pdf.
+        tuple[bib.Identity, list[bib.Reference], str]: The reference list in a PDF.
 
     Raises:
         RuntimeError: If ``_pdf is None``.
@@ -118,14 +118,14 @@ def _read_pdf(path: str, file_name: str) -> tuple[bib.Identity, list[bib.Referen
 
 
 def _read_other(path: str, file_name: str) -> tuple[bib.Identity, list[bib.Reference], str]:
-    """Read other.
+    """Find the reference list in a Word or text file.
 
     Args:
         path (str): Filesystem path to work on.
-        file_name (str): The file name.
+        file_name (str): The name of the file.
 
     Returns:
-        tuple[bib.Identity, list[bib.Reference], str]: The other.
+        tuple[bib.Identity, list[bib.Reference], str]: The reference list in a Word or text file.
     """
     from modules.athena.document_processor import extract_text_from_file
     pages = extract_text_from_file(path)
@@ -148,10 +148,10 @@ def read_document(path: str, file_name: str) -> dict[str, Any]:
 
     Args:
         path (str): Filesystem path to work on.
-        file_name (str): The file name.
+        file_name (str): The name of the file.
 
     Returns:
-        dict[str, Any]: The document.
+        dict[str, Any]: A dictionary with ``identity``, ``references`` and ``status``.
     """
     try:
         if not os.path.isfile(path):
@@ -187,13 +187,13 @@ class _ParseCache:
 
     @staticmethod
     def signature(path: str) -> str:
-        """Return the signature.
+        """A mark that changes when the file or the way of reading it changes.
 
         Args:
             path (str): Filesystem path to work on.
 
         Returns:
-            str: The signature.
+            str: A mark that changes when the file or the way of reading it changes.
         """
         try:
             st = os.stat(path)
@@ -202,13 +202,14 @@ class _ParseCache:
             return ""
 
     def get(self, path: str):
-        """Return the value.
+        """What was read from a file before, unless it changed since.
 
         Args:
             path (str): Filesystem path to work on.
 
         Returns:
-            The requested value.
+            A dictionary with ``identity``, ``references`` and ``status``. None if ``not sig or not
+                entry or entry.get('sig') != sig``.
         """
         sig = self.signature(path)
         entry = self._data.get(path)
@@ -219,11 +220,11 @@ class _ParseCache:
                 "status": entry["status"]}
 
     def put(self, path: str, parsed: dict) -> None:
-        """Put the ``_ParseCache``.
+        """Keep the references that were read from a document.
 
         Args:
             path (str): Filesystem path to work on.
-            parsed (dict): The parsed.
+            parsed (dict): The references that were read.
         """
         sig = self.signature(path)
         if not sig or parsed["status"] in ("unreadable", "missing"):
@@ -232,7 +233,7 @@ class _ParseCache:
                             "references": [r.to_dict() for r in parsed["references"]]}
 
     def save(self) -> None:
-        """Save the ``_ParseCache``."""
+        """Save the references for the next time."""
         if not self.path:
             return
         with self._lock:
@@ -256,7 +257,7 @@ class CitationGraphService:
 
         Args:
             rag: Retrieval index.
-            cache_path (Optional[str]): Path of the cache. Optional.
+            cache_path (Optional[str]): Where the graph is stored. Optional.
         """
         self.rag = rag
         self._cache = _ParseCache(cache_path)
@@ -305,13 +306,14 @@ class CitationGraphService:
         return {"file_name": src["file_name"], "subject": src.get("subject"), **ident.to_dict()}
 
     def build(self, subject: Optional[str] = None) -> dict[str, Any]:
-        """Build the ``CitationGraphService``.
+        """Find out which of your documents cite each other.
 
         Args:
             subject (Optional[str]): Subject line. Optional.
 
         Returns:
-            dict[str, Any]: The result.
+            dict[str, Any]: A dictionary with ``subject``, ``nodes``, ``links``, ``stats``,
+                ``missing_but_cited`` and ``notes``.
         """
         sources = self.rag.list_document_sources(subject=subject)
         parsed: dict[str, dict] = {}
@@ -408,7 +410,8 @@ def find_node(graph: dict, query: str) -> tuple[Optional[dict], list[dict]]:
         query (str): The user's query.
 
     Returns:
-        tuple[Optional[dict], list[dict]]: The node.
+        tuple[Optional[dict], list[dict]]: (the one matching node, []) or (None, candidates) when
+            zero or several match.
     """
     q = (query or "").strip().lower()
     if not q:
@@ -428,7 +431,7 @@ def describe(graph: dict, focus: Optional[dict] = None) -> str:
 
     Args:
         graph (dict): The graph to work on.
-        focus (Optional[dict]): The focus. Optional.
+        focus (Optional[dict]): What to put in the middle. Optional.
 
     Returns:
         str: The text.
@@ -467,7 +470,7 @@ def parse_graph_request(raw: str) -> tuple[str, str]:
     """(subject, focus) from phrasings like "who cites attention is all you need" or "citation graph for physics".
 
     Args:
-        raw (str): The raw.
+        raw (str): Your own words.
 
     Returns:
         tuple[str, str]: The parsed graph request.

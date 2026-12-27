@@ -34,7 +34,7 @@ class PromptTemplate:
     answer_prefix:   str = "ANSWER:"
 
     def render(self, question: str, context: str, **kwargs: Any) -> str:
-        """Render the ``PromptTemplate``.
+        """Put the question and the passages into the pattern.
 
         Args:
             question (str): The user's question.
@@ -42,7 +42,7 @@ class PromptTemplate:
             **kwargs (Any): Extra keyword arguments, passed through.
 
         Returns:
-            str: The result.
+            str: The finished text.
         """
         variables = {
             "question":       question,
@@ -108,13 +108,13 @@ class PromptTemplateLibrary:
 
     @classmethod
     def get_template(cls, mode: PromptMode) -> PromptTemplate:
-        """Return the template.
+        """The prompt for a kind of model.
 
         Args:
             mode (PromptMode): Mode to run in.
 
         Returns:
-            PromptTemplate: The template.
+            PromptTemplate: The prompt for a kind of model.
         """
         return {
             PromptMode.LOCAL_INSTRUCT: cls.LOCAL_INSTRUCT,
@@ -136,7 +136,7 @@ class PromptBuilder:
 
         Args:
             mode (Optional[PromptMode]): Mode to run in. Optional.
-            template (Optional[PromptTemplate]): The template. Optional.
+            template (Optional[PromptTemplate]): The pattern for the prompt. Optional.
             context_config (Optional[ContextConfig]): Context settings. Optional.
         """
         self.template = (
@@ -149,7 +149,7 @@ class PromptBuilder:
     MAX_PROMPT_CHARS = 4000
 
     def build(self, question: str, sources: List[SourceDocument], **template_vars: Any) -> str:
-        """Build the ``PromptBuilder``.
+        """Write the request to the language model from the question and the sources.
 
         Args:
             question (str): The user's question.
@@ -157,7 +157,7 @@ class PromptBuilder:
             **template_vars (Any): Extra keyword arguments, passed through.
 
         Returns:
-            str: The result.
+            str: The request to the language model from the question and the sources.
         """
         if not sources:
             logger.warning("Building prompt with no sources")
@@ -187,13 +187,14 @@ class PromptBuilder:
 
     @classmethod
     def for_local_llm(cls, chat_mode: bool = False) -> "PromptBuilder":
-        """Return the for local llm.
+        """Prompts for a model on this computer.
 
         Args:
-            chat_mode (bool): If True, chat mode. Defaults to ``False``.
+            chat_mode (bool): Whether the model expects a conversation instead of one text. Defaults
+                to ``False``.
 
         Returns:
-            'PromptBuilder': The for local llm.
+            'PromptBuilder': Prompts for a model on this computer.
         """
         mode   = PromptMode.LOCAL_CHAT if chat_mode else PromptMode.LOCAL_INSTRUCT
         config = ContextConfig.for_local_llm()
@@ -201,13 +202,13 @@ class PromptBuilder:
 
     @classmethod
     def for_cloud_llm(cls, advanced: bool = True) -> "PromptBuilder":
-        """Return the for cloud llm.
+        """Prompts for a model on the internet.
 
         Args:
-            advanced (bool): If True, advanced. Defaults to ``True``.
+            advanced (bool): Whether to ask for a longer, structured answer. Defaults to ``True``.
 
         Returns:
-            'PromptBuilder': The for cloud llm.
+            'PromptBuilder': Prompts for a model on the internet.
         """
         mode   = PromptMode.CLOUD_ADVANCED if advanced else PromptMode.CLOUD_BASIC
         config = ContextConfig.for_cloud_llm()

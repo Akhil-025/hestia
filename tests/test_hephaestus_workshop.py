@@ -14,6 +14,8 @@ import pytest
 
 from modules.hephaestus import techkit as tk
 from modules.hephaestus.engine import HephaestusEngine
+from modules.prometheus import site
+from modules.prometheus.engine import PrometheusEngine
 
 
 def _engine(**kw):
@@ -25,7 +27,7 @@ def _engine(**kw):
     Returns:
         The engine.
     """
-    return HephaestusEngine(browser_agent=None, **kw)
+    return HephaestusEngine(**kw)
 
 
 # --- system --------------------------------------------------------------------------------------------------------
@@ -81,9 +83,9 @@ class _Resp:
 def test_site_check_up_with_cert_expiring_soon():
     """Check that site check up with cert expiring soon."""
     soon = datetime.now(timezone.utc) + timedelta(days=5, hours=1)
-    r = tk.site_check("example.com", get=lambda url, **k: _Resp(200, url), cert=lambda h: soon)
+    r = site.check("example.com", get=lambda url, **k: _Resp(200, url), cert=lambda h: soon)
     assert r["ok"] and r["status"] == 200 and r["tls_days_left"] == 5
-    assert "renew soon" in tk.format_site(r)
+    assert "renew soon" in site.format_check(r)
 
 
 def test_site_check_down_reasons():
@@ -99,16 +101,16 @@ def test_site_check_down_reasons():
             ConnectionError: When this point is reached.
         """
         raise ConnectionError("Failed to establish a new connection: [Errno 111] Connection refused")
-    r = tk.site_check("http://localhost:9", get=boom)
+    r = site.check("http://localhost:9", get=boom)
     assert not r["ok"] and "refused" in r["error"]
-    assert "looks down" in tk.format_site(r)
+    assert "looks down" in site.format_check(r)
 
 
 def test_site_check_redirect_and_error_status():
     """Check that site check redirect and error status."""
-    r = tk.site_check("http://example.com", get=lambda url, **k: _Resp(503, "https://example.com/", [1]))
+    r = site.check("http://example.com", get=lambda url, **k: _Resp(503, "https://example.com/", [1]))
     assert not r["ok"] and r["redirects"] == 1
-    assert "503 Service Unavailable" in tk.format_site(r)
+    assert "503 Service Unavailable" in site.format_check(r)
 
 
 def test_engine_site_check_extracts_domain(monkeypatch):
@@ -118,10 +120,10 @@ def test_engine_site_check_extracts_domain(monkeypatch):
         monkeypatch: Pytest fixture for patching attributes and environment variables.
     """
     seen = {}
-    monkeypatch.setattr(tk, "site_check", lambda t: seen.setdefault("t", t) and
+    monkeypatch.setattr(site, "check", lambda t: seen.setdefault("t", t) and
                         {"ok": True, "url": "https://" + t, "host": t, "status": 200, "ms": 12, "final_url": t,
                          "redirects": 0})
-    out = _engine().handle("site_check", {"raw_query": "is github.com up right now?"}, {})
+    out = PrometheusEngine().handle("site_check", {"raw_query": "is github.com up right now?"}, {})
     assert seen["t"] == "github.com" and "is up" in out["response"]
 
 
@@ -175,11 +177,11 @@ def repo(tmp_path):
     r = tmp_path / "proj"
     r.mkdir()
     _git(r, "init", "-q", "-b", "main")
-    (r / "app.py").write_text("x = 1  # TODO tidy\n# FIXME broken edge case\n")
+    (r / "app.py").write_text("x = 1  # TODO tidy\n# FIXME broken edge case\n", encoding="utf-8")
     _git(r, "add", ".")
     _git(r, "commit", "-q", "-m", "first commit")
-    (r / "app.py").write_text("x = 2  # TODO tidy\n# FIXME broken edge case\n")
-    (r / "new.txt").write_text("hi")
+    (r / "app.py").write_text("x = 2  # TODO tidy\n# FIXME broken edge case\n", encoding="utf-8")
+    (r / "new.txt").write_text("hi", encoding="utf-8")
     return r
 
 
@@ -220,7 +222,7 @@ def test_large_files(tmp_path):
     """
     (tmp_path / "big").mkdir()
     (tmp_path / "big" / "movie.bin").write_bytes(b"0" * 200_000)
-    (tmp_path / "small.txt").write_text("x")
+    (tmp_path / "small.txt").write_text("x", encoding="utf-8")
     r = tk.large_files(str(tmp_path))
     assert r["files"][0]["path"].endswith("movie.bin") and r["folders"][0]["name"] == "big"
     assert "movie.bin" in tk.format_large(r)
@@ -369,11 +371,11 @@ def test_every_workshop_intent_is_registered_and_handled():
     """Check that every workshop intent is registered and handled."""
     from modules.hecate.intent_registry import INTENT_MODULE_MAP, risk_for
     eng = _engine()
-    for bare in ("machine_status", "site_check", "port_check", "repo_health", "large_files", "dev_tool",
+    for bare in ("machine_status", "port_check", "repo_health", "large_files", "dev_tool",
                  "explain_error"):
         assert INTENT_MODULE_MAP["hephaestus_" + bare] == "hephaestus"
         assert eng.can_handle(bare)
-    assert risk_for("hephaestus_site_check") == "EXTERNAL"
+    assert risk_for("prometheus_site_check") == "EXTERNAL"
     assert risk_for("hephaestus_dev_tool") == "READ"
 
 

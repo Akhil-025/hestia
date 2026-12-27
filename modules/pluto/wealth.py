@@ -66,14 +66,14 @@ MAX_GOALS = 30
 
 
 def _ok_money(v: Any, allow_zero: bool = False) -> bool:
-    """Return the ok money.
+    """Whether an amount is possible.
 
     Args:
-        v (Any): The v.
-        allow_zero (bool): If True, allow zero. Defaults to ``False``.
+        v (Any): The amount to check.
+        allow_zero (bool): Whether 0 is a possible amount. Defaults to ``False``.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if an amount is possible, otherwise False.
     """
     return isinstance(v, (int, float)) and math.isfinite(v) and (v >= 0 if allow_zero else v > 0) and v <= MAX_AMOUNT
 
@@ -91,7 +91,8 @@ def cagr(start: float, end: float, years: float) -> dict:
         years (float): Number of years.
 
     Returns:
-        dict: The cagr.
+        dict: A dictionary with ``cagr_pct``, ``total_return_pct``, ``years``, ``start`` and
+            ``end``.
 
     Raises:
         ValueError: If ``not _years_ok(years)``.
@@ -109,10 +110,10 @@ def doubling_time(rate_pct: float) -> dict:
     """Years to double: the rule of 72 and the exact figure.
 
     Args:
-        rate_pct (float): The rate pct.
+        rate_pct (float): The yearly rate in percent.
 
     Returns:
-        dict: The doubling time.
+        dict: A dictionary with ``rate_pct``, ``rule_of_72`` and ``exact``.
 
     Raises:
         ValueError: If ``not (math.isfinite(rate_pct) and 0 < rate_pct <= MAX_RATE)``.
@@ -127,13 +128,14 @@ def step_up_sip(monthly: float, years: float, return_pct: float, step_pct: float
     """SIP raised by *step_pct* each year, against a flat SIP of the same starting size.
 
     Args:
-        monthly (float): The monthly.
+        monthly (float): What you put aside each month.
         years (float): Number of years.
-        return_pct (float): The return pct.
-        step_pct (float): SIP raised by *step_pct* each year, against a flat SIP of the same starting size.
+        return_pct (float): The return in a year, in percent.
+        step_pct (float): How much more each year, in percent.
 
     Returns:
-        dict: The result of step up sip.
+        dict: A dictionary with ``final``, ``invested``, ``gain``, ``last_monthly``, ``flat_final``,
+            ``flat_invested``, ``extra_vs_flat`` and ``months``.
 
     Raises:
         ValueError: If ``n < 1``.
@@ -163,13 +165,13 @@ def sip_vs_lumpsum(total: float, years: float, return_pct: float) -> dict:
     """The same *total* put in all at once today, or spread evenly month by month (the rest earns nothing).
 
     Args:
-        total (float): The same *total* put in all at once today, or spread evenly month by month (the rest
-            earns nothing).
+        total (float): The sum.
         years (float): Number of years.
-        return_pct (float): The return pct.
+        return_pct (float): The return in a year, in percent.
 
     Returns:
-        dict: The sip vs lumpsum.
+        dict: A dictionary with ``lump_final``, ``sip_final``, ``total``, ``months``,
+            ``lump_advantage`` and ``lump_better``.
 
     Raises:
         ValueError: If ``not (_years_ok(years) and _rate_ok(return_pct))``.
@@ -196,16 +198,15 @@ def swp(corpus: float, monthly_withdrawal: float, return_pct: float, years: floa
     Returns the month the money runs out (None if it lasts the whole horizon) and the balance left.
 
     Args:
-        corpus (float): The corpus.
-        monthly_withdrawal (float): The monthly withdrawal.
-        return_pct (float): Withdraw each month (rising by *step_pct* a year) from a corpus earning
-            *return_pct*.
+        corpus (float): The money you have or need.
+        monthly_withdrawal (float): What you take out each month.
+        return_pct (float): The return in a year, in percent.
         years (float): Number of years.
-        step_pct (float): Withdraw each month (rising by *step_pct* a year) from a corpus earning
-            *return_pct*. Defaults to ``0.0``.
+        step_pct (float): How much more each year, in percent. Defaults to ``0.0``.
 
     Returns:
-        dict: The swp.
+        dict: A dictionary with ``ends_at_month``, ``balance``, ``total_withdrawn``, ``months``,
+            ``lasts`` and ``first_year_rate``.
 
     Raises:
         ValueError: If ``not (_years_ok(years) and _rate_ok(return_pct) and (0 <= step_pct <...``.
@@ -241,17 +242,17 @@ def amortize(balance: float, annual_rate_pct: float, payment: float, *, extra: f
     (the usual cause is a payment that does not cover the interest).
 
     Args:
-        balance (float): The balance.
-        annual_rate_pct (float): The annual rate pct.
-        payment (float): The payment.
-        extra (float): The extra. Defaults to ``0.0``.
-        lump (float): The lump. Defaults to ``0.0``.
-        lump_month (int): The lump month. Defaults to ``1``.
+        balance (float): What is still owed.
+        annual_rate_pct (float): The interest per year in percent.
+        payment (float): What is paid each month.
+        extra (float): Anything else to keep with it. Defaults to ``0.0``.
+        lump (float): What you pay in one sum. Defaults to ``0.0``.
+        lump_month (int): In which month you pay it. Defaults to ``1``.
         max_months (int): ``never`` is True when the loan is not cleared within *max_months* (the usual cause
             is a payment that does not cover the interest). Defaults to ``MAX_MONTHS``.
 
     Returns:
-        dict: The amortize.
+        dict: A dictionary with ``months``, ``interest``, ``never`` and ``left``.
     """
     r = annual_rate_pct / 1200
     months, interest_total = 0, 0.0
@@ -270,16 +271,17 @@ def amortize(balance: float, annual_rate_pct: float, payment: float, *, extra: f
 
 
 def loan_balance(principal: float, annual_rate_pct: float, years: float, after_months: float) -> dict:
-    """Return the loan balance.
+    """What is still owed on a loan after some months.
 
     Args:
-        principal (float): The principal.
-        annual_rate_pct (float): The annual rate pct.
+        principal (float): What was borrowed.
+        annual_rate_pct (float): The interest per year in percent.
         years (float): Number of years.
-        after_months (float): The after months.
+        after_months (float): How many months have been paid.
 
     Returns:
-        dict: The loan balance.
+        dict: A dictionary with ``emi``, ``balance``, ``paid``, ``principal_paid``,
+            ``interest_paid``, ``months_left`` and ``months``.
 
     Raises:
         ValueError: If ``not 0 <= k <= n``.
@@ -304,15 +306,16 @@ def prepayment(principal: float, annual_rate_pct: float, years: float, *, extra_
     """What an extra monthly amount and/or a one-off lump sum saves on a loan you pay by EMI.
 
     Args:
-        principal (float): The principal.
-        annual_rate_pct (float): The annual rate pct.
+        principal (float): What was borrowed.
+        annual_rate_pct (float): The interest per year in percent.
         years (float): Number of years.
-        extra_monthly (float): The extra monthly. Defaults to ``0.0``.
-        lump (float): The lump. Defaults to ``0.0``.
-        lump_after (int): The lump after. Defaults to ``1``.
+        extra_monthly (float): What you pay on top each month. Defaults to ``0.0``.
+        lump (float): What you pay in one sum. Defaults to ``0.0``.
+        lump_after (int): In which month you pay it. Defaults to ``1``.
 
     Returns:
-        dict: The prepayment.
+        dict: A dictionary with ``emi``, ``base_months``, ``base_interest``, ``new_months``,
+            ``new_interest``, ``months_saved`` and ``interest_saved``.
 
     Raises:
         ValueError: If ``base['never']``.
@@ -340,12 +343,12 @@ def debt_payoff(debts: list[dict], extra: float, strategy: str) -> dict:
     ``avalanche`` targets the highest rate first, ``snowball`` the smallest balance first.
 
     Args:
-        debts (list[dict]): The debts.
-        extra (float): Pay every loan's EMI, put *extra* (plus EMIs freed by cleared loans) on one target.
-        strategy (str): The strategy.
+        debts (list[dict]): The loans.
+        extra (float): Anything else to keep with it.
+        strategy (str): Which loan is paid first: the dearest or the smallest.
 
     Returns:
-        dict: The debt payoff.
+        dict: A dictionary with ``strategy``, ``months``, ``interest``, ``order`` and ``paid_off``.
 
     Raises:
         ValueError: If ``not debts``.
@@ -395,13 +398,13 @@ def hra_exemption(basic_annual: float, hra_annual: float, rent_annual: float, me
     """Old-regime HRA exemption: the least of HRA received, rent minus a share of basic, and a share of basic that depends on the city.
 
     Args:
-        basic_annual (float): The basic annual.
-        hra_annual (float): The hra annual.
-        rent_annual (float): The rent annual.
-        metro (bool): If True, metro.
+        basic_annual (float): Your basic salary for the year.
+        hra_annual (float): The rent allowance you get in a year.
+        rent_annual (float): What you pay in rent in a year.
+        metro (bool): Whether you live in one of the cities with the higher allowance.
 
     Returns:
-        dict: The hra exemption.
+        dict: A dictionary with ``exempt``, ``taxable_hra``, ``limiting`` and ``parts``.
 
     Raises:
         ValueError: If ``basic_annual <= 0``.
@@ -427,11 +430,13 @@ def capital_gains_tax(stcg: float = 0.0, ltcg: float = 0.0) -> dict:
     a long-term loss only against long-term gains. Unused losses are carried forward (not modelled).
 
     Args:
-        stcg (float): The stcg. Defaults to ``0.0``.
-        ltcg (float): The ltcg. Defaults to ``0.0``.
+        stcg (float): The short-term gain. Defaults to ``0.0``.
+        ltcg (float): The long-term gain. Defaults to ``0.0``.
 
     Returns:
-        dict: The capital gains tax.
+        dict: A dictionary with ``stcg_after_setoff``, ``ltcg_after_setoff``, ``ltcg_taxable``,
+            ``exemption_used``, ``tax``, ``cess``, ``total``, ``loss_carried_forward`` and
+            ``exemption_unused``.
 
     Raises:
         ValueError: If ``not (math.isfinite(v) and abs(v) <= MAX_AMOUNT)``.
@@ -459,12 +464,13 @@ def tax_saving_headroom(used_80c: float, used_nps: float, marginal_rate_pct: flo
     """Old regime: 80C up to 1.5 lakh and an extra 50,000 for NPS. Tax saved at the marginal slab plus cess.
 
     Args:
-        used_80c (float): The used 80c.
-        used_nps (float): The used nps.
-        marginal_rate_pct (float): The marginal rate pct.
+        used_80c (float): What you already put into tax-saving investments.
+        used_nps (float): What you already paid into the pension.
+        marginal_rate_pct (float): The highest tax rate that you pay, in percent.
 
     Returns:
-        dict: The tax saving headroom.
+        dict: A dictionary with ``room_80c``, ``room_nps``, ``used_80c``, ``used_nps``,
+            ``tax_saved_if_filled`` and ``over_80c``.
 
     Raises:
         ValueError: If ``not 0 <= marginal_rate_pct <= 40``.
@@ -488,13 +494,13 @@ _INDEXATION_CUTOFF = _CG["indexation_cutoff"]
 
 
 def financial_year(d: date) -> int:
-    """Return the financial year.
+    """The year in which the financial year of a day began.
 
     Args:
-        d (date): The d.
+        d (date): The day.
 
     Returns:
-        int: The financial year.
+        int: The year in which the financial year of a day began.
     """
     return d.year if d.month >= 4 else d.year - 1
 
@@ -513,16 +519,17 @@ def capital_gains_other(kind: str, held_months: float, slab_pct: float, *, gain:
 
     Args:
         kind (str): Kind of item.
-        held_months (float): The held months.
-        slab_pct (float): The slab pct.
-        gain (Optional[float]): The gain. Optional.
-        cost (Optional[float]): The cost. Optional.
-        sale (Optional[float]): The sale. Optional.
-        bought (Optional[date]): The bought. Optional.
-        sale_fy (Optional[int]): The sale fy. Optional.
+        held_months (float): How many months you held it.
+        slab_pct (float): Your tax rate in percent.
+        gain (Optional[float]): The profit you made. Optional.
+        cost (Optional[float]): What you paid. Optional.
+        sale (Optional[float]): What it was sold for. Optional.
+        bought (Optional[date]): When it was bought. Optional.
+        sale_fy (Optional[int]): The financial year of the sale. Optional.
 
     Returns:
-        dict: The capital gains other.
+        dict: A dictionary with ``kind``, ``gain``, ``long_term``, ``method``, ``rate_used``,
+            ``taxable_gain``, ``tax``, ``cess``, ``total`` and ``note``.
 
     Raises:
         ValueError: If ``gain is None or not math.isfinite(gain) or abs(gain) > MAX_AMOUNT``.
@@ -575,16 +582,17 @@ def esop_tax(shares: float, exercise_price: float, fmv_at_exercise: float, slab_
     if you sell, the capital gain over the fair value on the exercise date. Surcharge not included.
 
     Args:
-        shares (float): The shares.
-        exercise_price (float): The exercise price.
-        fmv_at_exercise (float): The fmv at exercise.
-        slab_pct (float): The slab pct.
-        sale_price (Optional[float]): The sale price. Optional.
-        held_months (Optional[float]): The held months. Optional.
-        listed (bool): If True, listed. Defaults to ``True``.
+        shares (float): How many shares.
+        exercise_price (float): What you pay your employer for a share.
+        fmv_at_exercise (float): What a share was worth on that day.
+        slab_pct (float): Your tax rate in percent.
+        sale_price (Optional[float]): What it was sold for. Optional.
+        held_months (Optional[float]): How many months you held it. Optional.
+        listed (bool): Whether the shares are traded at a stock exchange. Defaults to ``True``.
 
     Returns:
-        dict: The esop tax.
+        dict: A dictionary with ``perquisite``, ``perquisite_tax``, ``cost_to_exercise``,
+            ``cash_needed_to_exercise`` and ``sold``.
 
     Raises:
         ValueError: If ``not _ok_money(sale_price) or held_months is None or (not (math.isfi...``.
@@ -631,7 +639,7 @@ _FLOW_RE = re.compile(
 
 
 def _parse_date(text: str) -> Optional[date]:
-    """Parse date.
+    """Read a date in one of the usual forms.
 
     Args:
         text (str): The text to work on.
@@ -656,7 +664,7 @@ def parse_cashflows(raw: Any) -> tuple[list[tuple[date, float]], bool]:
     guess was used. Returns ([], False) when nothing parses.
 
     Args:
-        raw (Any): The raw.
+        raw (Any): The value as you said it.
 
     Returns:
         tuple[list[tuple[date, float]], bool]: The parsed cashflows.
@@ -686,10 +694,12 @@ def xirr(flows: list[tuple[date, float]]) -> dict:
     """Annualised return of dated cash flows (money in negative, money out positive), actual days / 365.
 
     Args:
-        flows (list[tuple[date, float]]): The flows.
+        flows (list[tuple[date, float]]): The payments with their dates; money you paid in is
+            negative.
 
     Returns:
-        dict: The xirr.
+        dict: A dictionary with ``xirr_pct``, ``put_in``, ``received``, ``gain``, ``days`` and
+            ``flows``.
 
     Raises:
         ValueError: If ``f(hi) * flo > 0``.
@@ -706,13 +716,13 @@ def xirr(flows: list[tuple[date, float]]) -> dict:
         raise ValueError("the cash flows all fall on one day")
 
     def f(r: float) -> float:
-        """Helper used by ``xirr``: f.
+        """The present value of all payments at a rate.
 
         Args:
-            r (float): The r.
+            r (float): The yearly return to try.
 
         Returns:
-            float: The f.
+            float: The present value of all payments at a rate.
         """
         return sum(a / (1 + r) ** x for x, a in t)
 
@@ -747,12 +757,13 @@ def ppf(annual_deposit: float, years: float = 15, rate_pct: float = PPF_DEFAULT_
     """Deposits at the start of each year, interest compounded yearly. Deposits above 1.5 lakh a year earn nothing.
 
     Args:
-        annual_deposit (float): The annual deposit.
+        annual_deposit (float): What is paid in each year.
         years (float): Number of years. Defaults to ``15``.
-        rate_pct (float): The rate pct. Defaults to ``PPF_DEFAULT_RATE``.
+        rate_pct (float): The yearly rate in percent. Defaults to ``PPF_DEFAULT_RATE``.
 
     Returns:
-        dict: The ppf.
+        dict: A dictionary with ``deposit_used``, ``capped``, ``years``, ``rate_pct``, ``invested``,
+            ``maturity`` and ``interest``.
 
     Raises:
         ValueError: If ``not (math.isfinite(years) and 1 <= years <= 50 and _rate_ok(rate_pc...``.
@@ -774,14 +785,17 @@ def nps(monthly: float, years: float, return_pct: float = 10.0, annuity_pct: flo
     """Corpus at exit, the lump sum and a monthly pension from the annuity part. Assumes constant returns.
 
     Args:
-        monthly (float): The monthly.
+        monthly (float): What you put aside each month.
         years (float): Number of years.
-        return_pct (float): The return pct. Defaults to ``10.0``.
-        annuity_pct (float): The annuity pct. Defaults to ``40.0``.
-        annuity_rate_pct (float): The annuity rate pct. Defaults to ``6.0``.
+        return_pct (float): The return in a year, in percent. Defaults to ``10.0``.
+        annuity_pct (float): The share of the pension that buys a monthly income, in percent.
+            Defaults to ``40.0``.
+        annuity_rate_pct (float): The yearly income from that share, in percent. Defaults to
+            ``6.0``.
 
     Returns:
-        dict: The nps.
+        dict: A dictionary with ``corpus``, ``invested``, ``lump_sum``, ``annuity_corpus``,
+            ``monthly_pension``, ``annuity_pct``, ``return_pct`` and ``annuity_rate_pct``.
 
     Raises:
         ValueError: If ``not 0 <= annuity_pct <= 100``.
@@ -815,24 +829,27 @@ def rent_vs_buy(price: float, rent_monthly: float, years: float, *, down_pct: fl
     (default 0, so leaving it out favours buying).
 
     Args:
-        price (float): Price.
-        rent_monthly (float): The rent monthly.
-        years (float): Net wealth after *years* if you buy, against renting and investing what you would have
-            put into the house.
-        down_pct (float): The down pct. Defaults to ``20.0``.
-        loan_rate_pct (float): The loan rate pct. Defaults to ``8.5``.
-        loan_years (float): The loan years. Defaults to ``20``.
-        rent_rise_pct (float): The rent rise pct. Defaults to ``5.0``.
-        appreciation_pct (float): The appreciation pct. Defaults to ``5.0``.
-        upkeep_pct (float): The upkeep pct. Defaults to ``1.0``.
+        price (float): What it costs.
+        rent_monthly (float): What the rent is in a month.
+        years (float): How many years.
+        down_pct (float): What you pay at once, in percent of the price. Defaults to ``20.0``.
+        loan_rate_pct (float): The loan's yearly interest in percent. Defaults to ``8.5``.
+        loan_years (float): How many years the loan runs. Defaults to ``20``.
+        rent_rise_pct (float): How much the rent rises in a year, in percent. Defaults to ``5.0``.
+        appreciation_pct (float): How much the property gains in a year, in percent. Defaults to
+            ``5.0``.
+        upkeep_pct (float): What the upkeep costs in a year, in percent of the price. Defaults to
+            ``1.0``.
         invest_pct (float): Each month the cheaper option invests the difference at *invest_pct*. Defaults to
             ``10.0``.
         buying_costs_pct (float): Stamp duty and brokerage go in *buying_costs_pct* (default 0, so leaving it
             out favours buying).
-        selling_costs_pct (float): The selling costs pct. Defaults to ``0.0``.
+        selling_costs_pct (float): What selling costs, in percent of the price. Defaults to ``0.0``.
 
     Returns:
-        dict: The rent vs buy.
+        dict: A dictionary with ``buy_wealth``, ``rent_wealth``, ``house_value``, ``loan_left``,
+            ``emi``, ``difference``, ``buy_wins``, ``first_year_rent``, ``first_year_buy_outgo`` and
+            ``rental_yield_pct``.
 
     Raises:
         ValueError: If ``not (math.isfinite(p) and lo <= p <= hi)``.
@@ -878,18 +895,20 @@ def rent_vs_buy(price: float, rent_monthly: float, years: float, *, down_pct: fl
 
 def property_cost(price: float, stamp_pct: float = 0.0, registration_pct: float = 0.0,
                   brokerage_pct: float = 0.0, other: float = 0.0, rent_monthly: float = 0.0) -> dict:
-    """Return the property cost.
+    """Add up what buying a home costs beyond its price.
 
     Args:
-        price (float): Price.
-        stamp_pct (float): The stamp pct. Defaults to ``0.0``.
-        registration_pct (float): The registration pct. Defaults to ``0.0``.
-        brokerage_pct (float): The brokerage pct. Defaults to ``0.0``.
+        price (float): What it costs.
+        stamp_pct (float): What the stamp duty costs, in percent of the price. Defaults to ``0.0``.
+        registration_pct (float): What registering costs, in percent of the price. Defaults to
+            ``0.0``.
+        brokerage_pct (float): The agent's share in percent. Defaults to ``0.0``.
         other (float): The object to compare with. Defaults to ``0.0``.
-        rent_monthly (float): The rent monthly. Defaults to ``0.0``.
+        rent_monthly (float): What the rent is in a month. Defaults to ``0.0``.
 
     Returns:
-        dict: The property cost.
+        dict: A dictionary with ``price``, ``extras``, ``total``, ``extras_pct``,
+            ``gross_yield_pct`` and ``yield_on_total_pct``.
 
     Raises:
         ValueError: If ``not _ok_money(other, allow_zero=True) or not _ok_money(rent_monthly...``.
@@ -921,10 +940,10 @@ _ALLOCATIONS = {
 
 
 def parse_reaction(raw: Any) -> Optional[int]:
-    """Parse reaction.
+    """Read how you would react to a fall in the market.
 
     Args:
-        raw (Any): The raw.
+        raw (Any): The value as you said it.
 
     Returns:
         Optional[int]: The parsed reaction.
@@ -937,10 +956,10 @@ def parse_reaction(raw: Any) -> Optional[int]:
 
 
 def parse_stability(raw: Any) -> Optional[bool]:
-    """Parse stability.
+    """Read whether your income is steady.
 
     Args:
-        raw (Any): The raw.
+        raw (Any): The value as you said it.
 
     Returns:
         Optional[bool]: The parsed stability.
@@ -957,14 +976,15 @@ def risk_profile(age: float, horizon_years: float, dependents: int, stable_incom
     """Capacity (can you afford a loss) and tolerance (can you stomach it); the lower of the two decides.
 
     Args:
-        age (float): The age.
-        horizon_years (float): The horizon years.
-        dependents (int): The dependents.
-        stable_income (bool): If True, stable income.
-        reaction_score (int): The reaction score.
+        age (float): Your age in years.
+        horizon_years (float): In how many years you need the money.
+        dependents (int): How many people live on your income.
+        stable_income (bool): Whether your income is steady.
+        reaction_score (int): How calmly you take losses.
 
     Returns:
-        dict: The risk profile.
+        dict: A dictionary with ``capacity``, ``tolerance``, ``score``, ``label``, ``limited_by``
+            and ``allocation``.
 
     Raises:
         ValueError: If ``not (10 <= age <= 100 and 0 < horizon_years <= MAX_YEARS and (0 <= ...``.
@@ -993,14 +1013,14 @@ _WANTS = ("dining", "restaurant", "cafe", "coffee", "zomato", "swiggy", "deliver
 
 
 def classify_spend(category: str, description: str = "") -> str:
-    """Classify spend.
+    """Sort an expense into needs, wants or savings.
 
     Args:
         category (str): Category name.
-        description (str): The description. Defaults to ``''``.
+        description (str): What the money was spent on. Defaults to ``''``.
 
     Returns:
-        str: The result of classify spend.
+        str: The group it belongs to.
     """
     text = f"{category} {description}".lower()
     if any(k in text for k in _NEEDS):
@@ -1014,11 +1034,12 @@ def budget_rule(income: float, rows: Iterable[dict]) -> dict:
     """50/30/20 on one month's logged spending. Whatever isn't spent counts as savings.
 
     Args:
-        income (float): The income.
+        income (float): What you earn in a month.
         rows (Iterable[dict]): Database rows.
 
     Returns:
-        dict: The budget rule.
+        dict: A dictionary with ``income``, ``spent``, ``amounts``, ``share``, ``unsorted_top`` and
+            ``overspent``.
 
     Raises:
         ValueError: If ``not _ok_money(income)``.
@@ -1052,19 +1073,19 @@ def budget_rule(income: float, rows: Iterable[dict]) -> dict:
 def valuation_ratios(price: float, eps: Optional[float] = None, book_value: Optional[float] = None,
                      dividend: Optional[float] = None, net_income: Optional[float] = None,
                      equity: Optional[float] = None, earnings_growth_pct: Optional[float] = None) -> dict:
-    """Return the valuation ratios.
+    """Work out price ratios of a share.
 
     Args:
-        price (float): Price.
-        eps (Optional[float]): The eps. Optional.
-        book_value (Optional[float]): The book value. Optional.
-        dividend (Optional[float]): The dividend. Optional.
-        net_income (Optional[float]): The net income. Optional.
-        equity (Optional[float]): The equity. Optional.
-        earnings_growth_pct (Optional[float]): The earnings growth pct. Optional.
+        price (float): The price of a share.
+        eps (Optional[float]): The profit for each share. Optional.
+        book_value (Optional[float]): What the company is worth on paper for each share. Optional.
+        dividend (Optional[float]): What a share pays out in a year. Optional.
+        net_income (Optional[float]): The company's profit after tax. Optional.
+        equity (Optional[float]): What belongs to the shareholders. Optional.
+        earnings_growth_pct (Optional[float]): How fast the profit grows, in percent. Optional.
 
     Returns:
-        dict: The valuation ratios.
+        dict: A dictionary with ``price``.
 
     Raises:
         ValueError: If ``not _ok_money(price)``.
@@ -1099,11 +1120,11 @@ def goal_requirement(g: dict, today: date) -> dict:
     span from then to the due date, and the SIP covers only the time left.
 
     Args:
-        g (dict): The g.
+        g (dict): The savings goal.
         today (date): Today's date (injectable for tests).
 
     Returns:
-        dict: The goal requirement.
+        dict: A dictionary with ``future_cost``, ``sip``, ``left_years``, ``due`` and ``progress``.
     """
     due = date.fromisoformat(g["due_date"])
     try:
@@ -1126,7 +1147,7 @@ def review_findings(f: dict) -> list[dict]:
         f (dict): Open file handle.
 
     Returns:
-        list[dict]: The result of review findings.
+        list[dict]: The entries, each a ``dict``.
     """
     out: list[dict] = []
     inc, spend = f.get("income"), f.get("avg_spend")
@@ -1191,12 +1212,12 @@ def add_months(d: date, months: int) -> date:
     """Same day *months* later, clamped to the month's last day (31 Aug + 6 months -> 28/29 Feb).
 
     Args:
-        d (date): The d.
-        months (int): Same day *months* later, clamped to the month's last day (31 Aug + 6 months -> 28/29
-            Feb).
+        d (date): The day.
+        months (int): How many months.
 
     Returns:
-        date: The result of add months.
+        date: Same day *months* later, clamped to the month's last day (31 Aug + 6 months -> 28/29
+            Feb).
     """
     import calendar
     y, m = divmod(d.month - 1 + months, 12)
@@ -1213,16 +1234,18 @@ def reinvestment_relief(ltcg: float, asset: str, *, net_sale: Optional[float] = 
     included. 54/54F count the new house up to the cap; 54F exempts gain x (invested / net sale proceeds).
 
     Args:
-        ltcg (float): The ltcg.
+        ltcg (float): The long-term gain.
         asset (str): "house" (a residential house: section 54 on the gain), "land_building" (other land or
             building: 54F on the.
-        net_sale (Optional[float]): The net sale. Optional.
-        new_house (float): The new house. Defaults to ``0.0``.
-        bonds (float): The bonds. Defaults to ``0.0``.
-        sold_on (Optional[date]): The sold on. Optional.
+        net_sale (Optional[float]): What the sale brought after costs. Optional.
+        new_house (float): What the new home costs. Defaults to ``0.0``.
+        bonds (float): How much of the gain goes into the special bonds. Defaults to ``0.0``.
+        sold_on (Optional[date]): When it was sold. Optional.
 
     Returns:
-        dict: The reinvestment relief.
+        dict: A dictionary; the first of its keys are ``ltcg``, ``asset``, ``house_section``,
+            ``house_exempt``, ``bonds_exempt``, ``exempt``, ``taxable``, ``tax``, ``tax_without``
+            and ``rate``.
 
     Raises:
         ValueError: If ``net_sale is not None and net_sale < ltcg``.
@@ -1280,17 +1303,20 @@ def loss_setoff(*, st_gain: float = 0.0, st_loss: float = 0.0, lt_gain: float = 
     the slab rate, long term 12.5%, no exemption. What can't be used is carried forward (8 years, return filed on time).
 
     Args:
-        st_gain (float): The st gain. Defaults to ``0.0``.
-        st_loss (float): The st loss. Defaults to ``0.0``.
-        lt_gain (float): The lt gain. Defaults to ``0.0``.
-        lt_loss (float): The lt loss. Defaults to ``0.0``.
-        bf_st_loss (float): The bf st loss. Defaults to ``0.0``.
-        bf_lt_loss (float): The bf lt loss. Defaults to ``0.0``.
-        equity (bool): If True, equity. Defaults to ``True``.
-        slab_pct (float): The slab pct. Defaults to ``30.0``.
+        st_gain (float): The short-term gain. Defaults to ``0.0``.
+        st_loss (float): The short-term loss. Defaults to ``0.0``.
+        lt_gain (float): The long-term gain. Defaults to ``0.0``.
+        lt_loss (float): The long-term loss. Defaults to ``0.0``.
+        bf_st_loss (float): Short-term losses left from earlier years. Defaults to ``0.0``.
+        bf_lt_loss (float): Long-term losses left from earlier years. Defaults to ``0.0``.
+        equity (bool): Whether the assets are shares, which have their own tax rules. Defaults to
+            ``True``.
+        slab_pct (float): Your tax rate in percent. Defaults to ``30.0``.
 
     Returns:
-        dict: The loss setoff.
+        dict: A dictionary with ``net_st``, ``net_lt``, ``exemption_used``, ``used``, ``tax``,
+            ``tax_without_setoff``, ``carry_forward``, ``carry_years``, ``equity``, ``st_rate`` and
+            ``lt_rate``.
 
     Raises:
         ValueError: If ``not 0 <= slab_pct <= 50``.
@@ -1305,14 +1331,14 @@ def loss_setoff(*, st_gain: float = 0.0, st_loss: float = 0.0, lt_gain: float = 
     exemption = LTCG_EXEMPT if equity else 0.0
 
     def tax(st: float, lt: float) -> float:
-        """Helper used by ``loss_setoff``: tax.
+        """The tax on what is left.
 
         Args:
-            st (float): The st.
-            lt (float): The lt.
+            st (float): The short-term gain.
+            lt (float): The long-term gain.
 
         Returns:
-            float: The tax.
+            float: The tax on what is left.
         """
         return (st * st_rate + max(0.0, lt - exemption) * lt_rate) * (1 + CESS)
 
@@ -1327,14 +1353,14 @@ def loss_setoff(*, st_gain: float = 0.0, st_loss: float = 0.0, lt_gain: float = 
     steps = ("lt_taxable", "st", "lt") if lt_rate > st_rate else ("st", "lt_taxable", "lt")
 
     def place_short(avail: float, tag: str) -> float:
-        """Place short.
+        """Set a short-term loss against the gains that are taxed most.
 
         Args:
-            avail (float): The avail.
-            tag (str): The tag.
+            avail (float): How much of the loss is left.
+            tag (str): The name of the kind of loss.
 
         Returns:
-            float: The result of place short.
+            float: The number.
         """
         nonlocal st, lt
         for step in steps:
@@ -1376,14 +1402,14 @@ _NPS_WORDS = ("nps", "national pension")
 
 
 def _flag(entities: dict, *keys: str) -> Optional[bool]:
-    """Flag.
+    """Read a yes or no; None when it wasn't said.
 
     Args:
         entities (dict): Entities the NLU extracted for this request.
-        *keys (str): Extra positional arguments, passed through.
+        *keys (str): The names to try, in this order.
 
     Returns:
-        Optional[bool]: The result of flag.
+        Optional[bool]: True for yes, False for no.
     """
     for k in keys:
         v = entities.get(k)
@@ -1406,8 +1432,10 @@ class WealthManager:
         Args:
             db (Any): Database handle.
             currency (str): Currency code. Defaults to ``'₹'``.
-            today_fn (Callable[[], date]): Callback for today. Defaults to ``date.today``.
-            now_fn (Callable[[], datetime]): Callback for now. Defaults to ``datetime.now``.
+            today_fn (Callable[[], date]): Gives the present day; for tests. Defaults to
+                ``date.today``.
+            now_fn (Callable[[], datetime]): Gives the present time; for tests. Defaults to
+                ``datetime.now``.
         """
         self.db = db
         self.currency = currency
@@ -1415,18 +1443,18 @@ class WealthManager:
         self._now = now_fn
 
     def _m(self, v: float) -> str:
-        """Return the m.
+        """Write an amount in Indian style.
 
         Args:
-            v (float): The v.
+            v (float): The amount.
 
         Returns:
-            str: The m.
+            str: An amount in Indian style.
         """
         return indian_money(v, self.currency)
 
     def _bad(self, exc: Exception) -> dict:
-        """Return the bad.
+        """Say why something can't be calculated.
 
         Args:
             exc (Exception): The exception that was raised.
@@ -1437,13 +1465,14 @@ class WealthManager:
         return _reply(f"I can't work that out: {exc}.", confidence=0.4)
 
     def _setting(self, key: str) -> Optional[float]:
-        """Return the setting.
+        """Read an amount from the settings.
 
         Args:
             key (str): Lookup key.
 
         Returns:
-            Optional[float]: The setting.
+            Optional[float]: An amount from the settings. None if ``self.db is None`` or
+                ``(TypeError, ValueError)`` is caught.
         """
         if self.db is None:
             return None
@@ -1455,26 +1484,26 @@ class WealthManager:
 
     @staticmethod
     def _name(entities: dict) -> Optional[str]:
-        """Name the ``WealthManager``.
+        """Read a name from the request; None when there is none.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
 
         Returns:
-            Optional[str]: The result of name.
+            Optional[str]: A name from the request.
         """
         n = str(entities.get("name") or entities.get("loan") or entities.get("goal") or "").strip()
         n = re.sub(r"\s+", " ", n)
         return n if n and _NAME_OK.match(n) else None
 
     def _years_months(self, entities: dict) -> Optional[float]:
-        """Return the years months.
+        """Read a length of time in years.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
 
         Returns:
-            Optional[float]: The years months.
+            Optional[float]: A length of time in years.
         """
         y = _num(entities, "years")
         if y is not None:
@@ -1485,7 +1514,7 @@ class WealthManager:
     # -- growth ---------------------------------------------------------------
 
     def cagr(self, entities: dict) -> dict:
-        """Return the cagr.
+        """Work out the yearly growth between two values.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1510,7 +1539,7 @@ class WealthManager:
         return _reply(text + " Past growth does not promise future growth.", r, 0.9)
 
     def doubling_time(self, entities: dict) -> dict:
-        """Return the doubling time.
+        """Say how long money takes to double.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1533,7 +1562,7 @@ class WealthManager:
         return _reply(text, d, 0.92)
 
     def step_up_sip(self, entities: dict) -> dict:
-        """Step up sip.
+        """Work out a monthly saving that rises each year.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1565,7 +1594,7 @@ class WealthManager:
         return _reply(text + " Returns are not guaranteed.", r, 0.9)
 
     def sip_vs_lumpsum(self, entities: dict) -> dict:
-        """Return the sip vs lumpsum.
+        """Compare investing at once with investing monthly.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1594,7 +1623,7 @@ class WealthManager:
     # -- drawdown ---------------------------------------------------------------
 
     def swp_plan(self, entities: dict) -> dict:
-        """Return the swp plan.
+        """Say how long a sum lasts when you take some out each month.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1632,7 +1661,7 @@ class WealthManager:
     # -- debt ---------------------------------------------------------------
 
     def loan_balance(self, entities: dict) -> dict:
-        """Return the loan balance.
+        """Say what is still owed on a loan.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1659,7 +1688,7 @@ class WealthManager:
         return _reply(text, r, 0.9)
 
     def loan_prepayment(self, entities: dict) -> dict:
-        """Return the loan prepayment.
+        """Say what an early repayment saves.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1688,7 +1717,7 @@ class WealthManager:
         return _reply(text, r, 0.9)
 
     def add_loan(self, entities: dict) -> dict:
-        """Add loan.
+        """Save a loan.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1727,7 +1756,7 @@ class WealthManager:
                       {"name": name, **res}, 0.93)
 
     def list_loans(self, entities: Optional[dict] = None) -> dict:
-        """List loans.
+        """List your loans with balance and payment.
 
         Args:
             entities (Optional[dict]): Entities the NLU extracted for this request. Optional.
@@ -1751,7 +1780,7 @@ class WealthManager:
         return _reply(text, {"loans": loans, "total": tot, "emi": emi_tot}, 0.92)
 
     def remove_loan(self, entities: dict) -> dict:
-        """Remove loan.
+        """Remove a loan.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1768,7 +1797,7 @@ class WealthManager:
         return _reply(f"I don't have a loan called {name}.", confidence=0.6)
 
     def debt_payoff(self, entities: dict) -> dict:
-        """Return the debt payoff.
+        """Compare two orders of paying off your loans.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1803,7 +1832,7 @@ class WealthManager:
 
     @dated_reply
     def hra_exemption(self, entities: dict) -> dict:
-        """Return the hra exemption.
+        """Work out how much of the rent allowance is free of tax.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1831,7 +1860,7 @@ class WealthManager:
 
     @dated_reply
     def capital_gains_tax(self, entities: dict) -> dict:
-        """Return the capital gains tax.
+        """Work out the tax on gains from shares.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1860,7 +1889,7 @@ class WealthManager:
 
     @dated_reply
     def tax_saving_headroom(self, entities: dict) -> dict:
-        """Return the tax saving headroom.
+        """Say how much you can still save tax on this year.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1899,10 +1928,10 @@ class WealthManager:
         return _reply(text, r, 0.85)
 
     def _logged_tax_saving(self) -> tuple[float, float]:
-        """Return the logged tax saving.
+        """What you already put into tax-saving investments this year.
 
         Returns:
-            tuple[float, float]: The logged tax saving.
+            tuple[float, float]: In this order: ``a`` and ``n``.
         """
         today = self._today()
         fy = today.year if today.month >= _FY_START_MONTH else today.year - 1
@@ -1925,7 +1954,7 @@ class WealthManager:
     # -- schemes ---------------------------------------------------------------
 
     def ppf_calc(self, entities: dict) -> dict:
-        """Return the ppf calc.
+        """Work out what a public provident fund grows to.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1954,7 +1983,7 @@ class WealthManager:
         return _reply(text, r, 0.88)
 
     def nps_calc(self, entities: dict) -> dict:
-        """Return the nps calc.
+        """Work out what a pension account grows to.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1986,7 +2015,7 @@ class WealthManager:
     # -- property ---------------------------------------------------------------
 
     def rent_vs_buy(self, entities: dict) -> dict:
-        """Return the rent vs buy.
+        """Compare renting with buying a home.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2023,7 +2052,7 @@ class WealthManager:
         return _reply(text, r, 0.82)
 
     def property_cost(self, entities: dict) -> dict:
-        """Return the property cost.
+        """Say what buying a home costs altogether.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2052,7 +2081,7 @@ class WealthManager:
     # -- profile ---------------------------------------------------------------
 
     def risk_profile(self, entities: dict) -> dict:
-        """Return the risk profile.
+        """Find out how much risk suits you.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2087,7 +2116,7 @@ class WealthManager:
         return _reply(text, r, 0.82)
 
     def budget_rule(self, entities: dict) -> dict:
-        """Return the budget rule.
+        """Divide your income into needs, wants and savings.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2135,7 +2164,7 @@ class WealthManager:
     # -- goals ---------------------------------------------------------------
 
     def add_goal(self, entities: dict) -> dict:
-        """Add goal.
+        """Answer requests such as "add savings goal Car 10 lakh in 4 years".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2168,7 +2197,9 @@ class WealthManager:
                       {"name": name, **g}, 0.93)
 
     def goal_status(self, entities: Optional[dict] = None) -> dict:
-        """Return the goal status.
+        """Say how far your savings goals are.
+
+        Say, for example: "how are my savings goals doing".
 
         Args:
             entities (Optional[dict]): Entities the NLU extracted for this request. Optional.
@@ -2200,7 +2231,9 @@ class WealthManager:
         return _reply(text, {"goals": rows, "monthly_needed": total_sip}, 0.9)
 
     def goal_contribute(self, entities: dict) -> dict:
-        """Return the goal contribute.
+        """Add money to a savings goal.
+
+        Say, for example: "add 5000 to my Car savings goal".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2220,7 +2253,7 @@ class WealthManager:
         return _reply(f"Added {self._m(amt)} to {goal['name']}; it now holds {self._m(new)}.", {"name": goal["name"], "saved": new}, 0.93)
 
     def remove_goal(self, entities: dict) -> dict:
-        """Remove goal.
+        """Answer requests such as "delete the Car savings goal".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2240,13 +2273,13 @@ class WealthManager:
 
     @staticmethod
     def _kind(raw: Any) -> Optional[str]:
-        """Return the kind.
+        """Read which kind of thing was sold: fund, gold or property.
 
         Args:
-            raw (Any): The raw.
+            raw (Any): The value as you said it.
 
         Returns:
-            Optional[str]: The kind.
+            Optional[str]: Which kind of thing was sold. None when there is nothing to give.
         """
         t = str(raw or "").lower()
         if any(k in t for k in ("debt", "liquid", "bond fund", "gilt")):
@@ -2259,14 +2292,14 @@ class WealthManager:
 
     @staticmethod
     def _when(entities: dict, *keys: str) -> Optional[date]:
-        """Return the when.
+        """Read a date from one of several details.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
-            *keys (str): Extra positional arguments, passed through.
+            *keys (str): The names to try, in this order.
 
         Returns:
-            Optional[date]: The when.
+            Optional[date]: A date from one of several details. None when there is nothing to give.
         """
         for k in keys:
             raw = entities.get(k)
@@ -2282,7 +2315,7 @@ class WealthManager:
 
     @dated_reply
     def capital_gains_other(self, entities: dict) -> dict:
-        """Return the capital gains other.
+        """Work out the tax on gains from funds, gold or property.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2326,13 +2359,13 @@ class WealthManager:
 
     @staticmethod
     def _relief_asset(raw: Any) -> Optional[str]:
-        """Return the relief asset.
+        """Read what was sold, for the rules on reinvesting.
 
         Args:
-            raw (Any): The raw.
+            raw (Any): The value as you said it.
 
         Returns:
-            Optional[str]: The relief asset.
+            Optional[str]: What was sold. None when there is nothing to give.
         """
         t = str(raw or "").lower()
         if not t:
@@ -2347,7 +2380,7 @@ class WealthManager:
 
     @dated_reply
     def reinvestment_relief(self, entities: dict) -> dict:
-        """Return the reinvestment relief.
+        """Say how much tax reinvesting a gain saves.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2408,7 +2441,7 @@ class WealthManager:
 
     @dated_reply
     def loss_setoff(self, entities: dict) -> dict:
-        """Return the loss setoff.
+        """Say how losses can be set against gains.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2417,13 +2450,13 @@ class WealthManager:
             dict: Response dict with the reply text under ``response``.
         """
         def amt(*keys):
-            """Helper used by ``loss_setoff``: amt.
+            """Read a loss as a positive amount.
 
             Args:
-                *keys: Extra positional arguments, passed through.
+                *keys: The names to try, in this order.
 
             Returns:
-                The amt.
+                A loss as a positive amount.
             """
             v = _signed(entities, *keys)
             return abs(v) if v is not None else 0.0
@@ -2460,7 +2493,7 @@ class WealthManager:
 
     @dated_reply
     def esop_tax(self, entities: dict) -> dict:
-        """Return the esop tax.
+        """Work out the tax on shares from your employer.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2505,7 +2538,7 @@ class WealthManager:
         return _reply(text, r, 0.8)
 
     def xirr(self, entities: dict) -> dict:
-        """Return the xirr.
+        """Work out the yearly return of irregular payments.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2558,7 +2591,7 @@ class WealthManager:
         and nothing is recorded, so the alert comes out later.
 
         Returns:
-            Optional[str]: The result of check goal alerts.
+            Optional[str]: Text to speak about a savings goal that needs attention, else None.
         """
         now = self._now()
         lo, hi = QUIET_HOURS
@@ -2604,7 +2637,7 @@ class WealthManager:
     # -- equity ---------------------------------------------------------------
 
     def valuation_ratios(self, entities: dict) -> dict:
-        """Return the valuation ratios.
+        """Work out price ratios of a share and explain them.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2644,10 +2677,10 @@ class WealthManager:
     # -- review ---------------------------------------------------------------
 
     def _avg_spend(self) -> Optional[float]:
-        """Return the avg spend.
+        """Your average spending in a month.
 
         Returns:
-            Optional[float]: The avg spend.
+            Optional[float]: Your average spending in a month. None if ``Exception`` is caught.
         """
         today = self._today()
         try:
@@ -2657,7 +2690,7 @@ class WealthManager:
         return monthly_spend_average(rows, today)
 
     def financial_review(self, entities: Optional[dict] = None) -> dict:
-        """Return the financial review.
+        """Look over your finances and name what needs doing first.
 
         Args:
             entities (Optional[dict]): Entities the NLU extracted for this request. Optional.
@@ -2698,10 +2731,10 @@ def _signed(entities: dict, *keys: str) -> Optional[float]:
 
     Args:
         entities (dict): Entities the NLU extracted for this request.
-        *keys (str): Extra positional arguments, passed through.
+        *keys (str): The names to try, in this order.
 
     Returns:
-        Optional[float]: The signed.
+        Optional[float]: The amount, below 0 for a loss. None when there is nothing to give.
     """
     from .planning import parse_amount
     for k in keys:
@@ -2717,13 +2750,13 @@ def _signed(entities: dict, *keys: str) -> Optional[float]:
 
 
 def _signed_or_none(entities: dict, key: str) -> Optional[float]:
-    """Return the signed or none.
+    """Read an amount that may be negative; None when it wasn't said.
 
     Args:
         entities (dict): Entities the NLU extracted for this request.
         key (str): Lookup key.
 
     Returns:
-        Optional[float]: The signed or none.
+        Optional[float]: An amount that may be negative.
     """
     return _signed(entities, key)

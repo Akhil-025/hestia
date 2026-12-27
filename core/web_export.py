@@ -28,13 +28,13 @@ _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
 
 def _facts(ui) -> list[dict]:
-    """Return the facts.
+    """Read every fact, page by page.
 
     Args:
-        ui: The ui.
+        ui: The web app, which knows all modules.
 
     Returns:
-        list[dict]: The facts.
+        list[dict]: Every fact.
     """
     out: list[dict] = []
     offset = 0
@@ -48,14 +48,14 @@ def _facts(ui) -> list[dict]:
 
 
 def _flatten_goal(name: str, g: Any) -> dict:
-    """Flatten goal.
+    """Write a goal as one row of a table.
 
     Args:
         name (str): Name to use.
-        g (Any): The g.
+        g (Any): The goal.
 
     Returns:
-        dict: The result of flatten goal.
+        dict: A goal as one row of a table.
     """
     d = g.to_dict()
     d["name"] = name
@@ -64,13 +64,13 @@ def _flatten_goal(name: str, g: Any) -> dict:
 
 
 def _habit_rows(ui) -> list[dict]:
-    """Return the habit rows.
+    """Write each habit as one row of a table.
 
     Args:
-        ui: The ui.
+        ui: The web app, which knows all modules.
 
     Returns:
-        list[dict]: The habit rows.
+        list[dict]: Each habit as one row of a table.
     """
     rows = []
     for name, h in ui.artemis.tracker.get_habits().items():
@@ -84,13 +84,13 @@ def _habit_rows(ui) -> list[dict]:
 
 
 def _habit_completions(ui) -> list[dict]:
-    """Return the habit completions.
+    """Write each day on which a habit was done as one row.
 
     Args:
-        ui: The ui.
+        ui: The web app, which knows all modules.
 
     Returns:
-        list[dict]: The habit completions.
+        list[dict]: Each day on which a habit was done as one row.
     """
     rows = []
     for name, info in sorted(ui.artemis.tracker.habit_history().items()):
@@ -100,26 +100,26 @@ def _habit_completions(ui) -> list[dict]:
 
 
 def _iris_files(ui) -> list[dict]:
-    """Return the iris files.
+    """List the photos without their vectors.
 
     Args:
-        ui: The ui.
+        ui: The web app, which knows all modules.
 
     Returns:
-        list[dict]: The iris files.
+        list[dict]: The photos without their vectors.
     """
     rows = ui.iris.db.get_all_files(limit=_ROW_CAP)
     return [{k: v for k, v in r.items() if k not in ("embedding",)} for r in rows]
 
 
 def _apollo(getter: str) -> Callable[[Any], list[dict]]:
-    """Return the apollo.
+    """Make a reader for one kind of health record.
 
     Args:
-        getter (str): The getter.
+        getter (str): The name of the method that reads the data.
 
     Returns:
-        Callable[[Any], list[dict]]: The apollo.
+        Callable[[Any], list[dict]]: A reader for one kind of health record.
     """
     return lambda ui: getattr(ui.apollo.db, getter)(_ALL_DAYS)
 
@@ -200,10 +200,10 @@ def available(ui) -> list[dict]:
     """The catalog restricted to modules this install actually has.
 
     Args:
-        ui: The ui.
+        ui: The web app, which knows all modules.
 
     Returns:
-        list[dict]: The available.
+        list[dict]: The catalog restricted to modules this install actually has.
     """
     out = []
     for mod, spec in CATALOG.items():
@@ -220,12 +220,12 @@ def get_rows(ui, module: str, dataset: str) -> Optional[list[dict]]:
     """Rows for one dataset, or None if the module/dataset is unknown or off.
 
     Args:
-        ui: The ui.
+        ui: The web app, which knows all modules.
         module (str): The module to work with.
-        dataset (str): The dataset.
+        dataset (str): Which data are wanted, such as ``habits``.
 
     Returns:
-        Optional[list[dict]]: The rows.
+        Optional[list[dict]]: Rows for one dataset, or None if the module/dataset is unknown or off.
     """
     spec = CATALOG.get(module)
     if spec is None or getattr(ui, spec["needs"], None) is None:
@@ -238,13 +238,14 @@ def get_rows(ui, module: str, dataset: str) -> Optional[list[dict]]:
 
 
 def _cell(value: Any) -> Any:
-    """Return the cell.
+    """Write a value for a CSV file; text that a spreadsheet would run as a formula is made
+    harmless.
 
     Args:
         value (Any): The value to work on.
 
     Returns:
-        Any: The cell.
+        Any: A value for a CSV file.
     """
     if value is None:
         return ""
@@ -267,7 +268,7 @@ def to_csv(rows: list[dict]) -> str:
         rows (list[dict]): Database rows.
 
     Returns:
-        str: The value as csv.
+        str: The CSV text.
     """
     columns: list[str] = []
     for r in rows:
@@ -283,15 +284,15 @@ def to_csv(rows: list[dict]) -> str:
 
 
 def to_json(module: str, dataset: str, rows: list[dict]) -> str:
-    """Convert to json.
+    """Write it as JSON.
 
     Args:
         module (str): The module to work with.
-        dataset (str): The dataset.
+        dataset (str): Which data are wanted, such as ``habits``.
         rows (list[dict]): Database rows.
 
     Returns:
-        str: The value as json.
+        str: The JSON text.
     """
     return json.dumps(
         {"module": module, "dataset": dataset, "count": len(rows),

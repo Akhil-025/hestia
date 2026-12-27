@@ -1,3 +1,8 @@
+"""Take steady noise, such as a fan, out of a recording before it is turned into text.
+
+Needs the package noisereduce; without it the sound passes unchanged.
+"""
+
 # core/noise_filter.py
 
 import logging
@@ -32,7 +37,7 @@ class NoiseFilter:
         """Read-only property indicating whether filtering is active.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         return self._enabled
 

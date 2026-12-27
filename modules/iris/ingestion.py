@@ -20,13 +20,13 @@ logger = logging.getLogger(__name__)
 
 # --- Helpers ---
 def get_file_type(path: Path) -> str:
-    """Return the file type.
+    """Sort a file into photo, video, audio or other.
 
     Args:
         path (Path): Filesystem path to work on.
 
     Returns:
-        str: The file type.
+        str: The group it belongs to.
     """
     ext = path.suffix.lower()
     if ext in {'.jpg','.jpeg','.png','.gif','.bmp','.tiff','.tif',
@@ -58,7 +58,8 @@ class DuplicateDetector:
 
         Args:
             db (IrisDB): Database handle.
-            perceptual_hash_threshold (int): The perceptual hash threshold. Defaults to ``12``.
+            perceptual_hash_threshold (int): How different two fingerprints of the same picture may
+                be. Defaults to ``12``.
         """
         self.db = db
         # Combined ahash+phash Hamming distance at/under which two images
@@ -67,7 +68,7 @@ class DuplicateDetector:
         self.perceptual_hash_threshold = perceptual_hash_threshold
 
     async def compute_file_hash(self, file_path: Path) -> str:
-        """Compute file hash.
+        """Fingerprint a file, to find exact copies.
 
         Args:
             file_path (Path): Path of the file to work on.
@@ -100,6 +101,8 @@ class DuplicateDetector:
         try:
             import imagehash
             from PIL import Image
+            from core.image_formats import enable_heic
+            enable_heic()
             with Image.open(file_path) as img:
                 if img.mode not in ["RGB", "L"]:
                     img = img.convert("RGB")
@@ -122,11 +125,13 @@ class DuplicateDetector:
         gracefully" behaviour compute_perceptual_hash already uses).
 
         Args:
-            hash_a (str): The hash a.
-            hash_b (str): The hash b.
+            hash_a (str): The first picture's fingerprint.
+            hash_b (str): The second picture's fingerprint.
 
         Returns:
-            Optional[int]: The result of hash distance.
+            Optional[int]: Combined Hamming distance between two 'ahash:phash' strings, as produced
+                by compute_perceptual_hash. None if ``ImportError`` is caught or ``(ValueError,
+                TypeError)`` is caught.
         """
         try:
             import imagehash
@@ -163,7 +168,7 @@ class DuplicateDetector:
         duplicate CLUSTERS for cleanup, not every pairwise relationship.
 
         Returns:
-            list[dict]: The all duplicate groups.
+            list[dict]: A list of {"kind".
         """
         groups: list[dict] = []
         grouped_ids: set[int] = set()
@@ -226,13 +231,13 @@ class DuplicateDetector:
         after ``find_all_duplicate_groups``; every ingest then failed with AttributeError.)
 
         Args:
-            file_path (Path): Already-stored files that *file_path* duplicates, as ``[(id, path,
-                similarity)]`` (empty if it is new).
-            file_hash (str): The file hash.
-            perceptual_hash (Optional[str]): The perceptual hash. Optional.
+            file_path (Path): Where the file is.
+            file_hash (str): The fingerprint of the file's content.
+            perceptual_hash (Optional[str]): The picture's fingerprint, by which similar pictures
+                are found. Optional.
 
         Returns:
-            List[Tuple[int, str, float]]: The duplicates.
+            List[Tuple[int, str, float]]: The entries, each a ``Tuple``.
         """
         # 0. If exact path exists, treat as already ingested
         if self.db.file_exists(str(file_path)):
@@ -294,14 +299,14 @@ class FileIngestor:
         self._pending_retry: set = set()
 
     async def process_directory(self, directory: Path, recursive: bool = True) -> Dict:
-        """Process directory.
+        """Take in the media of a folder.
 
         Args:
             directory (Path): Directory to work in.
-            recursive (bool): If True, recursive. Defaults to ``True``.
+            recursive (bool): Whether to look into folders inside the folder. Defaults to ``True``.
 
         Returns:
-            Dict: The result of process directory.
+            Dict: The ``Dict``.
         """
         logger.info(f"Processing directory: {directory}")
         self.stats = {"ingested": 0, "duplicates_skipped": 0, "errors": 0, "total_size": 0, "failed_files": []}
@@ -323,14 +328,14 @@ class FileIngestor:
         return self.stats.copy()
 
     def _find_media_files(self, directory: Path, recursive: bool) -> List[Path]:
-        """Find media files.
+        """Find the media in a folder, the newest first.
 
         Args:
             directory (Path): Directory to work in.
-            recursive (bool): If True, recursive.
+            recursive (bool): Whether to look into folders inside the folder.
 
         Returns:
-            List[Path]: The media files.
+            List[Path]: The media in a folder.
         """
         media_extensions = {
             ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tiff", ".tif",
@@ -361,10 +366,10 @@ class FileIngestor:
         return unique_files
 
     async def _process_batch(self, file_paths: List[Path]):
-        """Process batch.
+        """Take in several files at once.
 
         Args:
-            file_paths (List[Path]): The file paths.
+            file_paths (List[Path]): Where the files are.
         """
         tasks = [self._process_single_file(fp) for fp in file_paths]
         results = await asyncio.gather(*tasks, return_exceptions=True)
@@ -379,7 +384,7 @@ class FileIngestor:
                 self._update_stats(result)
 
     async def retry_failed_files(self):
-        """Retry failed files."""
+        """Try again the files that failed."""
         if not self.retry_queue:
             return
         current_queue = self.retry_queue
@@ -410,13 +415,13 @@ class FileIngestor:
                         self.stats["failed_files"].append(str(file_path))
 
     async def _process_single_file(self, file_path: Path) -> Optional[FileInfo]:
-        """Process single file.
+        """Take in one file, unless it is known.
 
         Args:
             file_path (Path): Path of the file to work on.
 
         Returns:
-            Optional[FileInfo]: The result of process single file.
+            Optional[FileInfo]: The ``FileInfo``.
         """
         start = time.time()
         logger.info(f"[INGEST] START {file_path}")
@@ -470,10 +475,10 @@ class FileIngestor:
             )
 
     async def _ingest_file(self, file_info: FileInfo):
-        """Ingest file.
+        """Save a new file and queue it for a description.
 
         Args:
-            file_info (FileInfo): The file info.
+            file_info (FileInfo): What is known about the file.
         """
         file_type = get_file_type(file_info.path)
         mime_type = self._guess_mime_type(file_info.path)
@@ -489,13 +494,13 @@ class FileIngestor:
         logger.info(f"Ingested file: {file_info.path} (ID: {file_id})")
 
     def _guess_mime_type(self, file_path: Path) -> str:
-        """Guess mime type.
+        """The media type of a file.
 
         Args:
             file_path (Path): Path of the file to work on.
 
         Returns:
-            str: The result of guess mime type.
+            str: The media type of a file.
         """
         mime_types = {
             ".jpg": "image/jpeg",
@@ -518,10 +523,10 @@ class FileIngestor:
         return mime_types.get(ext, "application/octet-stream")
 
     def _update_stats(self, file_info: FileInfo):
-        """Update stats.
+        """Count a file as new, known or failed.
 
         Args:
-            file_info (FileInfo): The file info.
+            file_info (FileInfo): What is known about the file.
         """
         if file_info.error:
             self.stats["errors"] += 1

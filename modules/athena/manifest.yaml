@@ -16,7 +16,7 @@ owns_nouns:
 - api_usage
 - reading_state
 never_owns:
-- web pages not yet ingested (Hephaestus)
+- web pages not yet ingested (Prometheus)
 - learning state (Mnemosyne)
 - writing (Metis)
 tables:
@@ -54,17 +54,28 @@ health_checks:
 intents:
 - athena_add_found
 - athena_ask_document
+- athena_check_references
 - athena_check_updates
 - athena_citation_graph
 - athena_compare_documents
+- athena_datasets
+- athena_equation
+- athena_experiment_result
+- athena_experiments
 - athena_extract_values
 - athena_find_anywhere
 - athena_find_disagreements
+- athena_find_papers
+- athena_finding_add
+- athena_findings
+- athena_free_copy
 - athena_generate_report
 - athena_get_citations
 - athena_ingest
 - athena_library
+- athena_literature_matrix
 - athena_literature_review
+- athena_log_experiment
 - athena_mark_feedback
 - athena_methodology
 - athena_reading_list
@@ -76,7 +87,12 @@ intents:
 - athena_search
 - athena_status
 - athena_summarize_document
+- athena_teaching_plan
+- athena_topic_map
 - athena_translate_document
+- athena_venues
+- athena_verify_claim
+- athena_wikipedia
 - watch_papers
 publishes:
 - document.ingested
@@ -90,8 +106,12 @@ autonomy_defaults:
   L2 act and tell:
   - athena_add_found
   - athena_citation_graph
+  - athena_experiment_result
+  - athena_finding_add
   - athena_ingest
+  - athena_literature_matrix
   - athena_literature_review
+  - athena_log_experiment
   - athena_mark_feedback
   - athena_methodology
   - athena_research_gaps
@@ -100,11 +120,18 @@ autonomy_defaults:
   - watch_papers
   L3 silent:
   - athena_ask_document
+  - athena_check_references
   - athena_check_updates
   - athena_compare_documents
+  - athena_datasets
+  - athena_equation
+  - athena_experiments
   - athena_extract_values
   - athena_find_anywhere
   - athena_find_disagreements
+  - athena_find_papers
+  - athena_findings
+  - athena_free_copy
   - athena_generate_report
   - athena_get_citations
   - athena_library
@@ -114,3 +141,8 @@ autonomy_defaults:
   - athena_search
   - athena_status
   - athena_summarize_document
+  - athena_teaching_plan
+  - athena_topic_map
+  - athena_venues
+  - athena_verify_claim
+  - athena_wikipedia

@@ -66,14 +66,16 @@ Embedder = Callable[[Sequence[str]], "object"]   # texts -> (n, d) array
 
 class SentenceTransformerEmbedder:
     """``sentence-transformers`` behind the ``Embedder`` call signature.
-    Loads eagerly so a missing library fails at load time, not mid-query."""
+    Loads eagerly so a missing library fails at load time, not mid-query.
+    """
 
     def __init__(self, model_name: str = DEFAULT_EMBEDDING_MODEL, device: str = "cpu") -> None:
         """Initialise the ``SentenceTransformerEmbedder``.
 
         Args:
-            model_name (str): The model name. Defaults to ``DEFAULT_EMBEDDING_MODEL``.
-            device (str): The device. Defaults to ``'cpu'``.
+            model_name (str): The name of the model. Defaults to ``DEFAULT_EMBEDDING_MODEL``.
+            device (str): The device that calculates: ``cpu``, ``cuda`` or ``auto``. Defaults to
+                ``'cpu'``.
         """
         from core.shared_models import get_sentence_transformer
         self.model_name = model_name
@@ -81,13 +83,13 @@ class SentenceTransformerEmbedder:
         self._model = get_sentence_transformer(model_name, device=device)
 
     def __call__(self, texts: Sequence[str]):
-        """Call the object.
+        """Turn texts into numbers that carry their meaning.
 
         Args:
             texts (Sequence[str]): The texts.
 
         Returns:
-            The result.
+            The numbers for each text.
         """
         return self._model.encode(list(texts), normalize_embeddings=True, batch_size=64,
                                   show_progress_bar=False, convert_to_numpy=True)
@@ -98,25 +100,26 @@ class SentenceTransformerEmbedder:
 # ---------------------------------------------------------------------------
 
 def _key(text: str) -> str:
-    """Return the key.
+    """Reduce a text to the form in which two spellings of the same request are equal.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        str: The key.
+        str: The text.
     """
     return " ".join(normalise(text).split())
 
 
 def _group(e: Example) -> str:
-    """Group.
+    """Name the family an example belongs to, so that variants of one sentence never end up in
+    training and test at once.
 
     Args:
         e (Example): The exception that was raised.
 
     Returns:
-        str: The result of group.
+        str: The family an example belongs to.
     """
     return e.parent or _key(e.text)
 
@@ -137,13 +140,14 @@ def cv_predictions(
     their fold are skipped: nothing could have predicted them.
 
     Args:
-        examples (Sequence[Example]): The examples.
-        predict_fold (Callable[[list, list], list]): The predict fold.
-        folds (int): The folds. Defaults to ``5``.
+        examples (Sequence[Example]): Example sentences with the right intent.
+        predict_fold (Callable[[list, list], list]): Learns from one part of the examples and judges
+            the other.
+        folds (int): Into how many parts the examples are divided for the test. Defaults to ``5``.
         seed (int): Random seed. Defaults to ``0``.
 
     Returns:
-        list[tuple[str, list]]: The cv predictions.
+        list[tuple[str, list]]: The entries, each a ``tuple``.
     """
     keys = sorted({_group(e) for e in examples})
     folds = min(folds, len(keys) // 2)
@@ -184,13 +188,13 @@ def choose_thresholds(
     returned and ``met_target`` is False (it will then almost never answer).
 
     Args:
-        preds (Sequence[tuple[str, list]]): The preds.
-        target_precision (float): The loosest ``(min_prob, min_margin)`` whose answers are right at least
-            *target_precision* of the time, judged on cross-validated predictions. Defaults to ``0.95``.
+        preds (Sequence[tuple[str, list]]): The right intent and the guesses for each sentence.
+        target_precision (float): What share of the answers must be right. Defaults to ``0.95``.
         min_answered (int): Minimum answered. Defaults to ``5``.
 
     Returns:
-        dict: The result of choose thresholds.
+        dict: A dictionary with ``min_prob``, ``min_margin``, ``met_target``, ``scored``,
+            ``coverage``, ``precision`` and ``target_precision``.
     """
     n = len(preds)
     best = None
@@ -218,14 +222,14 @@ def choose_thresholds(
 
 
 def _top(probs: dict, k: int) -> list[tuple[str, float]]:
-    """Return the top.
+    """Pick the most likely intents.
 
     Args:
-        probs (dict): The probs.
+        probs (dict): How sure the classifier is of each intent.
         k (int): How many items to return.
 
     Returns:
-        list[tuple[str, float]]: The top.
+        list[tuple[str, float]]: The most likely intents.
     """
     return sorted(probs.items(), key=lambda kv: -kv[1])[: max(1, k)]
 
@@ -250,12 +254,15 @@ class EmbeddingIntentClassifier:
         """Initialise the ``EmbeddingIntentClassifier``.
 
         Args:
-            embedder (Optional[Embedder]): The embedder. Optional.
-            model_name (str): The model name. Defaults to ``DEFAULT_EMBEDDING_MODEL``.
-            device (str): The device. Defaults to ``'cpu'``.
-            temperature (float): The temperature. Defaults to ``0.05``.
-            folds (int): The folds. Defaults to ``5``.
-            target_precision (float): The target precision. Defaults to ``0.95``.
+            embedder (Optional[Embedder]): Turns text into numbers that carry its meaning; loaded
+                when left out.
+            model_name (str): The name of the model. Defaults to ``DEFAULT_EMBEDDING_MODEL``.
+            device (str): The device that calculates: ``cpu``, ``cuda`` or ``auto``. Defaults to
+                ``'cpu'``.
+            temperature (float): How strongly differences count. Defaults to ``0.05``.
+            folds (int): Into how many parts the examples are divided for the test. Defaults to
+                ``5``.
+            target_precision (float): What share of the answers must be right. Defaults to ``0.95``.
             seed (int): Random seed. Defaults to ``0``.
         """
         self._embedder = embedder
@@ -275,53 +282,54 @@ class EmbeddingIntentClassifier:
 
     @property
     def trained(self) -> bool:
-        """The trained.
+        """Whether the model has learned from any examples yet.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if the model has learned from any examples yet, otherwise False.
         """
         return self._X is not None and bool(self._classes)
 
     @property
     def classes(self) -> list[str]:
-        """The classes.
+        """The intents the model knows.
 
         Returns:
-            list[str]: The classes.
+            list[str]: The intents the model knows.
         """
         return list(self._classes)
 
     @property
     def default_thresholds(self) -> tuple[float, float]:
-        """The default thresholds.
+        """The limits below which a guess isn't trusted, measured where possible.
 
         Returns:
-            tuple[float, float]: The default thresholds.
+            tuple[float, float]: The limits below which a guess isn't trusted, measured where
+                possible.
         """
         return self.thresholds or UNCALIBRATED_THRESHOLDS
 
     @staticmethod
     def usable(examples: Sequence[Example]) -> list[Example]:
-        """Return the usable.
+        """Keep the examples that have both a text and an intent.
 
         Args:
-            examples (Sequence[Example]): The examples.
+            examples (Sequence[Example]): Example sentences with the right intent.
 
         Returns:
-            list[Example]: The usable.
+            list[Example]: The entries, each a ``Example``.
         """
         return [e for e in examples if (e.text or "").strip() and e.intent]
 
     # -- embedding -----------------------------------------------------
 
     def _embed(self, texts: Sequence[str]):
-        """Embed the ``EmbeddingIntentClassifier``.
+        """Turn texts into numbers that carry their meaning, all of the same length.
 
         Args:
             texts (Sequence[str]): The texts.
 
         Returns:
-            The result of embed.
+            The value of ``arr / np.maximum(norms, 1e-09)``.
 
         Raises:
             ValueError: If ``arr.ndim != 2 or arr.shape[0] != len(texts)``.
@@ -336,13 +344,13 @@ class EmbeddingIntentClassifier:
         return arr / np.maximum(norms, 1e-9)
 
     def _embed_query(self, text: str):
-        """Embed query.
+        """Turn a request into a vector; the latest ones are remembered.
 
         Args:
             text (str): The text to work on.
 
         Returns:
-            The result of embed query.
+            The numbers that carry the meaning.
         """
         hit = self._cache.get(text)
         if hit is not None:
@@ -360,14 +368,14 @@ class EmbeddingIntentClassifier:
         """(len(Q), n_classes) probabilities from query rows Q against stored rows X.
 
         Args:
-            Q: The q.
-            X: The x.
-            y: The y.
-            w: The w.
+            Q: The word-based certainty, which the result is compared with.
+            X: The numbers that carry the meaning of each sentence.
+            y: The right intent of each example.
+            w: How much the meaning-based part counts.
             n_classes (int): Number of classes.
 
         Returns:
-            The probs.
+            (len(Q), n_classes) probabilities from query rows Q against stored rows X.
         """
         np = _np()
         S = (Q @ X.T) / self.temperature
@@ -385,7 +393,7 @@ class EmbeddingIntentClassifier:
             text (str): The text to work on.
 
         Returns:
-            dict[str, float]: The class probabilities.
+            dict[str, float]: Probability for EVERY class (what the ensemble averages).
         """
         if not self.trained or not (text or "").strip():
             return {}
@@ -394,28 +402,30 @@ class EmbeddingIntentClassifier:
         return {c: float(p[i]) for i, c in enumerate(self._classes)}
 
     def predict(self, text: str, k: int = 3) -> list[tuple[str, float]]:
-        """Predict the ``EmbeddingIntentClassifier``.
+        """Name the most likely intents of a sentence.
 
         Args:
             text (str): The text to work on.
             k (int): How many items to return. Defaults to ``3``.
 
         Returns:
-            list[tuple[str, float]]: The result of predict.
+            list[tuple[str, float]]: The most likely intents of a sentence.
         """
         return _top(self.class_probabilities(text), k)
 
     def classify(self, text: str, min_prob: Optional[float] = None,
                  min_margin: Optional[float] = None) -> Optional[Prediction]:
-        """Classify the ``EmbeddingIntentClassifier``.
+        """Name the intent of a sentence, unless the classifier isn't sure enough.
 
         Args:
             text (str): The text to work on.
-            min_prob (Optional[float]): Minimum prob. Optional.
-            min_margin (Optional[float]): Minimum margin. Optional.
+            min_prob (Optional[float]): How sure the best guess must be, from 0 to 1; the measured
+                limit when left out.
+            min_margin (Optional[float]): How far the best guess must lead the second; the measured
+                limit when left out.
 
         Returns:
-            Optional[Prediction]: The result of classify.
+            Optional[Prediction]: The intent of a sentence.
         """
         d_prob, d_margin = self.default_thresholds
         return decide(self.predict(text, k=3),
@@ -425,11 +435,11 @@ class EmbeddingIntentClassifier:
     # -- training ------------------------------------------------------
 
     def _set(self, usable: Sequence[Example], X) -> None:
-        """Set the ``EmbeddingIntentClassifier``.
+        """Keep the learned examples and their meaning for later comparisons.
 
         Args:
-            usable (Sequence[Example]): The usable.
-            X: The x.
+            usable (Sequence[Example]): The examples to learn from.
+            X: The numbers that carry the meaning of each example.
         """
         np = _np()
         classes = sorted({e.intent for e in usable})
@@ -441,14 +451,15 @@ class EmbeddingIntentClassifier:
         self._cache.clear()
 
     def fit(self, examples: Sequence[Example], calibrate: bool = True) -> TrainStats:
-        """Fit the ``EmbeddingIntentClassifier``.
+        """Learn from examples, and measure how good the result is.
 
         Args:
-            examples (Sequence[Example]): The examples.
-            calibrate (bool): If True, calibrate. Defaults to ``True``.
+            examples (Sequence[Example]): Example sentences with the right intent.
+            calibrate (bool): Whether to measure how sure a guess must be before it counts. Defaults
+                to ``True``.
 
         Returns:
-            TrainStats: The result of fit.
+            TrainStats: The ``TrainStats``.
 
         Raises:
             ValueError: If ``len({e.intent for e in usable}) < 2``.
@@ -470,14 +481,14 @@ class EmbeddingIntentClassifier:
             C = len(self._classes)
 
             def predict_fold(train, test):
-                """Predict fold.
+                """Guess the intents of one test part from the others.
 
                 Args:
-                    train: The train.
-                    test: The test.
+                    train: The examples to learn from.
+                    test: The examples to judge.
 
                 Returns:
-                    The result of predict fold.
+                    The intents of one test part from the others.
                 """
                 P = self._probs(X[test], X[train], self._y[train], self._w[train], C)
                 return [_top({self._classes[j]: float(P[r, j]) for j in range(C)}, 3)
@@ -506,7 +517,7 @@ class EmbeddingIntentClassifier:
     # -- persistence ---------------------------------------------------
 
     def save(self, path: "str | Path") -> None:
-        """Save the ``EmbeddingIntentClassifier``.
+        """Save what was learned as a file, never leaving half a file.
 
         Args:
             path ('str | Path'): Filesystem path to work on.
@@ -539,12 +550,14 @@ class EmbeddingIntentClassifier:
 
         Args:
             path ('str | Path'): Filesystem path to work on.
-            embedder (Optional[Embedder]): The embedder. Optional.
-            device (str): The device. Defaults to ``'cpu'``.
-            **_ignored: Extra keyword arguments, passed through.
+            embedder (Optional[Embedder]): Turns text into numbers that carry its meaning; loaded
+                when left out.
+            device (str): The device that calculates: ``cpu``, ``cuda`` or ``auto``. Defaults to
+                ``'cpu'``.
+            **_ignored: Anything else; not used.
 
         Returns:
-            'EmbeddingIntentClassifier': The requested value.
+            'EmbeddingIntentClassifier': What was read.
 
         Raises:
             ValueError: If ``X.shape[0] != y.shape[0] or X.shape[0] != w.shape[0]``.
@@ -575,13 +588,13 @@ class EmbeddingIntentClassifier:
 # ---------------------------------------------------------------------------
 
 def _siblings(path: Path) -> tuple[Path, Path]:
-    """Return the siblings.
+    """Name the two files that are kept next to a model: its vectors and its ensemble settings.
 
     Args:
         path (Path): Filesystem path to work on.
 
     Returns:
-        tuple[Path, Path]: The siblings.
+        tuple[Path, Path]: The two files that are kept next to a model.
     """
     base = path.with_suffix("")
     return Path(f"{base}.emb.npz"), Path(f"{base}.ensemble.json")
@@ -589,7 +602,8 @@ def _siblings(path: Path) -> tuple[Path, Path]:
 
 class EnsembleClassifier:
     """TF-IDF and embedding probabilities, averaged. Saved as three files next
-    to ``model_path``: the TF-IDF model itself, ``*.emb.npz`` and ``*.ensemble.json``."""
+    to ``model_path``: the TF-IDF model itself, ``*.emb.npz`` and ``*.ensemble.json``.
+    """
 
     def __init__(
         self,
@@ -605,11 +619,12 @@ class EnsembleClassifier:
 
         Args:
             embedding (Optional[EmbeddingIntentClassifier]): Embedding vector. Optional.
-            tfidf (Optional[IntentClassifier]): The tfidf. Optional.
-            weights (tuple[float, float]): The weights. Defaults to ``(0.5, 0.5)``.
-            folds (int): The folds. Defaults to ``5``.
-            target_precision (float): The target precision. Defaults to ``0.95``.
-            tfidf_kwargs (Optional[dict]): The tfidf kwargs. Optional.
+            tfidf (Optional[IntentClassifier]): The word-based classifier. Optional.
+            weights (tuple[float, float]): How much each part counts. Defaults to ``(0.5, 0.5)``.
+            folds (int): Into how many parts the examples are divided for the test. Defaults to
+                ``5``.
+            target_precision (float): What share of the answers must be right. Defaults to ``0.95``.
+            tfidf_kwargs (Optional[dict]): The settings of the word-based classifier. Optional.
             seed (int): Random seed. Defaults to ``0``.
         """
         self.embedding = embedding or EmbeddingIntentClassifier()
@@ -624,53 +639,54 @@ class EnsembleClassifier:
 
     @property
     def trained(self) -> bool:
-        """The trained.
+        """Whether both models of the pair are trained.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if both models of the pair are trained, otherwise False.
         """
         return self.tfidf.trained and self.embedding.trained
 
     @property
     def classes(self) -> list[str]:
-        """The classes.
+        """The intents both models know.
 
         Returns:
-            list[str]: The classes.
+            list[str]: The intents both models know.
         """
         return self.embedding.classes
 
     @property
     def default_thresholds(self) -> tuple[float, float]:
-        """The default thresholds.
+        """The limits below which the pair's guess isn't trusted, measured where possible.
 
         Returns:
-            tuple[float, float]: The default thresholds.
+            tuple[float, float]: The limits below which the pair's guess isn't trusted, measured
+                where possible.
         """
         return self.thresholds or UNCALIBRATED_THRESHOLDS
 
     def _combine(self, emb: dict, tf: dict) -> dict:
-        """Combine the ``EnsembleClassifier``.
+        """Mix the certainties of both classifiers.
 
         Args:
-            emb (dict): The emb.
-            tf (dict): The tf.
+            emb (dict): The meaning-based classifier's certainty for each intent.
+            tf (dict): The word-based classifier's certainty for each intent.
 
         Returns:
-            dict: The result of combine.
+            dict: A dictionary with the details.
         """
         we, wt = self.weights
         return {c: we * emb.get(c, 0.0) + wt * tf.get(c, 0.0) for c in set(emb) | set(tf)}
 
     def predict(self, text: str, k: int = 3) -> list[tuple[str, float]]:
-        """Predict the ``EnsembleClassifier``.
+        """Name the most likely intents of a sentence, by both classifiers together.
 
         Args:
             text (str): The text to work on.
             k (int): How many items to return. Defaults to ``3``.
 
         Returns:
-            list[tuple[str, float]]: The result of predict.
+            list[tuple[str, float]]: The most likely intents of a sentence.
         """
         if not self.trained or not (text or "").strip():
             return []
@@ -680,15 +696,17 @@ class EnsembleClassifier:
 
     def classify(self, text: str, min_prob: Optional[float] = None,
                  min_margin: Optional[float] = None) -> Optional[Prediction]:
-        """Classify the ``EnsembleClassifier``.
+        """Name the intent of a sentence, unless both classifiers together aren't sure enough.
 
         Args:
             text (str): The text to work on.
-            min_prob (Optional[float]): Minimum prob. Optional.
-            min_margin (Optional[float]): Minimum margin. Optional.
+            min_prob (Optional[float]): How sure the best guess must be, from 0 to 1; the measured
+                limit when left out.
+            min_margin (Optional[float]): How far the best guess must lead the second; the measured
+                limit when left out.
 
         Returns:
-            Optional[Prediction]: The result of classify.
+            Optional[Prediction]: The intent of a sentence.
         """
         d_prob, d_margin = self.default_thresholds
         return decide(self.predict(text, k=3),
@@ -696,14 +714,15 @@ class EnsembleClassifier:
                       d_margin if min_margin is None else min_margin)
 
     def fit(self, examples: Sequence[Example], calibrate: bool = True) -> TrainStats:
-        """Fit the ``EnsembleClassifier``.
+        """Teach both classifiers, and measure them together.
 
         Args:
-            examples (Sequence[Example]): The examples.
-            calibrate (bool): If True, calibrate. Defaults to ``True``.
+            examples (Sequence[Example]): Example sentences with the right intent.
+            calibrate (bool): Whether to measure how sure a guess must be before it counts. Defaults
+                to ``True``.
 
         Returns:
-            TrainStats: The result of fit.
+            TrainStats: The ``TrainStats``.
         """
         t0 = time.perf_counter()
         usable = EmbeddingIntentClassifier.usable(examples)
@@ -716,14 +735,14 @@ class EnsembleClassifier:
         self.thresholds = None
         if calibrate:
             def predict_fold(train, test):
-                """Predict fold.
+                """Guess the intents of one test part with a word model that never saw it.
 
                 Args:
-                    train: The train.
-                    test: The test.
+                    train: The examples to learn from.
+                    test: The examples to judge.
 
                 Returns:
-                    The result of predict fold.
+                    The intents of one test part with a word model that never saw it.
                 """
                 tf = IntentClassifier(**self._tfidf_kwargs)
                 tf.fit([usable[i] for i in train])
@@ -748,7 +767,7 @@ class EnsembleClassifier:
         return self.stats
 
     def save(self, path: "str | Path") -> None:
-        """Save the ``EnsembleClassifier``.
+        """Save both classifiers.
 
         Args:
             path ('str | Path'): Filesystem path to work on.
@@ -773,16 +792,18 @@ class EnsembleClassifier:
     @classmethod
     def load(cls, path: "str | Path", embedder: Optional[Embedder] = None,
              device: str = "cpu", **_ignored) -> "EnsembleClassifier":
-        """Load the ``EnsembleClassifier``.
+        """Read both classifiers from their files.
 
         Args:
             path ('str | Path'): Filesystem path to work on.
-            embedder (Optional[Embedder]): The embedder. Optional.
-            device (str): The device. Defaults to ``'cpu'``.
-            **_ignored: Extra keyword arguments, passed through.
+            embedder (Optional[Embedder]): Turns text into numbers that carry its meaning; loaded
+                when left out.
+            device (str): The device that calculates: ``cpu``, ``cuda`` or ``auto``. Defaults to
+                ``'cpu'``.
+            **_ignored: Anything else; not used.
 
         Returns:
-            'EnsembleClassifier': The requested value.
+            'EnsembleClassifier': What was read.
 
         Raises:
             ValueError: If ``meta.get('version') != ENSEMBLE_VERSION``.
@@ -811,18 +832,20 @@ def make_classifier(backend: str, embedding_model: Optional[str] = None, device:
     produced by its own script).
 
     Args:
-        backend (str): An untrained classifier for *backend* (never the transformer: that one is produced by
-            its own script).
-        embedding_model (Optional[str]): The embedding model. Optional.
-        device (str): The device. Defaults to ``'cpu'``.
-        embedder (Optional[Embedder]): The embedder. Optional.
-        **_ignored: Extra keyword arguments, passed through.
+        backend (str): The kind of classifier, such as ``tfidf`` or ``embedding``.
+        embedding_model (Optional[str]): The model that turns text into numbers. Optional.
+        device (str): The device that calculates: ``cpu``, ``cuda`` or ``auto``. Defaults to
+            ``'cpu'``.
+        embedder (Optional[Embedder]): Turns text into numbers that carry its meaning; loaded when
+            left out.
+        **_ignored: Anything else; not used.
 
     Returns:
-        The classifier.
+        An untrained classifier for *backend* (never the transformer: that one is produced by its
+            own script).
 
     Raises:
-        ValueError: When this point is reached.
+        ValueError: When nothing above fits.
     """
     name = embedding_model or DEFAULT_EMBEDDING_MODEL
     if backend == "tfidf":
@@ -841,18 +864,20 @@ def load_classifier(backend: str, path: "str | Path", embedding_model: Optional[
     library is missing; ``ClassifierService.load`` catches and reports.
 
     Args:
-        backend (str): Load a saved model for *backend*.
+        backend (str): The kind of classifier, such as ``tfidf`` or ``embedding``.
         path ('str | Path'): Filesystem path to work on.
-        embedding_model (Optional[str]): The embedding model. Optional.
-        device (str): The device. Defaults to ``'cpu'``.
-        embedder (Optional[Embedder]): The embedder. Optional.
-        **_ignored: Extra keyword arguments, passed through.
+        embedding_model (Optional[str]): The model that turns text into numbers. Optional.
+        device (str): The device that calculates: ``cpu``, ``cuda`` or ``auto``. Defaults to
+            ``'cpu'``.
+        embedder (Optional[Embedder]): Turns text into numbers that carry its meaning; loaded when
+            left out.
+        **_ignored: Anything else; not used.
 
     Returns:
-        The classifier.
+        What came out of it.
 
     Raises:
-        ValueError: When this point is reached.
+        ValueError: When nothing above fits.
     """
     if backend == "tfidf":
         return IntentClassifier.load(path)

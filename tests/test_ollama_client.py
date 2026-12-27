@@ -68,7 +68,7 @@ def test_generate_sends_model_and_prompt_in_body():
     assert body["prompt"] == "what time is it"
     assert body["stream"] is False
     assert "format" not in body
-    assert "options" not in body
+    assert body["options"] == {"num_ctx": 4096}        # one size for every call, or Ollama loads the model again
 
 
 def test_generate_includes_fmt_and_options_when_provided():
@@ -82,7 +82,7 @@ def test_generate_includes_fmt_and_options_when_provided():
 
     body = mock_post.call_args.kwargs["json"]
     assert body["format"] == schema
-    assert body["options"] == {"temperature": 0.1}
+    assert body["options"]["temperature"] == 0.1
 
 
 def test_generate_returns_empty_string_on_connection_error():
@@ -321,4 +321,4 @@ def test_generate_stream_includes_options_when_provided():
     ) as mock_post:
         list(generate_stream("hello", options={"temperature": 0.1}))
 
-    assert mock_post.call_args.kwargs["json"]["options"] == {"temperature": 0.1}
+    assert mock_post.call_args.kwargs["json"]["options"]["temperature"] == 0.1

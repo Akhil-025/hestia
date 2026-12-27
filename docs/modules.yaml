@@ -1,0 +1,161 @@
+# The hand-written part of docs/MODULES.md: how each module works and where to begin reading.
+# Everything else on that page comes from the manifests and docstrings; run scripts/build_reference.py after a change.
+hestia:
+  title: Hestia, the house itself
+  how: >-
+    Hestia is the assistant you talk to. Her part of the code keeps the conversation, the inbox, undoing, shortcuts, connected devices and long jobs. It also holds the orchestrator,
+    through which every call to another module goes: it applies the safety rules, waits for your yes, and catches errors.
+  read: [orchestrator.py, core_module.py, platform_skills.py, device_skills.py]
+  try: ["what needs my attention", "undo that", "show my phone data", "what data do you store about me"]
+hecate:
+  title: Hecate, who decides who answers
+  how: >-
+    Hecate stands at the crossroads. For one request she names the module, from the registry first and by rules after that. For a goal that needs several modules she leads them as a team: she splits the
+    goal, lets modules work at the same time, hands findings on, checks the results, finds a stand-in when one fails, and writes one answer.
+  read: [intent_registry.py, engine.py, conductor.py, lesson.py]
+  try: ["what did you check before answering that", "teach me thermodynamics", "who is good at what", "show how the team worked"]
+  note: She has no data about you, only what she learned about which module helps with what.
+mnemosyne:
+  title: Mnemosyne, who remembers
+  how: >-
+    Every fact you tell Hestia is kept with where it came from. Facts, talks and notes are linked into a web, so a question can follow connections instead of only matching words. Longer talks are summed up from time to time. When a new fact contradicts an old one, she asks. She also makes quizzes and study cards from what you learn.
+  read: [engine.py, db.py, memory_web.py, extensions.py]
+  try: ["remember that my bike needs service in March", "what connects to entropy", "quiz me on thermodynamics", "show my memory web"]
+athena:
+  title: Athena, the librarian
+  how: >-
+    Athena reads your documents, cuts them into passages and finds passages by words and by meaning at the same time. An answer is written only from the passages found, and each sentence is checked against its
+    source. A second index, the scout, knows the files on all drives. She also finds papers and shows which of your documents cite each other.
+  read: [engine.py, services/query_service.py, local_rag.py, scout.py, grounded.py]
+  try: ["scan my whole laptop and drives for documents", "make a pdf report on heat transfer", "any new papers on my topics", "who cites attention is all you need"]
+iris:
+  title: Iris, who sees
+  how: >-
+    Iris takes in photos and videos, describes them with a vision model on this computer, reads text in them, groups faces if you allow it, and measures parts beside a thing of known size. When she sees a receipt, food or
+    a machine part, she tells the module that knows what to do with it.
+  read: [iris_engine.py, ingestion.py, analyser.py, identify.py]
+  try: ["what is on my screen", "find the events in my photos from March", "type up my handwritten notes in page1.jpg", "name the places in my photos"]
+hermes:
+  title: Hermes, the messenger
+  how: >-
+    Hermes is the only one who touches Gmail, Google Calendar and Todoist. He reads and sorts mail, drafts answers, finds times for meetings and notices when nobody replied. Nothing is sent, booked or deleted
+    without your yes, and a guard looks at each mail once more before it goes out.
+  read: [engine.py, workflows.py, guard.py]
+  try: ["what's on my calendar today", "sort my inbox", "who hasn't replied to me yet", "prepare me for my meeting with Priya"]
+  needs: A free Google sign-in (docs/API_KEYS.md).
+chronos:
+  title: Chronos, who keeps time
+  how: >-
+    Reminders are kept in a small database and looked at every 30 seconds, so they work without the language model. Chronos understands rules such as "every second Friday", knows your holidays, time zones, the
+    weather and the sun, plans backwards from a deadline and finds free time.
+  read: [engine.py, reminders.py, recurrence.py, agenda.py]
+  try: ["remind me to call mom tomorrow at 9am", "what does my day look like tomorrow", "will the rain ruin my plans today", "where did my time go last week"]
+hephaestus:
+  title: Hephaestus, the engineer
+  how: >-
+    Calculations are written as small functions with named inputs in SI units; the same function shows the formula and the steps. From a sentence such as "a flange with six holes" he makes a 3D model, checks it for printing, prepares meshes and
+    simulations, and starts programs such as FreeCAD if they are there. Code, machines and data analysis are his too.
+  read: [mech/core.py, mech/calcs_mech.py, mech/workshop.py, engine.py, science_skills.py]
+  try: ["make a drawing of bracket.stl", "enthalpy of steam at 200 C and 10 bar", "what engineering tools do you have", "review your code"]
+  note: Results are first estimates from textbook formulas and don't replace a proper check.
+prometheus:
+  title: Prometheus, who brings the web
+  how: >-
+    Prometheus searches several services at once, reads the best pages, writes an answer and checks each statement against its source. He can use your own browser's tabs, watch pages and prices, follow feeds, and do tasks on websites
+    step by step; anything final waits for your yes. Every address is checked before it is opened.
+  read: [engine.py, web.py, nav/answer.py, nav/agent.py, monitor.py]
+  try: ["summarise this page", "compare my open tabs", "headlines from every source about batteries", "follow news about solid-state batteries"]
+pluto:
+  title: Pluto, who minds the money
+  how: >-
+    Expenses, bills, loans and investments are in one database. Around it are many small calculators: budgets, tax by the rules in config/india_rules.yaml, risk, forecasts, retirement. The figures come from formulas; the language
+    model only explains them. Pluto never moves money.
+  read: [engine.py, db.py, personal_finance.py, wealth.py, risk.py]
+  try: ["log an expense of 500 rupees for groceries", "can I afford a 60000 phone", "show my money dashboard", "how much 80C room do I have left"]
+  note: General information, not financial advice.
+apollo:
+  title: Apollo, who looks after your health
+  how: >-
+    Apollo keeps sleep, moods, training, food and measurements, compares them with your own usual values, and explains laboratory reports. First aid and the check for urgent symptoms work without internet and without a language model. He
+    knows common dangerous mixtures of medicines and says when something belongs to a doctor.
+  read: [engine.py, aid.py, vital_skills.py, insights.py, db.py]
+  try: ["I slept 7.5 hours, pretty good quality", "first aid for burns", "my blood pressure is 128 over 82", "am I training too much"]
+  note: He orders, compares and warns; he doesn't diagnose or prescribe. In an emergency call 112.
+artemis:
+  title: Artemis, who keeps you on target
+  how: >-
+    Habits, goals, tasks and focus sessions are kept in one file. Artemis counts streaks fairly (breaks and pauses are allowed), notices when a goal falls behind, plans projects by their critical path, and ticks habits
+    off by herself when another module reports it, such as a workout from Apollo.
+  read: [tracker.py, engine.py, drift.py]
+  try: ["track a new habit called drink water", "what are my goals", "which habits will I miss", "how much have I focused this week"]
+dionysus:
+  title: Dionysus, who makes it fun
+  how: >-
+    He recommends films, music and books that fit your taste and learns from what you didn't like. For parties he plans food, guests and costs, and runs games on everybody's phones: the rules and secrets stay on this computer, the phones only
+    show what each player may see.
+  read: [engine.py, arcade.py, party_skills.py, core/party_web.py]
+  try: ["what's on my watchlist", "let's play hangman", "how much food do we need for the party", "where can I watch Interstellar"]
+ares:
+  title: Ares, the strategist
+  how: >-
+    Ares lays out options, risks and plans. The language model finds the points, and arithmetic does the weighing: tables with weights, simulations, Bayes. He writes down what you decided and how sure you were, and asks later how it turned out, so he can tell
+    you how good your judgement is.
+  read: [engine.py, matrix.py, simulate.py, journal.py]
+  try: ["how have my past decisions turned out", "what playbooks do I have", "remind me to revisit my job decision in 2 weeks", "rank my GATE options: M.Tech, PSU, private job"]
+metis:
+  title: Metis, who thinks before anyone writes
+  how: >-
+    One half finds ideas by real techniques, works out characters, figures and scripts. The other half looks after everyday writing: corrections, shortening, tone, your own style. Spelling of units and references is checked by rules, so those corrections are certain.
+  read: [engine.py, checks.py, muse_skills.py, document.py]
+  try: ["give me 5 ideas for a college tech fest", "synonyms for robust", "do a deep review of thesis.docx", "what's my writing style profile"]
+orpheus:
+  title: Orpheus, who makes things
+  how: >-
+    Orpheus writes poems and stories, and in the studio makes songs, pictures, films and audiobooks. Heavy work goes to free services and runs as a job, so the laptop stays usable. He also makes almost any kind of file, from slides to 3D models, and turns
+    one kind into another.
+  read: [engine.py, studio.py, forge.py, voices.py, compose.py]
+  try: ["write me a poem about the ocean", "make a podcast about black holes", "make a music video about a lonely satellite", "what kinds of files can you make"]
+  needs: The free Hugging Face key for singing and moving pictures (docs/API_KEYS.md).
+oracle:
+  title: Oracle, who looks ahead
+  how: >-
+    Oracle has no records of her own about your days. She asks the others and looks for patterns: what goes with good days, when too much falls together, whether a goal will be reached. She notes her forecasts and checks later whether they were right.
+  read: [engine.py, skills.py, store.py]
+  try: ["what drives my mood", "which habits help my mood", "what has changed in my life lately"]
+  note: She needs weeks of entries and says so when there are too few.
+tethys:
+  title: Tethys, who looks after the laptop
+  how: >-
+    Everything she can change in Windows is in a fixed catalogue with its exact command and, where possible, the way back. She shows the command, waits for your yes, runs it, checks the result and writes it down. Requests are matched against phrases, never guessed.
+  read: [catalog.py, engine.py, route.py, ops/windows.py]
+  try: ["why is my laptop so slow", "when will my disk be full", "undo the last laptop change", "what can you change on my laptop"]
+  note: Windows 10 and 11 only. Refused from phones, Telegram and Echo speakers unless you allow it.
+charon:
+  title: Charon, the ferryman
+  how: >-
+    Trips, bookings and papers are kept together. Charon notices bookings that overlap, papers that run out, and visas that are needed (from config/countries.json), plans days by distance, and shares costs among travellers.
+  read: [engine.py, planning.py, bookings.py, papers.py]
+  try: ["plan a trip to Goa from 3 to 8 January", "my passport expires on 3 March 2031", "show my travel bookings", "when is the best time to visit Ladakh"]
+  note: He never books or pays. Check visa answers with the embassy.
+aeolus:
+  title: Aeolus, who runs the house
+  how: >-
+    Aeolus talks to Home Assistant on your own network, which talks to lamps, locks and sensors of nearly every maker. He keeps readings, turns sentences into automations, finds waste of electricity and warns of leaks or smoke. Doors, locks and heaters always need a yes.
+  read: [engine.py, bridge.py, commands.py, automation.py]
+  try: ["which lights are on", "at sunset turn on the porch light", "where am I wasting electricity", "should i open the window"]
+  needs: Home Assistant.
+soteria:
+  title: Soteria, who keeps you safe
+  how: >-
+    Soteria checks devices point by point and repairs what you allow; each change can be undone. She runs the filter against ads, telemetry and malware sites for the whole Wi-Fi, watches who joins the network, sets up your own VPN, looks at suspicious files and keeps a locked box for
+    important ones.
+  read: [engine.py, core/shield.py, dns.py, fortress.py]
+  try: ["check the security of my laptop", "who is on my wifi", "is setup.exe safe", "raise the shields"]
+  note: She makes attacks much harder. Nothing makes a device unhackable.
+demeter:
+  title: Demeter, who feeds you
+  how: >-
+    Demeter knows what is in the pantry and when it runs out, suggests dishes from it, and leads through a recipe step by step with timers, also by voice. Before she suggests anything she asks Apollo what you must not eat.
+  read: [engine.py, recipes.py, cook.py, plan_skills.py]
+  try: ["what should I use up first", "plan my meals for the week", "my curry is too salty", "is chicken left out for 3 hours safe"]
+  note: With a severe allergy, read every label.

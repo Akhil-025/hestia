@@ -258,7 +258,7 @@ def test_unwritable_log_dir_does_not_raise(tmp_path, monkeypatch):
         monkeypatch: Pytest fixture for patching attributes and environment variables.
     """
     blocker = tmp_path / "blocked"
-    blocker.write_text("not a directory")
+    blocker.write_text("not a directory", encoding="utf-8")
     monkeypatch.setenv("HESTIA_LOG_DIR", str(blocker / "sub"))
     import core.observability as module
 
@@ -565,7 +565,7 @@ def test_module_status_reports_unknown_when_no_probe_exists(obs):
     """
     diag = obs.Diagnostics(_FakeOrchestrator([_FakeModule("core")]))
     entry = diag.module_status()["core"]
-    assert entry["state"] == "unknown"
+    assert entry["state"] == "running"
     assert entry["probe"] is None
 
 
@@ -622,10 +622,10 @@ def test_status_summary_groups_modules_by_state(obs):
         ])
     )
     summary = diag.status_summary()
-    assert "3 module(s) registered" in summary
-    assert "ready: athena" in summary
-    assert "degraded: iris" in summary
-    assert "unknown: core" in summary
+    assert "3 modules are loaded" in summary
+    assert "Ready: athena" in summary
+    assert "Not working fully: iris" in summary
+    assert "Running: core" in summary
 
 
 def test_bind_orchestrator_after_construction(obs):

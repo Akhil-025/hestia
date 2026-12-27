@@ -7,7 +7,7 @@ labelled queries come from, and how it is scored.
 Sources, in the order they are trusted
 --------------------------------------
 ``label``   Queries you labelled by hand (``data/classifier_labels.jsonl``,
-            written by ``add_label`` / ``scripts/train_classifier.py --label``).
+            written by ``add_label`` / ``python main.py --label QUERY INTENT``).
             Weighted x3: these are the corrections that matter most.
 ``prompt``  The few-shot examples in ``config/nlu_prompt.txt`` (``User:`` line
             followed by a JSON line naming the intent).
@@ -76,7 +76,7 @@ def prompt_examples(path: "str | Path" = DEFAULT_PROMPT_PATH) -> list[Example]:
         path ('str | Path'): Filesystem path to work on. Defaults to ``DEFAULT_PROMPT_PATH``.
 
     Returns:
-        list[Example]: The result of prompt examples.
+        list[Example]: The entries, each a ``Example``.
     """
     try:
         lines = Path(path).read_text(encoding="utf-8").splitlines()
@@ -106,7 +106,7 @@ def alias_examples(path: "str | Path" = DEFAULT_ALIAS_PATH) -> list[Example]:
         path ('str | Path'): Filesystem path to work on. Defaults to ``DEFAULT_ALIAS_PATH``.
 
     Returns:
-        list[Example]: The alias examples.
+        list[Example]: Every phrase in the alias file, as a training example.
     """
     try:
         import yaml
@@ -127,13 +127,13 @@ def alias_examples(path: "str | Path" = DEFAULT_ALIAS_PATH) -> list[Example]:
 
 
 def _read_jsonl(path: Path) -> list[dict]:
-    """Read jsonl.
+    """Read a file with one JSON record per line, and skip damaged lines.
 
     Args:
         path (Path): Filesystem path to work on.
 
     Returns:
-        list[dict]: The jsonl.
+        list[dict]: A file with one JSON record per line.
     """
     rows: list[dict] = []
     try:
@@ -160,7 +160,7 @@ def label_examples(path: "str | Path" = DEFAULT_LABELS_PATH) -> list[Example]:
         path ('str | Path'): Filesystem path to work on. Defaults to ``DEFAULT_LABELS_PATH``.
 
     Returns:
-        list[Example]: The result of label examples.
+        list[Example]: The entries, each a ``Example``.
     """
     out: list[Example] = []
     for rec in _read_jsonl(Path(path)):
@@ -180,7 +180,7 @@ def add_label(query: str, intent: str,
         path ('str | Path'): Filesystem path to work on. Defaults to ``DEFAULT_LABELS_PATH``.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True for yes, False for no.
     """
     query = (query or "").strip()
     if not query or intent not in ALL_INTENTS:
@@ -198,12 +198,15 @@ def log_examples(routing_log: "str | Path" = "logs/routing.jsonl",
     """Confident past LLM classifications that weren't flagged as wrong.
 
     Args:
-        routing_log ('str | Path'): The routing log. Defaults to ``'logs/routing.jsonl'``.
-        feedback_log ('str | Path'): The feedback log. Defaults to ``'logs/feedback.jsonl'``.
-        min_confidence (float): Minimum confidence. Defaults to ``MIN_LOG_CONFIDENCE``.
+        routing_log ('str | Path'): The file with past decisions. Defaults to
+            ``'logs/routing.jsonl'``.
+        feedback_log ('str | Path'): The file with your corrections. Defaults to
+            ``'logs/feedback.jsonl'``.
+        min_confidence (float): How sure it must be, from 0 to 1, to count. Defaults to
+            ``MIN_LOG_CONFIDENCE``.
 
     Returns:
-        list[Example]: The result of log examples.
+        list[Example]: Confident past LLM classifications that weren't flagged as wrong.
     """
     wrong = {
         (normalise(r.get("query", "")), r.get("intent", ""))
@@ -227,13 +230,14 @@ def log_examples(routing_log: "str | Path" = "logs/routing.jsonl",
 
 
 def feedback_count(feedback_log: "str | Path" = "logs/feedback.jsonl") -> int:
-    """Return the feedback count.
+    """Count the corrections you have given so far.
 
     Args:
-        feedback_log ('str | Path'): The feedback log. Defaults to ``'logs/feedback.jsonl'``.
+        feedback_log ('str | Path'): The file with your corrections. Defaults to
+            ``'logs/feedback.jsonl'``.
 
     Returns:
-        int: The feedback count.
+        int: How many corrections you have given so far.
     """
     return len(_read_jsonl(Path(feedback_log)))
 
@@ -249,7 +253,7 @@ def golden_cases(path: "str | Path" = DEFAULT_GOLDEN_PATH):
         path ('str | Path'): Filesystem path to work on. Defaults to ``DEFAULT_GOLDEN_PATH``.
 
     Returns:
-        The golden cases.
+        Scored cases from ``hestia_test_prompts.md`` (module- and intent-level).
     """
     from scripts.eval_intents import parse_golden_dataset
     try:
@@ -265,7 +269,7 @@ def held_out_queries(path: "str | Path" = DEFAULT_GOLDEN_PATH) -> set[str]:
         path ('str | Path'): Filesystem path to work on. Defaults to ``DEFAULT_GOLDEN_PATH``.
 
     Returns:
-        set[str]: The held out queries.
+        set[str]: Normalised text of EVERY quoted prompt in the golden file.
     """
     try:
         text = Path(path).read_text(encoding="utf-8")
@@ -298,13 +302,19 @@ def collect_examples(
     The golden prompts are always passed to it as forbidden.
 
     Args:
-        prompt_path ('str | Path'): Path of the prompt. Defaults to ``DEFAULT_PROMPT_PATH``.
-        alias_path ('str | Path'): Path of the alias. Defaults to ``DEFAULT_ALIAS_PATH``.
-        labels_path ('str | Path'): Path of the labels. Defaults to ``DEFAULT_LABELS_PATH``.
-        routing_log ('str | Path'): The routing log. Defaults to ``'logs/routing.jsonl'``.
-        feedback_log ('str | Path'): The feedback log. Defaults to ``'logs/feedback.jsonl'``.
-        golden_path ('str | Path'): Path of the golden. Defaults to ``DEFAULT_GOLDEN_PATH``.
-        hold_out_golden (bool): If True, hold out golden. Defaults to ``True``.
+        prompt_path ('str | Path'): The file with the instructions. Defaults to
+            ``DEFAULT_PROMPT_PATH``.
+        alias_path ('str | Path'): The file with fixed phrases. Defaults to ``DEFAULT_ALIAS_PATH``.
+        labels_path ('str | Path'): The file with sentences that a person labelled. Defaults to
+            ``DEFAULT_LABELS_PATH``.
+        routing_log ('str | Path'): The file with past decisions. Defaults to
+            ``'logs/routing.jsonl'``.
+        feedback_log ('str | Path'): The file with your corrections. Defaults to
+            ``'logs/feedback.jsonl'``.
+        golden_path ('str | Path'): The file with test sentences. Defaults to
+            ``DEFAULT_GOLDEN_PATH``.
+        hold_out_golden (bool): Whether to leave out the sentences that are kept for testing.
+            Defaults to ``True``.
         augment (bool): ``augment`` adds variants (typos, polite openers, Hinglish tails) for intents with
             fewer than ``augment_target`` examples, see ``core/classifier_augment.py``. Defaults to ``False``.
         augment_target (int): ``augment`` adds variants (typos, polite openers, Hinglish tails) for intents
@@ -312,7 +322,8 @@ def collect_examples(
             ``6``.
 
     Returns:
-        list[Example]: The examples.
+        list[Example]: All training examples, golden prompts removed, exact duplicates merged (the
+            most trusted source wins, so a hand label overrides a log line).
     """
     held = held_out_queries(golden_path) if hold_out_golden else set()
     ordered = (
@@ -344,7 +355,8 @@ def make_examples_fn(**kwargs) -> Callable[[], list[Example]]:
         **kwargs: Extra keyword arguments, passed through.
 
     Returns:
-        Callable[[], list[Example]]: The examples fn.
+        Callable[[], list[Example]]: A zero-argument callable for
+            ``ClassifierService(examples_fn=...)``.
     """
     return lambda: collect_examples(**kwargs)
 
@@ -362,11 +374,12 @@ def evaluate_on_golden(service, cases: Optional[Iterable] = None) -> dict:
     existing tiers, which is the designed behaviour.
 
     Args:
-        service: The service.
-        cases (Optional[Iterable]): The cases. Optional.
+        service: The classifier to test.
+        cases (Optional[Iterable]): The test sentences. Optional.
 
     Returns:
-        dict: The result of evaluate on golden.
+        dict: A dictionary with ``cases``, ``answered``, ``right``, ``coverage``, ``precision`` and
+            ``wrong``.
     """
     cases = list(cases) if cases is not None else golden_cases()
     answered = right = 0
@@ -410,12 +423,12 @@ def wilson_interval(right: int, answered: int, z: float = 1.96) -> tuple[float, 
     answered cases it is wide, which is the point of printing it.
 
     Args:
-        right (int): The right.
-        answered (int): The answered.
-        z (float): The z. Defaults to ``1.96``.
+        right (int): How many of them were right.
+        answered (int): How many were answered.
+        z (float): How sure the range should be; 1.96 stands for 95 percent. Defaults to ``1.96``.
 
     Returns:
-        tuple[float, float]: The wilson interval.
+        tuple[float, float]: The values, in a fixed order: ``float``, ``float``.
     """
     if answered <= 0:
         return (0.0, 0.0)
@@ -437,11 +450,11 @@ def gate_decision(baseline: dict, candidate: dict) -> tuple[bool, list[str]]:
     is small.
 
     Args:
-        baseline (dict): Should *candidate* (an ``evaluate_on_golden`` result) replace *baseline*?
-        candidate (dict): Should *candidate* (an ``evaluate_on_golden`` result) replace *baseline*?
+        baseline (dict): The results of the classifier in use.
+        candidate (dict): The results of the new classifier.
 
     Returns:
-        tuple[bool, list[str]]: The gate decision.
+        tuple[bool, list[str]]: In this order: ``ok`` and ``reasons``.
     """
     reasons: list[str] = []
     n = int(candidate.get("cases", 0))

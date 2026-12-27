@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/fonts.css">
+<title>Home - Hestia</title>
+<style>
+:root{--bg:#f1e6d3;--surface:#faf3e6;--border:#d9c49b;--text:#1f3b3d;--muted:#6b5b47;--accent:#a63f28;--on:#2f5f66;--on-text:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#14201f;--surface:#1b2928;--border:#3a4c49;--text:#ecdfc8;--muted:#a59d8d;--accent:#e0805a;--on:#4a8790;--on-text:#fff}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:15px/1.5 'DM Sans',system-ui,sans-serif;padding:24px 16px 48px}
+main{max-width:1080px;margin:auto}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:baseline;justify-content:space-between;margin-bottom:20px}
+h1{font:400 30px/1.2 'DM Serif Display',Georgia,serif}
+h2{font-size:15px;margin-bottom:10px}
+a{color:var(--accent)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:14px;align-items:start}
+section{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px 16px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--border)}
+.row:first-of-type{border-top:0}
+.row span:first-child{min-width:0;overflow-wrap:anywhere}
+small,.muted{color:var(--muted);font-size:13px}
+button,select{font:inherit;font-size:13px;color:var(--text);background:transparent;border:1px solid var(--border);border-radius:7px;padding:6px 12px;min-height:34px;cursor:pointer;white-space:nowrap}
+button[aria-pressed=true]{background:var(--on);border-color:var(--on);color:var(--on-text)}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#say{position:sticky;bottom:12px;margin-top:16px;display:none;white-space:pre-line}
+#say.show{display:block}
+.bars{display:flex;align-items:flex-end;gap:4px;height:110px;margin-top:8px}
+.bars div{flex:1;background:var(--on);border-radius:3px 3px 0 0;min-height:2px}
+.ends{display:flex;justify-content:space-between}
+.big{font-size:24px}
+</style>
+</head>
+<body>
+<main>
+<header><h1 id="title">Home</h1><div><select id="homes" aria-label="Property" hidden></select> <a href="/">Back to Hestia</a></div></header>
+<p id="error" class="muted" role="status">Reading the house...</p>
+<div class="grid" id="top"></div>
+<div class="grid" id="rooms" style="margin-top:14px"></div>
+<section id="say" role="status" aria-live="polite"></section>
+</main>
+<script>
+const $ = id => document.getElementById(id), key = sessionStorage.getItem('hestia_api_key') || '';
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const head = () => ({ 'Content-Type': 'application/json', ...(key ? { 'X-API-Key': key } : {}) });
+const card = (title, ...kids) => { const s = el('section'); s.append(el('h2', title), ...kids); return s; };
+const line = (left, right) => { const r = el('div', null, 'row'); r.append(el('span', left)); if (right) r.append(typeof right === 'string' ? el('span', right, 'muted') : right); return r; };
+let busy = false;
+
+async function ask(text) {
+  if (busy) return;
+  busy = true; document.querySelectorAll('button').forEach(b => b.disabled = true);
+  try {
+    const send = async t => (await (await fetch('/api/chat', { method: 'POST', headers: head(), body: JSON.stringify({ text: t }) })).json());
+    let r = await send(text);
+    if (/Say yes to go ahead/.test(r.response || '')) r = await send(confirm(r.response.replace(/ Say yes.*/s, '')) ? 'yes' : 'no');
+    $('say').textContent = r.response || r.error || 'No answer.'; $('say').classList.add('show');
+  } catch (e) { $('say').textContent = 'Hestia did not answer. Is it running?'; $('say').classList.add('show'); }
+  busy = false; await load();
+}
+
+function control(d) {
+  const b = el('button', d.online ? d.state : 'offline');
+  if (!d.online || d.id.startsWith('own.')) { b.disabled = true; return b; }
+  b.setAttribute('aria-pressed', d.on); b.setAttribute('aria-label', d.name + ': ' + d.state);
+  const verb = d.kind === 'lock' ? (d.on ? 'lock' : 'unlock') : d.kind === 'cover' || d.kind === 'valve' ? (d.on ? 'close' : 'open') : d.on ? 'turn off' : 'turn on';
+  b.title = verb + ' ' + d.name; b.onclick = () => ask(verb + ' device ' + d.id); return b;
+}
+
+async function load() {
+  let d;
+  try { const r = await fetch('/api/aeolus/dashboard', { headers: head() }); d = await r.json(); if (!r.ok) throw new Error(d.error || r.status); }
+  catch (e) { $('error').hidden = false; $('error').textContent = 'The house could not be read: ' + e.message; return; }
+  $('title').textContent = d.home[0].toUpperCase() + d.home.slice(1);
+  $('error').hidden = !d.error; $('error').textContent = d.error || '';
+  if (d.error) return;
+  const h = $('homes'); h.hidden = d.homes.length < 2; h.replaceChildren(...d.homes.map(n => new Option(n, n, false, n === d.home))); h.onchange = () => ask('switch to home ' + h.value);
+  const top = [];
+  const people = Object.entries(d.people);
+  top.push(card('Security', el('p', d.security)));
+  if (people.length) top.push(card('People', ...people.map(([n, v]) => line(n.replace(/\b\w/g, c => c.toUpperCase()), v ? 'home' : 'away'))));
+  if (d.trend.length) {
+    const most = Math.max(...d.trend.map(t => t.kwh), 0.01), bars = el('div', null, 'bars'), ends = el('div', null, 'ends');
+    bars.setAttribute('role', 'img'); bars.setAttribute('aria-label', 'Electricity a day: ' + d.trend.map(t => t.day + ' ' + t.kwh + ' kWh').join(', '));
+    d.trend.forEach(t => { const b = el('div'); b.style.height = (100 * t.kwh / most) + '%'; b.title = t.day + ': ' + t.kwh + ' kWh'; bars.append(b); });
+    ends.append(el('small', d.trend[0].day), el('small', d.trend.at(-1).day));
+    top.push(card('Electricity', el('p', d.energy.today + ' kWh today', 'big'), el('small', d.energy.cost ? 'about ' + d.energy.currency + Math.round(d.energy.cost) + ' so far' : 'last 14 days, kWh a day'), bars, ends));
+  }
+  if (d.air.length) top.push(card('Air', ...d.air.map(a => line(a.name, a.value + (a.remark ? ', ' + a.remark : '')))));
+  if (d.automations.length) top.push(card('Automations', ...d.automations.map(a => { const b = el('button', a.enabled ? 'on' : 'paused'); b.setAttribute('aria-pressed', a.enabled); b.setAttribute('aria-label', a.said + ': ' + (a.enabled ? 'on' : 'paused')); b.onclick = () => ask((a.enabled ? 'pause' : 'resume') + ' automation ' + a.id); return line(a.said, b); })));
+  if (d.offline.length) top.push(card('Not answering', ...d.offline.map(n => line(n))));
+  $('top').replaceChildren(...top);
+  $('rooms').replaceChildren(...Object.entries(d.rooms).map(([r, ds]) => card(r, ...ds.map(x => line(x.name, control(x))))));
+}
+load(); setInterval(() => { if (!busy && !document.hidden) load(); }, 15000);
+</script>
+</body>
+</html>

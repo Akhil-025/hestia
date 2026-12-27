@@ -25,9 +25,9 @@ from math import isfinite
 from pathlib import Path
 from typing import Any, Optional
 
-import chromadb
 from rank_bm25 import BM25Okapi
 
+from core import chroma
 from core.shared_models import get_sentence_transformer
 
 from modules.athena.config import get_config
@@ -38,6 +38,7 @@ from modules.athena.pdf_processor import (
     get_supported_files,
 )
 
+chromadb = chroma.load()
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -83,10 +84,10 @@ class SearchResult:
     bm25_score: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
-        """Convert to dict.
+        """Write it as a plain dictionary, so that it can be saved or sent.
 
         Returns:
-            dict[str, Any]: The value as dict.
+            dict[str, Any]: The fields by name.
         """
         return {
             "document": self.document,
@@ -114,63 +115,63 @@ class SearchResponse:
 
     @property
     def documents(self) -> list[str]:
-        """The documents.
+        """The texts that were found.
 
         Returns:
-            list[str]: The documents.
+            list[str]: The texts that were found.
         """
         return [r.document for r in self.results]
 
     @property
     def metadatas(self) -> list[dict[str, Any]]:
-        """The metadatas.
+        """What is known about each text that was found.
 
         Returns:
-            list[dict[str, Any]]: The metadatas.
+            list[dict[str, Any]]: What is known about each text that was found.
         """
         return [r.metadata for r in self.results]
 
     @property
     def scores(self) -> list[float]:
-        """The scores.
+        """The scores of the texts.
 
         Returns:
-            list[float]: The scores.
+            list[float]: The scores of the texts.
         """
         return [r.score for r in self.results]
 
     @property
     def semantic_scores(self) -> list[float]:
-        """The semantic scores.
+        """How well each text fits by meaning.
 
         Returns:
-            list[float]: The semantic scores.
+            list[float]: How well each text fits by meaning.
         """
         return [r.semantic_score for r in self.results]
 
     @property
     def bm25_scores(self) -> list[float]:
-        """The bm25 scores.
+        """How well each text fits by words.
 
         Returns:
-            list[float]: The bm25 scores.
+            list[float]: How well each text fits by words.
         """
         return [r.bm25_score for r in self.results]
 
     @property
     def total_results(self) -> int:
-        """The total results.
+        """How many texts were found.
 
         Returns:
-            int: The total results.
+            int: How many texts were found.
         """
         return len(self.results)
 
     def to_dict(self) -> dict[str, Any]:
-        """Convert to dict.
+        """Write it as a plain dictionary, so that it can be saved or sent.
 
         Returns:
-            dict[str, Any]: The value as dict.
+            dict[str, Any]: The fields by name.
         """
         return {
             "documents": self.documents,
@@ -200,12 +201,12 @@ class IngestionStats:
     failed_files: int = 0
 
     def record(self, file_info: dict[str, str], chunks: int, status: str = "new") -> None:
-        """Record the ``IngestionStats``.
+        """Count one file that was read.
 
         Args:
-            file_info (dict[str, str]): The file info.
+            file_info (dict[str, str]): What is known about the file.
             chunks (int): Text chunks.
-            status (str): Status value. Defaults to ``'new'``.
+            status (str): The state to look for or to set. Defaults to ``'new'``.
         """
         self.total_files += 1
         self.total_chunks += chunks
@@ -231,10 +232,10 @@ class IngestionStats:
         self.by_module[key]["chunks"] += chunks
 
     def to_dict(self) -> dict[str, Any]:
-        """Convert to dict.
+        """Write it as a plain dictionary, so that it can be saved or sent.
 
         Returns:
-            dict[str, Any]: The value as dict.
+            dict[str, Any]: The fields by name.
         """
         return {
             "total_files": self.total_files,
@@ -260,17 +261,17 @@ class _BM25State:
     metadata: list[dict[str, Any]] = field(default_factory=list)
 
     def clear(self) -> None:
-        """Clear the ``_BM25State``."""
+        """Forget the search by words, so that it is built anew."""
         self.index = None
         self.corpus = []
         self.metadata = []
 
     @property
     def ready(self) -> bool:
-        """The ready.
+        """Whether the word search is ready.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if the word search is ready, otherwise False.
         """
         return self.index is not None and bool(self.corpus)
 
@@ -363,10 +364,10 @@ class MergedLocalRAG:
     # ------------------------------------------------------------------
 
     def _init_chroma(self) -> tuple[chromadb.PersistentClient, chromadb.Collection]:
-        """Initialise chroma.
+        """Open the store for the search by meaning.
 
         Returns:
-            The result of init chroma.
+            In this order: ``client`` and ``collection``.
 
         Raises:
             ChromaInitError: When the wrapped operation fails.
@@ -385,10 +386,10 @@ class MergedLocalRAG:
             ) from exc
 
     def _init_embedder(self) -> Any:
-        """Initialise embedder.
+        """Load the model that turns text into numbers.
 
         Returns:
-            Any: The result of init embedder.
+            Any: The model that turns text into numbers.
 
         Raises:
             EmbedderInitError: When the wrapped operation fails.
@@ -405,7 +406,7 @@ class MergedLocalRAG:
         """The embedding model, loaded lazily and shared process-wide.
 
         Returns:
-            Any: The embedder.
+            Any: The embedding model, loaded lazily and shared process-wide.
         """
         if self._embedder_obj is None:
             with self._embedder_lock:
@@ -430,10 +431,10 @@ class MergedLocalRAG:
         """Encode *texts* in batches and return L2-normalised embeddings.
 
         Args:
-            texts (list[str]): Encode *texts* in batches and return L2-normalised embeddings.
+            texts (list[str]): The texts.
 
         Returns:
-            list[list[float]]: The result of embed.
+            list[list[float]]: The entries, each a ``list``.
 
         Raises:
             RAGError: If encoding fails for any reason.
@@ -561,8 +562,9 @@ class MergedLocalRAG:
         """Ingest all supported files under *data_dir*.
 
         Args:
-            data_dir (Optional[str]): Ingest all supported files under *data_dir*. Optional.
-            rebuild_bm25 (bool): If True, rebuild bm25. Defaults to ``True``.
+            data_dir (Optional[str]): The folder with the files. Optional.
+            rebuild_bm25 (bool): Whether to renew the search by words afterwards. Defaults to
+                ``True``.
 
         Returns:
             dict: Aggregated ingestion statistics, including the new/updated/ unchanged/failed breakdown.
@@ -572,14 +574,14 @@ class MergedLocalRAG:
             return self._ingest_directory_locked(resolved, rebuild_bm25)
 
     def _ingest_directory_locked(self, resolved: str, rebuild_bm25: bool) -> dict[str, Any]:
-        """Ingest directory locked.
+        """Read a folder's documents while no other reading runs.
 
         Args:
-            resolved (str): The resolved.
-            rebuild_bm25 (bool): If True, rebuild bm25.
+            resolved (str): The folder, as its full path.
+            rebuild_bm25 (bool): Whether to renew the search by words afterwards.
 
         Returns:
-            dict[str, Any]: The result of ingest directory locked.
+            dict[str, Any]: A folder's documents while no other reading runs.
         """
         files = get_supported_files(resolved)
         stats = IngestionStats()
@@ -624,7 +626,8 @@ class MergedLocalRAG:
             subject (Optional[str]): Subject line. Optional.
 
         Returns:
-            list[dict[str, Any]]: The files.
+            list[dict[str, Any]]: Distinct ingested files (file_name, subject, module, chunk_count),
+                optionally scoped to one subject.
         """
         try:
             where = {"subject": {"$eq": subject}} if subject else None
@@ -662,7 +665,8 @@ class MergedLocalRAG:
             subject (Optional[str]): Subject line. Optional.
 
         Returns:
-            list[dict[str, Any]]: The document sources.
+            list[dict[str, Any]]: Distinct ingested documents WITH their path on disk (file_name,
+                file_path, subject, module), optionally scoped to one subject.
         """
         try:
             where = {"subject": {"$eq": subject}} if subject else None
@@ -697,12 +701,12 @@ class MergedLocalRAG:
         ranked subset for one query.
 
         Args:
-            file_name (str): The file name.
+            file_name (str): The name of the file.
             subject (Optional[str]): Subject line. Optional.
             limit (int): Maximum number of items to return. Defaults to ``30``.
 
         Returns:
-            list[str]: The chunks for file.
+            list[str]: The entries, each a ``str``.
         """
         where: dict[str, Any] = {"file_name": {"$eq": file_name}}
         if subject:
@@ -734,7 +738,8 @@ class MergedLocalRAG:
             data_dir (Optional[str]): Path of the data folder. Optional.
 
         Returns:
-            dict[str, Any]: The changes since last check.
+            dict[str, Any]: A dictionary with ``new_files``, ``updated_files``, ``unchanged_count``
+                and ``total_files_scanned``.
         """
         resolved = data_dir or str(get_config().data_dir)
         files = get_supported_files(resolved)
@@ -809,11 +814,11 @@ class MergedLocalRAG:
 
         Args:
             query (str): The user's query.
-            content_type (str): The content type.
+            content_type (str): The kind of content, such as ``table`` or ``figure``.
             n_results (int): Number of results. Defaults to ``5``.
 
         Returns:
-            SearchResponse: The by content type.
+            SearchResponse: The ``SearchResponse``.
         """
         from modules.athena.pdf_structures import lexical_overlap
 
@@ -850,10 +855,10 @@ class MergedLocalRAG:
         """True if at least one chunk of that type is indexed.
 
         Args:
-            content_type (str): The content type.
+            content_type (str): The kind of content, such as ``table`` or ``figure``.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if at least one chunk of that type is indexed, otherwise False.
         """
         try:
             got = self._collection.get(where={"content_type": content_type}, limit=1)
@@ -870,7 +875,7 @@ class MergedLocalRAG:
         Args:
             chunk_metadata (dict[str, Any]): *chunk_metadata* is the metadata dict already attached to a
                 SearchResult/SourceDocument — the caller doesn't need to know how chunk ids are constructed.
-            relevant (bool): If True, relevant.
+            relevant (bool): Whether the passage helped.
         """
         chunk_id = _chunk_id_from_metadata(chunk_metadata)
         self._feedback.record(chunk_id, relevant)
@@ -893,7 +898,7 @@ class MergedLocalRAG:
             response (SearchResponse): Response to inspect.
 
         Returns:
-            SearchResponse: The result of apply feedback weighting.
+            SearchResponse: The ``SearchResponse``.
         """
         if not response.results:
             return response
@@ -926,16 +931,16 @@ class MergedLocalRAG:
         subject_filter: Optional[str],
         module_filter: Optional[str],
     ) -> SearchResponse:
-        """Return the semantic search.
+        """Search by meaning.
 
         Args:
             query (str): The user's query.
             n_results (int): Number of results.
-            subject_filter (Optional[str]): The subject filter.
-            module_filter (Optional[str]): The module filter.
+            subject_filter (Optional[str]): Only documents on this subject.
+            module_filter (Optional[str]): Only documents of this module.
 
         Returns:
-            SearchResponse: The semantic search.
+            SearchResponse: The ``SearchResponse``.
         """
         try:
             embeddings = self._embed([query])
@@ -983,17 +988,18 @@ class MergedLocalRAG:
         module_filter: Optional[str],
         semantic_weight: Optional[float] = None,
     ) -> SearchResponse:
-        """Return the hybrid search.
+        """Search by meaning and by words, and join both.
 
         Args:
             query (str): The user's query.
             n_results (int): Number of results.
-            subject_filter (Optional[str]): The subject filter.
-            module_filter (Optional[str]): The module filter.
-            semantic_weight (Optional[float]): The semantic weight. Optional.
+            subject_filter (Optional[str]): Only documents on this subject.
+            module_filter (Optional[str]): Only documents of this module.
+            semantic_weight (Optional[float]): How much the meaning counts against the exact words.
+                Optional.
 
         Returns:
-            SearchResponse: The hybrid search.
+            SearchResponse: The ``SearchResponse``.
         """
         cfg = get_config()
         weight = semantic_weight if semantic_weight is not None else cfg.semantic_weight
@@ -1055,16 +1061,16 @@ class MergedLocalRAG:
         subject_filter: Optional[str],
         module_filter: Optional[str],
     ) -> dict[str, dict[str, Any]]:
-        """Return the semantic candidates.
+        """Find candidates by meaning.
 
         Args:
             query (str): The user's query.
             n_results (int): Number of results.
-            subject_filter (Optional[str]): The subject filter.
-            module_filter (Optional[str]): The module filter.
+            subject_filter (Optional[str]): Only documents on this subject.
+            module_filter (Optional[str]): Only documents of this module.
 
         Returns:
-            dict[str, dict[str, Any]]: The semantic candidates.
+            dict[str, dict[str, Any]]: What was collected, with ``str`` keys.
         """
         embeddings = self._embed([query])
         where = _build_where_filter(subject_filter, module_filter)
@@ -1103,14 +1109,14 @@ class MergedLocalRAG:
         subject_filter: Optional[str],
         module_filter: Optional[str],
     ) -> None:
-        """Merge bm25.
+        """Add what the word search finds to the candidates.
 
         Args:
-            combined (dict[str, dict[str, Any]]): The combined.
+            combined (dict[str, dict[str, Any]]): The results of both searches so far.
             query (str): The user's query.
             n_results (int): Number of results.
-            subject_filter (Optional[str]): The subject filter.
-            module_filter (Optional[str]): The module filter.
+            subject_filter (Optional[str]): Only documents on this subject.
+            module_filter (Optional[str]): Only documents of this module.
         """
         with self._bm25_lock:
             if not self._bm25.ready:
@@ -1159,7 +1165,7 @@ class MergedLocalRAG:
     # ------------------------------------------------------------------
 
     def _rebuild_bm25(self) -> None:
-        """Rebuild bm25."""
+        """Build the word search again after documents came or went."""
         with self._bm25_lock:
             self._rebuild_bm25_locked()
 
@@ -1196,10 +1202,11 @@ class MergedLocalRAG:
         unchanged.
 
         Args:
-            file_info (dict[str, str]): The file info.
+            file_info (dict[str, str]): What is known about the file.
 
         Returns:
-            Optional[str]: The ingested signature.
+            Optional[str]: The `file_signature` stored in metadata for this file's chunks, if any
+                were previously ingested — None if the file has never been ingested.
         """
         try:
             result = self._collection.get(
@@ -1224,10 +1231,10 @@ class MergedLocalRAG:
         """Delete every previously-ingested chunk for this file (by name+subject).
 
         Args:
-            file_info (dict[str, str]): The file info.
+            file_info (dict[str, str]): What is known about the file.
 
         Returns:
-            int: The result of delete file chunks.
+            int: The number.
         """
         where = {
             "$and": [
@@ -1256,10 +1263,12 @@ class MergedLocalRAG:
         global chunk_size/chunk_overlap for an extension not listed there.
 
         Args:
-            ext (str): The ext.
+            ext (str): The ending of the file, such as ``.pdf``.
 
         Returns:
-            tuple[int, int]: The result of resolve chunk config.
+            tuple[int, int]: (chunk_size, chunk_overlap) for *ext* — the single place that looks up
+                `AthenaConfig.chunk_config_by_type` and falls back to the global
+                chunk_size/chunk_overlap for an extension not listed there.
         """
         by_type = getattr(get_config(), "chunk_config_by_type", {}) or {}
         return by_type.get(
@@ -1269,11 +1278,11 @@ class MergedLocalRAG:
     def _extract_chunks(
         self, file_info: dict[str, str], ext: str
     ) -> list[dict[str, Any]]:
-        """Extract chunks.
+        """Cut a document into overlapping passages.
 
         Args:
-            file_info (dict[str, str]): The file info.
-            ext (str): The ext.
+            file_info (dict[str, str]): What is known about the file.
+            ext (str): The ending of the file, such as ``.pdf``.
 
         Returns:
             list[dict[str, Any]]: The parsed chunks.
@@ -1310,7 +1319,8 @@ class MergedLocalRAG:
         """Return aggregate counts and a list of known subjects / modules.
 
         Returns:
-            dict[str, Any]: The collection stats.
+            dict[str, Any]: A dictionary with ``total_chunks``, ``subjects``, ``modules``,
+                ``persist_directory`` and ``embedding_model``.
         """
         try:
             raw = self._collection.get(include=["metadatas"])
@@ -1339,7 +1349,7 @@ class MergedLocalRAG:
         """Return collection stats combined with the on-disk file structure.
 
         Returns:
-            dict[str, Any]: The organization info.
+            dict[str, Any]: A dictionary with ``database_stats`` and ``file_structure``.
         """
         stats = self.get_collection_stats()
         try:
@@ -1382,7 +1392,7 @@ def _unwrap(data: Any) -> list:
         data (Any): Input data.
 
     Returns:
-        list: The unwrap.
+        list: The entries, as a list.
     """
     if not data:
         return []
@@ -1402,7 +1412,8 @@ def _build_where_filter(
         module (Optional[str]): The module to work with. Optional.
 
     Returns:
-        Optional[dict[str, Any]]: The where filter.
+        Optional[dict[str, Any]]: A ChromaDB ``where`` clause from optional filter values. None if
+            ``not conditions``.
     """
     conditions: list[dict[str, str]] = []
     if subject:
@@ -1421,10 +1432,10 @@ def _doc_key(meta: dict[str, Any]) -> str:
     """Stable deduplication key from chunk metadata.
 
     Args:
-        meta (dict[str, Any]): The meta.
+        meta (dict[str, Any]): What is known about the passage.
 
     Returns:
-        str: The doc key.
+        str: Stable deduplication key from chunk metadata.
     """
     return (
         f"{meta.get('file_name', 'unk')}"
@@ -1443,10 +1454,10 @@ def _chunk_id_from_metadata(metadata: dict[str, Any]) -> str:
     original file_info used to ingest it.
 
     Args:
-        metadata (dict[str, Any]): The metadata.
+        metadata (dict[str, Any]): What is known about the passage.
 
     Returns:
-        str: The result of chunk id from metadata.
+        str: The text.
     """
     return (
         f"{metadata.get('subject', 'unknown')}"
@@ -1461,11 +1472,11 @@ def _chunk_id(file_info: dict[str, str], chunk: dict[str, Any]) -> str:
     """Globally unique ID for a single chunk (used as the ChromaDB document id).
 
     Args:
-        file_info (dict[str, str]): The file info.
+        file_info (dict[str, str]): What is known about the file.
         chunk (dict[str, Any]): One text chunk.
 
     Returns:
-        str: The result of chunk id.
+        str: The text.
     """
     safe_name = Path(file_info.get("full_path", "file")).name
     return (
@@ -1491,7 +1502,7 @@ def _file_signature(file_path: str) -> str:
         file_path (str): Path of the file to work on.
 
     Returns:
-        str: The file signature.
+        str: Cheap change-detection signature: mtime + size, not a content hash.
     """
     import os
     st = os.stat(file_path)
@@ -1515,13 +1526,14 @@ def _prepare_batch(
     """Convert extracted chunks into parallel id / document / metadata lists.
 
     Args:
-        file_info (dict[str, str]): The file info.
+        file_info (dict[str, str]): What is known about the file.
         chunks (list[dict[str, Any]]): Text chunks.
         file_path (str): Path of the file to work on.
-        file_signature (str): The file signature. Defaults to ``''``.
+        file_signature (str): Size and date of the file, to notice changes. Defaults to ``''``.
 
     Returns:
-        tuple[list[str], list[str], list[dict[str, Any]]]: The result of prepare batch.
+        tuple[list[str], list[str], list[dict[str, Any]]]: In this order: ``ids``, ``documents`` and
+            ``metadatas``.
     """
     ids: list[str] = []
     documents: list[str] = []
@@ -1562,10 +1574,10 @@ def _distances_to_scores(distances: list[float]) -> list[float]:
     score range the way min-max normalisation does when results cluster.
 
     Args:
-        distances (list[float]): The distances.
+        distances (list[float]): How far each result is from the question.
 
     Returns:
-        list[float]: The distances to scores.
+        list[float]: The converted value.
     """
     scores: list[float] = []
     for d in distances:
@@ -1577,40 +1589,40 @@ def _distances_to_scores(distances: list[float]) -> list[float]:
 
 
 def _empty_response(query: str) -> SearchResponse:
-    """Return the empty response.
+    """Build an empty search result.
 
     Args:
         query (str): The user's query.
 
     Returns:
-        SearchResponse: The empty response.
+        SearchResponse: An empty search result.
     """
     return SearchResponse(results=[], query=query)
 
 
 def _clamp(value: int, lo: int, hi: int) -> int:
-    """Return the clamp.
+    """Keep a whole number within limits.
 
     Args:
         value (int): The value to work on.
-        lo (int): The lo.
-        hi (int): The hi.
+        lo (int): The least allowed value.
+        hi (int): The greatest allowed value.
 
     Returns:
-        int: The clamp.
+        int: The number.
     """
     return max(lo, min(hi, value))
 
 
 def _clamp_f(value: float, lo: float, hi: float) -> float:
-    """Return the clamp f.
+    """Keep a number within limits.
 
     Args:
         value (float): The value to work on.
-        lo (float): The lo.
-        hi (float): The hi.
+        lo (float): The least allowed value.
+        hi (float): The greatest allowed value.
 
     Returns:
-        float: The clamp f.
+        float: The number.
     """
     return max(lo, min(hi, value))

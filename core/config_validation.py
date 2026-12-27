@@ -97,16 +97,17 @@ _SCHEMA: tuple[tuple[str, tuple[type, ...], bool], ...] = (
     ("browser.idle_timeout_seconds", (int, float), False),
     ("browser.pool_size", (int, float), False),
     ("hephaestus", (dict,), False),
-    ("hephaestus.min_request_interval_seconds", (int, float), False),
-    ("hephaestus.monitors", (dict,), False),
-    ("hephaestus.monitors.enabled", (bool,), False),
-    ("hephaestus.monitors.db_path", (str,), False),
-    ("hephaestus.monitors.max_monitors", (int,), False),
-    ("hephaestus.monitors.quiet_hours", (list,), False),
-    ("hephaestus.scrapers", (list,), False),
-    ("hephaestus.scraper_dir", (str,), False),
-    ("hephaestus.forms", (dict,), False),
-    ("hephaestus.forms_store_path", (str,), False),
+    ("prometheus", (dict,), False),
+    ("prometheus.min_request_interval_seconds", (int, float), False),
+    ("prometheus.monitors", (dict,), False),
+    ("prometheus.monitors.enabled", (bool,), False),
+    ("prometheus.monitors.db_path", (str,), False),
+    ("prometheus.monitors.max_monitors", (int,), False),
+    ("prometheus.monitors.quiet_hours", (list,), False),
+    ("prometheus.scrapers", (list,), False),
+    ("prometheus.scraper_dir", (str,), False),
+    ("prometheus.forms", (dict,), False),
+    ("prometheus.forms_store_path", (str,), False),
     ("hephaestus.repo_review", (dict,), False),
     ("hephaestus.repo_review.enabled", (bool,), False),
     ("hephaestus.repo_review.max_chars", (int,), False),
@@ -122,6 +123,13 @@ _SCHEMA: tuple[tuple[str, tuple[type, ...], bool], ...] = (
     ("telegram.role_policies", (dict,), False),
     ("telegram.push_notifications", (bool,), False),
     ("telegram.snooze_minutes", (list,), False),
+    ("alexa", (dict,), False),
+    ("alexa.enabled", (bool,), False),
+    ("alexa.skill_id", (str,), False),
+    ("alexa.invocation", (str,), False),
+    ("alexa.port", (int,), False),
+    ("alexa.keep_private", (list,), False),
+    ("alexa.allow", (list,), False),
     ("sync", (dict,), False),
     ("sync.enabled", (bool,), False),
     ("athena", (dict,), False),
@@ -250,10 +258,12 @@ _KNOWN_TOP_LEVEL: frozenset[str] = frozenset({
     "ollama", "nlu", "llm", "database", "chronos", "webui", "browser",
     "google", "telegram", "sync", "athena", "iris", "mnemosyne", "hecate", "stt",
     "tts", "wake_word", "barge_in", "scheduler", "heartbeat", "skills",
-    "hephaestus", "pluto", "dionysus", "apollo", "artemis", "logging",
+    "hephaestus", "prometheus", "pluto", "dionysus", "apollo", "artemis", "logging",
     "observability", "writing", "consensus", "conference", "whatif", "maintenance",
     "classifier", "shadow", "processes", "security", "speaker_id",
-    "conversation",
+    "conversation", "tethys", "charon", "aeolus", "soteria", "demeter", "agent", "team", "devices", "alexa",
+    "hermes", "todoist", "ares", "metrics", "focus", "inbox", "undo", "self_improvement", "plans", "attention", "rules", "oracle",
+    "models", "policy", "jobs", "resources", "vault", "backup", "briefings", "telemetry", "mcp", "sandbox", "apis", "creative",
 })
 
 
@@ -266,10 +276,10 @@ class ValidationReport:
 
     @property
     def ok(self) -> bool:
-        """The ok.
+        """Whether the config has no errors.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if the config has no errors, otherwise False.
         """
         return not self.errors
 
@@ -304,10 +314,10 @@ def _lookup(cfg: dict[str, Any], dotted: str) -> tuple[bool, Any]:
 
     Args:
         cfg (dict[str, Any]): Configuration mapping.
-        dotted (str): The dotted.
+        dotted (str): The setting's place, such as ``voice.wake_word``.
 
     Returns:
-        tuple[bool, Any]: The requested value.
+        tuple[bool, Any]: A dotted key path.
     """
     node: Any = cfg
     for part in dotted.split("."):
@@ -318,13 +328,13 @@ def _lookup(cfg: dict[str, Any], dotted: str) -> tuple[bool, Any]:
 
 
 def _type_name(types: Iterable[type]) -> str:
-    """Type name.
+    """Write allowed types as a phrase such as "int or float".
 
     Args:
-        types (Iterable[type]): The types.
+        types (Iterable[type]): The types that are allowed.
 
     Returns:
-        str: The result of type name.
+        str: The finished text.
     """
     return " or ".join(t.__name__ for t in types)
 
@@ -338,7 +348,7 @@ def validate_config(cfg: Any) -> ValidationReport:
         cfg (Any): Configuration mapping.
 
     Returns:
-        ValidationReport: The result of validate config.
+        ValidationReport: The ``ValidationReport``.
     """
     report = ValidationReport()
 
@@ -404,7 +414,7 @@ def validate_config(cfg: Any) -> ValidationReport:
             report.errors.append(f"{dotted}: must not be an empty string.")
 
     # Port sanity — a valid int in an impossible range still fails later.
-    for dotted in ("ollama.port", "nlu.port", "webui.port"):
+    for dotted in ("ollama.port", "nlu.port", "webui.port", "alexa.port"):
         found, value = _lookup(cfg, dotted)
         if found and isinstance(value, int) and not isinstance(value, bool):
             if not (1 <= value <= 65535):
@@ -457,11 +467,11 @@ def validate_or_raise(cfg: Any, source: str = "config") -> ValidationReport:
     over successive restarts.
 
     Args:
-        cfg (Any): Validate *cfg*, raising :class:`ConfigError` on any error.
+        cfg (Any): The settings.
         source (str): Where the data came from. Defaults to ``'config'``.
 
     Returns:
-        ValidationReport: The result of validate or raise.
+        ValidationReport: The ``ValidationReport``.
 
     Raises:
         ConfigError: If ``not report.ok``.

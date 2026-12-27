@@ -122,12 +122,12 @@ def split_date_time(date_str: str = "", time_str: str = "",
     """Split combined phrases into canonical (date, time). Never raises.
 
     Args:
-        date_str (str): The date str. Defaults to ``''``.
-        time_str (str): The time str. Defaults to ``''``.
+        date_str (str): The day as you said it. Defaults to ``''``.
+        time_str (str): The time as you said it. Defaults to ``''``.
         today (Optional[date]): Today's date (injectable for tests). Optional.
 
     Returns:
-        Tuple[str, str]: The result of split date time.
+        Tuple[str, str]: In this order: ``d_in`` and ``t_in``.
     """
     try:
         today = today or datetime.now().date()
@@ -163,7 +163,7 @@ def normalize_event_entities(entities: dict,
     """Return a copy of *entities* with date/time split and canonicalised.
 
     Args:
-        entities (dict): Return a copy of *entities* with date/time split and canonicalised.
+        entities (dict): The details that were read out of the request.
         today (Optional[date]): Today's date (injectable for tests). Optional.
 
     Returns:

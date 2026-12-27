@@ -409,10 +409,11 @@ def _json_for_script(obj: Any) -> str:
     """JSON that is safe inside <script>: no raw '<' (so no '</script>' or '<!--') and no U+2028/9.
 
     Args:
-        obj (Any): The obj.
+        obj (Any): The value to turn into something simple.
 
     Returns:
-        str: The json for script.
+        str: JSON that is safe inside <script>: no raw '<' (so no '</script>' or '<!--') and no
+            U+2028/9.
     """
     text = json.dumps(obj, ensure_ascii=False)
     return text.replace("<", "\\u003c").replace(">", "\\u003e").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
@@ -427,7 +428,7 @@ def render_html(graph: dict, focus_id: Optional[str] = None) -> str:
             Optional.
 
     Returns:
-        str: The html.
+        str: The interactive page.
     """
     payload = dict(graph)
     payload["focus"] = focus_id
@@ -454,13 +455,13 @@ def render_html(graph: dict, focus_id: Optional[str] = None) -> str:
 
 
 def _esc(text: str) -> str:
-    """Return the esc.
+    """Make a text safe for HTML.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        str: The esc.
+        str: A text safe for HTML.
     """
     return (str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;"))
 
@@ -470,14 +471,14 @@ def _esc(text: str) -> str:
 # ---------------------------------------------------------------------------
 
 def _dot_label(text: str, width: int = 34) -> str:
-    """Return the dot label.
+    """Break a label into at most four lines for a graph.
 
     Args:
         text (str): The text to work on.
-        width (int): Width in pixels. Defaults to ``34``.
+        width (int): How many characters a line has. Defaults to ``34``.
 
     Returns:
-        str: The dot label.
+        str: The text.
     """
     words, lines, cur = (text or "").split(), [], ""
     for w in words:
@@ -497,10 +498,11 @@ def to_dot(graph: dict, include_isolated: bool = False) -> str:
 
     Args:
         graph (dict): The graph to work on.
-        include_isolated (bool): If True, include isolated. Defaults to ``False``.
+        include_isolated (bool): Whether to draw documents without any connection. Defaults to
+            ``False``.
 
     Returns:
-        str: The value as dot.
+        str: Graphviz source; an arrow runs from the citing paper to the cited one.
     """
     linked = {l["source"] for l in graph["links"]} | {l["target"] for l in graph["links"]}
     out = ["digraph citations {", "  rankdir=LR;",
@@ -532,14 +534,14 @@ def write_graph_files(graph: dict, out_dir: str, stem: str, date: str,
 
     Args:
         graph (dict): The graph to work on.
-        out_dir (str): Write the requested renderings to *out_dir*; returns the paths.
-        stem (str): The stem.
+        out_dir (str): The folder for the result.
+        stem (str): The name without its ending.
         date (str): The date to use.
-        formats (tuple[str, ...]): The formats. Defaults to ``('html', 'json')``.
+        formats (tuple[str, ...]): The kinds of file to write. Defaults to ``('html', 'json')``.
         focus_id (Optional[str]): Identifier of the focus. Optional.
 
     Returns:
-        list[str]: The result of write graph files.
+        list[str]: The paths.
     """
     slug = re.sub(r"[^a-z0-9]+", "-", (stem or "").lower()).strip("-")[:40] or "citation-graph"
     base = Path(out_dir) / f"{slug}-{date}"

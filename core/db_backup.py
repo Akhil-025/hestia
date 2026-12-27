@@ -71,7 +71,7 @@ def is_sqlite(path: Path) -> bool:
         path (Path): Filesystem path to work on.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if sqlite, otherwise False.
     """
     try:
         with open(path, "rb") as fh:
@@ -84,8 +84,8 @@ def snapshot(source: Path, dest: Path, timeout: float = 30.0) -> None:
     """Consistent copy of *source* into *dest* with the SQLite online-backup API. Reads the source only.
 
     Args:
-        source (Path): Consistent copy of *source* into *dest* with the SQLite online-backup API.
-        dest (Path): Consistent copy of *source* into *dest* with the SQLite online-backup API.
+        source (Path): The file to copy.
+        dest (Path): Where the copy goes.
         timeout (float): Timeout in seconds. Defaults to ``30.0``.
     """
     src = sqlite3.connect(f"file:{source}?mode=ro", uri=True, timeout=timeout)
@@ -106,7 +106,7 @@ def integrity(path: Path) -> tuple[bool, str]:
         path (Path): Filesystem path to work on.
 
     Returns:
-        tuple[bool, str]: The integrity.
+        tuple[bool, str]: (ok, detail) from PRAGMA integrity_check, read-only.
     """
     if not Path(path).is_file():
         return False, "file does not exist"
@@ -133,7 +133,7 @@ def table_counts(path: Path) -> dict[str, int]:
         path (Path): Filesystem path to work on.
 
     Returns:
-        dict[str, int]: The table counts.
+        dict[str, int]: Row count of every user table, read-only.
     """
     conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
     try:
@@ -148,10 +148,10 @@ def _unique(path: Path) -> Path:
     """*path*, or the same name with -1, -2 ... before the suffix if it is taken.
 
     Args:
-        path (Path): *path*, or the same name with -1, -2 ...
+        path (Path): Where the file is.
 
     Returns:
-        Path: The unique.
+        Path: The ``Path``.
     """
     if not path.exists():
         return path
@@ -167,7 +167,7 @@ def _unique(path: Path) -> Path:
 
 
 def _remove_sidecars(db: Path) -> None:
-    """Remove sidecars.
+    """Delete the helper files that SQLite leaves next to a database.
 
     Args:
         db (Path): Database handle.
@@ -181,13 +181,13 @@ def _remove_sidecars(db: Path) -> None:
 
 
 def _free_space(target_dir: Path) -> int:
-    """Return the free space.
+    """Read the free space on the disk that holds a folder.
 
     Args:
         target_dir (Path): Path of the target folder.
 
     Returns:
-        int: The free space.
+        int: The free space on the disk that holds a folder.
     """
     p = Path(target_dir)
     while not p.exists() and p != p.parent:
@@ -207,7 +207,7 @@ def restore_backup(backup: Path, target: Path, now: Optional[datetime] = None) -
         now (Optional[datetime]): Current time (injectable for tests). Optional.
 
     Returns:
-        Optional[Path]: The result of restore backup.
+        Optional[Path]: The safety copy of the old target.
 
     Raises:
         BackupError: If ``not ok``.
@@ -273,27 +273,27 @@ class BackupReport:
 
     @property
     def ok(self) -> bool:
-        """The ok.
+        """Whether every database was backed up.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if every database was backed up, otherwise False.
         """
         return all(r.ok for r in self.results)
 
     @property
     def needs_retry(self) -> bool:
-        """The needs retry.
+        """Whether a database was locked and should be tried again soon.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if a database was locked and should be tried again soon, otherwise False.
         """
         return any(r.retry for r in self.results)
 
     def summary(self) -> str:
-        """Return the summary.
+        """Say in a sentence how the backup went.
 
         Returns:
-            str: The summary.
+            str: The finished text.
         """
         if not self.results:
             return "No databases to back up."
@@ -323,9 +323,9 @@ class DBBackup:
             root (Optional[Path]): Root directory to start from. Optional.
             backup_dir (Optional[Path]): Path of the backup folder. Optional.
             keep (int): Whether to keep. Defaults to ``7``.
-            paths (Optional[Iterable[str | Path]]): The paths. Optional.
-            start_hour (int): The start hour. Defaults to ``2``.
-            state_path (Optional[Path]): Path of the state. Optional.
+            paths (Optional[Iterable[str | Path]]): The files. Optional.
+            start_hour (int): The hour from which copies are made. Defaults to ``2``.
+            state_path (Optional[Path]): The file that remembers the last run. Optional.
             keep_weekly (int): Whether to keep weekly. Defaults to ``0``.
             keep_monthly (int): Whether to keep monthly. Defaults to ``0``.
             mirror_dir (Optional[Path]): Path of the mirror folder. Optional.
@@ -344,10 +344,10 @@ class DBBackup:
     # ------------------------------------------------------------ discovery
 
     def databases(self) -> list[Path]:
-        """Return the databases.
+        """Find every SQLite database of Hestia, except the backups themselves.
 
         Returns:
-            list[Path]: The databases.
+            list[Path]: Every SQLite database of Hestia.
         """
         found: dict[str, Path] = {}
         bdir = self.backup_dir.resolve()
@@ -362,13 +362,13 @@ class DBBackup:
         return sorted(found.values())
 
     def key_for(self, db: Path) -> str:
-        """Return the key for.
+        """Name the backup folder of a database after its place below ``data``.
 
         Args:
             db (Path): Database handle.
 
         Returns:
-            str: The key for.
+            str: The backup folder of a database after its place below ``data``.
         """
         db = Path(db).resolve()
         try:
@@ -380,14 +380,14 @@ class DBBackup:
         return "__".join(re.sub(r"[^A-Za-z0-9._-]+", "_", x) for x in parts)
 
     def backups_for(self, key: str, base: Optional[Path] = None) -> list[Path]:
-        """Return the backups for.
+        """List the backups of a database, the oldest first.
 
         Args:
             key (str): Lookup key.
-            base (Optional[Path]): The base. Optional.
+            base (Optional[Path]): The file whose copies are wanted. Optional.
 
         Returns:
-            list[Path]: The backups for.
+            list[Path]: The backups of a database.
         """
         folder = (base or self.backup_dir) / key
         if not folder.is_dir():
@@ -402,10 +402,10 @@ class DBBackup:
     # ------------------------------------------------------------ state
 
     def _load_state(self) -> dict:
-        """Load state.
+        """Read when the last backup ran and how it went.
 
         Returns:
-            dict: The state.
+            dict: When the last backup ran and how it went.
         """
         try:
             data = json.loads(self.state_path.read_text(encoding="utf-8"))
@@ -414,7 +414,7 @@ class DBBackup:
             return {}
 
     def _save_state(self, state: dict) -> None:
-        """Save state.
+        """Save when the last backup ran, without ever leaving half a file.
 
         Args:
             state (dict): Current state.
@@ -431,7 +431,8 @@ class DBBackup:
         """Date of the last run that completed (no database left to retry).
 
         Returns:
-            Optional[date]: The last run.
+            Optional[date]: Date of the last run that completed (no database left to retry). None if
+                ``(TypeError, ValueError)`` is caught.
         """
         raw = self._load_state().get("last_complete_run")
         try:
@@ -440,27 +441,27 @@ class DBBackup:
             return None
 
     def due(self, now: datetime) -> bool:
-        """Return the due.
+        """Whether it is time for today's backup.
 
         Args:
             now (datetime): Current time (injectable for tests).
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if it is time for today's backup, otherwise False.
         """
         return now.hour >= self.start_hour and self.last_run() != now.date()
 
     # ------------------------------------------------------------ backing up
 
     def _backup_one(self, db: Path, now: datetime) -> BackupResult:
-        """Backup one.
+        """Copy one database while it is in use, check the copy, and only then keep it.
 
         Args:
             db (Path): Database handle.
             now (datetime): Current time (injectable for tests).
 
         Returns:
-            BackupResult: The result of backup one.
+            BackupResult: The ``BackupResult``.
         """
         src = str(db)
         if not is_sqlite(db):
@@ -499,10 +500,10 @@ class DBBackup:
         """Which snapshots the tiered retention keeps (files ordered oldest -> newest).
 
         Args:
-            files (list[Path]): The files.
+            files (list[Path]): The copies there are.
 
         Returns:
-            set[Path]: The result of keep set.
+            set[Path]: Which snapshots the tiered retention keeps (files ordered oldest -> newest).
         """
         keep = set(files[-self.keep:])
         stamps = []
@@ -524,14 +525,14 @@ class DBBackup:
         return keep
 
     def _prune(self, key: str, base: Optional[Path] = None) -> list[Path]:
-        """Prune the ``DBBackup``.
+        """Delete copies that are no longer needed.
 
         Args:
             key (str): Lookup key.
-            base (Optional[Path]): The base. Optional.
+            base (Optional[Path]): The folder to begin with. Optional.
 
         Returns:
-            list[Path]: The result of prune.
+            list[Path]: The entries, each a ``Path``.
         """
         files = self.backups_for(key, base)
         keep = self.keep_set(files)
@@ -545,13 +546,13 @@ class DBBackup:
         return gone
 
     def run(self, now: Optional[datetime] = None) -> BackupReport:
-        """Run the ``DBBackup``.
+        """Copy every database, check the copies and delete old ones.
 
         Args:
             now (Optional[datetime]): Current time (injectable for tests). Optional.
 
         Returns:
-            BackupReport: The result of run.
+            BackupReport: The ``BackupReport``.
         """
         now = now or datetime.now()
         report = BackupReport()
@@ -583,11 +584,11 @@ class DBBackup:
         """Copy one verified snapshot to the mirror folder, verify it there. Returns an error text, or None.
 
         Args:
-            backup (Path): The backup.
+            backup (Path): The copy to repeat in the second folder.
             key (str): Lookup key.
 
         Returns:
-            Optional[str]: The result of mirror.
+            Optional[str]: An error text, or None. None when there is nothing to give.
         """
         dest = self.mirror_dir / key / backup.name
         tmp = Path(str(dest) + PARTIAL)
@@ -614,7 +615,7 @@ class DBBackup:
         """Apply the retention rules now to every database's snapshots (and the mirror's).
 
         Returns:
-            list[Path]: The result of prune all.
+            list[Path]: The entries, each a ``Path``.
         """
         gone: list[Path] = []
         for base in [self.backup_dir] + ([self.mirror_dir] if self.mirror_dir else []):
@@ -626,14 +627,14 @@ class DBBackup:
     # ------------------------------------------------------------ restore, test, status
 
     def restore_latest(self, db: Path, now: Optional[datetime] = None) -> Optional[Path]:
-        """Restore latest.
+        """Bring a database back from its newest backup.
 
         Args:
             db (Path): Database handle.
             now (Optional[datetime]): Current time (injectable for tests). Optional.
 
         Returns:
-            Optional[Path]: The result of restore latest.
+            Optional[Path]: The ``Path``.
 
         Raises:
             BackupError: If ``not files``.
@@ -647,7 +648,8 @@ class DBBackup:
         """Back up and restore every database inside a temporary folder and compare table row counts. Touches nothing real.
 
         Returns:
-            list[dict]: The selftest.
+            list[dict]: Back up and restore every database inside a temporary folder and compare
+                table row counts.
         """
         rows = []
         with tempfile.TemporaryDirectory(prefix="hestia-backup-selftest-") as tmp:
@@ -672,13 +674,16 @@ class DBBackup:
         return rows
 
     def status(self, now: Optional[datetime] = None) -> dict:
-        """Return the status.
+        """Report the last run, the databases and any errors, for the status page.
 
         Args:
             now (Optional[datetime]): Current time (injectable for tests). Optional.
 
         Returns:
-            dict: The status.
+            dict: A dictionary with ``databases``, ``backups``, ``databases_without_backup``,
+                ``last_complete_run``, ``days_since_complete_run``, ``last_run_ok``, ``stale``,
+                ``backup_dir``, ``mirror_dir``, ``mirror_ok``, ``mirror_backups`` and
+                ``last_mirror_errors``.
         """
         now = now or datetime.now()
         last = self.last_run()
@@ -707,13 +712,13 @@ class DBBackup:
 # ---------------------------------------------------------------------------
 
 def main(argv: Optional[list[str]] = None) -> int:
-    """Return the main.
+    """Make, check, list or restore database backups from the command line.
 
     Args:
         argv (Optional[list[str]]): Command-line arguments (defaults to ``sys.argv``).
 
     Returns:
-        int: The main.
+        int: The exit code: 0 when all went well.
     """
     ap = argparse.ArgumentParser(prog="python -m core.db_backup", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)

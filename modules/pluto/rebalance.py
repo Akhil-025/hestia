@@ -75,13 +75,13 @@ class RebalanceError(ValueError):
 
 
 def _label(text: str) -> str:
-    """Label.
+    """Take the name out of a line such as "shares: 60%".
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        str: The result of label.
+        str: The name out of a line such as "shares.
     """
     words = [w for w in re.split(r"[\s:=,;]+", text.strip()) if w and w.lower().strip("%") not in _FILLER]
     return " ".join(words).strip(" -_.")
@@ -94,7 +94,7 @@ def parse_targets(raw: Any) -> dict[str, float]:
     / ``crypto``; anything else is kept as a holding name. Raises RebalanceError.
 
     Args:
-        raw (Any): The raw.
+        raw (Any): The value as you said it.
 
     Returns:
         dict[str, float]: The parsed targets.
@@ -161,13 +161,13 @@ def target_mode(targets: dict[str, float]) -> str:
     """'type' when every label is an asset class, 'holding' when none is.
 
     Args:
-        targets (dict[str, float]): The targets.
+        targets (dict[str, float]): The share that each kind should have.
 
     Returns:
-        str: The target mode.
+        str: The text.
 
     Raises:
-        RebalanceError: When this point is reached.
+        RebalanceError: When nothing above fits.
     """
     classes = {k for k in targets if k in ("stock", "mutual_fund", "crypto")}
     if len(classes) == len(targets):
@@ -189,7 +189,7 @@ class RebalanceAdvisor:
         Args:
             db (Any): Database handle. Optional.
             currency (str): Currency code. Defaults to ``'₹'``.
-            price_fn (Optional[Callable[[str, str], Optional[float]]]): Callback for price. Optional.
+            price_fn (Optional[Callable[[str, str], Optional[float]]]): Fetches a price. Optional.
         """
         self.db = db
         self.currency = currency
@@ -198,10 +198,11 @@ class RebalanceAdvisor:
     # ---- targets --------------------------------------------------------
 
     def get_targets(self) -> Optional[dict]:
-        """Return the targets.
+        """Your target mix.
 
         Returns:
-            Optional[dict]: The targets.
+            Optional[dict]: A dictionary with ``mode`` and ``targets``. None when there is nothing
+                to give.
         """
         if self.db is None:
             return None
@@ -216,7 +217,7 @@ class RebalanceAdvisor:
             return None
 
     def set_targets(self, entities: dict) -> dict:
-        """Set targets.
+        """Set your target mix.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -256,7 +257,7 @@ class RebalanceAdvisor:
         """Aggregate rows by name -> ([{name,type,qty,cost,price,value,at_cost}], names without a quantity).
 
         Returns:
-            tuple[list[dict], list[str]]: The holdings.
+            tuple[list[dict], list[str]]: In this order: ``holdings`` and ``no_qty``.
         """
         agg: dict[str, dict] = {}
         for inv in self.db.get_investments():
@@ -290,7 +291,7 @@ class RebalanceAdvisor:
     # ---- the check ------------------------------------------------------
 
     def suggest(self, entities: dict) -> dict:
-        """Suggest the ``RebalanceAdvisor``.
+        """Say what to buy or sell to get back to your target mix.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -392,12 +393,11 @@ class RebalanceAdvisor:
 
         Args:
             rows (list[dict]): Database rows.
-            total (float): The total.
-            contribution (float): Spread ``contribution`` over under-weight buckets in proportion to their
-                shortfall.
+            total (float): The sum.
+            contribution (float): What you want to invest now.
 
         Returns:
-            list[dict]: The money moves.
+            list[dict]: The entries, each a ``dict``.
         """
         new_total = total + contribution
         short = {r["bucket"]: max(0.0, r["target_pct"] / 100 * new_total - r["value"]) for r in rows}
@@ -407,21 +407,21 @@ class RebalanceAdvisor:
         return [{"bucket": b, "amount": contribution * v / s} for b, v in short.items() if v > 0]
 
     def _render(self, rows, total, threshold, breached, moves, contribution, at_cost, no_qty, mode) -> str:
-        """Render the ``RebalanceAdvisor``.
+        """Write what to buy or sell.
 
         Args:
             rows: Database rows.
-            total: The total.
+            total: The sum.
             threshold: Threshold to compare against.
-            breached: The breached.
-            moves: The moves.
-            contribution: The contribution.
-            at_cost: The at cost.
-            no_qty: The no qty.
+            breached: Whether something is outside its limits.
+            moves: What to buy and sell.
+            contribution: What you want to invest now.
+            at_cost: The holdings that are counted at their purchase price, as no price was found.
+            no_qty: The holdings without a quantity.
             mode: Mode to run in.
 
         Returns:
-            str: The result.
+            str: What to buy or sell.
         """
         cur = self.currency
         head = "Rebalance check" + (f" with {cur}{contribution:,.0f} of new money" if contribution else "")
@@ -465,14 +465,14 @@ class RebalanceAdvisor:
         return "\n".join(lines)
 
     def _move_text(self, m: dict, buy: bool) -> str:
-        """Move text.
+        """Say what to buy or sell.
 
         Args:
-            m (dict): The m.
-            buy (bool): If True, buy.
+            m (dict): What to buy or sell.
+            buy (bool): True for buying, False for selling.
 
         Returns:
-            str: The result of move text.
+            str: The finished text.
         """
         verb = "Buy" if buy else "Sell"
         text = f"{verb} about {self.currency}{abs(m['amount']):,.0f} of {m['bucket']}"
@@ -482,24 +482,24 @@ class RebalanceAdvisor:
 
 
 def _targets_text(targets: dict[str, float]) -> str:
-    """Return the targets text.
+    """Write the target mix as lines.
 
     Args:
-        targets (dict[str, float]): The targets.
+        targets (dict[str, float]): The share that each kind should have.
 
     Returns:
-        str: The targets text.
+        str: The target mix as lines.
     """
     return "\n".join(f"  {k}: {v:g}%" for k, v in sorted(targets.items(), key=lambda kv: -kv[1]))
 
 
 def _ok(response: str, data: Optional[dict] = None, confidence: float = 0.9) -> dict:
-    """Return the ok.
+    """Build a normal answer.
 
     Args:
         response (str): Response to inspect.
         data (Optional[dict]): Input data. Optional.
-        confidence (float): The confidence. Defaults to ``0.9``.
+        confidence (float): How sure the answer is, from 0 to 1. Defaults to ``0.9``.
 
     Returns:
         dict: Response dict with the reply text under ``response``.
@@ -508,7 +508,7 @@ def _ok(response: str, data: Optional[dict] = None, confidence: float = 0.9) -> 
 
 
 def _err(response: str) -> dict:
-    """Return the err.
+    """Build an answer for something that didn't work.
 
     Args:
         response (str): Response to inspect.

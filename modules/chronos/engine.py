@@ -306,6 +306,7 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         When True the scheduler warns once each morning if rain threatens an
         outdoor plan in today's agenda.
     """
+    SKILLS = "modules.chronos.skills"
 
     name = "chronos"
 
@@ -375,7 +376,7 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
             proactive_weather (bool): When True the scheduler warns once each morning if rain threatens an
                 outdoor plan in today's agenda. Defaults to ``False``.
             data_dir (Optional[str]): Path of the data folder. Optional.
-            work_hours (tuple): The work hours. Defaults to ``(9, 18)``.
+            work_hours (tuple): Your working hours. Defaults to ``(9, 18)``.
         """
         self._coords: CityCoords = {**_CITY_COORDS, **(city_coords or {})}
         self._tz = _resolve_tz(local_tz)
@@ -547,18 +548,18 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         """True when the database-backed reminder features are available.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if the database-backed reminder features are available, otherwise False.
         """
         return self._svc is not None
 
     def _now_in(self, tz: Any) -> datetime:
-        """Return the now in.
+        """The present time in a zone.
 
         Args:
             tz (Any): Time zone to use.
 
         Returns:
-            datetime: The now in.
+            datetime: The present time in a zone.
         """
         return self._clock().astimezone(tz)
 
@@ -571,11 +572,11 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         mean a Google round-trip per day every time the page refreshes.
 
         Args:
-            horizon_days (int): Today's agenda plus the reminders due over the next *horizon_days*. Defaults
-                to ``7``.
+            horizon_days (int): How many days ahead. Defaults to ``7``.
 
         Returns:
-            dict: The dashboard data.
+            dict: A dictionary with ``date``, ``timezone``, ``holiday``, ``today``, ``notes`` and
+                ``upcoming``.
         """
         from datetime import timedelta
 
@@ -613,7 +614,7 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
             intent (str): Intent name.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if this module handles *intent*, otherwise False.
         """
         return intent in self._INTENTS
 
@@ -642,7 +643,7 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         """Reminders that are overdue (urgent) or due in the next 24 hours. Read-only.
 
         Returns:
-            list[dict]: The inbox items.
+            list[dict]: Reminders that are overdue (urgent) or due in the next 24 hours.
         """
         db = self._store
         if db is None or not hasattr(db, "list_reminders"):
@@ -672,7 +673,8 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         """Return a lightweight time context for NLU enrichment.
 
         Returns:
-            dict: The context.
+            dict: A dictionary with ``current_time``, ``current_date``, ``hour``, ``day_of_week``
+                and ``timezone``.
         """
         try:
             now = self._now_in(self._tz)
@@ -763,26 +765,26 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
 
     @staticmethod
     def _raw(entities: dict) -> str:
-        """Return the raw.
+        """Your words, as they were said.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
 
         Returns:
-            str: The raw.
+            str: Your words, as they were said.
         """
         return str(entities.get("raw_query") or entities.get("query") or entities.get("text") or "")
 
     def _home_label(self) -> str:
-        """Return the home label.
+        """What your place is called in answers.
 
         Returns:
-            str: The home label.
+            str: What your place is called in answers.
         """
         return "you"
 
     def _world_time(self, entities: dict) -> Optional[dict]:
-        """Return the world time.
+        """Answer what time it is elsewhere.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -805,7 +807,7 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
                    confidence=0.95)
 
     def _convert_time(self, entities: dict) -> dict:
-        """Convert time.
+        """Answer requests such as "what's 3 pm IST in London time".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -825,7 +827,9 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         return _ok(r["text"], data=r, confidence=0.95)
 
     def _meeting_planner(self, entities: dict) -> dict:
-        """Return the meeting planner.
+        """Find a time for a meeting that suits people in several time zones.
+
+        Say, for example: "best time for a call with London and New York".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -855,10 +859,10 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
                    data={**res, "day": day.isoformat()}, confidence=0.9)
 
     def _countdown_board(self):
-        """Return the countdown board.
+        """The countdowns, opened on first use.
 
         Returns:
-            The countdown board.
+            The countdowns, opened on first use.
         """
         if self._countdowns is None:
             from .timers import CountdownBoard
@@ -866,7 +870,9 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         return self._countdowns
 
     def _date_math(self, entities: dict) -> dict:
-        """Return the date math.
+        """Answer questions about dates: how long until, how long since, which weekday.
+
+        Say, for example: "how many days until 15 January".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -894,7 +900,9 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         return _ok(r["text"], data=r, confidence=0.95)
 
     def _countdown(self, entities: dict) -> dict:
-        """Return the countdown.
+        """Count the days until something.
+
+        Say, for example: "count down to my thesis defence on 20 January".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -938,10 +946,10 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
                    data={"countdowns": [{"name": k, "date": d.isoformat()} for k, d in items]})
 
     def _timer_board(self):
-        """Return the timer board.
+        """The timers, opened on first use.
 
         Returns:
-            The timer board.
+            The timers, opened on first use.
         """
         if self._timers is None:
             from .timers import TimerBoard
@@ -951,7 +959,10 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         return self._timers
 
     def _timer(self, entities: dict) -> dict:
-        """Return the timer.
+        """Start, show, halt or stop timers.
+
+        Say, for example: "set a timer for 10 minutes for the pasta" or "set a timer for 1 minute
+        for the pasta".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1016,7 +1027,9 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         return _ok("; ".join(parts) + ".", data={"timers": [{"label": t.label, "left_s": t.left(now)} for t in timers]})
 
     def _stopwatch_intent(self, entities: dict) -> dict:
-        """Return the stopwatch intent.
+        """Start, halt or read the stopwatch.
+
+        Say, for example: "start a stopwatch".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1054,13 +1067,13 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
                    data={"total_s": sw.elapsed(), "running": sw.running})
 
     def _day_from(self, raw: str):
-        """Return the day from.
+        """The day that a sentence speaks of; today without one.
 
         Args:
-            raw (str): The raw.
+            raw (str): Your own words.
 
         Returns:
-            The day from.
+            The day that a sentence speaks of; today without one.
         """
         from . import clock as clk
         today = self._now_in(self._tz).date()
@@ -1074,7 +1087,7 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         return clk.parse_day(re.sub(r"^on\s+", "", word), today, "future") or today
 
     def _find_free_time(self, entities: dict) -> dict:
-        """Find free time.
+        """Answer requests such as "when am I free tomorrow afternoon for 2 hours".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1110,13 +1123,13 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
                                    for s in slots], "day": day.isoformat()}, confidence=0.9)
 
     def _place_for(self, entities: dict) -> tuple[str, float, float]:
-        """Place for.
+        """The place that a request means, with its coordinates.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
 
         Returns:
-            tuple[str, float, float]: The result of place for.
+            tuple[str, float, float]: The place that a request means, with its coordinates.
         """
         raw = self._raw(entities)
         if not (entities.get("location") or "").strip():
@@ -1133,7 +1146,9 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         return name.title() if name else "your area", lat, lon
 
     def _air_quality(self, entities: dict) -> dict:
-        """Return the air quality.
+        """Say how clean the air is.
+
+        Say, for example: "how's the air quality in Pune".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1154,7 +1169,9 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         return _ok(text, data={"place": place, **info}, confidence=0.9 if info else 0.4)
 
     def _sun_times(self, entities: dict) -> dict:
-        """Return the sun times.
+        """Say when the sun rises and sets.
+
+        Say, for example: "when is sunset today".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1178,7 +1195,9 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
     # ------------------------------------------------------------------
 
     def _get_time(self) -> dict:
-        """Return the time.
+        """Say what time it is.
+
+        Say, for example: "what time is it".
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -1191,7 +1210,9 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         )
 
     def _get_date(self) -> dict:
-        """Return the date.
+        """Say what day it is.
+
+        Say, for example: "what is todays date" or "what's the date today".
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -1208,7 +1229,7 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
     # ------------------------------------------------------------------
 
     def _get_weather(self, entities: dict, context: dict) -> dict:
-        """Handle the ``get_weather`` request.
+        """Answer requests such as "aaj Mumbai mein mausam kaisa hai".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1270,7 +1291,7 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
     # ------------------------------------------------------------------
 
     def _set_reminder(self, entities: dict) -> dict:
-        """Set reminder.
+        """Answer requests such as "kal shaam 6 baje dentist appointment ka reminder set karo".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1281,10 +1302,20 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         exact = self._set_reminder_exact(entities)
         if exact is not None:
             return exact
+        fixed = str(entities.get("corrected") or "")
+        if fixed:                                                # as you typed it first, and only then with the spelling repaired
+            rest = {k: v for k, v in entities.items() if k != "corrected"}
+            first = self._set_reminder(rest)
+            if not (first.get("data") or {}).get("needs_clarification"):
+                return first
+            return self._set_reminder({**rest, "raw_query": fixed})
         if self._svc is None:
             return self._set_reminder_basic(entities)
 
         raw: str = entities.get("raw_query") or ""
+        never = _impossible_date(raw)
+        if never:
+            return _clarify(never)
         task_hint = entities.get("task")
         date_hint: str = entities.get("date") or ""
         time_hint: str = entities.get("time") or ""
@@ -1436,13 +1467,13 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
 
         Args:
             work (str): The work.
-            task_hint (Any): The task hint.
-            date_hint (str): The date hint.
-            time_hint (str): The time hint.
+            task_hint (Any): What the reminder is about.
+            date_hint (str): The day as you said it.
+            time_hint (str): The time as you said it.
             now (datetime): Current time (injectable for tests).
-            rtz (Any): The rtz.
-            tz_name (Optional[str]): The tz name.
-            skip_holidays (bool): If True, skip holidays.
+            rtz (Any): The time zone of the reminder.
+            tz_name (Optional[str]): The name of the time zone, such as ``Asia/Kolkata``.
+            skip_holidays (bool): Whether to move on to the next day when it is a holiday.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -1457,6 +1488,10 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
                 "Try something like 'remind me to call John at 3 PM tomorrow'."
             )
         task = _extract_task(raw=work, task_hint=_clean_task_hint(task_hint, now, rtz))
+        at_nine = ""
+        if (due.hour, due.minute) == (0, 0) and "midnight" not in work.lower() and not _has_clock_time(f"{work} {time_hint}"):
+            due = due.replace(hour=9)                        # a date without a time: nobody wants that at midnight
+            at_nine = " You gave no time, so I took 9 AM."
 
         rolled_note = ""
         if skip_holidays:
@@ -1486,7 +1521,7 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         holiday_note = " I'll skip it on holidays." if skip_holidays and not rolled_note else ""
         logger.info("Reminder set: task=%r due=%s", task, due.isoformat())
         return _ok(
-            f"Reminder set: {task!r} on {readable}{tz_note}.{rolled_note}{holiday_note}",
+            f"Reminder set: {task!r} on {readable}{tz_note}.{at_nine}{rolled_note}{holiday_note}",
             data={"id": rid, "task": task, "due": due.isoformat(), "timezone": tz_name,
                   "skip_holidays": skip_holidays},
             confidence=0.95,
@@ -1500,12 +1535,12 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
 
         Args:
             rule (Recurrence): The rule to apply.
-            remaining (str): The remaining.
-            task_hint (Any): The task hint.
+            remaining (str): What is left of the request.
+            task_hint (Any): What the reminder is about.
             now (datetime): Current time (injectable for tests).
-            rtz (Any): The rtz.
-            tz_name (Optional[str]): The tz name.
-            skip_holidays (bool): If True, skip holidays.
+            rtz (Any): The time zone of the reminder.
+            tz_name (Optional[str]): The name of the time zone, such as ``Asia/Kolkata``.
+            skip_holidays (bool): Whether to move on to the next day when it is a holiday.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -1604,13 +1639,14 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         )
 
     def _lookup_place(self, label: str) -> Optional[tuple[str, float, float]]:
-        """Lookup place.
+        """The coordinates of a place you saved, also under a similar name.
 
         Args:
             label (str): Label text.
 
         Returns:
-            Optional[tuple[str, float, float]]: The place.
+            Optional[tuple[str, float, float]]: The coordinates of a place you saved, also under a
+                similar name. None when there is nothing to give.
         """
         assert self._svc is not None
         for cand in _PLACE_SYNONYMS.get(label, (label,)):
@@ -1624,10 +1660,11 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         return None
 
     def _device_location(self) -> Optional[tuple[float, float]]:
-        """Return the device location.
+        """Where your phone is, if it told.
 
         Returns:
-            Optional[tuple[float, float]]: The device location.
+            Optional[tuple[float, float]]: Where your phone is, if it told. None if ``not
+                isinstance(loc, dict)`` or ``(KeyError, TypeError, ValueError)`` is caught.
         """
         loc = self.queries.ask("mnemosyne", "device_location", {}, default=None)
         if not isinstance(loc, dict):
@@ -1642,10 +1679,10 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
     # ------------------------------------------------------------------
 
     def _need_extended(self, what: str) -> dict:
-        """Return the need extended.
+        """Say that reminders don't work without the memory module.
 
         Args:
-            what (str): The what.
+            what (str): What is missing.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -1656,7 +1693,7 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         )
 
     def _list_reminders(self, entities: dict) -> dict:
-        """List reminders.
+        """Answer requests such as "what reminders do I have".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1699,7 +1736,7 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         )
 
     def _cancel_reminder(self, entities: dict) -> dict:
-        """Cancel reminder.
+        """Answer requests such as "cancel the gym reminder".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1748,7 +1785,7 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         return self._cancel_rows(matches, now)
 
     def _cancel_rows(self, rows: list[dict[str, Any]], now: datetime) -> dict:
-        """Cancel rows.
+        """Cancel some reminders and say which.
 
         Args:
             rows (list[dict[str, Any]]): Database rows.
@@ -1773,11 +1810,11 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
                    data={"cancelled": [r["id"] for r in done]}, confidence=0.95)
 
     def _ask_which(self, rows: list[dict[str, Any]], verb: str, now: datetime) -> dict:
-        """Ask which.
+        """Ask which of several reminders is meant.
 
         Args:
             rows (list[dict[str, Any]]): Database rows.
-            verb (str): The verb.
+            verb (str): What you want to do, such as "delete".
             now (datetime): Current time (injectable for tests).
 
         Returns:
@@ -1792,7 +1829,7 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         )
 
     def _snooze_reminder(self, entities: dict) -> dict:
-        """Snooze reminder.
+        """Answer requests such as "snooze that for 10 minutes".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1838,7 +1875,9 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
     # ------------------------------------------------------------------
 
     def _get_agenda(self, entities: dict) -> dict:
-        """Return the agenda.
+        """Say what is planned for a day.
+
+        Say, for example: "what's on my plate today" or "what does my day look like tomorrow".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1872,6 +1911,9 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         into the few that need attention. Read-only; works with whichever
         sources are attached.
 
+        Say, for example: "what actually needs my attention this week" or "based on my notes and my
+        mood, what should I focus on today".
+
         Args:
             entities (dict): Entities the NLU extracted for this request.
 
@@ -1880,7 +1922,7 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         """
         now = self._now_in(self._tz)
         focus = agenda_mod.build_week_focus(
-            self._svc, self._tz, now, hermes=self._hermes, artemis=self._artemis, blocks=self._blocks,
+            self._svc, self._tz, now, hermes=self._hermes, artemis=self._artemis,
         )
         return _ok(
             agenda_mod.format_week_focus(focus),
@@ -1899,11 +1941,11 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
     # ------------------------------------------------------------------
 
     def _mark_holiday(self, entities: dict, *, add: bool) -> dict:
-        """Mark holiday.
+        """Answer requests such as "mark tomorrow as a holiday".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
-            add (bool): If True, add.
+            add (bool): Whether to add the day (True) or to take it away.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -1953,7 +1995,7 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
     # ------------------------------------------------------------------
 
     def _save_place(self, entities: dict) -> dict:
-        """Save place.
+        """Answer requests such as "save my location as home".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1999,7 +2041,7 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
     # ------------------------------------------------------------------
 
     def _export_calendar(self, entities: dict) -> dict:
-        """Export calendar.
+        """Answer requests such as "export my reminders to a calendar file".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2032,7 +2074,7 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         return _ok(msg, data={"path": str(path), "count": count, "notes": notes}, confidence=0.95)
 
     def _import_calendar(self, entities: dict) -> dict:
-        """Import calendar.
+        """Answer requests such as "import reminders from my calendar file".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2087,7 +2129,10 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
     # ------------------------------------------------------------------
 
     def _weather_plan(self, entities: dict) -> dict:
-        """Return the weather plan.
+        """Say whether the weather spoils your plans, and what to do instead.
+
+        Say, for example: "will the rain ruin my plans today" or "is it going to rain during my run
+        tomorrow".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2150,10 +2195,10 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         """Ask Dionysus's outing planner for an indoor alternative.
 
         Args:
-            concern ('agenda_mod.WeatherConcern'): The concern.
+            concern ('agenda_mod.WeatherConcern'): What the weather would spoil.
 
         Returns:
-            Optional[str]: The indoor alternative.
+            Optional[str]: The finished text. None when there is nothing to give.
         """
         topic = f"an indoor alternative to {concern.item.text}, because of {concern.condition}"
         result = self.actions.request("plan_outing", {"topic": topic, "raw_query": topic},
@@ -2163,26 +2208,27 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         return (result.get("response") or "").strip() or None
 
     def _forecast_for(self, entities: dict) -> dict[str, Any]:
-        """Forecast for.
+        """Fetch the forecast for the place of a request.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
 
         Returns:
-            dict[str, Any]: The result of forecast for.
+            dict[str, Any]: The forecast for the place of a request.
         """
         _, lat, lon = self._resolve_coords(entities)
         tz_key = getattr(self._tz, "key", None) or "UTC"
         return _fetch_forecast(lat, lon, tz_key)
 
     def _resolve_coords(self, entities: dict) -> tuple[str, float, float]:
-        """Resolve coords.
+        """Find the coordinates for a request: the named place, your saved one, or the usual.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
 
         Returns:
-            tuple[str, float, float]: The result of resolve coords.
+            tuple[str, float, float]: In this order: ``_DEFAULT_LOCATION``, ``_DEFAULT_LAT`` and
+                ``_DEFAULT_LON``.
         """
         loc = (entities.get("location") or "").strip()
         if not loc:
@@ -2202,7 +2248,8 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
             now (Optional[datetime]): Current time (injectable for tests). Optional.
 
         Returns:
-            Optional[str]: The maybe proactive weather.
+            Optional[str]: Once each morning, warn if rain threatens an outdoor plan today. None
+                when there is nothing to give.
         """
         if not self._proactive_weather:
             return None
@@ -2248,7 +2295,7 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         once, flagged as missed, rather than dropped.
 
         Returns:
-            list: The result of poll once.
+            list: The entries, as a list.
         """
         if self._svc is None:
             return []
@@ -2267,10 +2314,10 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         Args:
             lat (float): Latitude in degrees.
             lon (float): Longitude in degrees.
-            *_ignored (Any): Extra positional arguments, passed through.
+            *_ignored (Any): Anything else; not used.
 
         Returns:
-            list: The on location.
+            list: The entries, as a list.
         """
         if self._svc is None:
             return []
@@ -2283,10 +2330,10 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         return fired
 
     def _announce(self, fired: list) -> None:
-        """Announce the ``ChronosEngine``.
+        """Say the reminders that are due.
 
         Args:
-            fired (list): The fired.
+            fired (list): The reminders that are due now.
         """
         if not fired or self._svc is None:
             return
@@ -2305,11 +2352,11 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
                 self._safe_notify(f"That was the last repeat of {f.text!r}.")
 
     def _safe_notify(self, text: str, urgent: bool = False) -> None:
-        """Safe notify.
+        """Announce something, at once when it is urgent.
 
         Args:
             text (str): The text to work on.
-            urgent (bool): If True, urgent. Defaults to ``False``.
+            urgent (bool): Whether it must be said at once. Defaults to ``False``.
         """
         try:
             if urgent and self._notify is _default_notify:
@@ -2325,10 +2372,10 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         pass runs immediately, which is the startup catch-up.
 
         Args:
-            interval (Optional[float]): The interval. Optional.
+            interval (Optional[float]): How many seconds between two looks. Optional.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if that was done, otherwise False.
         """
         if (self._data_dir / "timers.json").is_file():
             try:
@@ -2341,7 +2388,7 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         self._stop.clear()
 
         def _loop() -> None:
-            """Loop."""
+            """Look for due reminders again and again until told to stop."""
             while True:
                 try:
                     self.poll_once()
@@ -2356,7 +2403,7 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         return True
 
     def stop_scheduler(self, timeout: float = 2.0) -> None:
-        """Stop scheduler.
+        """Stop looking for due reminders.
 
         Args:
             timeout (float): Timeout in seconds. Defaults to ``2.0``.
@@ -2369,10 +2416,10 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
 
     @property
     def scheduler_running(self) -> bool:
-        """The scheduler running.
+        """Whether due reminders are being looked for.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if due reminders are being looked for, otherwise False.
         """
         return self._thread is not None and self._thread.is_alive()
 
@@ -2384,6 +2431,8 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         """Answer "is <date> a public holiday" or "what holidays are there
         in <country>". Defaults to today's local date and
         ``_DEFAULT_COUNTRY`` when not specified in entities.
+
+        Say, for example: "is tomorrow a public holiday" or "is 2026-01-26 a holiday in India".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2478,7 +2527,7 @@ def _now(tz: Any) -> datetime:
         tz (Any): Time zone to use.
 
     Returns:
-        datetime: The now.
+        datetime: The current moment as a timezone-aware datetime.
     """
     return datetime.now(tz)
 
@@ -2488,8 +2537,8 @@ def _default_notify(text: str, urgent: bool = False) -> None:
     through focus mode / do-not-disturb; other announcements are held.
 
     Args:
-        text (str): Announce *text* through the event bus (the assistant speaks it).
-        urgent (bool): If True, urgent. Defaults to ``False``.
+        text (str): The text.
+        urgent (bool): Whether it must be said at once. Defaults to ``False``.
     """
     try:
         from core.event_bus import bus
@@ -2502,10 +2551,10 @@ def _resolve_tz(tz_str: Optional[str]) -> Any:
     """Return a ZoneInfo object for *tz_str*, falling back to UTC on failure.
 
     Args:
-        tz_str (Optional[str]): Return a ZoneInfo object for *tz_str*, falling back to UTC on failure.
+        tz_str (Optional[str]): The time zone as you said it.
 
     Returns:
-        Any: The result of resolve tz.
+        Any: A ZoneInfo object for *tz_str*, falling back to UTC on failure.
     """
     if not tz_str:
         return timezone.utc
@@ -2517,13 +2566,13 @@ def _resolve_tz(tz_str: Optional[str]) -> Any:
 
 
 def _squash(text: str) -> str:
-    """Return the squash.
+    """Remove needless spaces.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        str: The squash.
+        str: The finished text.
     """
     return re.sub(r"\s{2,}", " ", text).strip()
 
@@ -2532,10 +2581,10 @@ def _zone_label(tz_name: Optional[str]) -> str:
     """'Europe/London' -> 'London time' for speech.
 
     Args:
-        tz_name (Optional[str]): The tz name.
+        tz_name (Optional[str]): The name of the time zone, such as ``Asia/Kolkata``.
 
     Returns:
-        str: The zone label.
+        str: The text.
     """
     if not tz_name:
         return ""
@@ -2550,7 +2599,7 @@ def _has_clock_time(text: str) -> bool:
         text (str): The text to work on.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if there is clock time, otherwise False.
     """
     if parse_time_of_day(text) is not None:
         return True
@@ -2558,10 +2607,10 @@ def _has_clock_time(text: str) -> bool:
 
 
 def _fmt_duration(td: timedelta) -> str:
-    """Format duration as text.
+    """Write a length of time in words.
 
     Args:
-        td (timedelta): The td.
+        td (timedelta): The length of time.
 
     Returns:
         str: The formatted duration.
@@ -2581,13 +2630,13 @@ def _fmt_duration(td: timedelta) -> str:
 
 
 def _row_summary(row: dict[str, Any]) -> dict[str, Any]:
-    """Return the row summary.
+    """Keep the fields of a reminder that matter outside.
 
     Args:
         row (dict[str, Any]): Database row.
 
     Returns:
-        dict[str, Any]: The row summary.
+        dict[str, Any]: What was collected, with ``str`` keys.
     """
     keys = ("id", "text", "due_time", "status", "tz", "recurrence", "skip_holidays",
             "place_label", "fired_at", "missed", "snooze_count")
@@ -2599,7 +2648,7 @@ def _clean_task_hint(hint: Any, now: datetime, tz: Any) -> Optional[str]:
     weekday"); strip them so they don't end up in the label.
 
     Args:
-        hint (Any): The hint.
+        hint (Any): What the reminder is about, as you said it.
         now (datetime): Current time (injectable for tests).
         tz (Any): Time zone to use.
 
@@ -2623,7 +2672,7 @@ def _arrival_phrase(label: str) -> str:
         label (str): Label text.
 
     Returns:
-        str: The arrival phrase.
+        str: The text.
     """
     label = (label or "").strip()
     if label == "home":
@@ -2634,7 +2683,7 @@ def _arrival_phrase(label: str) -> str:
 
 
 def _normalise_place(label: str) -> str:
-    """Normalise place.
+    """Write a place's name so that spellings can be compared.
 
     Args:
         label (str): Label text.
@@ -2673,11 +2722,13 @@ def _place_label_from_text(entity: str, raw: str) -> Optional[str]:
     'this is home', 'save this location as the gym', 'I'm at the office'.
 
     Args:
-        entity (str): The entity.
-        raw (str): The raw.
+        entity (str): What was read out of the request.
+        raw (str): Your own words.
 
     Returns:
-        Optional[str]: The result of place label from text.
+        Optional[str]: Name for a place being saved: an explicit entity, else phrasing like 'this is
+            home', 'save this location as the gym', 'I'm at the office'. None when there is nothing
+            to give.
     """
     if entity.strip():
         label = _normalise_place(entity)
@@ -2706,13 +2757,12 @@ def _command_hint(
     entity if usable, else *raw* with command/filler words trimmed off both ends.
 
     Args:
-        raw (str): Isolate which reminder a management command refers to: the NLU's task entity if usable,
-            else *raw* with command/filler words trimmed off both ends.
-        task_entity (Any): The task entity. Optional.
-        extra_noise (frozenset[str]): The extra noise. Defaults to ``frozenset()``.
+        raw (str): Your own words.
+        task_entity (Any): What the reminder is about. Optional.
+        extra_noise (frozenset[str]): Words to leave out as well. Defaults to ``frozenset()``.
 
     Returns:
-        str: The command hint.
+        str: The text.
     """
     if task_entity and str(task_entity).strip().lower() not in {"", "none", "null"}:
         return str(task_entity).strip()
@@ -2731,14 +2781,14 @@ _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
 
 
 def _day_phrase(d: date, today: date) -> str:
-    """Return the day phrase.
+    """Name a day the way people say it.
 
     Args:
-        d (date): The d.
+        d (date): The day.
         today (date): Today's date (injectable for tests).
 
     Returns:
-        str: The day phrase.
+        str: A day the way people say it.
     """
     return agenda_mod.day_label(d, today)
 
@@ -2747,12 +2797,12 @@ def _resolve_day(raw: str, date_hint: str, now: datetime) -> date:
     """Which calendar day a request is about; today when nothing is said.
 
     Args:
-        raw (str): The raw.
-        date_hint (str): The date hint.
+        raw (str): Your own words.
+        date_hint (str): The day as you said it.
         now (datetime): Current time (injectable for tests).
 
     Returns:
-        date: The result of resolve day.
+        date: Which calendar day a request is about; today when nothing is said.
     """
     today = now.date()
     text = f"{raw} {date_hint}".lower()
@@ -2803,8 +2853,8 @@ def _extract_day_range(raw: str, date_hint: str, now: datetime) -> Optional[list
     "this weekend".
 
     Args:
-        raw (str): The raw.
-        date_hint (str): The date hint.
+        raw (str): Your own words.
+        date_hint (str): The day as you said it.
         now (datetime): Current time (injectable for tests).
 
     Returns:
@@ -2860,14 +2910,14 @@ def _extract_day_range(raw: str, date_hint: str, now: datetime) -> Optional[list
 
 
 def _holiday_label(raw: str, entity: Any = None) -> Optional[str]:
-    """Return the holiday label.
+    """Read the name of a holiday; None when none was given.
 
     Args:
-        raw (str): The raw.
-        entity (Any): The entity. Optional.
+        raw (str): Your own words.
+        entity (Any): What was read out of the request. Optional.
 
     Returns:
-        Optional[str]: The holiday label.
+        Optional[str]: The name of a holiday.
     """
     if entity and str(entity).strip().lower() not in {"", "none", "null"}:
         return str(entity).strip()[:60]
@@ -2883,13 +2933,13 @@ def _holiday_label(raw: str, entity: Any = None) -> Optional[str]:
 
 
 def _activity_from_text(raw: str) -> str:
-    """Return the activity from text.
+    """Find an outdoor activity in a sentence.
 
     Args:
-        raw (str): The raw.
+        raw (str): Your own words.
 
     Returns:
-        str: The activity from text.
+        str: An outdoor activity in a sentence.
     """
     m = agenda_mod._OUTDOOR_RE.search(raw or "")
     return m.group(0).lower() if m else ""
@@ -2910,7 +2960,7 @@ def _fetch_weather(lat: float, lon: float) -> dict[str, Any]:
         lon (float): Longitude in degrees.
 
     Returns:
-        dict[str, Any]: The weather.
+        dict[str, Any]: What was collected, with ``str`` keys.
 
     Raises:
         WeatherFetchError: On any network, HTTP, or JSON-parse error, or when neither block is present.
@@ -2956,12 +3006,12 @@ def _fetch_forecast(lat: float, lon: float, tz_name: str = "UTC", days: int = 3)
     Args:
         lat (float): Latitude in degrees.
         lon (float): Longitude in degrees.
-        tz_name (str): Hourly rain probability + weather code from Open-Meteo, with timestamps expressed in
-            *tz_name* (the shape ``agenda.assess_agenda`` reads). Defaults to ``'UTC'``.
+        tz_name (str): The name of the time zone, such as ``Asia/Kolkata``. Defaults to ``'UTC'``.
         days (int): Number of days. Defaults to ``3``.
 
     Returns:
-        dict[str, Any]: The forecast.
+        dict[str, Any]: Hourly rain probability + weather code from Open-Meteo, with timestamps
+            expressed in *tz_name* (the shape ``agenda.assess_agenda`` reads).
 
     Raises:
         WeatherFetchError: On any network, HTTP, or JSON-parse error, or an unusable response.
@@ -3011,13 +3061,12 @@ def _search_raw_datetime(
     fragment earlier in the sentence doesn't shadow a real, later one.
 
     Args:
-        raw (str): Find a date/time fragment anywhere inside *raw* and return the datetime it parses to, or
-            ``None`` if nothing trustworthy is found.
-        naive_base (datetime): The naive base.
+        raw (str): Your own words.
+        naive_base (datetime): The time from which "in two hours" counts.
         settings (dict[str, Any]): Settings mapping.
 
     Returns:
-        Optional[datetime]: The raw datetime.
+        Optional[datetime]: The time that was found.
     """
     try:
         found = search_dates(raw, languages=["en"], settings=settings)
@@ -3075,6 +3124,27 @@ def _extract_task(raw: str, task_hint: Optional[str]) -> str:
     return _TASK_FALLBACK
 
 
+_MONTH_DAYS = {"feb": 29, "apr": 30, "jun": 30, "sep": 30, "nov": 30, "jan": 31, "mar": 31, "may": 31, "jul": 31, "aug": 31, "oct": 31, "dec": 31}
+_DAY_MONTH_RE = re.compile(r"\b(?:(\d{1,2})(?:st|nd|rd|th)?(?: of)? (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* (\d{1,2})(?:st|nd|rd|th)?)\b(?!:)", re.I)
+
+
+def _impossible_date(text: str) -> str:
+    """A sentence about a day that doesn't exist, such as 31 February. The date parser would quietly move it.
+
+    Args:
+        text (str): The request.
+
+    Returns:
+        str: The sentence, or "" when every day named exists.
+    """
+    for m in _DAY_MONTH_RE.finditer(text or ""):
+        day, month = int(m[1] or m[4]), (m[2] or m[3]).lower()
+        if not 1 <= day <= _MONTH_DAYS[month]:
+            name = datetime(2000, list("jan feb mar apr may jun jul aug sep oct nov dec".split()).index(month) + 1, 1).strftime("%B")
+            return f"{name} has no day {day}. Which day do you mean?"
+    return ""
+
+
 def _parse_reminder_time(
     raw: str,
     date_hint: str,
@@ -3096,7 +3166,7 @@ def _parse_reminder_time(
     Returns a timezone-aware datetime in the same timezone as *base*.
 
     Args:
-        raw (str): The raw.
+        raw (str): Your own words.
         date_hint (str): ``dateparser`` on the combination of *date_hint* and *time_hint*.
         time_hint (str): ``dateparser`` on the combination of *date_hint* and *time_hint*.
         base (datetime): Returns a timezone-aware datetime in the same timezone as *base*.
@@ -3164,12 +3234,12 @@ def _ok(
     data: Optional[dict[str, Any]] = None,
     confidence: float = 0.9,
 ) -> dict[str, Any]:
-    """Return the ok.
+    """Build a normal answer.
 
     Args:
         response (str): Response to inspect.
         data (Optional[dict[str, Any]]): Input data. Optional.
-        confidence (float): The confidence. Defaults to ``0.9``.
+        confidence (float): How sure the answer is, from 0 to 1. Defaults to ``0.9``.
 
     Returns:
         dict[str, Any]: Response dict with the reply text under ``response``.
@@ -3178,7 +3248,7 @@ def _ok(
 
 
 def _err(response: str) -> dict[str, Any]:
-    """Return the err.
+    """Build an answer for something that didn't work.
 
     Args:
         response (str): Response to inspect.
@@ -3190,7 +3260,7 @@ def _err(response: str) -> dict[str, Any]:
 
 
 def _clarify(question: str) -> dict[str, Any]:
-    """Return the clarify.
+    """Build a question back to you.
 
     Args:
         question (str): The user's question.

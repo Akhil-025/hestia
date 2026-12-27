@@ -72,13 +72,13 @@ def parse_amount(value) -> float:
 
 
 def _prob(value) -> float:
-    """Return the prob.
+    """Read a probability, in percent or as a fraction.
 
     Args:
         value: The value to work on.
 
     Returns:
-        float: The prob.
+        float: A probability.
 
     Raises:
         SimulationInputError: If ``p < 0``.
@@ -142,13 +142,14 @@ def _normalise(option: dict) -> dict:
     """Validate one option and return {name, kind, scenarios|low/likely/high, cost, notes}.
 
     Args:
-        option (dict): The option.
+        option (dict): One option as it was read.
 
     Returns:
         dict: The cleaned value.
 
     Raises:
-        SimulationInputError: When this point is reached.
+        SimulationInputError: If ``total <= 0`` or ``not isinstance(s, dict)`` or ``p is None or v
+            is None``.
     """
     notes: list[str] = []
     name = str(option.get("name") or "Option").strip() or "Option"
@@ -205,15 +206,15 @@ def _normalise(option: dict) -> dict:
 
 
 def _draw(opt: dict, rng: random.Random, runs: int) -> list[float]:
-    """Draw.
+    """Draw random outcomes of an option.
 
     Args:
-        opt (dict): The opt.
+        opt (dict): One option with its possible results.
         rng (random.Random): Random number generator.
-        runs (int): The runs.
+        runs (int): How often to repeat it.
 
     Returns:
-        list[float]: The result of draw.
+        list[float]: The entries, each a ``float``.
     """
     if opt["kind"] == "range":
         lo, mo, hi = opt["low"], opt["mode"], opt["high"]
@@ -226,13 +227,13 @@ def _draw(opt: dict, rng: random.Random, runs: int) -> list[float]:
 
 
 def _expected(opt: dict) -> float:
-    """Return the expected.
+    """The average outcome of an option.
 
     Args:
-        opt (dict): The opt.
+        opt (dict): One option with its possible results.
 
     Returns:
-        float: The expected.
+        float: The average outcome of an option.
     """
     if opt["kind"] == "range":
         return (opt["low"] + opt["mode"] + opt["high"]) / 3.0
@@ -240,14 +241,14 @@ def _expected(opt: dict) -> float:
 
 
 def _pct(sorted_vals: list[float], q: float) -> float:
-    """Return the pct.
+    """Read a percentile from sorted values.
 
     Args:
-        sorted_vals (list[float]): The sorted vals.
+        sorted_vals (list[float]): The values, the smallest first.
         q (float): The search query.
 
     Returns:
-        float: The pct.
+        float: A percentile from sorted values.
     """
     idx = min(len(sorted_vals) - 1, max(0, int(round(q * (len(sorted_vals) - 1)))))
     return sorted_vals[idx]
@@ -258,11 +259,11 @@ def run(options: list[dict], runs: int = DEFAULT_RUNS, seed: int | None = None) 
 
     Args:
         options (list[dict]): Settings.
-        runs (int): The runs. Defaults to ``DEFAULT_RUNS``.
+        runs (int): How often to repeat it. Defaults to ``DEFAULT_RUNS``.
         seed (int | None): Random seed. Optional.
 
     Returns:
-        dict: The result of run.
+        dict: A dictionary with ``runs``, ``options`` and ``p_top_beats_next``.
 
     Raises:
         SimulationInputError: If ``not options``.
@@ -303,10 +304,10 @@ def run(options: list[dict], runs: int = DEFAULT_RUNS, seed: int | None = None) 
 
 
 def _fmt(x: float) -> str:
-    """Format the value as text.
+    """Write a number, with decimals only when it is small.
 
     Args:
-        x (float): The x.
+        x (float): The value.
 
     Returns:
         str: The formatted text.
@@ -317,10 +318,10 @@ def _fmt(x: float) -> str:
 
 
 def format_result(topic: str, result: dict) -> str:
-    """Format result as text.
+    """Write the results of the simulation as text.
 
     Args:
-        topic (str): The topic.
+        topic (str): The subject.
         result (dict): Result to inspect.
 
     Returns:

@@ -83,13 +83,13 @@ _config: Optional[IrisConfig] = None
 
 # ── Loader ─────────────────────────────────────────────
 def get_config(path: str = "config/laptop_config.yaml") -> IrisConfig:
-    """Return the config.
+    """Read Iris's settings; only the first call opens the file.
 
     Args:
         path (str): Filesystem path to work on. Defaults to ``'config/laptop_config.yaml'``.
 
     Returns:
-        IrisConfig: The config.
+        IrisConfig: The ``IrisConfig``.
     """
     global _config
 
@@ -142,7 +142,7 @@ def get_config(path: str = "config/laptop_config.yaml") -> IrisConfig:
 
 # ── Override hook (optional) ───────────────────────────
 def set_config(config: IrisConfig) -> None:
-    """Set config.
+    """Replace the settings; for tests.
 
     Args:
         config (IrisConfig): Configuration mapping.

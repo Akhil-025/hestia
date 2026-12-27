@@ -1,3 +1,9 @@
+"""Look for passwords and keys that would be published by mistake.
+
+The script goes through the files and compares what it finds with those that were already reviewed. It
+can run before each commit and stop it when something new turns up.
+"""
+
 # audit_secrets.py
 
 import logging
@@ -61,15 +67,16 @@ PATTERNS = [
 
 
 def fingerprint_for(filepath: str, secret_type: str, line: str) -> str:
-    """Return the fingerprint for.
+    """Name a finding by file, kind and line, so that an accepted one is recognised later without
+    storing the secret.
 
     Args:
         filepath (str): Path of the file to work on.
-        secret_type (str): The secret type.
+        secret_type (str): What kind of secret it is.
         line (str): One line of text.
 
     Returns:
-        str: The fingerprint for.
+        str: A finding by file.
     """
     norm = filepath.replace('\\', '/')
     raw = f"{norm}|{secret_type}|{line.strip()}"
@@ -83,7 +90,7 @@ def is_allowed_file(filename: str) -> bool:
         filename (str): Name of the file.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if allowed file, otherwise False.
     """
     return any(filename.endswith(ext) for ext in ALLOWED_EXTENSIONS)
 
@@ -95,7 +102,7 @@ def is_allowlisted(key: str, value: str) -> bool:
         value (str): The value to work on.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if allowlisted, otherwise False.
     """
     for k, vals in ALLOWLIST.items():
         if k in key.lower() and value in vals:
@@ -103,13 +110,13 @@ def is_allowlisted(key: str, value: str) -> bool:
     return False
 
 def shannon_entropy(data: str) -> float:
-    """Return the shannon entropy.
+    """Measure how random a text is; keys and passwords score high, words low.
 
     Args:
         data (str): Input data.
 
     Returns:
-        float: The shannon entropy.
+        float: What was measured.
     """
     if not data:
         return 0.0
@@ -121,13 +128,13 @@ def shannon_entropy(data: str) -> float:
     return entropy
 
 def scan_file(filepath: str) -> List[Secret]:
-    """Scan file.
+    """Search one file for known kinds of keys and for lines with random-looking text.
 
     Args:
         filepath (str): Path of the file to work on.
 
     Returns:
-        List[Secret]: The result of scan file.
+        List[Secret]: The entries, each a ``Secret``.
     """
     secrets = []
     try:
@@ -155,13 +162,13 @@ def scan_file(filepath: str) -> List[Secret]:
     return secrets
 
 def scan_directory(root: str) -> List[Secret]:
-    """Scan directory.
+    """Search every file below a folder.
 
     Args:
         root (str): Root directory to start from.
 
     Returns:
-        List[Secret]: The result of scan directory.
+        List[Secret]: The entries, each a ``Secret``.
     """
     results = []
     for dirpath, dirnames, filenames in os.walk(root):
@@ -192,7 +199,7 @@ def in_scan_scope(path: str) -> bool:
         path (str): Filesystem path to work on.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if the whole-repo scan would have looked at this file, otherwise False.
     """
     norm = os.path.normpath(path).replace('\\', '/')
     if norm.startswith('./'):
@@ -209,10 +216,10 @@ def scan_paths(paths: Iterable[str]) -> List[Secret]:
     """Scan just these files (what pre-commit passes: the staged files).
 
     Args:
-        paths (Iterable[str]): The paths.
+        paths (Iterable[str]): The files.
 
     Returns:
-        List[Secret]: The result of scan paths.
+        List[Secret]: The entries, each a ``Secret``.
     """
     results: List[Secret] = []
     for path in paths:
@@ -222,10 +229,10 @@ def scan_paths(paths: Iterable[str]) -> List[Secret]:
 
 
 def scan_repo() -> List[Secret]:
-    """Scan repo.
+    """Search the usual code, config and data folders of Hestia.
 
     Returns:
-        List[Secret]: The result of scan repo.
+        List[Secret]: The entries, each a ``Secret``.
     """
     all_secrets: List[Secret] = []
     for folder in SCAN_FOLDERS:
@@ -248,7 +255,7 @@ def load_baseline(path: Optional[str]) -> Set[str]:
         path (Optional[str]): Filesystem path to work on.
 
     Returns:
-        Set[str]: The baseline.
+        Set[str]: Fingerprints of findings already reviewed and accepted.
     """
     if not path or not os.path.isfile(path):
         return set()
@@ -261,11 +268,11 @@ def load_baseline(path: Optional[str]) -> Set[str]:
 
 
 def write_baseline(path: str, secrets: List[Secret]) -> None:
-    """Write baseline.
+    """Save the present findings as accepted, so that only new ones are reported from now on.
 
     Args:
         path (str): Filesystem path to work on.
-        secrets (List[Secret]): The secrets.
+        secrets (List[Secret]): The secrets that were found.
     """
     accepted = [{'fingerprint': s.fingerprint, 'file': s.file.replace('\\', '/'),
                  'type': s.type, 'confidence': s.confidence}
@@ -281,12 +288,12 @@ def blocking(secrets: List[Secret], fail_on: str, baseline: Set[str]) -> List[Se
     """Findings at or above ``fail_on`` that the baseline has not accepted.
 
     Args:
-        secrets (List[Secret]): The secrets.
-        fail_on (str): Findings at or above ``fail_on`` that the baseline has not accepted.
-        baseline (Set[str]): The baseline.
+        secrets (List[Secret]): The secrets that were found.
+        fail_on (str): How serious a find must be to stop the commit.
+        baseline (Set[str]): Secrets that were already known at the last check.
 
     Returns:
-        List[Secret]: The blocking.
+        List[Secret]: Findings at or above ``fail_on`` that the baseline has not accepted.
     """
     if fail_on == 'none':
         return []
@@ -296,10 +303,10 @@ def blocking(secrets: List[Secret], fail_on: str, baseline: Set[str]) -> List[Se
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Build parser.
+    """Describe the options of the command line.
 
     Returns:
-        argparse.ArgumentParser: The parser.
+        argparse.ArgumentParser: The options of the command line.
     """
     ap = argparse.ArgumentParser(
         description="Scan Hestia for committed secrets.",
@@ -318,13 +325,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    """Return the main.
+    """Run the scan from the command line and end with 1 when something was found.
 
     Args:
         argv (Optional[List[str]]): Command-line arguments (defaults to ``sys.argv``).
 
     Returns:
-        int: The main.
+        int: The exit code: 0 when all went well.
     """
     args = build_parser().parse_args(argv)
     all_secrets = scan_paths(args.paths) if args.paths else scan_repo()

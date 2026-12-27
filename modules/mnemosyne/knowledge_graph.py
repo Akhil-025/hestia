@@ -40,6 +40,7 @@ import threading
 from collections import deque
 from pathlib import Path
 from typing import Any, Iterable, Optional
+from core.safe_sqlite import SafeConnection
 
 logger = logging.getLogger(__name__)
 
@@ -135,7 +136,7 @@ _MAX_FACT_VALUE_WORDS = 6        # longer values are prose, not an object
 
 
 def _clean_candidate(text: str) -> Optional[str]:
-    """Clean candidate.
+    """Tidy a name that was found in a text; None when it can't be one.
 
     Args:
         text (str): The text to work on.
@@ -168,7 +169,7 @@ def extract_entities_heuristic(text: str) -> list[tuple[str, str]]:
     duplicates (case-insensitively) are dropped.
 
     Args:
-        text (str): Pull ``(name, type)`` candidates out of *text* without an LLM.
+        text (str): The text.
 
     Returns:
         list[tuple[str, str]]: The parsed entities heuristic.
@@ -177,11 +178,11 @@ def extract_entities_heuristic(text: str) -> list[tuple[str, str]]:
     seen: set[str] = set()
 
     def _add(name: Optional[str], etype: str) -> None:
-        """Add.
+        """Add a name, unless it is there already.
 
         Args:
             name (Optional[str]): Name to use.
-            etype (str): The etype.
+            etype (str): The kind of thing, such as ``person``.
         """
         if not name:
             return
@@ -220,6 +221,11 @@ def extract_from_fact(key: str, value: str) -> tuple[list[tuple[str, str]], list
     entities: list[tuple[str, str]] = [(USER_ENTITY, "person")]
     relations: list[tuple[str, str, str]] = []
     if not key_label or not value:
+        return entities, relations
+    trait = re.match(r"user (is|likes|dislikes) (.+)", key_label)
+    if trait and value.lower() in ("yes", "true"):              # "you're allergic to peanuts: yes" is about peanuts, not about "yes"
+        entities.append((trait[2], "thing"))
+        relations.append((USER_ENTITY, trait[1], trait[2]))
         return entities, relations
 
     if len(value.split()) <= _MAX_FACT_VALUE_WORDS and not value.startswith("{"):
@@ -287,7 +293,7 @@ def parse_llm_extraction(raw: Any) -> tuple[list[tuple[str, str]], list[tuple[st
     a small local model commonly gets most of a list right.
 
     Args:
-        raw (Any): The raw.
+        raw (Any): What the language model wrote.
 
     Returns:
         The parsed llm extraction.
@@ -340,7 +346,7 @@ def extract_with_llm(
     Args:
         llm (Any): Language-model client.
         text (str): The text to work on.
-        max_items (int): Maximum number of items to return. Defaults to ``12``.
+        max_items (int): How many to give at most. Defaults to ``12``.
 
     Returns:
         The parsed with llm.
@@ -366,13 +372,13 @@ def extract_with_llm(
 # ---------------------------------------------------------------------------
 
 def content_hash(text: str) -> str:
-    """Return the content hash.
+    """Fingerprint a text, to notice changes.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        str: The content hash.
+        str: Fingerprint a text, to notice changes.
     """
     return hashlib.sha256((text or "").encode("utf-8")).hexdigest()[:16]
 
@@ -388,7 +394,7 @@ class KnowledgeGraph:
         """
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
-        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        self._conn = sqlite3.connect(db_path, check_same_thread=False, factory=SafeConnection)
         self._conn.row_factory = sqlite3.Row
         with self._conn:
             self._conn.execute("PRAGMA foreign_keys=ON;")
@@ -397,15 +403,15 @@ class KnowledgeGraph:
     # -- writes ----------------------------------------------------------
 
     def _upsert_entity(self, name: str, etype: str, source_ref: str) -> Optional[int]:
-        """Upsert entity.
+        """Add a thing to the graph, or note another place that mentions it.
 
         Args:
             name (str): Name to use.
-            etype (str): The etype.
-            source_ref (str): The source ref.
+            etype (str): The kind of thing, such as ``person``.
+            source_ref (str): Where it was mentioned.
 
         Returns:
-            Optional[int]: The result of upsert entity.
+            Optional[int]: The number of the new entry.
         """
         norm = normalise_name(name)
         if not norm:
@@ -444,12 +450,12 @@ class KnowledgeGraph:
         ``{"entities": n, "edges": n}`` counts of what this source touched.
 
         Args:
-            source_ref (str): The source ref.
+            source_ref (str): Where it was mentioned.
             entities (Iterable[tuple[str, str]]): Entities the NLU extracted for this request.
-            relations (Iterable[tuple[str, str, str]]): The relations.
+            relations (Iterable[tuple[str, str, str]]): Which things are connected, and how.
 
         Returns:
-            dict: The result of add extraction.
+            dict: A dictionary with ``entities`` and ``edges``.
 
         Raises:
             ValueError: If ``not source_ref``.
@@ -497,7 +503,7 @@ class KnowledgeGraph:
             source_ref (str): Withdraw everything *source_ref* contributed.
 
         Returns:
-            dict: The result of remove source.
+            dict: A dictionary with ``entities_removed`` and ``edges_removed``.
         """
         with self._lock, self._conn:
             self._conn.execute(
@@ -527,11 +533,11 @@ class KnowledgeGraph:
         """Return whether processed.
 
         Args:
-            source_ref (str): The source ref.
-            hash_ (str): The hash.
+            source_ref (str): Where it was mentioned.
+            hash_ (str): The fingerprint of the text.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if processed, otherwise False.
         """
         row = self._conn.execute(
             "SELECT content_hash FROM kg_processed WHERE source_ref = ?", (source_ref,)
@@ -539,11 +545,11 @@ class KnowledgeGraph:
         return row is not None and row["content_hash"] == hash_
 
     def mark_processed(self, source_ref: str, hash_: str) -> None:
-        """Mark processed.
+        """Note that a text was read in its present form.
 
         Args:
-            source_ref (str): The source ref.
-            hash_ (str): The hash.
+            source_ref (str): Where it was mentioned.
+            hash_ (str): The fingerprint of the text.
         """
         with self._lock, self._conn:
             self._conn.execute(
@@ -567,7 +573,7 @@ class KnowledgeGraph:
             name (str): Name to use.
 
         Returns:
-            Optional[dict]: The entity.
+            Optional[dict]: A spoken/typed name to an entity. None if ``not norm`` or ``not rows``.
         """
         norm = normalise_name(name)
         if not norm:
@@ -605,7 +611,7 @@ class KnowledgeGraph:
             limit (int): Maximum number of items to return. Defaults to ``25``.
 
         Returns:
-            list[dict]: The neighbors.
+            list[dict]: Direct connections of one entity, strongest first.
         """
         rows = self._conn.execute(
             """
@@ -649,7 +655,8 @@ class KnowledgeGraph:
                 connected within *max_depth*. Defaults to ``4``.
 
         Returns:
-            Optional[list[dict]]: The path.
+            Optional[list[dict]]: A list of hops ``{from, relation, direction, to}`` or None when
+                not connected within *max_depth*. None when there is nothing to give.
         """
         if start_id == end_id:
             return []
@@ -678,14 +685,14 @@ class KnowledgeGraph:
         return None
 
     def _unwind_path(self, parent: dict, end_id: int) -> list[dict]:
-        """Return the unwind path.
+        """Turn a search result into the steps from one thing to the other.
 
         Args:
             parent (dict): Parent object.
             end_id (int): Identifier of the end.
 
         Returns:
-            list[dict]: The unwind path.
+            list[dict]: The entries, each a ``dict``.
         """
         hops: list[dict] = []
         node = end_id
@@ -700,13 +707,13 @@ class KnowledgeGraph:
         return hops
 
     def _entity_name(self, entity_id: int) -> str:
-        """Return the entity name.
+        """The name of a thing.
 
         Args:
             entity_id (int): Identifier of the entity.
 
         Returns:
-            str: The entity name.
+            str: The name of a thing.
         """
         row = self._conn.execute(
             "SELECT name FROM kg_entities WHERE id = ?", (entity_id,)
@@ -714,14 +721,14 @@ class KnowledgeGraph:
         return row["name"] if row else "?"
 
     def sources_for(self, entity_id: int, limit: int = 10) -> list[str]:
-        """Return the sources for.
+        """Where a thing was mentioned.
 
         Args:
             entity_id (int): Identifier of the entity.
             limit (int): Maximum number of items to return. Defaults to ``10``.
 
         Returns:
-            list[str]: The sources for.
+            list[str]: Where a thing was mentioned.
         """
         rows = self._conn.execute(
             "SELECT source_ref FROM kg_entity_sources WHERE entity_id = ? ORDER BY source_ref LIMIT ?",
@@ -740,11 +747,11 @@ class KnowledgeGraph:
         slows down well before a few hundred nodes.
 
         Args:
-            max_nodes (int): Maximum nodes. Defaults to ``150``.
+            max_nodes (int): How many points to draw at most. Defaults to ``150``.
             min_weight (int): Minimum weight. Defaults to ``1``.
 
         Returns:
-            dict: The graph data.
+            dict: A dictionary with ``nodes`` and ``links``.
         """
         max_nodes = max(1, min(int(max_nodes), 500))
         nodes = self._conn.execute(
@@ -782,10 +789,10 @@ class KnowledgeGraph:
         }
 
     def stats(self) -> dict:
-        """Return the stats.
+        """Count the things and connections.
 
         Returns:
-            dict: The stats.
+            dict: A dictionary with ``entities`` and ``edges``.
         """
         ents = self._conn.execute("SELECT COUNT(*) AS n FROM kg_entities").fetchone()["n"]
         edges = self._conn.execute("SELECT COUNT(*) AS n FROM kg_edges").fetchone()["n"]
@@ -800,8 +807,8 @@ def describe_connections(entity: dict, neighbours: list[dict], limit: int = 8) -
     """One spoken-style answer to "what connects to X".
 
     Args:
-        entity (dict): The entity.
-        neighbours (list[dict]): The neighbours.
+        entity (dict): The thing in the graph.
+        neighbours (list[dict]): What is connected with it.
         limit (int): Maximum number of items to return. Defaults to ``8``.
 
     Returns:
@@ -831,7 +838,7 @@ def describe_connections(entity: dict, neighbours: list[dict], limit: int = 8) -
 
 
 def describe_path(path: Optional[list[dict]]) -> str:
-    """Describe path.
+    """Say in words how two things are connected.
 
     Args:
         path (Optional[list[dict]]): Filesystem path to work on.

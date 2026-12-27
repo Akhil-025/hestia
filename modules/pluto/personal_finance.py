@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
+from datetime import date, timedelta
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -116,6 +118,49 @@ Under 200 words. Practical and specific."""
 # Domain Models
 # ---------------------------------------------------------------------------
 
+_ASSET_LEAD_RE = re.compile(
+    r"^\s*(?:please\s+)?(?:(?:i\s+)?(?:track|watch|follow|monitor|add|log|record|bought|buy|invested|invest)\b\s*)+"
+    r"(?:(?:an?|my|the|new)\s+)*(?:investments?\b|holdings?\b)?\s*(?:in|of|on|for|called|named)?\s*[:\-]?\s*", re.I)
+_ASSET_TAIL_RE = re.compile(
+    r"(?:'s|\u2019s)?\s+(?:live\s+|current\s+)?(?:share\s+|stock\s+|market\s+)?price\s*$|\s+(?:shares?|stocks?|units?|coins?)\s*$", re.I)
+_BOUGHT_RE = re.compile(
+    r"\b(?P<q>\d[\d,]*(?:\.\d+)?)\s+(?:shares?\s+of\s+|units?\s+of\s+|stocks?\s+of\s+)?(?P<n>[A-Za-z][\w&. '-]*?)"
+    r"(?:\s+(?:shares?|units?|stocks?|coins?))?(?:\s+(?:at|@|for)\s+(?:rs\.?\s*|inr\s*|\u20b9\s*|\$\s*)?(?P<p>\d[\d,]*(?:\.\d+)?)"
+    r"(?:\s+(?:each|per\s+\w+|rupees?|rs))?)?\s*[.!]*\s*$", re.I)
+
+
+def _clean_asset_name(text: str) -> str:
+    """The asset itself, without the request around it: "track bitcoin's price" -> "bitcoin".
+
+    Args:
+        text (str): A name, or the whole request.
+
+    Returns:
+        str: The name; may be empty.
+    """
+    name = _ASSET_LEAD_RE.sub("", (text or "").strip(" .!?"), count=1)
+    name = re.sub(r"^(?:the\s+)?(?:live\s+|current\s+)?(?:share\s+|stock\s+)?price\s+of\s+", "", name, flags=re.I)
+    name = _ASSET_TAIL_RE.sub("", name.strip())
+    return re.sub(r"(?:'s|\u2019s)$", "", name.strip()).strip(" .,:;")
+
+
+def _parse_investment_text(raw: str) -> dict:
+    """Name, quantity and buy price from a sentence like "bought 10 TCS at 3800".
+
+    Args:
+        raw (str): The user's words.
+
+    Returns:
+        dict: ``name`` (may be empty), ``quantity`` and ``price`` (None when not stated).
+    """
+    m = _BOUGHT_RE.search(raw or "")
+    if m:
+        price = m.group("p")
+        return {"name": _clean_asset_name(m.group("n")), "quantity": float(m.group("q").replace(",", "")),
+                "price": float(price.replace(",", "")) if price else None}
+    return {"name": _clean_asset_name(raw), "quantity": None, "price": None}
+
+
 @dataclass(frozen=True)
 class LivePriceResult:
     """Live price result record."""
@@ -124,10 +169,10 @@ class LivePriceResult:
 
     @property
     def available(self) -> bool:
-        """The available.
+        """Whether a price was found.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if a price was found, otherwise False.
         """
         return self.price is not None
 
@@ -138,6 +183,10 @@ class PlutoError(Exception):
 
 class LivePriceFetchError(PlutoError):
     """Raised when a live price cannot be retrieved."""
+
+
+class LivePriceUnknown(LivePriceFetchError):
+    """The price source has no such name (HTTP 404). Asking again can't help."""
 
 
 class LivePriceThrottled(LivePriceFetchError):
@@ -153,12 +202,12 @@ class LivePriceThrottled(LivePriceFetchError):
 # ---------------------------------------------------------------------------
 
 def _ok(response: str, data: Optional[dict] = None, confidence: float = 0.9) -> dict:
-    """Return the ok.
+    """Build a normal answer.
 
     Args:
         response (str): Response to inspect.
         data (Optional[dict]): Input data. Optional.
-        confidence (float): The confidence. Defaults to ``0.9``.
+        confidence (float): How sure the answer is, from 0 to 1. Defaults to ``0.9``.
 
     Returns:
         dict: Response dict with the reply text under ``response``.
@@ -171,10 +220,10 @@ def _friendly_price_error(error: str) -> str:
     already in the log; reading it aloud in voice mode helps nobody.
 
     Args:
-        error (str): The error.
+        error (str): What went wrong.
 
     Returns:
-        str: The friendly price error.
+        str: A short, speakable reason for a failed price lookup.
     """
     text = str(error or "")
     low = text.lower()
@@ -188,7 +237,7 @@ def _friendly_price_error(error: str) -> str:
 
 
 def _err(response: str) -> dict:
-    """Return the err.
+    """Build an answer for something that didn't work.
 
     Args:
         response (str): Response to inspect.
@@ -216,9 +265,9 @@ class PersonalFinanceManager:
 
         Args:
             config (PlutoConfig): Configuration mapping.
-            db_manager (Optional[DatabaseManager]): The db manager. Optional.
-            llm_client (Optional[LLMClient]): The llm client. Optional.
-            metrics (Optional[MetricsCollector]): The metrics. Optional.
+            db_manager (Optional[DatabaseManager]): The money database. Optional.
+            llm_client (Optional[LLMClient]): The language model. Optional.
+            metrics (Optional[MetricsCollector]): Counts and times the calls. Optional.
         """
         self.config = config
         self.db_manager = db_manager or DatabaseManager(config)
@@ -238,14 +287,31 @@ class PersonalFinanceManager:
             resolved_path = (project_root / config.db_path).resolve()
         resolved_path.parent.mkdir(parents=True, exist_ok=True)
         self.db = PlutoDB(str(resolved_path))
+        self._repair_investment_names()
 
         logger.info("PersonalFinanceManager ready (db=%s)", resolved_path)
 
+    def _repair_investment_names(self) -> None:
+        """Older versions could save a whole sentence as the holding ("bought 10 shares of tcs at 3800"), which has no price and
+        counts as nothing. Read the name, number and price out of it.
+        """
+        try:
+            for row in self.db.get_investments():
+                if not re.match(r"\s*(?:i\s+)?(?:bought|buy|invested)\b", str(row["name"]), re.I):
+                    continue
+                got = _parse_investment_text(str(row["name"]))
+                if got["name"] and got["name"].lower() != str(row["name"]).lower():
+                    self.db.rename_investment(row["id"], got["name"].upper() if len(got["name"]) <= 5 else got["name"], got["quantity"], got["price"])
+                    logger.info("Repaired the holding %r: it is now %r.", row["name"], got["name"])
+        except Exception:
+            logger.warning("Old holdings could not be checked.", exc_info=True)
+
     def get_context(self) -> dict:
-        """Return the context.
+        """Tell the other modules what you spent and on what.
 
         Returns:
-            dict: The context.
+            dict: A dictionary with ``pluto_total_spent``, ``pluto_top_category`` and
+                ``pluto_categories``.
         """
         try:
             totals = self.db.get_totals_by_category()
@@ -260,7 +326,7 @@ class PersonalFinanceManager:
             return {}
 
     def log_expense(self, entities: dict) -> dict:
-        """Log expense.
+        """Save an expense and guess its category.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -312,7 +378,7 @@ class PersonalFinanceManager:
         )
 
     def budget_summary(self) -> dict:
-        """Return the budget summary.
+        """Say how much was spent on what.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -347,7 +413,7 @@ class PersonalFinanceManager:
         return self._ok(response, data={"totals": totals, "grand_total": grand}, confidence=0.95)
 
     def track_investment(self, entities: dict) -> dict:
-        """Track investment.
+        """Save a purchase, and compare it with today's price.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -355,10 +421,10 @@ class PersonalFinanceManager:
         Returns:
             dict: Response dict with the reply text under ``response``.
         """
-        name: str = (
-            entities.get("type") or entities.get("name") or entities.get("raw_query") or ""
-        ).strip()
-        name = self._sanitize_input(name)
+        spoken = _parse_investment_text(str(entities.get("raw_query") or ""))
+        name = str(entities.get("type") or entities.get("name") or entities.get("investment") or entities.get("asset")
+                   or entities.get("ticker") or entities.get("symbol") or "").strip()
+        name = self._sanitize_input(_clean_asset_name(name) or spoken["name"])
 
         if not name:
             return self._ok("What investment should I track? Tell me the name and how much you hold.", confidence=0.5)
@@ -366,8 +432,8 @@ class PersonalFinanceManager:
         asset_type = self._classify_asset(name)
 
         try:
-            quantity = float(entities.get("quantity", 0.0))
-            buy_price = float(entities.get("buy_price") or entities.get("price") or 0.0)
+            quantity = float(entities.get("quantity") or spoken["quantity"] or 0.0)
+            buy_price = float(entities.get("buy_price") or entities.get("price") or spoken["price"] or 0.0)
         except (ValueError, TypeError):
             return self._ok("I couldn't parse the quantity or price — please try again.", confidence=0.4)
         # nan/inf parse as floats; a negative holding or price is never right.
@@ -404,8 +470,64 @@ class PersonalFinanceManager:
             confidence=0.9,
         )
 
+    @staticmethod
+    def _spending_period(text: str, today: date) -> Optional[tuple[date, date, str]]:
+        """The period a question about spending names.
+
+        Args:
+            text (str): The request.
+            today (date): The day that counts as today.
+
+        Returns:
+            Optional[tuple[date, date, str]]: First day, the day after the last, and its name; None when it names none.
+        """
+        t, month = text.lower(), today.replace(day=1)
+        last_month = (month - timedelta(days=1)).replace(day=1)
+        week = today - timedelta(days=today.weekday())
+        for words, a, b, name in (("last month", last_month, month, "last month"), ("this month", month, today + timedelta(days=1), "this month"), ("last week", week - timedelta(days=7), week, "last week"),
+                                  ("this week", week, today + timedelta(days=1), "this week"), ("yesterday", today - timedelta(days=1), today, "yesterday"), ("today", today, today + timedelta(days=1), "today"),
+                                  ("this year", today.replace(month=1, day=1), today + timedelta(days=1), "this year"), ("last year", date(today.year - 1, 1, 1), date(today.year, 1, 1), "last year")):
+            if words in t:
+                return a, b, name
+        return None
+
+    def spending_answer(self, entities: dict) -> dict:
+        """Answer "how much did I spend (on food) (this month)", or give the whole report.
+
+        Args:
+            entities (dict): ``category``, ``period`` and ``raw_query``. All optional.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        raw = str(entities.get("raw_query") or "")
+        span = self._spending_period(f"{entities.get('period') or entities.get('timeframe') or ''} {raw}", date.today())
+        what = re.sub(r"^(?:the|my) ", "", str(entities.get("category") or "").strip(), flags=re.I)
+        if not span and not what:
+            return self.spending_report()
+        start, end, name = span or (date(2000, 1, 1), date.today() + timedelta(days=1), "in all")
+        try:
+            rows = self.db.get_expenses_between(start.isoformat(), end.isoformat())
+        except Exception as e:
+            logger.error("spending_answer: DB read failed: %s", e)
+            return self._err("I couldn't retrieve your spending data right now.")
+        if what:
+            rows = [r for r in rows if what.lower() in f"{r.get('category', '')} {r.get('description', '')}".lower() or str(r.get("category", "")).lower() in what.lower().split()]
+        total = sum(float(r["amount"]) for r in rows)
+        if not rows:
+            return self._ok(f"You logged no spending{f' on {what}' if what else ''}{'' if name == 'in all' else ' ' + name}.", data={"total": 0, "period": name}, confidence=0.93)
+        text = f"You spent {self._fmt(total)}{f' on {what}' if what else ''} {name}, in {len(rows)} {'entry' if len(rows) == 1 else 'entries'}"
+        if what:
+            text += ": " + ", ".join(f"{r['description']} {self._fmt(float(r['amount']))}" for r in sorted(rows, key=lambda r: -float(r["amount"]))[:5]) + "."
+        else:
+            by: dict[str, float] = {}
+            for r in rows:
+                by[r["category"]] = by.get(r["category"], 0.0) + float(r["amount"])
+            text += ":\n" + "\n".join(f"- {c}: {self._fmt(v)} ({v / total:.0%})" for c, v in sorted(by.items(), key=lambda x: -x[1])) + "\nSay \"show me my spending report\" for advice on it."
+        return self._ok(text, data={"total": total, "period": name, "entries": len(rows)}, confidence=0.95)
+
     def spending_report(self) -> dict:
-        """Return the spending report.
+        """Say how you spent your money, with the latest expenses.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -550,14 +672,15 @@ class PersonalFinanceManager:
         return text[:500].strip()
 
     def _infer_category(self, description: str, amount: float) -> str:
-        """Infer category.
+        """Guess an expense's category from its words, and ask the language model when they say
+        nothing.
 
         Args:
-            description (str): The description.
+            description (str): What the money was spent on.
             amount (float): Amount of money.
 
         Returns:
-            str: The result of infer category.
+            str: An expense's category from its words.
         """
         lower = description.lower()
         for category, keywords in _CATEGORY_KEYWORDS.items():
@@ -577,7 +700,7 @@ class PersonalFinanceManager:
             return "Other"
 
     def _fmt(self, amount: float) -> str:
-        """Format the value as text.
+        """Write an amount in your currency.
 
         Args:
             amount (float): Amount of money.
@@ -592,11 +715,11 @@ class PersonalFinanceManager:
         about a month (4.33 weeks); a 20% cut is suggested on the top category.
 
         Args:
-            totals (list[dict]): The totals.
-            grand (float): The grand.
+            totals (list[dict]): The sums.
+            grand (float): The sum of all.
 
         Returns:
-            str: The advice facts.
+            str: Deterministic targets.
         """
         top = max(totals, key=lambda t: t["total"])
         weeks = 30 / 7
@@ -611,14 +734,14 @@ class PersonalFinanceManager:
         return "\n".join(lines)
 
     def _breakdown_text(self, totals: list[dict], grand: float) -> str:
-        """Return the breakdown text.
+        """Write the spending by category as lines.
 
         Args:
-            totals (list[dict]): The totals.
-            grand (float): The grand.
+            totals (list[dict]): The sums.
+            grand (float): The sum of all.
 
         Returns:
-            str: The breakdown text.
+            str: The spending by category as lines.
         """
         lines: list[str] = []
         for t in totals:
@@ -627,17 +750,17 @@ class PersonalFinanceManager:
         return "\n".join(lines)
 
     @retry(max_retries=3, exceptions=(LivePriceFetchError,), delay=0.5,
-           give_up_on=(LivePriceThrottled,),
+           give_up_on=(LivePriceThrottled, LivePriceUnknown),
            on_retry=lambda n, exc, wait: MONITOR.record_retry("live_price"))
     def _fetch_live_price(self, name: str, asset_type: str) -> LivePriceResult:
         """Fetch live price with retries.
 
         Args:
             name (str): Name to use.
-            asset_type (str): The asset type.
+            asset_type (str): The kind of investment: share, fund or cryptocurrency.
 
         Returns:
-            LivePriceResult: The live price.
+            LivePriceResult: The ``LivePriceResult``.
         """
         if asset_type == "crypto":
             return self._fetch_crypto_price(name)
@@ -645,13 +768,13 @@ class PersonalFinanceManager:
             return self._fetch_yahoo_price(name)
 
     def _fetch_crypto_price(self, name: str) -> LivePriceResult:
-        """Fetch crypto price.
+        """Fetch the price of a cryptocurrency.
 
         Args:
             name (str): Name to use.
 
         Returns:
-            LivePriceResult: The crypto price.
+            LivePriceResult: The price of a cryptocurrency.
 
         Raises:
             LivePriceFetchError: If ``slug not in data``.
@@ -678,13 +801,13 @@ class PersonalFinanceManager:
         return LivePriceResult(price=price)
 
     def _fetch_yahoo_price(self, name: str) -> LivePriceResult:
-        """Fetch yahoo price.
+        """Fetch the price of a share.
 
         Args:
             name (str): Name to use.
 
         Returns:
-            LivePriceResult: The yahoo price.
+            LivePriceResult: The price of a share.
 
         Raises:
             LivePriceFetchError: If ``price is None``.
@@ -722,13 +845,13 @@ class PersonalFinanceManager:
 
     @staticmethod
     def _classify_asset(name: str) -> str:
-        """Classify asset.
+        """Sort an investment into share, fund or cryptocurrency by its name.
 
         Args:
             name (str): Name to use.
 
         Returns:
-            str: The result of classify asset.
+            str: The group it belongs to.
         """
         lower = name.lower()
         if any(k in lower for k in _CRYPTO_KEYWORDS):
@@ -738,17 +861,17 @@ class PersonalFinanceManager:
         return "stock"
 
     def _build_investment_lines(self, name: str, asset_type: str, quantity: float, buy_price: float, live: LivePriceResult) -> list[str]:
-        """Build investment lines.
+        """Write a purchase with its present value.
 
         Args:
             name (str): Name to use.
-            asset_type (str): The asset type.
-            quantity (float): Quantity.
-            buy_price (float): The buy price.
-            live (LivePriceResult): The live.
+            asset_type (str): The kind of investment: share, fund or cryptocurrency.
+            quantity (float): How many pieces.
+            buy_price (float): What was paid for one piece.
+            live (LivePriceResult): What the price search found.
 
         Returns:
-            list[str]: The investment lines.
+            list[str]: A purchase with its present value.
         """
         c = self.config.currency
         lines = [f"Investment tracked: {name} ({asset_type})"]

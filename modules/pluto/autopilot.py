@@ -29,7 +29,7 @@ def _last_month(today: date) -> tuple[str, str]:
     """First day of last month and of this month, as ISO dates.
 
     Args:
-        today (date): Today.
+        today (date): The day that counts as today.
 
     Returns:
         tuple[str, str]: ``(start, end)`` of last month (end exclusive).
@@ -44,7 +44,7 @@ def proposals(engine: Any, today: date) -> list[dict]:
 
     Args:
         engine (Any): PlutoEngine.
-        today (date): Today.
+        today (date): The day that counts as today.
 
     Returns:
         list[dict]: Proposals with ``key`` (for once-only), ``title``, ``why`` and ``steps``.
@@ -117,7 +117,7 @@ def run(engine: Any, today: date) -> int:
 
     Args:
         engine (Any): PlutoEngine.
-        today (date): Today.
+        today (date): The day that counts as today.
 
     Returns:
         int: How many proposals were made.

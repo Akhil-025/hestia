@@ -45,7 +45,8 @@ class LLMClient:
 
         Args:
             config (PlutoConfig): Configuration mapping.
-            fallback_llm (Optional[Any]): The fallback llm. Optional.
+            fallback_llm (Optional[Any]): The language model to use when the first doesn't answer.
+                Optional.
         """
         self.config = config
         self.fallback_llm = fallback_llm
@@ -95,7 +96,7 @@ class LLMClient:
             **kwargs: Extra keyword arguments, passed through.
 
         Returns:
-            str: The result of call ollama.
+            str: The text.
         """
         import requests
         url = f"{self._ollama_base_url}/api/generate"
@@ -105,9 +106,11 @@ class LLMClient:
             "stream": False,
         }
         payload.update(kwargs)
+        from core.ollama_client import why, with_room
+        payload["options"] = with_room(self.config.ollama_model, prompt, payload.get("options"))
         t0 = time.perf_counter()
         try:
-            response = requests.post(url, json=payload, timeout=30)
+            response = requests.post(url, json=payload, timeout=90)
             response.raise_for_status()
             data = response.json()
             result = data.get("response", "")
@@ -122,7 +125,7 @@ class LLMClient:
             elapsed_ms = (time.perf_counter() - t0) * 1000
             _latency_logger.warning(
                 "ollama call failed source=pluto model=%s elapsed_ms=%.0f error=%s",
-                self.config.ollama_model, elapsed_ms, e,
+                self.config.ollama_model, elapsed_ms, why(e),
             )
             logger.error(f"Ollama call failed: {e}")
             raise

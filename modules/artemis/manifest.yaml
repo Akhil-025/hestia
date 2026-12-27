@@ -22,6 +22,9 @@ queries_exposed:
 - name: active_goals
   description: Active goals, for other modules through the Query Port.
   version: 1
+- name: focus_sessions
+  description: Focus sessions by day, for other modules through the Query Port (Chronos and the Oracle).
+  version: 1
 - name: habit_history
   description: Per-habit completion history, for other modules through the Query Port (the Oracle).
   version: 1
@@ -34,7 +37,12 @@ intents:
 - add_goal_from_template
 - add_habit
 - artemis_goal_drift
+- artemis_habit_forecast
 - artemis_next_actions
+- artemis_okr_set
+- artemis_okr_show
+- artemis_okr_update
+- artemis_project_plan
 - artemis_streak_break_reflection
 - complete_habit
 - complete_milestone
@@ -76,6 +84,9 @@ autonomy_defaults:
   - add_goal
   - add_goal_from_template
   - add_habit
+  - artemis_okr_set
+  - artemis_okr_update
+  - artemis_project_plan
   - artemis_streak_break_reflection
   - complete_habit
   - complete_milestone
@@ -90,7 +101,9 @@ autonomy_defaults:
   - weekly_habit_review
   L3 silent:
   - artemis_goal_drift
+  - artemis_habit_forecast
   - artemis_next_actions
+  - artemis_okr_show
   - focus_stats
   - get_at_risk_goals
   - get_goals

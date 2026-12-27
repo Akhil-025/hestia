@@ -21,13 +21,13 @@ from typing import Optional
 
 
 def _num(x: float) -> str:
-    """Return the num.
+    """Write a number without needless zeros.
 
     Args:
-        x (float): The x.
+        x (float): The value.
 
     Returns:
-        str: The num.
+        str: A number without needless zeros.
     """
     return f"{x:.2f}".rstrip("0").rstrip(".")
 
@@ -44,7 +44,7 @@ class Matrix:
     scores: dict[str, dict[str, float]]             # option -> criterion -> 0..10
 
     def validate(self) -> None:
-        """Validate the ``Matrix``.
+        """Refuse a table with too few options, missing scores or impossible ones.
 
         Raises:
             MatrixInputError: If ``not 0 <= v <= 10``.
@@ -67,14 +67,14 @@ class Matrix:
                     raise MatrixInputError(f"Scores are 0 to 10; {o} on {c} is {v:g}.")
 
     def total(self, option: str, weights: Optional[dict[str, float]] = None) -> float:
-        """Return the total.
+        """The weighted score of an option.
 
         Args:
-            option (str): The option.
-            weights (Optional[dict[str, float]]): The weights. Optional.
+            option (str): The name of the option.
+            weights (Optional[dict[str, float]]): How much each part counts. Optional.
 
         Returns:
-            float: The total.
+            float: The weighted score of an option.
         """
         w = weights or self.weights
         tw = sum(w.values())
@@ -89,10 +89,10 @@ class Flip:
     needed: float          # the weight at which the runner-up would win
 
     def describe(self, runner_up: str) -> str:
-        """Describe the ``Flip``.
+        """Say how much a score must change to make another option win.
 
         Args:
-            runner_up (str): The runner up.
+            runner_up (str): The second-best option.
 
         Returns:
             str: The text.
@@ -111,27 +111,27 @@ class Result:
 
     @property
     def winner(self) -> str:
-        """The winner.
+        """The best option.
 
         Returns:
-            str: The winner.
+            str: The best option.
         """
         return self.ranking[0][0]
 
     @property
     def runner_up(self) -> str:
-        """The runner up.
+        """The second-best option.
 
         Returns:
-            str: The runner up.
+            str: The second-best option.
         """
         return self.ranking[1][0]
 
     def summary(self) -> str:
-        """Return the summary.
+        """Say who wins, by how much, and whether that is a real difference.
 
         Returns:
-            str: The summary.
+            str: The finished text.
         """
         parts = [f"{o} {s:.1f}" for o, s in self.ranking]
         margin = self.ranking[0][1] - self.ranking[1][1]
@@ -153,13 +153,13 @@ class Result:
 
 
 def analyse(m: Matrix) -> Result:
-    """Analyse.
+    """Rank the options, and find out how little would have to change for another winner.
 
     Args:
-        m (Matrix): The m.
+        m (Matrix): The table of options and criteria.
 
     Returns:
-        Result: The result of analyse.
+        Result: The ``Result``.
     """
     m.validate()
     ranking = sorted(((o, m.total(o)) for o in m.options), key=lambda t: -t[1])
@@ -211,7 +211,7 @@ def parse_text(text: str, options_hint: Optional[list[str]] = None) -> Matrix:
 
     Args:
         text (str): The text to work on.
-        options_hint (Optional[list[str]]): The options hint. Optional.
+        options_hint (Optional[list[str]]): The options that were read already. Optional.
 
     Returns:
         Matrix: The parsed text.
@@ -247,14 +247,14 @@ def parse_text(text: str, options_hint: Optional[list[str]] = None) -> Matrix:
 
 
 def _match_option(name: str, known: list[str]) -> str:
-    """Match option.
+    """Match a name to one that was already used, also when it is shortened.
 
     Args:
         name (str): Name to use.
-        known (list[str]): The known.
+        known (list[str]): The options you named.
 
     Returns:
-        str: The result of match option.
+        str: The text.
     """
     low = name.lower()
     for k in known:
@@ -270,7 +270,8 @@ def from_entities(entities: dict) -> Optional[Matrix]:
         entities (dict): Entities the NLU extracted for this request.
 
     Returns:
-        Optional[Matrix]: The from entities.
+        Optional[Matrix]: The ``Matrix``. None if ``not isinstance(crit, dict) or not
+            isinstance(scores, dict)``.
 
     Raises:
         MatrixInputError: When the wrapped operation fails.

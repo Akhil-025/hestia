@@ -42,13 +42,13 @@ DISCLAIMER = "Bond maths assumes the issuer pays as promised unless a default pr
 # =============================================================================
 
 def _check(face: float, coupon_pct: float, years: float, freq: int) -> None:
-    """Check.
+    """Refuse impossible values for a bond.
 
     Args:
-        face (float): The face.
-        coupon_pct (float): The coupon pct.
+        face (float): What the bond pays back at the end.
+        coupon_pct (float): The bond's yearly interest in percent.
         years (float): Number of years.
-        freq (int): The freq.
+        freq (int): How often a year the bond pays.
 
     Raises:
         ValueError: If ``freq not in (1, 2, 4, 12)``.
@@ -68,14 +68,14 @@ def cash_flows(face: float, coupon_pct: float, years: float, freq: int = 2, call
     """(times in years, amounts). A part period at the start is allowed (years not a multiple of 1/freq).
 
     Args:
-        face (float): The face.
-        coupon_pct (float): The coupon pct.
+        face (float): What the bond pays back at the end.
+        coupon_pct (float): The bond's yearly interest in percent.
         years (float): Number of years.
-        freq (int): The freq. Defaults to ``2``.
-        call_price (Optional[float]): The call price. Optional.
+        freq (int): How often a year the bond pays. Defaults to ``2``.
+        call_price (Optional[float]): What is paid when the bond is called back. Optional.
 
     Returns:
-        tuple[np.ndarray, np.ndarray]: The cash flows.
+        tuple[np.ndarray, np.ndarray]: In this order: ``t`` and ``cf``.
     """
     _check(face, coupon_pct, years, freq)
     n = max(1, math.ceil(years * freq - 1e-9))
@@ -90,15 +90,15 @@ def bond_price(face: float, coupon_pct: float, ytm_pct: float, years: float, fre
     """Present value at the yield (compounded freq times a year).
 
     Args:
-        face (float): The face.
-        coupon_pct (float): The coupon pct.
-        ytm_pct (float): The ytm pct.
+        face (float): What the bond pays back at the end.
+        coupon_pct (float): The bond's yearly interest in percent.
+        ytm_pct (float): The return in a year until the end, in percent.
         years (float): Number of years.
-        freq (int): The freq. Defaults to ``2``.
-        call_price (Optional[float]): The call price. Optional.
+        freq (int): How often a year the bond pays. Defaults to ``2``.
+        call_price (Optional[float]): What is paid when the bond is called back. Optional.
 
     Returns:
-        float: The bond price.
+        float: Present value at the yield (compounded freq times a year).
 
     Raises:
         ValueError: If ``y <= -1``.
@@ -115,16 +115,16 @@ def ytm(price: float, face: float, coupon_pct: float, years: float, freq: int = 
     """Yield (% a year) that prices the bond at *price*, by bisection (robust for any sane bond).
 
     Args:
-        price (float): Yield (% a year) that prices the bond at *price*, by bisection (robust for any sane
-            bond).
-        face (float): The face.
-        coupon_pct (float): The coupon pct.
+        price (float): The price.
+        face (float): What the bond pays back at the end.
+        coupon_pct (float): The bond's yearly interest in percent.
         years (float): Number of years.
-        freq (int): The freq. Defaults to ``2``.
-        call_price (Optional[float]): The call price. Optional.
+        freq (int): How often a year the bond pays. Defaults to ``2``.
+        call_price (Optional[float]): What is paid when the bond is called back. Optional.
 
     Returns:
-        float: The ytm.
+        float: Yield (% a year) that prices the bond at *price*, by bisection (robust for any sane
+            bond).
 
     Raises:
         ValueError: If ``flo * fhi > 0``.
@@ -150,18 +150,18 @@ def ytm(price: float, face: float, coupon_pct: float, years: float, freq: int = 
 
 def yield_to_call(price: float, face: float, coupon_pct: float, years_to_call: float, call_price: float,
                   freq: int = 2) -> float:
-    """Yield to call.
+    """The yield if a bond is called back early.
 
     Args:
-        price (float): Price.
-        face (float): The face.
-        coupon_pct (float): The coupon pct.
-        years_to_call (float): The years to call.
-        call_price (float): The call price.
-        freq (int): The freq. Defaults to ``2``.
+        price (float): The price.
+        face (float): What the bond pays back at the end.
+        coupon_pct (float): The bond's yearly interest in percent.
+        years_to_call (float): In how many years the bond can be called back.
+        call_price (float): What is paid when the bond is called back.
+        freq (int): How often a year the bond pays. Defaults to ``2``.
 
     Returns:
-        float: The result of yield to call.
+        float: The yield if a bond is called back early.
     """
     return ytm(price, face, coupon_pct, years_to_call, freq, call_price=call_price)
 
@@ -171,15 +171,16 @@ def yield_to_worst(price: float, face: float, coupon_pct: float, years: float, c
     """Lowest of the yield to maturity and every yield to call. calls: [(years_to_call, call_price), ...].
 
     Args:
-        price (float): Price.
-        face (float): The face.
-        coupon_pct (float): The coupon pct.
+        price (float): The price.
+        face (float): What the bond pays back at the end.
+        coupon_pct (float): The bond's yearly interest in percent.
         years (float): Number of years.
-        calls (list[tuple[float, float]]): The calls.
-        freq (int): The freq. Defaults to ``2``.
+        calls (list[tuple[float, float]]): The dates in years at which the bond can be called back,
+            each with its price.
+        freq (int): How often a year the bond pays. Defaults to ``2``.
 
     Returns:
-        dict: The result of yield to worst.
+        dict: A dictionary with ``worst``, ``scenario`` and ``all``.
     """
     rows = [("maturity", years, ytm(price, face, coupon_pct, years, freq))]
     for yc, cp in calls:
@@ -190,17 +191,17 @@ def yield_to_worst(price: float, face: float, coupon_pct: float, years: float, c
 
 
 def macaulay_duration(face: float, coupon_pct: float, ytm_pct: float, years: float, freq: int = 2) -> float:
-    """Return the macaulay duration.
+    """The average time until a bond's money is back, in years.
 
     Args:
-        face (float): The face.
-        coupon_pct (float): The coupon pct.
-        ytm_pct (float): The ytm pct.
+        face (float): What the bond pays back at the end.
+        coupon_pct (float): The bond's yearly interest in percent.
+        ytm_pct (float): The return in a year until the end, in percent.
         years (float): Number of years.
-        freq (int): The freq. Defaults to ``2``.
+        freq (int): How often a year the bond pays. Defaults to ``2``.
 
     Returns:
-        float: The macaulay duration.
+        float: The average time until a bond's money is back, in years.
     """
     t, cf = cash_flows(face, coupon_pct, years, freq)
     disc = cf / (1 + ytm_pct / 100 / freq) ** (t * freq)
@@ -208,17 +209,17 @@ def macaulay_duration(face: float, coupon_pct: float, ytm_pct: float, years: flo
 
 
 def modified_duration(face: float, coupon_pct: float, ytm_pct: float, years: float, freq: int = 2) -> float:
-    """Return the modified duration.
+    """How much a bond's price moves when yields change by one point, in percent.
 
     Args:
-        face (float): The face.
-        coupon_pct (float): The coupon pct.
-        ytm_pct (float): The ytm pct.
+        face (float): What the bond pays back at the end.
+        coupon_pct (float): The bond's yearly interest in percent.
+        ytm_pct (float): The return in a year until the end, in percent.
         years (float): Number of years.
-        freq (int): The freq. Defaults to ``2``.
+        freq (int): How often a year the bond pays. Defaults to ``2``.
 
     Returns:
-        float: The modified duration.
+        float: How much a bond's price moves when yields change by one point, in percent.
     """
     return macaulay_duration(face, coupon_pct, ytm_pct, years, freq) / (1 + ytm_pct / 100 / freq)
 
@@ -227,14 +228,14 @@ def convexity(face: float, coupon_pct: float, ytm_pct: float, years: float, freq
     """Annual convexity (the C in dP/P = -D dy + C/2 dy^2, with dy as a decimal).
 
     Args:
-        face (float): The face.
-        coupon_pct (float): The coupon pct.
-        ytm_pct (float): The ytm pct.
+        face (float): What the bond pays back at the end.
+        coupon_pct (float): The bond's yearly interest in percent.
+        ytm_pct (float): The return in a year until the end, in percent.
         years (float): Number of years.
-        freq (int): The freq. Defaults to ``2``.
+        freq (int): How often a year the bond pays. Defaults to ``2``.
 
     Returns:
-        float: The convexity.
+        float: Annual convexity (the C in dP/P = -D dy + C/2 dy^2, with dy as a decimal).
     """
     t, cf = cash_flows(face, coupon_pct, years, freq)
     y = ytm_pct / 100 / freq
@@ -247,29 +248,29 @@ def price_change(mod_dur: float, conv: float, dy_bps: float) -> float:
     """Fractional price change for a yield move of dy_bps basis points.
 
     Args:
-        mod_dur (float): The mod dur.
-        conv (float): The conv.
-        dy_bps (float): The dy bps.
+        mod_dur (float): How much the price reacts to the yield.
+        conv (float): How much the yield's effect itself changes.
+        dy_bps (float): The change of the yield, in hundredths of a point.
 
     Returns:
-        float: The price change.
+        float: Fractional price change for a yield move of dy_bps basis points.
     """
     dy = dy_bps / 10_000
     return -mod_dur * dy + 0.5 * conv * dy ** 2
 
 
 def accrued_interest(face: float, coupon_pct: float, freq: int, days_since_coupon: int, days_in_period: int) -> float:
-    """Return the accrued interest.
+    """The interest that has gathered since the last coupon.
 
     Args:
-        face (float): The face.
-        coupon_pct (float): The coupon pct.
-        freq (int): The freq.
-        days_since_coupon (int): The days since coupon.
-        days_in_period (int): The days in period.
+        face (float): What the bond pays back at the end.
+        coupon_pct (float): The bond's yearly interest in percent.
+        freq (int): How often a year the bond pays.
+        days_since_coupon (int): The days since the last coupon.
+        days_in_period (int): The days between two coupons.
 
     Returns:
-        float: The accrued interest.
+        float: The interest that has gathered since the last coupon.
 
     Raises:
         ValueError: If ``not (0 <= days_since_coupon <= days_in_period and days_in_period > 0)``.
@@ -283,12 +284,12 @@ def tbill_yield(price: float, face: float, days: int) -> dict:
     """RBI convention: yield = (face - price) / price x 365 / days. Also the discount yield and the effective annual.
 
     Args:
-        price (float): Price.
-        face (float): The face.
+        price (float): The price.
+        face (float): What the bond pays back at the end.
         days (int): Number of days.
 
     Returns:
-        dict: The tbill yield.
+        dict: A dictionary with ``yield``, ``discount_yield`` and ``effective_annual``.
 
     Raises:
         ValueError: If ``not (0 < price < face and 0 < days <= 366)``.
@@ -304,14 +305,13 @@ def expected_credit_loss(exposure: float, pd_pct: float, lgd_pct: float, years: 
     """ECL = PD x LGD x EAD, with PD compounded over *years* (pd_pct is a one-year default probability).
 
     Args:
-        exposure (float): The exposure.
-        pd_pct (float): The pd pct.
-        lgd_pct (float): The lgd pct.
-        years (float): ECL = PD x LGD x EAD, with PD compounded over *years* (pd_pct is a one-year default
-            probability).
+        exposure (float): How much the borrower would owe.
+        pd_pct (float): How likely it is that the borrower can't pay, in percent.
+        lgd_pct (float): How much is lost if the borrower can't pay, in percent.
+        years (float): How many years. Defaults to ``1.0``.
 
     Returns:
-        dict: The expected credit loss.
+        dict: A dictionary with ``pd_cumulative``, ``ecl``, ``ecl_pct`` and ``spread_needed_pct``.
 
     Raises:
         ValueError: If ``not (exposure > 0 and 0 <= pd_pct <= 100 and (0 <= lgd_pct <= 100) ...``.
@@ -328,12 +328,12 @@ def post_tax_yield(yield_pct: float, slab_pct: float, kind: str = "taxable") -> 
     """After-tax yield. 'taxable' (bond interest, FD, T-bill gain: slab + 4% cess), 'tax_free' (tax-free bonds).
 
     Args:
-        yield_pct (float): The yield pct.
-        slab_pct (float): The slab pct.
+        yield_pct (float): The return in a year, in percent.
+        slab_pct (float): Your tax rate in percent.
         kind (str): Kind of item. Defaults to ``'taxable'``.
 
     Returns:
-        float: The result of post tax yield.
+        float: The number.
     """
     if kind == "tax_free":
         return yield_pct
@@ -345,12 +345,12 @@ def build_ladder(amount: float, years: int, yields: Optional[dict[int, float]] =
 
     Args:
         amount (float): Amount of money.
-        years (int): Equal amounts maturing each year for *years* years; with yields per maturity, the income
-            each rung earns.
-        yields (Optional[dict[int, float]]): The yields. Optional.
+        years (int): How many years.
+        yields (Optional[dict[int, float]]): The return for each term, in percent. Optional.
 
     Returns:
-        list[dict]: The ladder.
+        list[dict]: Equal amounts maturing each year for *years* years; with yields per maturity,
+            the income each rung earns.
 
     Raises:
         ValueError: If ``not (amount > 0 and 1 <= years <= 30)``.
@@ -366,17 +366,17 @@ def build_ladder(amount: float, years: int, yields: Optional[dict[int, float]] =
 
 
 def nelson_siegel(t: np.ndarray, b0: float, b1: float, b2: float, tau: float) -> np.ndarray:
-    """Return the nelson siegel.
+    """The yield for each term on a smooth curve.
 
     Args:
-        t (np.ndarray): The t.
-        b0 (float): The b0.
-        b1 (float): The b1.
-        b2 (float): The b2.
-        tau (float): The tau.
+        t (np.ndarray): The terms in years.
+        b0 (float): The level of the yields in the long run.
+        b1 (float): How far short terms lie from that level.
+        b2 (float): How strongly the curve bends in the middle.
+        tau (float): How fast the curve bends.
 
     Returns:
-        np.ndarray: The nelson siegel.
+        np.ndarray: The yield for each term on a smooth curve.
     """
     t = np.maximum(np.asarray(t, float), 1e-6)
     x = t / tau
@@ -388,11 +388,11 @@ def fit_nelson_siegel(maturities: list[float], yields: list[float]) -> dict:
     """Least squares for (b0, b1, b2) on a grid of tau; returns the parameters, fitted curve and RMSE (pp).
 
     Args:
-        maturities (list[float]): The maturities.
-        yields (list[float]): The yields.
+        maturities (list[float]): The terms in years.
+        yields (list[float]): The return for each term, in percent.
 
     Returns:
-        dict: The result of fit nelson siegel.
+        dict: A dictionary with ``b0``, ``b1``, ``b2``, ``tau``, ``rmse``, ``curve`` and ``shape``.
 
     Raises:
         ValueError: If ``m.size < 3 or m.size != y.size or np.any(m <= 0)``.
@@ -420,11 +420,12 @@ def deposit_insurance(deposits: dict[str, float], limit: float = DICGC_LIMIT) ->
     """Per bank: insured and uninsured amounts against the per-depositor-per-bank cover.
 
     Args:
-        deposits (dict[str, float]): The deposits.
-        limit (float): Maximum number of items to return. Defaults to ``DICGC_LIMIT``.
+        deposits (dict[str, float]): What lies at each bank.
+        limit (float): Up to which sum each bank's deposits are insured. Defaults to
+            ``DICGC_LIMIT``.
 
     Returns:
-        dict: The deposit insurance.
+        dict: A dictionary with ``rows``, ``uninsured_total`` and ``limit``.
     """
     rows = []
     for bank, amt in sorted(deposits.items(), key=lambda kv: -kv[1]):
@@ -437,13 +438,13 @@ def deposit_insurance(deposits: dict[str, float], limit: float = DICGC_LIMIT) ->
 # =============================================================================
 
 def _bank_of(name: str) -> str:
-    """Return the bank of.
+    """The bank in the name of a deposit.
 
     Args:
         name (str): Name to use.
 
     Returns:
-        str: The bank of.
+        str: The bank in the name of a deposit.
     """
     words = [w for w in str(name).replace("-", " ").split() if w.lower() not in ("fd", "rd", "fixed", "deposit", "savings", "account", "bank")]
     return (words[0] if words else str(name)).upper()
@@ -457,32 +458,33 @@ class FixedIncomeManager:
         Args:
             db (Any): Database handle.
             currency (str): Currency code. Defaults to ``'₹'``.
-            today_fn (Callable[[], date]): Callback for today. Defaults to ``date.today``.
+            today_fn (Callable[[], date]): Gives the present day; for tests. Defaults to
+                ``date.today``.
         """
         self.db = db
         self.currency = currency
         self._today = today_fn
 
     def _m(self, v: float) -> str:
-        """Return the m.
+        """Write an amount in Indian style.
 
         Args:
-            v (float): The v.
+            v (float): The amount.
 
         Returns:
-            str: The m.
+            str: An amount in Indian style.
         """
         from .fpwm import indian_money
         return indian_money(v, self.currency)
 
     @staticmethod
     def _reply(text: str, data: Optional[dict] = None, confidence: float = 0.86) -> dict:
-        """Reply the ``FixedIncomeManager``.
+        """Build an answer.
 
         Args:
             text (str): The text to work on.
             data (Optional[dict]): Input data. Optional.
-            confidence (float): The confidence. Defaults to ``0.86``.
+            confidence (float): How sure the answer is, from 0 to 1. Defaults to ``0.86``.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -490,7 +492,7 @@ class FixedIncomeManager:
         return {"response": text, "data": data or {}, "confidence": confidence}
 
     def _bad(self, exc: Exception) -> dict:
-        """Return the bad.
+        """Say why something can't be calculated.
 
         Args:
             exc (Exception): The exception that was raised.
@@ -502,53 +504,53 @@ class FixedIncomeManager:
 
     @staticmethod
     def _n(e: dict, *keys: str) -> Optional[float]:
-        """Return the n.
+        """Read the first of several details as a number.
 
         Args:
             e (dict): The exception that was raised.
-            *keys (str): Extra positional arguments, passed through.
+            *keys (str): The names to try, in this order.
 
         Returns:
-            Optional[float]: The n.
+            Optional[float]: The first of several details as a number.
         """
         from .fpwm import _num
         return _num(e, *keys)
 
     @staticmethod
     def _a(e: dict, *keys: str) -> Optional[float]:
-        """Return the a.
+        """Read the first of several details as an amount.
 
         Args:
             e (dict): The exception that was raised.
-            *keys (str): Extra positional arguments, passed through.
+            *keys (str): The names to try, in this order.
 
         Returns:
-            Optional[float]: The a.
+            Optional[float]: The first of several details as an amount.
         """
         from .fpwm import _amt
         return _amt(e, *keys)
 
     def _freq(self, e: dict) -> int:
-        """Return the freq.
+        """Read how often a year a bond pays; twice without a word about it.
 
         Args:
             e (dict): The exception that was raised.
 
         Returns:
-            int: The freq.
+            int: How often a year a bond pays.
         """
         raw = str(e.get("frequency") or e.get("freq") or "").lower()
         return {"annual": 1, "yearly": 1, "1": 1, "semi": 2, "half": 2, "2": 2, "quarter": 4, "4": 4, "month": 12, "12": 12}.get(
             next((k for k in ("annual", "yearly", "semi", "half", "quarter", "month", "12", "4", "2", "1") if k in raw), ""), 2)
 
     def _years(self, e: dict) -> Optional[float]:
-        """Return the years.
+        """Read the years to maturity, also from a date.
 
         Args:
             e (dict): The exception that was raised.
 
         Returns:
-            Optional[float]: The years.
+            Optional[float]: The years to maturity.
         """
         y = self._n(e, "years", "maturity_years", "tenor")
         if y is None and e.get("maturity"):
@@ -562,7 +564,7 @@ class FixedIncomeManager:
     # ------------------------------------------------------------ one bond
 
     def bond_calc(self, e: dict) -> dict:
-        """Return the bond calc.
+        """Work out yield, duration and risk of a bond.
 
         Args:
             e (dict): The exception that was raised.
@@ -602,7 +604,7 @@ class FixedIncomeManager:
                                   "current_yield": current, "ytw": ytw, "plus_100bps": up, "minus_100bps": down}, 0.9)
 
     def tbill_yield(self, e: dict) -> dict:
-        """Return the tbill yield.
+        """Work out the yield of a treasury bill.
 
         Args:
             e (dict): The exception that was raised.
@@ -625,10 +627,10 @@ class FixedIncomeManager:
     # ------------------------------------------------------------ book
 
     def _book(self) -> list[dict]:
-        """Book the ``FixedIncomeManager``.
+        """The bonds in your book.
 
         Returns:
-            list[dict]: The result of book.
+            list[dict]: The bonds in your book.
         """
         try:
             return list(self.db.get_bonds())
@@ -637,7 +639,7 @@ class FixedIncomeManager:
             return []
 
     def add_bond(self, e: dict) -> dict:
-        """Add bond.
+        """Save a bond in your book.
 
         Args:
             e (dict): The exception that was raised.
@@ -672,7 +674,7 @@ class FixedIncomeManager:
                            {"name": name}, 0.9)
 
     def remove_bond(self, e: dict) -> dict:
-        """Remove bond.
+        """Remove a bond from your book.
 
         Args:
             e (dict): The exception that was raised.
@@ -687,10 +689,10 @@ class FixedIncomeManager:
         return self._reply(f"Removed {name}." if ok else f"There's no bond called {name!r} in your book.", confidence=0.9 if ok else 0.5)
 
     def _analyse_book(self) -> dict:
-        """Analyse book.
+        """Work out every bond in your book and their totals.
 
         Returns:
-            dict: The result of analyse book.
+            dict: A dictionary with ``rows``, ``live`` and ``agg``.
         """
         rows, today = [], self._today()
         for b in self._book():
@@ -713,7 +715,7 @@ class FixedIncomeManager:
         return {"rows": rows, "live": live, "agg": agg}
 
     def list_bonds(self, e: Optional[dict] = None) -> dict:
-        """List bonds.
+        """List your bonds with yield and risk.
 
         Args:
             e (Optional[dict]): The exception that was raised. Optional.
@@ -737,7 +739,7 @@ class FixedIncomeManager:
         return self._reply(text, {"bonds": b["rows"], "aggregate": a}, 0.88)
 
     def rate_shock(self, e: dict) -> dict:
-        """Rate shock.
+        """Show what a change of interest rates would do to your bonds.
 
         Args:
             e (dict): The exception that was raised.
@@ -771,7 +773,7 @@ class FixedIncomeManager:
         return self._reply(text, {"bps": bps, "change": total, "rows": rows}, 0.86)
 
     def bond_ladder(self, e: dict) -> dict:
-        """Return the bond ladder.
+        """Spread an amount over bonds that mature year after year.
 
         Args:
             e (dict): The exception that was raised.
@@ -802,7 +804,7 @@ class FixedIncomeManager:
         return self._reply(text, {"rungs": rungs}, 0.86)
 
     def credit_loss(self, e: dict) -> dict:
-        """Return the credit loss.
+        """Work out the loss to expect from a borrower.
 
         Args:
             e (dict): The exception that was raised.
@@ -829,7 +831,7 @@ class FixedIncomeManager:
         return self._reply(text, r, 0.86)
 
     def compare_post_tax_yield(self, e: dict) -> dict:
-        """Compare post tax yield.
+        """Compare what interest from different sources leaves after tax.
 
         Args:
             e (dict): The exception that was raised.
@@ -858,7 +860,7 @@ class FixedIncomeManager:
         return self._reply(text, {"options": opts, "slab": slab}, 0.88)
 
     def yield_curve(self, e: dict) -> dict:
-        """Yield curve.
+        """Judge the shape of the yield curve.
 
         Args:
             e (dict): The exception that was raised.
@@ -889,7 +891,7 @@ class FixedIncomeManager:
         return self._reply(text, r, 0.85)
 
     def deposit_insurance_check(self, e: Optional[dict] = None) -> dict:
-        """Return the deposit insurance check.
+        """Check whether your deposits at each bank are within the insured limit.
 
         Args:
             e (Optional[dict]): The exception that was raised. Optional.

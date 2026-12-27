@@ -31,17 +31,17 @@ class HealthChecker:
 
         Args:
             config (PlutoConfig): Configuration mapping.
-            db_manager (DatabaseManager): The db manager.
+            db_manager (DatabaseManager): The money database.
         """
         self.config = config
         self.db_manager = db_manager
         self.start_time = time.time()
 
     def get_uptime(self) -> float:
-        """Return the uptime.
+        """The seconds since the start.
 
         Returns:
-            float: The uptime.
+            float: The seconds since the start.
         """
         return time.time() - self.start_time
 
@@ -49,7 +49,8 @@ class HealthChecker:
         """Check all dependencies and return overall health.
 
         Returns:
-            Dict[str, Any]: The result of check all.
+            Dict[str, Any]: A dictionary with ``status``, ``timestamp``, ``uptime_seconds`` and
+                ``checks``.
         """
         checks = {
             "postgres": self._check_postgres(),
@@ -77,10 +78,10 @@ class HealthChecker:
         }
 
     def _check_postgres(self) -> Dict[str, Any]:
-        """Check postgres.
+        """Whether Postgres answers.
 
         Returns:
-            Dict[str, Any]: The result of check postgres.
+            Dict[str, Any]: A dictionary with ``status`` and ``error``.
         """
         try:
             with self.db_manager.get_pg_connection() as conn:
@@ -93,10 +94,10 @@ class HealthChecker:
             return {"status": HealthStatus.UNHEALTHY, "error": str(e)}
 
     def _check_redis(self) -> Dict[str, Any]:
-        """Check redis.
+        """Whether Redis answers.
 
         Returns:
-            Dict[str, Any]: The result of check redis.
+            Dict[str, Any]: A dictionary with ``status`` and ``error``.
         """
         try:
             client = self.db_manager.get_redis_client()
@@ -107,10 +108,10 @@ class HealthChecker:
             return {"status": HealthStatus.UNHEALTHY, "error": str(e)}
 
     def _check_qdrant(self) -> Dict[str, Any]:
-        """Check qdrant.
+        """Whether Qdrant answers.
 
         Returns:
-            Dict[str, Any]: The result of check qdrant.
+            Dict[str, Any]: A dictionary with ``status`` and ``error``.
         """
         try:
             client = self.db_manager.get_qdrant_client()
@@ -122,10 +123,10 @@ class HealthChecker:
             return {"status": HealthStatus.UNHEALTHY, "error": str(e)}
 
     def _check_ollama(self) -> Dict[str, Any]:
-        """Check ollama.
+        """Whether Ollama answers.
 
         Returns:
-            Dict[str, Any]: The result of check ollama.
+            Dict[str, Any]: A dictionary with ``status`` and ``error``.
         """
         import requests
         try:
@@ -143,6 +144,6 @@ class HealthChecker:
         healthy.
 
         Returns:
-            Dict[str, Any]: The result of check kimi.
+            Dict[str, Any]: A dictionary with ``status``.
         """
         return {"status": HealthStatus.HEALTHY}

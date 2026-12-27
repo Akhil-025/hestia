@@ -64,10 +64,10 @@ class VerifyResult:
     manifest: dict = field(default_factory=dict)
 
     def summary(self) -> str:
-        """Return the summary.
+        """Say in one line whether an archive is whole.
 
         Returns:
-            str: The summary.
+            str: The finished text.
         """
         if self.ok:
             label = self.manifest.get("label")
@@ -77,13 +77,13 @@ class VerifyResult:
 
 
 def sha256_file(path: Path) -> str:
-    """Return the sha256 file.
+    """Fingerprint a file, to notice any change to it.
 
     Args:
         path (Path): Filesystem path to work on.
 
     Returns:
-        str: The sha256 file.
+        str: Fingerprint a file, to notice any change to it.
     """
     h = hashlib.sha256()
     with open(path, "rb") as fh:
@@ -93,13 +93,14 @@ def sha256_file(path: Path) -> str:
 
 
 def _registry_version(root: Path) -> Optional[str]:
-    """Return the registry version.
+    """Read the version of the intent registry without importing it.
 
     Args:
         root (Path): Root directory to start from.
 
     Returns:
-        Optional[str]: The registry version.
+        Optional[str]: The version of the intent registry without importing it. None when there is
+            nothing to give.
     """
     try:
         text = (root / "modules" / "hecate" / "intent_registry.py").read_text(encoding="utf-8")
@@ -116,10 +117,10 @@ def _files_to_export(root: Path, include_config: bool) -> list[tuple[Path, str]]
 
     Args:
         root (Path): Root directory to start from.
-        include_config (bool): If True, include config.
+        include_config (bool): Whether to add the settings.
 
     Returns:
-        list[tuple[Path, str]]: The files to export.
+        list[tuple[Path, str]]: The entries, each a ``tuple``.
     """
     data = root / "data"
     out: list[tuple[Path, str]] = []
@@ -148,11 +149,11 @@ def export(root: Optional[Path] = None, out_dir: Optional[Path] = None, label: s
         root (Optional[Path]): Root directory to start from. Optional.
         out_dir (Optional[Path]): Path of the out folder. Optional.
         label (str): Label text. Defaults to ``''``.
-        include_config (bool): If True, include config. Defaults to ``False``.
+        include_config (bool): Whether to add the settings. Defaults to ``False``.
         now (Optional[datetime]): Current time (injectable for tests). Optional.
 
     Returns:
-        Path: The result of export.
+        Path: Where the archive is.
 
     Raises:
         ExportError: If ``not result.ok``.
@@ -225,7 +226,7 @@ def checkpoint(label: str, root: Optional[Path] = None, out_dir: Optional[Path] 
         now (Optional[datetime]): Current time (injectable for tests). Optional.
 
     Returns:
-        Path: The checkpoint.
+        Path: A labelled export, for "snapshot everything before I try something risky".
     """
     label = (label or "").strip() or "checkpoint"
     return export(root, out_dir, label=label, now=now)
@@ -236,12 +237,11 @@ def verify(archive: Path, deep: bool = True) -> VerifyResult:
     database. Never raises for a bad archive: problems are reported in the result.
 
     Args:
-        archive (Path): The archive.
-        deep (bool): Check every file against the manifest's SHA-256; with *deep*, also run SQLite's integrity
-            check on each database. Defaults to ``True``.
+        archive (Path): The file with the exported data.
+        deep (bool): Whether to open the databases too, which takes longer. Defaults to ``True``.
 
     Returns:
-        VerifyResult: The result of verify.
+        VerifyResult: What was found.
     """
     archive = Path(archive)
     res = VerifyResult(archive, ok=False)
@@ -290,13 +290,14 @@ def verify(archive: Path, deep: bool = True) -> VerifyResult:
 
 
 def _safe_member(name: str) -> bool:
-    """Return the safe member.
+    """Whether a file in an archive may be unpacked: only below ``data`` and ``config``, and never
+    outside.
 
     Args:
         name (str): Name to use.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if a file in an archive may be unpacked, otherwise False.
     """
     p = Path(name)
     return not p.is_absolute() and ".." not in p.parts and (p.parts[:1] in (("data",), ("config",)))
@@ -309,14 +310,14 @@ def restore(archive: Path, root: Optional[Path] = None, yes: bool = False,
     Stop Hestia first: a running process holds the databases open.
 
     Args:
-        archive (Path): The archive.
+        archive (Path): The file with the exported data.
         root (Optional[Path]): Root directory to start from. Optional.
         yes (bool): Refuses without *yes*, refuses an archive that fails verification, and first saves the
             current ``data/`` (minus exports and backups) as a safety export. Defaults to ``False``.
         now (Optional[datetime]): Current time (injectable for tests). Optional.
 
     Returns:
-        dict: The result of restore.
+        dict: A dictionary with ``restored``, ``safety_copy`` and ``archive``.
 
     Raises:
         ExportError: If ``not yes``.
@@ -356,14 +357,14 @@ def restore(archive: Path, root: Optional[Path] = None, yes: bool = False,
 
 
 def list_archives(root: Optional[Path] = None, out_dir: Optional[Path] = None) -> list[dict]:
-    """List archives.
+    """List the exports with their date, size and label.
 
     Args:
         root (Optional[Path]): Root directory to start from. Optional.
         out_dir (Optional[Path]): Path of the out folder. Optional.
 
     Returns:
-        list[dict]: The archives.
+        list[dict]: The exports with their date.
     """
     root = Path(root) if root else PROJECT_ROOT
     out_dir = Path(out_dir) if out_dir else root / "data" / "exports"
@@ -384,12 +385,12 @@ def prune(keep: int = 5, root: Optional[Path] = None, out_dir: Optional[Path] = 
     """Delete all but the newest *keep* plain exports. Labelled checkpoints are kept until you delete them.
 
     Args:
-        keep (int): Delete all but the newest *keep* plain exports. Defaults to ``5``.
+        keep (int): How many to keep. Defaults to ``5``.
         root (Optional[Path]): Root directory to start from. Optional.
         out_dir (Optional[Path]): Path of the out folder. Optional.
 
     Returns:
-        list[Path]: The result of prune.
+        list[Path]: The entries, each a ``Path``.
     """
     rows = [r for r in list_archives(root, out_dir) if not r["label"]]
     rows.sort(key=lambda r: r["path"])
@@ -400,13 +401,13 @@ def prune(keep: int = 5, root: Optional[Path] = None, out_dir: Optional[Path] = 
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    """Return the main.
+    """Make, check, list or restore exports from the command line.
 
     Args:
         argv (Optional[list[str]]): Command-line arguments (defaults to ``sys.argv``).
 
     Returns:
-        int: The main.
+        int: The exit code: 0 when all went well.
     """
     ap = argparse.ArgumentParser(description="Export, checkpoint, verify and restore all of Hestia's data.")
     ap.add_argument("--root", type=Path, default=None, help="project folder (default: this checkout)")

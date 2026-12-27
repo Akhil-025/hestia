@@ -172,10 +172,10 @@ class Recurrence:
     # -- serialisation ---------------------------------------------------
 
     def to_json(self) -> str:
-        """Convert to json.
+        """Write it as JSON.
 
         Returns:
-            str: The value as json.
+            str: The JSON text.
         """
         payload: dict[str, Any] = {"freq": self.freq}
         if self.interval != 1:
@@ -204,10 +204,10 @@ class Recurrence:
         scheduler loop.
 
         Args:
-            raw (Optional[str]): The raw.
+            raw (Optional[str]): The rule as JSON.
 
         Returns:
-            Optional['Recurrence']: The from json.
+            Optional['Recurrence']: Inverse of ``to_json``. None when there is nothing to give.
         """
         if not raw:
             return None
@@ -236,10 +236,10 @@ class Recurrence:
         """Return a copy anchored at *first_occurrence* (aware datetime).
 
         Args:
-            first_occurrence (datetime): Return a copy anchored at *first_occurrence* (aware datetime).
+            first_occurrence (datetime): When it happens for the first time.
 
         Returns:
-            'Recurrence': The with anchor.
+            'Recurrence': A copy anchored at *first_occurrence* (aware datetime).
         """
         return replace(self, anchor=first_occurrence.astimezone(timezone.utc).isoformat())
 
@@ -248,7 +248,8 @@ class Recurrence:
         ``None`` if that was the last one (count exhausted).
 
         Returns:
-            Optional['Recurrence']: The result of consume.
+            Optional['Recurrence']: The updated rule, or ``None`` if that was the last one . None if
+                ``remaining <= 0``.
         """
         if self.count is None:
             return self
@@ -347,10 +348,11 @@ def resolve_timezone_name(name: Optional[str]) -> Optional[str]:
     callers must treat that as "no override", never guess.
 
     Args:
-        name (Optional[str]): Resolve a user-supplied zone *name* to a valid IANA zone string.
+        name (Optional[str]): The name of the time zone, such as ``Asia/Kolkata``.
 
     Returns:
-        Optional[str]: The result of resolve timezone name.
+        Optional[str]: A user-supplied zone *name* to a valid IANA zone string. None when there is
+            nothing to give.
     """
     if not name:
         return None
@@ -400,7 +402,7 @@ def extract_timezone(text: str) -> tuple[Optional[str], str]:
     "free time" resolve to nothing and are left untouched.
 
     Args:
-        text (str): Find a per-reminder timezone in *text*.
+        text (str): The words, such as "every Monday at 8".
 
     Returns:
         tuple[Optional[str], str]: The parsed timezone.
@@ -453,13 +455,13 @@ def extract_timezone(text: str) -> tuple[Optional[str], str]:
 
 
 def _squash(text: str) -> str:
-    """Return the squash.
+    """Remove needless spaces.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        str: The squash.
+        str: The finished text.
     """
     return re.sub(r"\s{2,}", " ", text).strip()
 
@@ -468,11 +470,11 @@ def to_zoneinfo(name: Optional[str], default: Any) -> Any:
     """ZoneInfo for *name*, or *default* if it's empty/invalid.
 
     Args:
-        name (Optional[str]): ZoneInfo for *name*, or *default* if it's empty/invalid.
-        default (Any): ZoneInfo for *name*, or *default* if it's empty/invalid.
+        name (Optional[str]): The name.
+        default (Any): The time zone to use when this one is unknown.
 
     Returns:
-        Any: The value as zoneinfo.
+        Any: ZoneInfo for *name*, or *default* if it's empty/invalid.
     """
     if not name:
         return default
@@ -504,16 +506,16 @@ _CRON_DOWS = {d: i for i, d in enumerate(("mon", "tue", "wed", "thu", "fri", "sa
 
 
 def _cron_field(field: str, lo: int, hi: int, names: Optional[dict[str, int]] = None) -> frozenset[int]:
-    """Return the cron field.
+    """Read one field of a cron line, such as ``1-5`` or ``*/15``.
 
     Args:
-        field (str): The field.
-        lo (int): The lo.
-        hi (int): The hi.
-        names (Optional[dict[str, int]]): The names. Optional.
+        field (str): One of the five parts of a cron rule.
+        lo (int): The least allowed value.
+        hi (int): The greatest allowed value.
+        names (Optional[dict[str, int]]): Names such as ``mon`` and their numbers. Optional.
 
     Returns:
-        frozenset[int]: The cron field.
+        frozenset[int]: One field of a cron line.
 
     Raises:
         ValueError: If ``start < lo or end > hi or start > end``.
@@ -544,14 +546,14 @@ def _cron_field(field: str, lo: int, hi: int, names: Optional[dict[str, int]] = 
 
 
 def _cron_num(token: str, names: Optional[dict[str, int]]) -> int:
-    """Return the cron num.
+    """Read a number or a name such as ``mon`` in a cron line.
 
     Args:
-        token (str): The token.
-        names (Optional[dict[str, int]]): The names.
+        token (str): One part of the rule.
+        names (Optional[dict[str, int]]): Names such as ``mon`` and their numbers.
 
     Returns:
-        int: The cron num.
+        int: A number or a name such as ``mon`` in a cron line.
 
     Raises:
         ValueError: If ``not token.isdigit()``.
@@ -565,10 +567,10 @@ def _cron_num(token: str, names: Optional[dict[str, int]]) -> int:
 
 
 def _parse_cron(expr: str) -> _CronSpec:
-    """Parse cron.
+    """Read a whole cron line.
 
     Args:
-        expr (str): The expr.
+        expr (str): The rule in cron form, such as ``0 9 * * 1``.
 
     Returns:
         _CronSpec: The parsed cron.
@@ -599,22 +601,22 @@ def _cron_dow_numbers_to_python(field: str) -> str:
     Python numbering (0 = Mon .. 6 = Sun), leaving names/steps/stars alone.
 
     Args:
-        field (str): The field.
+        field (str): One of the five parts of a cron rule.
 
     Returns:
-        str: The cron dow numbers to python.
+        str: The text.
 
     Raises:
         ValueError: If ``lo > hi``.
     """
     def convert_token(tok: str) -> str:
-        """Convert token.
+        """Count weekdays from Monday instead of from Sunday.
 
         Args:
-            tok (str): The tok.
+            tok (str): One part of the rule.
 
         Returns:
-            str: The result of convert token.
+            str: The text.
         """
         return str((int(tok) - 1) % 7) if tok.isdigit() else tok
 
@@ -649,8 +651,9 @@ def parse_cron(expr: str, *, anchor: Optional[datetime] = None) -> Recurrence:
     """Build a ``cron`` Recurrence from a 5-field expression (validated).
 
     Args:
-        expr (str): The expr.
-        anchor (Optional[datetime]): The anchor. Optional.
+        expr (str): The rule in cron form, such as ``0 9 * * 1``.
+        anchor (Optional[datetime]): The first occurrence, for rules such as "every second week".
+            Optional.
 
     Returns:
         Recurrence: The parsed cron.
@@ -664,26 +667,26 @@ def parse_cron(expr: str, *, anchor: Optional[datetime] = None) -> Recurrence:
 # ---------------------------------------------------------------------------
 
 def _month_index(d: date) -> int:
-    """Return the month index.
+    """Number the months without gaps, for counting between them.
 
     Args:
-        d (date): The d.
+        d (date): The day.
 
     Returns:
-        int: The month index.
+        int: Number the months without gaps, for counting between them.
     """
     return d.year * 12 + (d.month - 1)
 
 
 def _last_day_of_month(year: int, month: int) -> int:
-    """Return the last day of month.
+    """The last day of a month.
 
     Args:
         year (int): The year.
-        month (int): The month.
+        month (int): The month, from 1 to 12.
 
     Returns:
-        int: The last day of month.
+        int: The last day of a month.
     """
     if month == 12:
         return 31
@@ -691,14 +694,15 @@ def _last_day_of_month(year: int, month: int) -> int:
 
 
 def _anchor_local(rule: Recurrence, tz: Any) -> Optional[datetime]:
-    """Return the anchor local.
+    """When a repetition began, in local time.
 
     Args:
         rule (Recurrence): The rule to apply.
         tz (Any): Time zone to use.
 
     Returns:
-        Optional[datetime]: The anchor local.
+        Optional[datetime]: When a repetition began, in local time. None if ``not rule.anchor`` or
+            ``ValueError`` is caught.
     """
     if not rule.anchor:
         return None
@@ -716,11 +720,11 @@ def _date_matches(rule: Recurrence, d: date, anchor_d: Optional[date]) -> bool:
 
     Args:
         rule (Recurrence): The rule to apply.
-        d (date): Does calendar date *d* satisfy the rule's date constraints?
-        anchor_d (Optional[date]): The anchor d.
+        d (date): The day.
+        anchor_d (Optional[date]): The day of the first occurrence.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True for yes, False for no.
     """
     if rule.freq == FREQ_DAILY:
         if rule.byday and d.weekday() not in rule.byday:
@@ -762,14 +766,14 @@ def _date_matches(rule: Recurrence, d: date, anchor_d: Optional[date]) -> bool:
 
 
 def _cron_date_matches(spec: _CronSpec, d: date) -> bool:
-    """Return the cron date matches.
+    """Whether a day fits a cron line.
 
     Args:
-        spec (_CronSpec): The spec.
-        d (date): The d.
+        spec (_CronSpec): The cron rule, already read.
+        d (date): The day.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if a day fits a cron line, otherwise False.
     """
     if d.month not in spec.months:
         return False
@@ -793,13 +797,13 @@ def _combine(d: date, hour: int, minute: int, tz: Any) -> datetime:
     round-tripping through UTC, which is what most calendar apps do.
 
     Args:
-        d (date): The d.
-        hour (int): The hour.
-        minute (int): The minute.
-        tz (Any): Aware datetime for local wall-clock *d hour:minute* in *tz*.
+        d (date): The day.
+        hour (int): The hour, from 0 to 23.
+        minute (int): The minute, from 0 to 59.
+        tz (Any): The time zone.
 
     Returns:
-        datetime: The result of combine.
+        datetime: Aware datetime for local wall-clock *d hour:minute* in *tz*.
     """
     naive = datetime(d.year, d.month, d.day, hour, minute)
     aware = naive.replace(tzinfo=tz)
@@ -813,11 +817,11 @@ def next_after(rule: Recurrence, after: datetime, tz: Any) -> Optional[datetime]
 
     Args:
         rule (Recurrence): The rule to apply.
-        after (datetime): The after.
+        after (datetime): The time after which the next one is wanted.
         tz (Any): Time zone to use.
 
     Returns:
-        Optional[datetime]: The next after.
+        Optional[datetime]: The time.
     """
     if after.tzinfo is None:
         after = after.replace(tzinfo=tz)
@@ -835,13 +839,13 @@ def next_after(rule: Recurrence, after: datetime, tz: Any) -> Optional[datetime]
             until_date = None
 
     def within_until(dt: datetime) -> bool:
-        """Helper used by ``next_after``: within until.
+        """Whether a day is still before the end of the repetition.
 
         Args:
-            dt (datetime): The dt.
+            dt (datetime): The time.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if a day is still before the end of the repetition, otherwise False.
         """
         return until_date is None or dt.astimezone(tz).date() <= until_date
 
@@ -899,11 +903,11 @@ def next_after(rule: Recurrence, after: datetime, tz: Any) -> Optional[datetime]
 # ---------------------------------------------------------------------------
 
 def _fmt_time(hour: int, minute: int) -> str:
-    """Format time as text.
+    """Write a time in the way of "8:30 AM".
 
     Args:
-        hour (int): The hour.
-        minute (int): The minute.
+        hour (int): The hour, from 0 to 23.
+        minute (int): The minute, from 0 to 59.
 
     Returns:
         str: The formatted time.
@@ -914,7 +918,7 @@ def _fmt_time(hour: int, minute: int) -> str:
 
 
 def _describe_days(days: tuple[int, ...]) -> str:
-    """Describe days.
+    """Name some weekdays; Monday to Friday become "weekdays".
 
     Args:
         days (tuple[int, ...]): Number of days.
@@ -933,13 +937,13 @@ def _describe_days(days: tuple[int, ...]) -> str:
 
 
 def _ordinal(n: int) -> str:
-    """Return the ordinal.
+    """Write 1 as "1st".
 
     Args:
-        n (int): How many items to return.
+        n (int): The number.
 
     Returns:
-        str: The ordinal.
+        str: The finished text.
     """
     if 10 <= n % 100 <= 20:
         suffix = "th"
@@ -954,11 +958,11 @@ def _anchor_date_for_describe(rule: Recurrence, tz: Any = None) -> Optional[date
 
     Args:
         rule (Recurrence): The rule to apply.
-        tz (Any): Calendar date a yearly rule repeats on: its anchor, read in *tz* (UTC when no zone is
-            given). Optional.
+        tz (Any): The time zone. Optional.
 
     Returns:
-        Optional[date]: The anchor date for describe.
+        Optional[date]: Calendar date a yearly rule repeats on: its anchor, read in *tz* (UTC when
+            no zone is given). None if ``not rule.anchor`` or ``ValueError`` is caught.
     """
     if not rule.anchor:
         return None
@@ -972,7 +976,7 @@ def _anchor_date_for_describe(rule: Recurrence, tz: Any = None) -> Optional[date
 
 
 def _describe_core(rule: Recurrence, tz: Any = None) -> str:
-    """Describe core.
+    """Say a repetition in words.
 
     Args:
         rule (Recurrence): The rule to apply.
@@ -1063,11 +1067,10 @@ def unsupported_recurrence_reason(text: str) -> Optional[str]:
     return ``None`` when nothing in it is unsupported.
 
     Args:
-        text (str): Explain why *text* asks for a repeat pattern Chronos can't do, or return ``None`` when
-            nothing in it is unsupported.
+        text (str): The words, such as "every Monday at 8".
 
     Returns:
-        Optional[str]: The unsupported recurrence reason.
+        Optional[str]: The finished text.
     """
     if text and _NTH_WEEKDAY_RE.search(text):
         return (
@@ -1095,7 +1098,7 @@ def parse_time_of_day(text: str) -> Optional[tuple[int, int, tuple[int, int]]]:
     or ``None``. Handles ``7am``, ``7:30 pm``, ``19:00``, ``noon``, ``midnight``.
 
     Args:
-        text (str): Find a clock time in *text*.
+        text (str): The words, such as "every Monday at 8".
 
     Returns:
         Optional[tuple[int, int, tuple[int, int]]]: The parsed time of day.
@@ -1122,20 +1125,20 @@ def parse_time_of_day(text: str) -> Optional[tuple[int, int, tuple[int, int]]]:
 
 
 def _num(token: str) -> int:
-    """Return the num.
+    """Read a number in words or digits.
 
     Args:
-        token (str): The token.
+        token (str): One part of the rule.
 
     Returns:
-        int: The num.
+        int: A number in words or digits.
     """
     token = token.lower()
     return int(token) if token.isdigit() else _NUMBER_WORDS.get(token, 1)
 
 
 def _parse_weekdays(text: str) -> tuple[int, ...]:
-    """Parse weekdays.
+    """Find the weekdays in a text.
 
     Args:
         text (str): The text to work on.
@@ -1160,22 +1163,22 @@ _NL_RULES: list[tuple["re.Pattern[str]", Any]] = []
 
 
 def _rule(pattern: str):
-    """Return the rule.
+    """Connect a phrase with the function that reads it.
 
     Args:
         pattern (str): Pattern to match.
 
     Returns:
-        The rule.
+        The function that adds it.
     """
     def deco(fn):
-        """Helper used by ``_rule``: deco.
+        """Remember the function with its phrase.
 
         Args:
             fn: Function to call.
 
         Returns:
-            The deco.
+            The function itself.
         """
         _NL_RULES.append((re.compile(pattern, re.IGNORECASE), fn))
         return fn
@@ -1184,13 +1187,13 @@ def _rule(pattern: str):
 
 @_rule(r"\bevery\s+(?:(?P<n>\d{1,3}|" + _WORD_NUM + r")\s+)?(?P<unit>minutes?|mins?|hours?|hrs?)\b")
 def _r_subdaily(m):
-    """Return the r subdaily.
+    """Read "every 15 minutes".
 
     Args:
-        m: The m.
+        m: What was found in the text.
 
     Returns:
-        The r subdaily.
+        A dictionary with ``freq`` and ``interval``.
     """
     n = _num(m.group("n")) if m.group("n") else 1
     unit = m.group("unit").lower().rstrip("s")
@@ -1199,13 +1202,13 @@ def _r_subdaily(m):
 
 @_rule(r"\bevery\s+(?:other|second)\s+(?P<unit>day|week|month|year)\b")
 def _r_other(m):
-    """Return the r other.
+    """Read "every other day".
 
     Args:
-        m: The m.
+        m: What was found in the text.
 
     Returns:
-        The r other.
+        A dictionary with ``freq`` and ``interval``.
     """
     return {"freq": _UNIT_TO_FREQ[m.group("unit").lower()], "interval": 2}
 
@@ -1215,13 +1218,13 @@ def _r_other(m):
     r"(?:\s+on\s+(?P<days>(?:" + _WEEKDAY_WORD + r"(?:\s*(?:,|and|&)\s*)?)+))?"
 )
 def _r_every_n(m):
-    """Return the r every n.
+    """Read "every 3 weeks", perhaps with weekdays.
 
     Args:
-        m: The m.
+        m: What was found in the text.
 
     Returns:
-        The r every n.
+        A dictionary with ``freq`` and ``interval``.
     """
     unit = m.group("unit").lower().rstrip("s")
     out: dict[str, Any] = {"freq": _UNIT_TO_FREQ[unit], "interval": _num(m.group("n"))}
@@ -1235,13 +1238,13 @@ def _r_every_n(m):
 # for the next 15th, not a monthly rule, so it must not match here.
 @_rule(r"\b(?:every|each)\s+(?:the\s+)?(?P<dom>\d{1,2})(?:st|nd|rd|th)\b(?!\s+(?:of\s+)?(?:january|february|march|april|may|june|july|august|september|october|november|december))")
 def _r_monthday(m):
-    """Return the r monthday.
+    """Read "on the 5th of every month".
 
     Args:
-        m: The m.
+        m: What was found in the text.
 
     Returns:
-        The r monthday.
+        A dictionary with ``freq`` and ``bymonthday``. None if ``not 1 <= day <= 31``.
     """
     day = int(m.group("dom"))
     if not 1 <= day <= 31:
@@ -1251,13 +1254,13 @@ def _r_monthday(m):
 
 @_rule(r"\b(?:on\s+the\s+)?(?P<dom>\d{1,2})(?:st|nd|rd|th)\s+of\s+(?:every|each)\s+month\b")
 def _r_monthday_of(m):
-    """Return the r monthday of.
+    """Read "every month on the 5th".
 
     Args:
-        m: The m.
+        m: What was found in the text.
 
     Returns:
-        The r monthday of.
+        What came out of it.
     """
     day = int(m.group("dom"))
     return {"freq": FREQ_MONTHLY, "bymonthday": day} if 1 <= day <= 31 else None
@@ -1265,26 +1268,26 @@ def _r_monthday_of(m):
 
 @_rule(r"\b(?:every|each)\s+weekdays?\b|\bon\s+weekdays\b|\bweekdays\b|\bmonday\s+(?:to|through|-)\s+friday\b|\bmon\s*-\s*fri\b|\bworking\s+days?\b")
 def _r_weekdays(m):
-    """Return the r weekdays.
+    """Read "on weekdays".
 
     Args:
-        m: The m.
+        m: What was found in the text.
 
     Returns:
-        The r weekdays.
+        A dictionary with ``freq`` and ``byday``.
     """
     return {"freq": FREQ_WEEKLY, "byday": (0, 1, 2, 3, 4)}
 
 
 @_rule(r"\b(?:every|each)\s+weekends?\b|\bon\s+weekends\b|\bweekends\b")
 def _r_weekends(m):
-    """Return the r weekends.
+    """Read "at weekends".
 
     Args:
-        m: The m.
+        m: What was found in the text.
 
     Returns:
-        The r weekends.
+        A dictionary with ``freq`` and ``byday``.
     """
     return {"freq": FREQ_WEEKLY, "byday": (5, 6)}
 
@@ -1294,13 +1297,13 @@ def _r_weekends(m):
     r"(?:\s+(?P<part>morning|afternoon|evening|night))?"
 )
 def _r_named_days(m):
-    """Return the r named days.
+    """Read "every Monday and Friday".
 
     Args:
-        m: The m.
+        m: What was found in the text.
 
     Returns:
-        The r named days.
+        A dictionary with ``freq`` and ``byday``.
     """
     out: dict[str, Any] = {"freq": FREQ_WEEKLY, "byday": _parse_weekdays(m.group("days"))}
     if m.group("part"):
@@ -1310,65 +1313,65 @@ def _r_named_days(m):
 
 @_rule(r"\bevery\s+(?P<part>morning|afternoon|evening|night)\b")
 def _r_part_of_day(m):
-    """Return the r part of day.
+    """Read "every morning".
 
     Args:
-        m: The m.
+        m: What was found in the text.
 
     Returns:
-        The r part of day.
+        A dictionary with ``freq`` and ``_part``.
     """
     return {"freq": FREQ_DAILY, "_part": m.group("part").lower()}
 
 
 @_rule(r"\b(?:every\s+(?:single\s+)?day|everyday|daily|each\s+day)\b")
 def _r_daily(m):
-    """Return the r daily.
+    """Read "every day".
 
     Args:
-        m: The m.
+        m: What was found in the text.
 
     Returns:
-        The r daily.
+        A dictionary with ``freq``.
     """
     return {"freq": FREQ_DAILY}
 
 
 @_rule(r"\b(?:every\s+week|weekly|each\s+week)\b")
 def _r_weekly(m):
-    """Return the r weekly.
+    """Read "every week".
 
     Args:
-        m: The m.
+        m: What was found in the text.
 
     Returns:
-        The r weekly.
+        A dictionary with ``freq``.
     """
     return {"freq": FREQ_WEEKLY}
 
 
 @_rule(r"\b(?:every\s+month|monthly|each\s+month)\b")
 def _r_monthly(m):
-    """Return the r monthly.
+    """Read "every month".
 
     Args:
-        m: The m.
+        m: What was found in the text.
 
     Returns:
-        The r monthly.
+        A dictionary with ``freq``.
     """
     return {"freq": FREQ_MONTHLY}
 
 
 @_rule(r"\b(?:every\s+year|yearly|annually|each\s+year)\b")
 def _r_yearly(m):
-    """Return the r yearly.
+    """Read "every year".
 
     Args:
-        m: The m.
+        m: What was found in the text.
 
     Returns:
-        The r yearly.
+        A dictionary with ``freq``.
     """
     return {"freq": FREQ_YEARLY}
 
@@ -1551,8 +1554,8 @@ def _parse_until_date(phrase: str, now_local: datetime) -> Optional[str]:
     module stays importable (and testable) without it.
 
     Args:
-        phrase (str): The phrase.
-        now_local (datetime): The now local.
+        phrase (str): What you said.
+        now_local (datetime): The present time where you are.
 
     Returns:
         Optional[str]: The parsed until date.
@@ -1696,12 +1699,11 @@ def to_rrule(rule: Recurrence, tz: Any) -> Optional[str]:
     the form every calendar app accepts for a DTSTART with a time component.
 
     Args:
-        rule (Recurrence): Convert *rule* to an RFC 5545 ``RRULE`` value (without the ``RRULE:`` prefix), or
-            ``None`` if it has no faithful RRULE form (complex cron).
+        rule (Recurrence): The rule for repeating.
         tz (Any): Time zone to use.
 
     Returns:
-        Optional[str]: The value as rrule.
+        Optional[str]: The converted value.
     """
     parts: list[str] = []
     n = rule.interval
@@ -1754,7 +1756,8 @@ def _simple_cron_to_rrule(rule: Recurrence) -> Optional[list[str]]:
         rule (Recurrence): The rule to apply.
 
     Returns:
-        Optional[list[str]]: The simple cron to rrule.
+        Optional[list[str]]: Only the cron shapes that map cleanly: single minute+hour, with either
+            all days, a weekday list, or a single day-of-month. None when there is nothing to give.
     """
     spec = _parse_cron(rule.cron or "")
     if len(spec.minutes) != 1 or len(spec.hours) != 1 or len(spec.months) != 12:
@@ -1781,12 +1784,12 @@ def from_rrule(
     warning rather than silently importing a *different* schedule.
 
     Args:
-        rrule (str): The rrule.
-        dtstart_local (datetime): The dtstart local.
+        rrule (str): The rule as calendars write it.
+        dtstart_local (datetime): The first occurrence, in your time.
         tz (Any): Time zone to use.
 
     Returns:
-        Recurrence: The from rrule.
+        Recurrence: A ``Recurrence`` from an RFC 5545 RRULE *value* and its DTSTART.
 
     Raises:
         ValueError: When the wrapped operation fails.

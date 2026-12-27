@@ -13,13 +13,13 @@ from datetime import datetime, timezone
 
 
 def _all_facts(db) -> list[dict]:
-    """Return the all facts.
+    """Read every fact, page by page.
 
     Args:
         db: Database handle.
 
     Returns:
-        list[dict]: The all facts.
+        list[dict]: Every fact.
     """
     out: list[dict] = []
     offset = 0
@@ -32,13 +32,13 @@ def _all_facts(db) -> list[dict]:
 
 
 def collect(db) -> dict:
-    """Collect.
+    """Collect everything that is remembered.
 
     Args:
         db: Database handle.
 
     Returns:
-        dict: The requested value.
+        dict: What was collected.
     """
     return {
         "exported_at": datetime.now(timezone.utc).isoformat(),
@@ -49,14 +49,14 @@ def collect(db) -> dict:
 
 
 def render(payload: dict, fmt: str = "json") -> str:
-    """Render.
+    """Write the memory as Markdown or JSON.
 
     Args:
         payload (dict): Request or event payload.
-        fmt (str): The fmt. Defaults to ``'json'``.
+        fmt (str): The kind of file. Defaults to ``'json'``.
 
     Returns:
-        str: The result.
+        str: The memory as Markdown or JSON.
     """
     if fmt in ("markdown", "md"):
         facts, summaries, goals = payload["facts"], payload["summaries"], payload["goals"]
@@ -73,28 +73,28 @@ def render(payload: dict, fmt: str = "json") -> str:
 
 
 def build_export(db, fmt: str = "json") -> str:
-    """Build export.
+    """Collect the memory and write it as text.
 
     Args:
         db: Database handle.
-        fmt (str): The fmt. Defaults to ``'json'``.
+        fmt (str): The kind of file. Defaults to ``'json'``.
 
     Returns:
-        str: The export.
+        str: The memory as text.
     """
     return render(collect(db), fmt)
 
 
 def write_export(db, directory: str, fmt: str = "json") -> dict:
-    """Write export.
+    """Save the memory as a file.
 
     Args:
         db: Database handle.
         directory (str): Directory to work in.
-        fmt (str): The fmt. Defaults to ``'json'``.
+        fmt (str): The kind of file. Defaults to ``'json'``.
 
     Returns:
-        dict: The result of write export.
+        dict: A dictionary with ``path``, ``format``, ``facts``, ``summaries`` and ``goals``.
     """
     fmt = "markdown" if fmt in ("md", "markdown") else "json"
     payload = collect(db)

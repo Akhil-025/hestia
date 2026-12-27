@@ -69,27 +69,27 @@ DEFAULTS: dict[str, Any] = {
 # --------------------------------------------------------------------------- validation
 
 def _num(v: Any, lo: float = 0.0, hi: float = 1e12) -> bool:
-    """Return the num.
+    """Whether a value is a number within limits.
 
     Args:
-        v (Any): The v.
-        lo (float): The lo. Defaults to ``0.0``.
-        hi (float): The hi. Defaults to ``1000000000000.0``.
+        v (Any): The value.
+        lo (float): The least allowed value. Defaults to ``0.0``.
+        hi (float): The greatest allowed value. Defaults to ``1000000000000.0``.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if a value is a number within limits, otherwise False.
     """
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and lo <= v <= hi
 
 
 def _slabs_ok(v: Any) -> bool:
-    """Return the slabs ok.
+    """Whether tax slabs are complete and in order.
 
     Args:
-        v (Any): The v.
+        v (Any): The value.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if tax slabs are complete and in order, otherwise False.
     """
     if not isinstance(v, list) or not 2 <= len(v) <= 12:
         return False
@@ -109,26 +109,26 @@ def _slabs_ok(v: Any) -> bool:
 
 
 def _regime_ok(r: Any) -> bool:
-    """Return the regime ok.
+    """Whether a tax regime is complete.
 
     Args:
-        r (Any): The r.
+        r (Any): The tax regime.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if a tax regime is complete, otherwise False.
     """
     return (isinstance(r, dict) and _num(r.get("standard_deduction")) and _num(r.get("rebate_limit"))
             and _num(r.get("rebate_max")) and _slabs_ok(r.get("slabs")))
 
 
 def _income_tax_ok(s: Any) -> bool:
-    """Return the income tax ok.
+    """Whether the income tax part of the rules is complete.
 
     Args:
-        s (Any): The s.
+        s (Any): This part of the rules.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if the income tax part of the rules is complete, otherwise False.
     """
     if not (isinstance(s, dict) and _num(s.get("cess"), 0, 0.2) and _regime_ok(s.get("new_regime"))
             and _regime_ok(s.get("old_regime"))):
@@ -148,13 +148,13 @@ def _income_tax_ok(s: Any) -> bool:
 
 
 def _capital_gains_ok(s: Any) -> bool:
-    """Return the capital gains ok.
+    """Whether the capital gains part of the rules is complete.
 
     Args:
-        s (Any): The s.
+        s (Any): This part of the rules.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if the capital gains part of the rules is complete, otherwise False.
     """
     if not isinstance(s, dict):
         return False
@@ -178,13 +178,13 @@ def _capital_gains_ok(s: Any) -> bool:
 
 
 def _deductions_ok(s: Any) -> bool:
-    """Return the deductions ok.
+    """Whether the deductions part of the rules is complete.
 
     Args:
-        s (Any): The s.
+        s (Any): This part of the rules.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if the deductions part of the rules is complete, otherwise False.
     """
     h = s.get("hra") if isinstance(s, dict) else None
     return (isinstance(s, dict) and _num(s.get("limit_80c")) and _num(s.get("limit_nps_1b")) and isinstance(h, dict)
@@ -193,13 +193,13 @@ def _deductions_ok(s: Any) -> bool:
 
 
 def _schemes_ok(s: Any) -> bool:
-    """Return the schemes ok.
+    """Whether the part on savings schemes is complete.
 
     Args:
-        s (Any): The s.
+        s (Any): This part of the rules.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if the part on savings schemes is complete, otherwise False.
     """
     if not isinstance(s, dict):
         return False
@@ -211,13 +211,13 @@ def _schemes_ok(s: Any) -> bool:
 
 
 def _advance_tax_ok(s: Any) -> bool:
-    """Advance tax ok.
+    """Answer requests such as "when is my advance tax due, estimated tax 2 lakh".
 
     Args:
-        s (Any): The s.
+        s (Any): This part of the rules.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True for yes, False for no.
     """
     if not (isinstance(s, dict) and _num(s.get("minimum"))):
         return False
@@ -234,13 +234,13 @@ def _advance_tax_ok(s: Any) -> bool:
 
 
 def _reinvestment_ok(s: Any) -> bool:
-    """Return the reinvestment ok.
+    """Whether the part on reinvested gains is complete.
 
     Args:
-        s (Any): The s.
+        s (Any): This part of the rules.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if the part on reinvested gains is complete, otherwise False.
     """
     if not isinstance(s, dict):
         return False
@@ -250,25 +250,26 @@ def _reinvestment_ok(s: Any) -> bool:
 
 
 def _losses_ok(s: Any) -> bool:
-    """Return the losses ok.
+    """Whether the part on losses is complete.
 
     Args:
-        s (Any): The s.
+        s (Any): This part of the rules.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if the part on losses is complete, otherwise False.
     """
     return isinstance(s, dict) and _num(s.get("carry_forward_years"), 1, 30)
 
 
 def _meta_ok(s: Any) -> bool:
-    """Return the meta ok.
+    """Whether the rules say for which year they are and when to review them.
 
     Args:
-        s (Any): The s.
+        s (Any): This part of the rules.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if the rules say for which year they are and when to review them, otherwise
+            False.
     """
     return (isinstance(s, dict) and isinstance(s.get("financial_year"), str)
             and isinstance(s.get("as_of"), date) and isinstance(s.get("review_by"), date))
@@ -282,13 +283,13 @@ _VALIDATORS = {"meta": _meta_ok, "income_tax": _income_tax_ok, "capital_gains": 
 # --------------------------------------------------------------------------- loading
 
 def resolve_path(path: Optional[os.PathLike] = None) -> Path:
-    """Resolve path.
+    """The file with the tax rules.
 
     Args:
         path (Optional[os.PathLike]): Filesystem path to work on. Optional.
 
     Returns:
-        Path: The result of resolve path.
+        Path: The file with the tax rules.
     """
     return Path(path) if path else Path(os.environ.get(ENV_VAR) or DEFAULT_PATH)
 
@@ -300,7 +301,7 @@ def load_rules(path: Optional[os.PathLike] = None) -> tuple[dict, list[str]]:
         path (Optional[os.PathLike]): Filesystem path to work on. Optional.
 
     Returns:
-        tuple[dict, list[str]]: The rules.
+        tuple[dict, list[str]]: In this order: ``rules`` and ``problems``.
 
     Raises:
         ValueError: If ``not isinstance(raw, dict)``.
@@ -329,10 +330,10 @@ def load_rules(path: Optional[os.PathLike] = None) -> tuple[dict, list[str]]:
 
 
 def _load_at_import() -> dict:
-    """Load at import.
+    """Read the tax rules at the start, and warn about mistakes in them.
 
     Returns:
-        dict: The at import.
+        dict: The tax rules at the start.
     """
     rules, problems = load_rules()
     for msg in problems:
@@ -352,7 +353,7 @@ def slabs(rows: list) -> tuple[tuple[float, float], ...]:
         rows (list): Database rows.
 
     Returns:
-        tuple[tuple[float, float], ...]: The slabs.
+        tuple[tuple[float, float], ...]: The values, in a fixed order: ``tuple[float, float]``.
     """
     return tuple((math.inf if u is None else float(u), float(r)) for u, r in rows)
 
@@ -364,7 +365,7 @@ def pct(rate: float) -> str:
         rate (float): Rate (as a fraction unless noted).
 
     Returns:
-        str: The pct.
+        str: The text.
     """
     return f"{rate * 100:g}%"
 
@@ -377,7 +378,8 @@ def stale_note(today: date, rules: Optional[dict] = None) -> Optional[str]:
         rules (Optional[dict]): Rules to apply. Optional.
 
     Returns:
-        Optional[str]: The stale note.
+        Optional[str]: A sentence to add to tax replies once the figures are due for review, else
+            None.
     """
     meta = (rules or RULES)["meta"]
     if today >= meta["review_by"]:
@@ -387,14 +389,15 @@ def stale_note(today: date, rules: Optional[dict] = None) -> Optional[str]:
 
 
 def status(today: date, rules: Optional[dict] = None) -> dict:
-    """Return the status.
+    """Say for which year the rules are and whether they should be reviewed.
 
     Args:
         today (date): Today's date (injectable for tests).
         rules (Optional[dict]): Rules to apply. Optional.
 
     Returns:
-        dict: The status.
+        dict: A dictionary with ``financial_year``, ``as_of``, ``review_by``, ``days_to_review``,
+            ``stale`` and ``source``.
     """
     meta = (rules or RULES)["meta"]
     return {"financial_year": meta["financial_year"], "as_of": meta["as_of"].isoformat(),
@@ -410,21 +413,21 @@ def dated_reply(method):
     break the reply it wraps: any error inside it is logged and the original reply is returned.
 
     Args:
-        method: The method.
+        method: The name of the method.
 
     Returns:
-        The dated reply.
+        What came out of it.
     """
     @functools.wraps(method)
     def wrapper(self, *args, **kwargs):
-        """Helper used by ``dated_reply``: wrapper.
+        """Add a note to the answer when the tax rules are due for review.
 
         Args:
             *args: Extra positional arguments, passed through.
             **kwargs: Extra keyword arguments, passed through.
 
         Returns:
-            The wrapper.
+            What the wrapped function gives.
         """
         reply = method(self, *args, **kwargs)
         try:
@@ -442,13 +445,13 @@ def dated_reply(method):
 # --------------------------------------------------------------------------- command line
 
 def _plain(v: Any) -> Any:
-    """Return the plain.
+    """Turn dates into text, so that rules can be compared.
 
     Args:
-        v (Any): The v.
+        v (Any): The value.
 
     Returns:
-        Any: The plain.
+        Any: The simple value.
     """
     if isinstance(v, dict):
         return {str(k): _plain(x) for k, x in v.items()}
@@ -466,16 +469,17 @@ def diff_from_defaults(rules: dict) -> list[str]:
         rules (dict): Rules to apply.
 
     Returns:
-        list[str]: The result of diff from defaults.
+        list[str]: Dotted paths whose value differs from the built-in DEFAULTS (what an edit of the
+            YAML actually changed).
     """
     out: list[str] = []
 
     def walk(a: Any, b: Any, path: str) -> None:
-        """Walk.
+        """Go through both sets of rules and note the differences.
 
         Args:
-            a (Any): The a.
-            b (Any): The b.
+            a (Any): The first set of rules.
+            b (Any): The second set of rules.
             path (str): Filesystem path to work on.
         """
         if isinstance(a, dict) and isinstance(b, dict):
@@ -494,7 +498,7 @@ def main(argv: Optional[list] = None) -> int:
         argv (Optional[list]): Command-line arguments (defaults to ``sys.argv``).
 
     Returns:
-        int: The main.
+        int: The exit code: 0 when all went well.
     """
     import argparse
     import json

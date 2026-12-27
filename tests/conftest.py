@@ -27,6 +27,8 @@ import sys
 import types
 from unittest.mock import MagicMock
 
+import pytest
+
 
 def _install_fake_module(name: str, **attrs) -> types.ModuleType:
     """Create (or fetch) a fake module under `name`, set attrs, register it.
@@ -510,3 +512,12 @@ def pytest_configure(config):
     """
     config.addinivalue_line("markers", "allow_network: let this test make real HTTP requests")
     _install_session_network_block()
+
+
+@pytest.fixture(autouse=True)
+def _no_request_left_over():
+    """Forget the last request between tests; the program itself does that with every new request."""
+    from core.request_origin import remember_typed
+
+    remember_typed("")
+    yield

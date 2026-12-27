@@ -67,13 +67,14 @@ def simulate_life(x: LifeInputs, n: int = 3000, seed: int = 21, saving_override:
     """Real (today's money) wealth paths at yearly points, plus depletion and FI flags. Vectorised over n paths.
 
     Args:
-        x (LifeInputs): The x.
-        n (int): How many items to return. Defaults to ``3000``.
+        x (LifeInputs): What is known about your life and money.
+        n (int): How many lives or courses to simulate. Defaults to ``3000``.
         seed (int): Random seed. Defaults to ``21``.
-        saving_override (Optional[float]): The saving override. Optional.
+        saving_override (Optional[float]): What you would save each month instead. Optional.
 
     Returns:
-        dict: The result of simulate life.
+        dict: A dictionary with ``yearly_real``, ``depleted_at``, ``fi_at``, ``retire_index`` and
+            ``ages``.
 
     Raises:
         ValueError: If ``x.wealth < 0 or x.monthly_expenses <= 0``.
@@ -131,14 +132,16 @@ def simulate_life(x: LifeInputs, n: int = 3000, seed: int = 21, saving_override:
 
 
 def life_outcomes(x: LifeInputs, sim: dict) -> dict:
-    """Return the life outcomes.
+    """Sum up many simulated lives: how often the money lasts and what is left.
 
     Args:
-        x (LifeInputs): The x.
-        sim (dict): The sim.
+        x (LifeInputs): What is known about your life and money.
+        sim (dict): The simulated lives.
 
     Returns:
-        dict: The life outcomes.
+        dict: A dictionary with ``paths``, ``median_at_retirement``, ``worst5_at_retirement``,
+            ``median_terminal``, ``worst5_terminal``, ``p_depleted``, ``median_depletion_age``,
+            ``median_fi_age`` and ``p_fi_ever``.
     """
     Y = sim["yearly_real"]
     ret = min(sim["retire_index"], Y.shape[0] - 1)
@@ -164,24 +167,25 @@ def required_saving(x: LifeInputs, prob: float = 0.8, n: int = 1500) -> float:
     target. Same random draws for every trial, so the answer is monotone and stable.
 
     Args:
-        x (LifeInputs): The x.
-        prob (float): The prob. Defaults to ``0.8``.
-        n (int): How many items to return. Defaults to ``1500``.
+        x (LifeInputs): What is known about your life and money.
+        prob (float): How sure it should be, from 0 to 1. Defaults to ``0.8``.
+        n (int): How many lives or courses to simulate. Defaults to ``1500``.
 
     Returns:
-        float: The required saving.
+        float: Smallest monthly saving with P(target reached by retirement) >= prob, or with P(never
+            running out) >= prob if no target.
 
     Raises:
         ValueError: If ``hi > 1000000000.0``.
     """
     def ok(s: float) -> bool:
-        """Helper used by ``required_saving``: ok.
+        """Whether a saving reaches the goal with the wanted certainty.
 
         Args:
-            s (float): The s.
+            s (float): The monthly saving to try.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if a saving reaches the goal with the wanted certainty, otherwise False.
         """
         o = life_outcomes(x, simulate_life(x, n=n, saving_override=s))
         return (o["p_target_at_retirement"] >= prob) if x.target is not None else (1 - o["p_depleted"] >= prob)
@@ -204,18 +208,18 @@ def safe_withdrawal_rate(years: float, expected_return: float, volatility: float
     """Highest starting withdrawal (% of the corpus, rising with inflation) that lasts *years* with P >= success.
 
     Args:
-        years (float): Highest starting withdrawal (% of the corpus, rising with inflation) that lasts *years*
-            with P >= success.
-        expected_return (float): The expected return.
-        volatility (float): The volatility.
-        inflation (float): The inflation. Defaults to ``0.06``.
-        success (float): The success. Defaults to ``0.9``.
-        n (int): How many items to return. Defaults to ``4000``.
+        years (float): How many years.
+        expected_return (float): The return you expect in a year, as a share.
+        volatility (float): How much the value goes up and down in a year.
+        inflation (float): How much prices rise in a year. Defaults to ``0.06``.
+        success (float): How often the money must last, from 0 to 1. Defaults to ``0.9``.
+        n (int): How many lives or courses to simulate. Defaults to ``4000``.
         seed (int): Random seed. Defaults to ``5``.
-        inflation_vol (float): The inflation vol. Defaults to ``0.015``.
+        inflation_vol (float): How much inflation itself goes up and down. Defaults to ``0.015``.
 
     Returns:
-        float: The safe withdrawal rate.
+        float: Highest starting withdrawal (% of the corpus, rising with inflation) that lasts
+            *years* with P >= success.
 
     Raises:
         ValueError: If ``not 1 <= years <= 60``.
@@ -228,13 +232,13 @@ def safe_withdrawal_rate(years: float, expected_return: float, volatility: float
     infl = np.maximum(rng.normal(inflation, inflation_vol, (n, T)), -0.05)
 
     def lasts(rate: float) -> float:
-        """Helper used by ``safe_withdrawal_rate``: lasts.
+        """How often the money lasts when this share is taken out each year.
 
         Args:
             rate (float): Rate (as a fraction unless noted).
 
         Returns:
-            float: The lasts.
+            float: How often the money lasts when this share is taken out each year.
         """
         pot = np.ones(n)
         wd = np.full(n, rate)
@@ -259,14 +263,16 @@ def human_capital(annual_income: float, years: float, growth: float = 0.07, disc
     """PV of earnings to retirement, discounted at a rate that includes a premium for income risk.
 
     Args:
-        annual_income (float): The annual income.
+        annual_income (float): What you earn in a year.
         years (float): Number of years.
-        growth (float): The growth. Defaults to ``0.07``.
-        discount (float): The discount. Defaults to ``0.09``.
-        risk_premium (float): The risk premium. Defaults to ``0.02``.
+        growth (float): How much it grows in a year, as a share. Defaults to ``0.07``.
+        discount (float): The yearly rate by which later money counts less, as a share. Defaults to
+            ``0.09``.
+        risk_premium (float): How unsure your income is, as a yearly rate. Defaults to ``0.02``.
 
     Returns:
-        float: The human capital.
+        float: PV of earnings to retirement, discounted at a rate that includes a premium for income
+            risk.
 
     Raises:
         ValueError: If ``annual_income <= 0 or years <= 0``.
@@ -279,17 +285,17 @@ def human_capital(annual_income: float, years: float, growth: float = 0.07, disc
 
 def runway_months(liquid: float, monthly_expenses: float, monthly_emi: float = 0.0, severance: float = 0.0,
                   cut_pct: float = 0.0) -> float:
-    """Return the runway months.
+    """The months for which money lasts without an income.
 
     Args:
-        liquid (float): The liquid.
-        monthly_expenses (float): The monthly expenses.
-        monthly_emi (float): The monthly emi. Defaults to ``0.0``.
-        severance (float): The severance. Defaults to ``0.0``.
-        cut_pct (float): The cut pct. Defaults to ``0.0``.
+        liquid (float): What you could use at once.
+        monthly_expenses (float): What you spend each month.
+        monthly_emi (float): What you pay for loans each month. Defaults to ``0.0``.
+        severance (float): What your employer pays you when you leave. Defaults to ``0.0``.
+        cut_pct (float): By how much you could cut your spending, in percent. Defaults to ``0.0``.
 
     Returns:
-        float: The runway months.
+        float: The months for which money lasts without an income.
 
     Raises:
         ValueError: If ``burn <= 0``.
@@ -305,17 +311,19 @@ def prepay_vs_invest(loan_rate: float, years: float, expected_return: float, vol
     """Effective loan cost after any interest deduction vs post-tax investment return; P(investing ends ahead).
 
     Args:
-        loan_rate (float): The loan rate.
+        loan_rate (float): The loan's yearly interest, as a share.
         years (float): Number of years.
-        expected_return (float): The expected return.
-        volatility (float): The volatility. Defaults to ``0.15``.
-        loan_tax_benefit_pct (float): The loan tax benefit pct. Defaults to ``0.0``.
-        return_tax_pct (float): The return tax pct. Defaults to ``12.5``.
-        n (int): How many items to return. Defaults to ``5000``.
+        expected_return (float): The return you expect in a year, as a share.
+        volatility (float): How much the value goes up and down in a year. Defaults to ``0.15``.
+        loan_tax_benefit_pct (float): How much of the interest the tax gives back, in percent.
+            Defaults to ``0.0``.
+        return_tax_pct (float): The tax on returns, in percent. Defaults to ``12.5``.
+        n (int): How many lives or courses to simulate. Defaults to ``5000``.
         seed (int): Random seed. Defaults to ``9``.
 
     Returns:
-        dict: The prepay vs invest.
+        dict: A dictionary with ``loan_effective``, ``invest_median_post_tax``, ``p_invest_wins``,
+            ``prepay_multiple`` and ``invest_p10_multiple``.
     """
     loan_eff = loan_rate * (1 - loan_tax_benefit_pct / 100)          # % a year
     rng = np.random.default_rng(seed)
@@ -330,17 +338,17 @@ def prepay_vs_invest(loan_rate: float, years: float, expected_return: float, vol
 
 
 def opportunity_cost(amount: float, years: float, rate_pct: float, monthly: bool = False, inflation_pct: float = 0.0) -> dict:
-    """Return the opportunity cost.
+    """What an expense would have grown to.
 
     Args:
         amount (float): Amount of money.
         years (float): Number of years.
-        rate_pct (float): The rate pct.
-        monthly (bool): If True, monthly. Defaults to ``False``.
-        inflation_pct (float): The inflation pct. Defaults to ``0.0``.
+        rate_pct (float): The yearly rate in percent.
+        monthly (bool): Whether the expense comes every month, not once. Defaults to ``False``.
+        inflation_pct (float): How much prices rise in a year, in percent. Defaults to ``0.0``.
 
     Returns:
-        dict: The opportunity cost.
+        dict: A dictionary with ``future_value``, ``spent`` and ``real_future_value``.
     """
     r = rate_pct / 100
     if monthly:
@@ -354,16 +362,17 @@ def opportunity_cost(amount: float, years: float, rate_pct: float, monthly: bool
 
 
 def inflation_drag(balance: float, interest_pct: float, inflation_pct: float, slab_pct: float = 30.0) -> dict:
-    """Return the inflation drag.
+    """What inflation takes from money that lies in an account.
 
     Args:
-        balance (float): The balance.
-        interest_pct (float): The interest pct.
-        inflation_pct (float): The inflation pct.
-        slab_pct (float): The slab pct. Defaults to ``30.0``.
+        balance (float): The money in the account.
+        interest_pct (float): What the account pays in a year, in percent.
+        inflation_pct (float): How much prices rise in a year, in percent.
+        slab_pct (float): Your tax rate in percent. Defaults to ``30.0``.
 
     Returns:
-        dict: The inflation drag.
+        dict: A dictionary with ``post_tax_rate``, ``real_rate``, ``yearly_real_change`` and
+            ``ten_year_real_value``.
     """
     post_tax = interest_pct * (1 - slab_pct / 100 * 1.04)
     real = (1 + post_tax / 100) / (1 + inflation_pct / 100) - 1
@@ -372,14 +381,14 @@ def inflation_drag(balance: float, interest_pct: float, inflation_pct: float, sl
 
 
 def recovery_years(drawdown: float, expected_return_pct: float) -> float:
-    """Return the recovery years.
+    """The years until a loss is made up.
 
     Args:
-        drawdown (float): The drawdown.
-        expected_return_pct (float): The expected return pct.
+        drawdown (float): How much was lost, as a share.
+        expected_return_pct (float): The return you expect in a year, in percent.
 
     Returns:
-        float: The recovery years.
+        float: The years until a loss is made up.
 
     Raises:
         ValueError: If ``not 0 < drawdown < 1``.
@@ -395,12 +404,14 @@ def reverse_stress(positions: list, target_loss_pct: float, debt_duration: float
     """The stock-market fall (%) that, with crypto at 1.5x and property at 0.3x of it, produces target_loss_pct.
 
     Args:
-        positions (list): The positions.
-        target_loss_pct (float): The target loss pct.
-        debt_duration (float): The debt duration. Defaults to ``4.0``.
+        positions (list): The holdings.
+        target_loss_pct (float): The loss you couldn't bear, in percent.
+        debt_duration (float): How strongly bonds react to interest rates, in years. Defaults to
+            ``4.0``.
 
     Returns:
-        Optional[float]: The reverse stress.
+        Optional[float]: The stock-market fall (%) that, with crypto at 1.5x and property at 0.3x of
+            it, produces target_loss_pct. None when there is nothing to give.
     """
     total = sum(p.value for p in positions)
     if total <= 0:
@@ -423,13 +434,13 @@ def reverse_stress(positions: list, target_loss_pct: float, debt_duration: float
 # =============================================================================
 
 def lt_days(months: int) -> int:
-    """Return the lt days.
+    """Turn months into days.
 
     Args:
         months (int): Number of months.
 
     Returns:
-        int: The lt days.
+        int: The number.
     """
     return int(round(months * 365.25 / 12))
 
@@ -438,15 +449,14 @@ def fifo_sale(lots: list[dict], qty: float, price: float, today: date, lt_months
     """Sell *qty* units at *price* taking the oldest lots first (mandatory for demat holdings). Splits ST and LT gains.
 
     Args:
-        lots (list[dict]): The lots.
-        qty (float): Sell *qty* units at *price* taking the oldest lots first (mandatory for demat holdings).
-        price (float): Sell *qty* units at *price* taking the oldest lots first (mandatory for demat
-            holdings).
+        lots (list[dict]): The purchases, the oldest first.
+        qty (float): How many pieces.
+        price (float): The price.
         today (date): Today's date (injectable for tests).
-        lt_months (int): The lt months.
+        lt_months (int): From how many months a gain counts as long-term.
 
     Returns:
-        dict: The fifo sale.
+        dict: A dictionary with ``st_gain``, ``lt_gain``, ``lots`` and ``unfilled``.
     """
     left, st, lt, used = qty, 0.0, 0.0, []
     for lot in sorted(lots, key=lambda l: l["date"]):
@@ -476,10 +486,11 @@ class LifePlanManager:
 
         Args:
             db (Any): Database handle.
-            risk (RiskManager): The risk.
+            risk (RiskManager): Your risk manager, who knows the holdings.
             currency (str): Currency code. Defaults to ``'₹'``.
-            today_fn (Callable[[], date]): Callback for today. Defaults to ``date.today``.
-            sims (int): The sims. Defaults to ``3000``.
+            today_fn (Callable[[], date]): Gives the present day; for tests. Defaults to
+                ``date.today``.
+            sims (int): How many lives or futures to simulate. Defaults to ``3000``.
         """
         self.db = db
         self.risk = risk
@@ -488,24 +499,24 @@ class LifePlanManager:
         self.sims = sims
 
     def _m(self, v: float) -> str:
-        """Return the m.
+        """Write an amount in Indian style.
 
         Args:
-            v (float): The v.
+            v (float): The amount.
 
         Returns:
-            str: The m.
+            str: An amount in Indian style.
         """
         return self.risk._m(v)
 
     @staticmethod
     def _reply(text: str, data: Optional[dict] = None, confidence: float = 0.84) -> dict:
-        """Reply the ``LifePlanManager``.
+        """Build an answer.
 
         Args:
             text (str): The text to work on.
             data (Optional[dict]): Input data. Optional.
-            confidence (float): The confidence. Defaults to ``0.84``.
+            confidence (float): How sure the answer is, from 0 to 1. Defaults to ``0.84``.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -513,7 +524,7 @@ class LifePlanManager:
         return {"response": text, "data": data or {}, "confidence": confidence}
 
     def _bad(self, exc: Exception) -> dict:
-        """Return the bad.
+        """Say why something can't be calculated.
 
         Args:
             exc (Exception): The exception that was raised.
@@ -525,28 +536,28 @@ class LifePlanManager:
 
     @staticmethod
     def _n(e: dict, *k: str) -> Optional[float]:
-        """Return the n.
+        """Read the first of several details as a number.
 
         Args:
             e (dict): The exception that was raised.
-            *k (str): Extra positional arguments, passed through.
+            *k (str): The names to try, in this order.
 
         Returns:
-            Optional[float]: The n.
+            Optional[float]: The first of several details as a number.
         """
         from .fpwm import _num
         return _num(e, *k)
 
     @staticmethod
     def _a(e: dict, *k: str) -> Optional[float]:
-        """Return the a.
+        """Read the first of several details as an amount.
 
         Args:
             e (dict): The exception that was raised.
-            *k (str): Extra positional arguments, passed through.
+            *k (str): The names to try, in this order.
 
         Returns:
-            Optional[float]: The a.
+            Optional[float]: The first of several details as an amount.
         """
         from .fpwm import _amt
         return _amt(e, *k)
@@ -556,37 +567,38 @@ class LifePlanManager:
 
         Args:
             e (dict): The exception that was raised.
-            default (float): A number from the entities, or *default* only when it is absent (0% inflation or
-                a 0% slab are real answers).
-            *k (str): Extra positional arguments, passed through.
+            default (float): What to give when nothing fits.
+            *k (str): The names to try, in this order.
 
         Returns:
-            float: The d.
+            float: A number from the entities, or *default* only when it is absent (0% inflation or
+                a 0% slab are real answers).
         """
         v = self._n(e, *k)
         return default if v is None else v
 
     def _setting(self, key: str) -> Optional[float]:
-        """Return the setting.
+        """Read an amount from the settings.
 
         Args:
             key (str): Lookup key.
 
         Returns:
-            Optional[float]: The setting.
+            Optional[float]: An amount from the settings.
         """
         return self.risk._setting(key)
 
     # ------------------------------------------------------------ digital twin
 
     def _inputs(self, e: dict) -> tuple[Optional[LifeInputs], list[str]]:
-        """Return the inputs.
+        """Collect what a life plan needs, from your words and your records, and name what is
+        missing.
 
         Args:
             e (dict): The exception that was raised.
 
         Returns:
-            tuple[Optional[LifeInputs], list[str]]: The inputs.
+            tuple[Optional[LifeInputs], list[str]]: What a life plan needs.
         """
         a = self.risk.analyse(with_market=False)
         wealth = self._a(e, "wealth", "corpus", "savings") or a["total"]
@@ -613,7 +625,7 @@ class LifePlanManager:
         return x, []
 
     def wealth_simulation(self, e: dict) -> dict:
-        """Return the wealth simulation.
+        """Simulate your money until old age many times over.
 
         Args:
             e (dict): The exception that was raised.
@@ -653,7 +665,7 @@ class LifePlanManager:
         return self._reply(text, o | {"inputs": x.__dict__}, 0.82)
 
     def safe_withdrawal(self, e: dict) -> dict:
-        """Return the safe withdrawal.
+        """Say how much you can take out each year without running dry.
 
         Args:
             e (dict): The exception that was raised.
@@ -682,7 +694,7 @@ class LifePlanManager:
         return self._reply(text, {"rates": rates, "years": years}, 0.82)
 
     def human_capital(self, e: dict) -> dict:
-        """Return the human capital.
+        """Work out what your future income is worth today.
 
         Args:
             e (dict): The exception that was raised.
@@ -712,7 +724,7 @@ class LifePlanManager:
         return self._reply(text, {"human_capital": hc, "financial": fin}, 0.84)
 
     def job_loss_runway(self, e: dict) -> dict:
-        """Return the job loss runway.
+        """Say how long you could live without your job.
 
         Args:
             e (dict): The exception that was raised.
@@ -740,7 +752,7 @@ class LifePlanManager:
         return self._reply(text, {"months": base, "lean_months": lean, "with_3_month_assets": slow, "verdict": verdict}, 0.86)
 
     def prepay_or_invest(self, e: dict) -> dict:
-        """Return the prepay or invest.
+        """Say whether to repay a loan early or to invest.
 
         Args:
             e (dict): The exception that was raised.
@@ -765,7 +777,7 @@ class LifePlanManager:
         return self._reply(text, r, 0.84)
 
     def opportunity_cost(self, e: dict) -> dict:
-        """Return the opportunity cost.
+        """Say what an expense costs you in the long run.
 
         Args:
             e (dict): The exception that was raised.
@@ -788,7 +800,7 @@ class LifePlanManager:
         return self._reply(text, r, 0.86)
 
     def inflation_drag(self, e: dict) -> dict:
-        """Return the inflation drag.
+        """Say what inflation takes from your savings.
 
         Args:
             e (dict): The exception that was raised.
@@ -810,7 +822,7 @@ class LifePlanManager:
         return self._reply(text, r, 0.86)
 
     def lifestyle_inflation(self, e: Optional[dict] = None) -> dict:
-        """Return the lifestyle inflation.
+        """Say whether your spending grows faster than prices.
 
         Args:
             e (Optional[dict]): The exception that was raised. Optional.
@@ -822,13 +834,13 @@ class LifePlanManager:
         try:
             from .planning import monthly_spend_average
             def avg(end: date) -> Optional[float]:
-                """Helper used by ``lifestyle_inflation``: avg.
+                """The average monthly spending before a day.
 
                 Args:
                     end (date): End of the range.
 
                 Returns:
-                    Optional[float]: The avg.
+                    Optional[float]: The average monthly spending before a day.
                 """
                 rows = self.db.get_expenses_between((end - timedelta(days=125)).isoformat(), (end + timedelta(days=1)).isoformat())
                 return monthly_spend_average(rows, end)
@@ -850,13 +862,13 @@ class LifePlanManager:
     # ------------------------------------------------------------ counterfactuals, behaviour, journal
 
     def _lots(self, name: Optional[str] = None) -> list[dict]:
-        """Return the lots.
+        """Your purchases, the oldest first.
 
         Args:
             name (Optional[str]): Name to use. Optional.
 
         Returns:
-            list[dict]: The lots.
+            list[dict]: Your purchases, the oldest first.
         """
         out = []
         try:
@@ -875,7 +887,7 @@ class LifePlanManager:
         return sorted(out, key=lambda l: l["date"])
 
     def counterfactual(self, e: dict) -> dict:
-        """Return the counterfactual.
+        """Work out where you would stand with another choice.
 
         Args:
             e (dict): The exception that was raised.
@@ -896,13 +908,14 @@ class LifePlanManager:
         idx = {d: i for i, d in enumerate(dates)}
 
         def price_on(d: date) -> Optional[float]:
-            """Helper used by ``counterfactual``: price on.
+            """The price on a day, or shortly before.
 
             Args:
-                d (date): The d.
+                d (date): The day.
 
             Returns:
-                Optional[float]: The price on.
+                Optional[float]: The price on a day, or shortly before. None when there is nothing
+                    to give.
             """
             for k in range(7):
                 key = (d + timedelta(days=k)).isoformat()
@@ -932,7 +945,7 @@ class LifePlanManager:
         return self._reply(text, {"invested": invested, "alternative_value": alt_value, "actual_value": act_value}, 0.82)
 
     def behaviour_check(self, e: Optional[dict] = None) -> dict:
-        """Return the behaviour check.
+        """Look for costly habits in your trades, such as selling winners too early.
 
         Args:
             e (Optional[dict]): The exception that was raised. Optional.
@@ -1001,7 +1014,7 @@ class LifePlanManager:
         return self._reply(text, data | {"flags": notes}, 0.8)
 
     def log_decision(self, e: dict) -> dict:
-        """Log decision.
+        """Save a money decision, to look back at it later.
 
         Args:
             e (dict): The exception that was raised.
@@ -1024,7 +1037,7 @@ class LifePlanManager:
                            f"with what you expected.", {"id": did, "review_on": review}, 0.9)
 
     def review_decisions(self, e: Optional[dict] = None) -> dict:
-        """Review decisions.
+        """Look back at money decisions, or save how one turned out.
 
         Args:
             e (Optional[dict]): The exception that was raised. Optional.
@@ -1060,7 +1073,7 @@ class LifePlanManager:
     # ------------------------------------------------------------ selling, stress, sensitivity
 
     def tax_aware_sell(self, e: dict) -> dict:
-        """Return the tax aware sell.
+        """Choose what to sell for the least tax.
 
         Args:
             e (dict): The exception that was raised.
@@ -1126,7 +1139,7 @@ class LifePlanManager:
         return self._reply(text, {"plan": plan, "options": options, "wait": soon}, 0.82)
 
     def reverse_stress_test(self, e: dict) -> dict:
-        """Return the reverse stress test.
+        """Find out which fall in the market would hurt you.
 
         Args:
             e (dict): The exception that was raised.
@@ -1156,7 +1169,7 @@ class LifePlanManager:
         return self._reply(text, {"market_fall": f, "loss_pct": loss}, 0.82)
 
     def recovery_time(self, e: dict) -> dict:
-        """Return the recovery time.
+        """Say how long a loss takes to make up.
 
         Args:
             e (dict): The exception that was raised.
@@ -1187,7 +1200,7 @@ class LifePlanManager:
         return self._reply(text, {"years": yrs, "return": mu}, 0.84)
 
     def sensitivity_analysis(self, e: Optional[dict] = None) -> dict:
-        """Return the sensitivity analysis.
+        """Show which changes would move your wealth most.
 
         Args:
             e (Optional[dict]): The exception that was raised. Optional.

@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f1e6d3">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/img/app-apple.png">
+<link rel="icon" href="/static/img/app-192.png">
+<link rel="stylesheet" href="/static/fonts.css">
+<title>Command centre - Hestia</title>
+<script>try{const t=localStorage.getItem('hestia_theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="stylesheet" href="/static/page.css">
+<script src="/static/app.js"></script>
+<style>
+main{max-width:1500px}
+header{margin-bottom:12px}
+#clock{font-variant-numeric:tabular-nums}
+#ask{display:flex;gap:8px;margin-bottom:10px}#ask input{flex:1;min-width:0}
+#answer{white-space:pre-line;margin-bottom:14px;max-height:50vh;overflow:auto}
+#answer .acts{white-space:normal}
+#attention{margin-bottom:22px}
+#attention a{display:grid;grid-template-columns:22px minmax(0,1fr);gap:6px;padding:9px 0;border-top:1px solid var(--border);color:var(--text);text-decoration:none}
+#attention a:hover span:last-child{text-decoration:underline}
+#attention .bad{color:var(--accent);font-weight:700}#attention .look{color:var(--muted);font-weight:700}
+.board{display:grid;grid-template-columns:minmax(0,1fr);gap:28px}
+@media (min-width:980px){.board{grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)}}
+@media (min-width:1360px){.board{grid-template-columns:minmax(0,1.9fr) minmax(0,1fr) minmax(0,1fr)}}
+.dev{background:var(--surface);border-radius:12px;padding:16px 18px;margin-bottom:12px}
+.dev .top{margin-bottom:4px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--border);margin-right:8px;vertical-align:1px}
+.dot.on{background:var(--good)}
+.facts{display:flex;flex-wrap:wrap;gap:2px 16px;color:var(--muted);font-size:14px}
+.facts .low{color:var(--accent);font-weight:600}
+.nums{display:flex;flex-wrap:wrap;gap:8px 26px;margin:12px 0 4px}
+.nums span{color:var(--muted);font-size:13px}
+.nums b{display:block;font:400 25px/1.2 'DM Serif Display',Georgia,serif;color:var(--text);font-variant-numeric:tabular-nums}
+.line{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--border)}
+.line>:first-child{min-width:0;overflow-wrap:anywhere}.line>:last-child{color:var(--muted);text-align:right;flex:0 0 auto;max-width:60%;font-variant-numeric:tabular-nums}
+.line .low{color:var(--accent);font-weight:600}
+.meter{height:6px;border-radius:3px;background:var(--border);overflow:hidden;margin:2px 0 8px}.meter i{display:block;height:100%;background:var(--on);border-radius:3px}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:22px 28px;margin-top:14px}
+.chart .cap{display:flex;justify-content:space-between;gap:10px;align-items:baseline;font-size:14px}
+.chart .cap span{color:var(--muted);font-variant-numeric:tabular-nums}
+.bars{display:flex;align-items:flex-end;gap:2px;height:92px;border-bottom:1px solid var(--border);margin-top:6px}
+.bars div{flex:1 1 0;height:100%;display:flex;align-items:flex-end;min-width:0;justify-content:center}
+.bars i{display:block;width:100%;max-width:24px;background:var(--on);border-radius:4px 4px 0 0;min-height:2px}
+.bars div:hover i,.bars div:focus-visible i{background:var(--accent)}.bars .none i{background:var(--border)}
+.ends{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:3px}
+.apps{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) auto;gap:6px 10px;align-items:center;font-size:14px;margin-top:8px}
+.apps span:nth-child(3n+1){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.apps span:nth-child(3n){color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.apps i{display:block;height:9px;background:var(--on);border-radius:0 4px 4px 0;min-width:2px}
+table{border-collapse:collapse;font-size:13px;width:100%}td,th{padding:4px 10px 4px 0;text-align:right;border-top:1px solid var(--border);font-weight:400;white-space:nowrap}td:first-child,th:first-child{text-align:left}th{color:var(--muted)}
+.scroll{overflow-x:auto}
+details summary{cursor:pointer;min-height:44px;line-height:44px}
+.mods{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px}.mods .off{color:var(--muted);text-decoration:line-through}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Command centre</h1><div class="top" style="margin:0"><span class="muted"><span id="clock"></span> <span id="live" role="status"></span></span><button class="stop" id="stop" hidden>Stop everything</button><a href="/">Back to Hestia</a></div></header>
+<form id="ask"><input id="q" maxlength="2000" autocomplete="off" placeholder="Ask or tell Hestia anything" aria-label="Ask or tell Hestia anything"><button class="main">Send</button></form>
+<div id="answer" class="paper" role="status" aria-live="polite" hidden></div>
+<section id="attention" aria-label="Needs your attention"></section>
+<div class="board">
+<section><div class="top"><h2>Devices</h2><div class="acts" style="margin:0"><button id="tellAll">Message all</button><button id="syncAll" hidden>Get phone data now</button><a href="/devices" style="align-self:center">Add or manage</a></div></div><div id="devices"></div></section>
+<div>
+<section class="sec" id="pc"></section>
+<section class="sec" id="safe"></section>
+<section class="sec" id="house" hidden></section>
+<section class="sec" id="services"></section>
+</div>
+<div>
+<section class="sec" id="day"></section>
+<section class="sec" id="work"></section>
+<section class="sec" id="latest"></section>
+<section class="sec" id="mods"></section>
+</div>
+</div>
+</main>
+<div id="say" role="status" hidden></div>
+<script>
+{% raw %}
+(() => {
+  const $ = id => document.getElementById(id), json = HestiaApp.json;
+  const el = (t, text, cls) => { const e = document.createElement(t); if (text !== undefined && text !== null) e.textContent = text; if (cls) e.className = cls; return e; };
+  const btn = (t, go, cls) => { const b = el('button', t, cls); b.type = 'button'; b.onclick = async () => { b.disabled = true; try { await go(); } catch (e) { say(e.message); } finally { b.disabled = false; } }; return b; };
+  let data, timer, open = decodeURIComponent(location.hash.slice(1)), span = 30, bad = 0;
+  const kept = {};
+  const say = t => { $('say').textContent = t; $('say').hidden = false; clearTimeout(timer); timer = setTimeout(() => { $('say').hidden = true; }, 6000); };
+  const n = (x, d = 0) => Number(x || 0).toLocaleString([], { maximumFractionDigits: d });
+  const mins = m => { m = Math.round(m || 0); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + m % 60 + ' min' : ''); };
+  const hours = h => h < 1 ? Math.round(h * 60) + ' min' : h < 48 ? Math.round(h) + ' h' : Math.round(h / 24) + ' days';
+  const ago = t => { const s = Date.now() / 1000 - t; return !t ? 'never' : s < 90 ? 'just now' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 129600 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago'; };
+  const dayName = d => new Date(d + 'T12:00:00').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+  const line = (a, b, low) => { const r = el('div', undefined, 'line'); r.append(el('span', a), b instanceof Node ? b : el('span', b, low ? 'low' : '')); return r; };
+  const meter = v => { const m = el('div', undefined, 'meter'), i = el('i'); i.style.width = Math.max(0, Math.min(100, v || 0)) + '%'; m.append(i); m.setAttribute('aria-hidden', 'true'); return m; };
+  const head = (box, title, href) => { box.textContent = ''; const t = el('div', undefined, 'top'), h = el('h2', title); t.append(h); if (href) { const a = el('a', 'Open'); a.href = href; a.setAttribute('aria-label', 'Open ' + title); t.append(a); } box.append(t); };
+
+  // One measure for each day: hover, tap or tab to a bar to read it
+  function bars(title, days, key, show, from) {
+    const box = el('div', undefined, 'chart'), cap = el('div', undefined, 'cap'), out = el('span'), row = el('div', undefined, 'bars');
+    const rows = from.map(d => ({ day: d, v: (days.find(x => x.day === d) || {})[key] })), have = rows.filter(r => r.v !== undefined);
+    if (!have.length) return null;
+    const top = Math.max(...have.map(r => r.v), 1e-9), mean = have.reduce((s, r) => s + r.v, 0) / have.length, idle = () => { out.textContent = have.length > 1 ? show(mean) + ' a day' : show(have[0].v); };
+    row.setAttribute('role', 'group'); row.setAttribute('aria-label', title);
+    for (const r of rows) {
+      const d = el('div'), i = el('i'), text = dayName(r.day) + ': ' + (r.v === undefined ? 'unknown' : show(r.v));
+      if (r.v === undefined) d.className = 'none'; else i.style.height = 100 * r.v / top + '%';
+      d.tabIndex = rows.length > 31 ? -1 : 0; d.setAttribute('role', 'img'); d.setAttribute('aria-label', text);
+      d.onpointerenter = d.onfocus = () => { out.textContent = text; }; d.onpointerleave = d.onblur = idle;
+      d.append(i); row.append(d);
+    }
+    idle(); cap.append(el('strong', title), out);
+    const ends = el('div', undefined, 'ends'); ends.append(el('span', dayName(rows[0].day)), el('span', dayName(rows[rows.length - 1].day)));
+    box.append(cap, row, ends); return box;
+  }
+  const spanDays = k => { const out = [], t = new Date(); t.setHours(12, 0, 0, 0); for (let i = k - 1; i >= 0; i--) { const d = new Date(t); d.setDate(d.getDate() - i); out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`); } return out; };
+  function appBars(apps, k) {
+    const g = el('div', undefined, 'apps'), top = Math.max(...apps.map(a => a.minutes), 1);
+    for (const a of apps.slice(0, k)) { const b = el('span'), i = el('i'); i.style.width = 100 * a.minutes / top + '%'; b.append(i); const name = el('span', a.name); name.title = a.name; g.append(name, b, el('span', mins(a.minutes))); }
+    return g;
+  }
+  const MEASURES = [['screen_minutes', 'Screen time', mins], ['steps', 'Steps', v => n(v)], ['sleep_hours', 'Sleep', v => n(v, 1) + ' h'], ['unlocks', 'Unlocks', v => n(v)], ['heart_avg', 'Heart rate, average', v => n(v)], ['resting_heart', 'Resting heart rate', v => n(v)], ['workout_minutes', 'Workouts', mins], ['distance_km', 'Distance', v => n(v, 1) + ' km'], ['calories', 'Energy', v => n(v) + ' kcal'], ['weight_kg', 'Weight', v => n(v, 1) + ' kg'], ['water_ml', 'Water', v => n(v) + ' ml'], ['mobile_mb', 'Mobile data', v => n(v / 1000, 2) + ' GB'], ['wifi_mb', 'Wi-Fi data', v => n(v / 1000, 1) + ' GB']];
+
+  async function more(d, box) {
+    let x = kept[d.id + span];
+    if (!x) { box.append(el('p', 'Loading', 'muted')); x = kept[d.id + span] = await json(`/api/devices/${d.id}/data?days=${span}`); if (open !== d.id) return; box.textContent = ''; }
+    const pick = el('div', undefined, 'acts');
+    for (const [k, l] of [[7, '7 days'], [30, '30 days'], [90, '90 days']]) { const b = btn(l, () => { span = k; box.textContent = ''; return more(d, box); }, k === span ? 'main' : ''); b.setAttribute('aria-pressed', k === span); pick.append(b); }
+    const charts = el('div', undefined, 'charts'), from = spanDays(span);
+    for (const [k, l, f] of MEASURES) { const c = bars(l, x.days, k, f, from); if (c) charts.append(c); }
+    if (x.apps.length) { const c = el('div', undefined, 'chart'), cap = el('div', undefined, 'cap'); cap.append(el('strong', 'Apps'), el('span', 'all ' + span + ' days together')); c.append(cap, appBars(x.apps, 10)); charts.append(c); }
+    if (x.days.length || span !== 30) box.append(pick, charts);
+    if (!x.days.length && span !== 30) box.append(el('p', 'Nothing was measured in these days.', 'muted'));
+    if (x.days.length) {
+      const t = el('table'), cols = MEASURES.filter(([k]) => x.days.some(r => r[k] !== undefined)), h = el('tr'); h.append(el('th', 'Day')); cols.forEach(c => h.append(el('th', c[1]))); t.append(h);
+      for (const r of [...x.days].reverse()) { const tr = el('tr'); tr.append(el('td', dayName(r.day))); cols.forEach(([k, , f]) => tr.append(el('td', r[k] === undefined ? '' : f(r[k])))); t.append(tr); }
+      const s = el('details'), w = el('div', undefined, 'scroll'); w.append(t); s.append(el('summary', 'As a table'), w); box.append(s);
+    }
+    const i = d.info, facts = [['System', [i.model, i.os || d.platform].filter(Boolean).join(', ')], ['Security update', i.patch], ['Network', i.network], ['Address', i.ip], ['Memory', i.ram_gb && n(i.ram_gb) + ' GB' + (i.memory_used != null ? ', ' + n(i.memory_used) + '% used' : '')], ['Storage', i.disk_free_gb != null && n(i.disk_free_gb) + ' of ' + n(i.disk_total_gb) + ' GB free'], ['Processor', i.cpu_load != null && n(i.cpu_load) + '%' + (i.cores ? ' of ' + i.cores + ' cores' : '')], ['Graphics card', i.gpu], ['Models', Array.isArray(i.models) && i.models.join(', ')], ['Temperature', i.temperature != null && n(i.temperature) + ' °C'], ['On since', i.uptime_hours != null && hours(i.uptime_hours) + ' ago'], ['Sound', i.ringer], ['Shared folders', Array.isArray(i.folders) && i.folders.join(', ')], ['Files Hestia can search', i.files && n(i.files)], ['Hestia\'s app', i.app || i.version], ['Connected since', new Date(d.created * 1000).toLocaleDateString()]].filter(f => f[1]);
+    const f = el('details'); f.append(el('summary', 'Everything it reports')); facts.forEach(([a, b]) => f.append(line(a, String(b)))); if (!x.days.length) f.open = true; box.append(f);
+    if (i.location) { const a = el('a', 'Where it was ' + ago(i.location.at)); a.href = `https://www.openstreetmap.org/?mlat=${i.location.lat}&mlon=${i.location.lon}#map=16/${i.location.lat}/${i.location.lon}`; a.target = '_blank'; a.rel = 'noopener noreferrer'; box.append(a); }
+  }
+
+  function actions(d) {
+    const can = Array.isArray(d.info.actions) ? d.info.actions : [], a = el('div', undefined, 'acts');
+    const go = (action, body, done) => async () => { const r = await json(`/api/devices/${d.id}/do`, 'POST', { action, ...body }); say(r.state === 'done' ? (r.result.text || done || 'Done') : r.state === 'waiting' ? d.name + ' doesn\'t answer' : r.result.text || 'That didn\'t work'); if (action === 'sync') { for (const k of Object.keys(kept)) delete kept[k]; await load(); } };
+    if (can.includes('sync')) a.append(btn('Get data now', go('sync', {}, 'Sent')));
+    if (d.companion || d.push) a.append(btn('Message', () => { const text = prompt('Message to ' + d.name); return text && go('notify', { text }, 'Delivered')(); }), btn('Ring', go('ring', { text: 'Here I am' }, 'Ringing')));
+    if (can.includes('say')) a.append(btn('Say aloud', () => { const text = prompt('What should ' + d.name + ' say?'); return text && go('say', { text }, 'Said')(); }));
+    if (can.includes('open')) a.append(btn('Open link', () => { const url = prompt('Address to open on ' + d.name, 'https://'); return url && go('open', { url }, 'Opened')(); }));
+    if (can.includes('volume')) a.append(btn('Volume', () => { const level = prompt('Volume on ' + d.name + ', 0 to 100', '50'); return level && go('volume', { level })(); }));
+    if (can.includes('pause')) a.append(btn('Play or pause', go('pause')));
+    if (can.includes('screen')) a.append(btn('See screen', async () => { say('Asking the person at ' + d.name); const r = await json(`/api/devices/${d.id}/do`, 'POST', { action: 'screen' }); if (r.state !== 'done') throw new Error(r.result.text || 'No answer'); window.open(`/api/drops/${r.result.id}/file`, '_blank', 'noopener'); }));
+    if (can.includes('lock')) a.append(btn('Lock', go('lock', {}, 'Locked')));
+    if (can.includes('sleep')) a.append(btn('Sleep', () => confirm(`Put ${d.name} to sleep?`) && go('sleep')()));
+    if (can.includes('restart')) a.append(btn('Restart', () => confirm(`Restart ${d.name}? Unsaved work there is lost.`) && go('restart')()));
+    if (can.includes('shutdown')) a.append(btn('Shut down', () => confirm(`Shut ${d.name} down? Unsaved work there is lost.`) && go('shutdown')()));
+    return a;
+  }
+
+  function devices() {
+    const box = $('devices'); box.textContent = '';
+    if (!data.devices.length) { const p = el('p', 'No other device is connected yet. '), a = el('a', 'Add your phone first.'); a.href = '/devices'; p.append(a); box.append(p); }
+    for (const d of data.devices) {
+      const c = el('article', undefined, 'dev'), i = d.info, t = d.today, top = el('div', undefined, 'top'), h = el('h3'), dot = el('span', undefined, 'dot' + (d.online ? ' on' : ''));
+      c.id = 'd-' + d.id; h.append(dot, d.name); top.append(h);
+      const more_ = btn(open === d.id ? 'Close' : 'Details', () => { open = open === d.id ? '' : d.id; history.replaceState(null, '', open ? '#' + open : location.pathname); devices(); }); more_.setAttribute('aria-expanded', open === d.id); top.append(more_); c.append(top);
+      const f = el('div', undefined, 'facts'), add = (x, low) => f.append(el('span', x, low ? 'low' : ''));
+      add(d.online ? 'online' : 'last seen ' + ago(d.seen));
+      if (i.battery != null) add(n(i.battery) + '%' + (i.charging ? ', charging' : ''), i.battery < 20 && !i.charging);
+      if (i.network) add(i.network);
+      if (i.cpu_load != null) add('processor ' + n(i.cpu_load) + '%');
+      if (i.memory_used != null) add('memory ' + n(i.memory_used) + '%');
+      if (i.disk_free_gb != null) add(n(i.disk_free_gb) + ' GB free', i.disk_free_gb < 5);
+      if (i.ringer && i.ringer !== 'on') add(i.ringer);
+      if (d.score != null) add('protection ' + d.score + ' of 100', d.score < 50);
+      if (i.days_at) add('data sent ' + ago(i.days_at));
+      c.append(f);
+      const nums = [[t.screen_minutes, 'screen time today', mins], [t.steps, 'steps today', v => n(v)], [t.unlocks, 'unlocks', v => n(v)], [t.sleep_hours, 'sleep', v => n(v, 1) + ' h'], [t.heart_avg, 'heart rate', v => n(v)], [t.mobile_mb, 'mobile data', v => v < 1000 ? n(v) + ' MB' : n(v / 1000, 1) + ' GB']].filter(x => x[0] != null);
+      if (nums.length) { const g = el('div', undefined, 'nums'); for (const [v, l, s] of nums) { const x = el('span'); x.append(el('b', s(v)), l); g.append(x); } c.append(g); }
+      if (d.missing.length) c.append(el('p', 'Not allowed on the phone yet: ' + d.missing.join(', ') + '. Open Hestia\'s app there, "This phone\'s data".', 'muted'));
+      if (open === d.id) { const m = el('div'); c.append(actions(d), m); more(d, m).catch(e => { m.textContent = e.message; }); }
+      else if (d.days.length) { const g = el('div', undefined, 'charts'), from = spanDays(7); for (const k of ['screen_minutes', 'steps']) { const [, l, s] = MEASURES.find(x => x[0] === k), b = bars(l, d.days, k, s, from); if (b) g.append(b); } if (d.apps.length) { const x = el('div', undefined, 'chart'), cap = el('div', undefined, 'cap'); cap.append(el('strong', 'Apps today')); x.append(cap, appBars(d.apps, 5)); g.append(x); } c.append(g); }
+      box.append(c);
+    }
+    $('syncAll').hidden = !data.devices.some(d => (d.info.actions || []).includes('sync'));
+  }
+
+  function side() {
+    const c = data.computer, p = $('pc');
+    if (c) {
+      head(p, 'This computer'); p.append(el('p', c.name + ', ' + c.os, 'muted'));
+      p.append(line('Processor', n(c.cpu) + '%'), meter(c.cpu), line('Memory', n(c.ram_used) + '% of ' + n(c.ram_gb) + ' GB'), meter(c.ram_used), line('Disk', n(c.disk_free_gb) + ' of ' + n(c.disk_total_gb) + ' GB free', c.disk_free_gb < 10), meter(100 - 100 * c.disk_free_gb / Math.max(1, c.disk_total_gb)));
+      if (c.gpu) p.append(line('Graphics card', [c.gpu.name, c.gpu.used != null && n(c.gpu.used) + '%', c.gpu.free_gb != null && n(c.gpu.free_gb, 1) + ' GB free'].filter(Boolean).join(', ')));
+      if (c.celsius) p.append(line('Temperature', n(c.celsius) + ' °C', c.celsius > 90));
+      if (c.battery != null) p.append(line('Battery', c.battery + '%' + (c.plugged ? ', plugged in' : ''), c.battery < 20 && !c.plugged));
+      p.append(line('On for', hours(c.on_hours)), line('Hestia running for', hours(c.hestia_hours)));
+    }
+    const s = $('safe'), w = data.network, pr = (data.day || {}).protection;
+    head(s, 'Protection', '/soteria');
+    if (pr) { for (const r of pr.scores) s.append(line(r.name, r.score + ' of 100', r.score < 50)); if (!pr.scores.length) s.append(el('p', 'No device has been checked yet.', 'muted')); }
+    if (w) {
+      s.append(line('Ad and telemetry filter', w.filter ? n(w.blocked) + ' of ' + n(w.asked) + ' blocked today' : 'off'), line('Home network', w.at ? w.members + ' devices ' + ago(w.at) : 'not looked at yet'), line('Watching for new devices', w.watch ? 'yes' : 'no'));
+      if (w.vpn !== null) s.append(line('Private network', w.vpn ? 'on' : 'off'));
+    }
+    const h = (data.day || {}).house, hb = $('house'); hb.hidden = !h;
+    if (h) { head(hb, 'House', '/home'); if (h.error) hb.append(el('p', h.error, 'muted')); else { hb.append(line('Switched on', String(h.on))); if (h.kwh != null) hb.append(line('Electricity today', h.kwh + ' kWh')); if (h.offline) hb.append(line('Not answering', String(h.offline), true)); } }
+
+    const y = data.day || {}, d = $('day'); head(d, 'Your day', '/');
+    if (y.top_priority) d.append(line('First', y.top_priority.title));
+    for (const a of (y.agenda || []).slice(0, 6)) d.append(line(a.text, a.all_day ? 'all day' : a.when ? new Date(a.when).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : a.source, a.overdue));
+    for (const a of (y.deadlines || []).slice(0, 4)) d.append(line(a.title, a.days_left < 0 ? -a.days_left + ' days late' : a.days_left === 0 ? 'today' : 'in ' + a.days_left + ' days', a.days_left < 0));
+    if (y.habits && y.habits.total) d.append(line('Habits', y.habits.done + ' of ' + y.habits.total));
+    if (y.health && y.health.water_ml) d.append(line('Water', n(y.health.water_ml) + ' ml'));
+    if (y.finance) d.append(line('Spent in ' + y.finance.month, String(y.finance.spent)));
+    if (y.study && y.study.due) d.append(line('Study cards due', String(y.study.due)));
+    if (y.trip) d.append(line('Trip to ' + y.trip.name, y.trip.days < 0 ? 'under way' : y.trip.days === 0 ? 'today' : 'in ' + y.trip.days + ' days'));
+    if (d.childElementCount < 2) d.append(el('p', 'Nothing planned.', 'muted'));
+
+    const j = data.work, b = $('work'); head(b, 'Hestia is working on', '/work');
+    if (j) {
+      $('stop').hidden = false; $('stop').textContent = j.stopped ? 'Go on' : 'Stop everything'; $('stop').className = j.stopped ? 'main' : 'stop';
+      const busy = j.jobs.filter(x => ['running', 'waiting'].includes(x.state)), done = j.jobs.filter(x => !busy.includes(x)).slice(0, 4);
+      for (const x of [...busy, ...done]) b.append(line(x.title, x.state, x.state === 'failed'));
+      if (!j.jobs.length) b.append(el('p', 'Nothing at the moment.', 'muted'));
+      if (busy.length && j.waiting) b.append(el('p', 'Waiting, because ' + j.waiting + '.', 'muted'));
+      b.append(line('Workflows', j.on + ' of ' + j.workflows + ' run by themselves'));
+    }
+    const l = $('latest'); head(l, 'Latest'); for (const x of data.latest || []) l.append(line(x.text, x.at ? ago(new Date(x.at) / 1000) : '')); if (!(data.latest || []).length) l.append(el('p', 'Nothing yet.', 'muted'));
+    const m = $('mods'), on = data.modules || []; head(m, 'Modules'); m.append(el('p', on.filter(x => x.on).length + ' of ' + on.length + ' running', 'muted')); const g = el('div', undefined, 'mods'); for (const x of on) { const e = el('span', x.name, x.on ? '' : 'off'); e.title = x.about + (x.on ? '' : ' (off)'); g.append(e); } m.append(g);
+  }
+
+  function attention() {
+    const box = $('attention'); box.textContent = '';
+    if (!data.attention.length) { box.append(el('p', 'Nothing needs your attention.', 'muted')); return; }
+    box.append(el('h2', data.attention.length === 1 ? 'One thing needs your attention' : data.attention.length + ' things need your attention'));
+    for (const x of data.attention) { const a = el('a'); a.href = x.href.replace('/command#', '#'); const id = x.href.split('/command#')[1]; if (id) a.onclick = e => { e.preventDefault(); open = id; devices(); $('d-' + id).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }; const mark = el('span', x.level === 'bad' ? '!' : '•', x.level); mark.setAttribute('aria-hidden', 'true'); a.append(mark, el('span', x.text)); box.append(a); }
+  }
+
+  let was = '';
+  async function load() {
+    try {
+      data = await json('/api/command'); bad = 0;
+      $('live').textContent = data.errors.length ? 'couldn\'t read: ' + data.errors.join(', ') : 'live';
+      attention(); side();
+      const k = JSON.stringify([data.devices.map(d => ({ ...d, seen: 0, info: { ...d.info, active: 0, reported: 0 } })), Math.floor(Date.now() / 60000)]);
+      if (k !== was && !$('devices').contains(document.activeElement)) { was = k; devices(); } else if (!was) { was = k; devices(); }     // don't redraw under your finger
+    } catch (e) { bad++; $('live').textContent = 'no connection'; if (!data) { $('attention').textContent = e.message; } }
+  }
+  // -- services on the internet: read once, because they only change with a restart --
+  async function services() {
+    const d = await json('/api/services'), box = $('services'), on = s => s.state === 'connected' || s.state === 'works without a key';
+    head(box, 'Services on the internet');
+    box.append(line('Working', d.services.filter(on).length + ' of ' + d.services.length), line('Waiting for a free key', String(d.services.filter(s => s.state === 'no key').length)));
+    for (const g of d.groups) {
+      const rows = d.services.filter(s => s.group === g), f = el('details'), t = el('summary', g + ' (' + rows.filter(on).length + ' of ' + rows.length + ')'); f.append(t);
+      for (const s of rows) {
+        const a = el('a', s.name); a.href = s.site; a.target = '_blank'; a.rel = 'noopener'; a.title = s.does + ' (' + s.module[0].toUpperCase() + s.module.slice(1) + ')';
+        const r = el('div', undefined, 'line'), right = el('span', ['no key', 'not set up'].includes(s.state) ? s.state : s.per_day && s.used ? n(s.used) + ' of ' + n(s.per_day) + ' today' : s.state === 'connected' ? 'connected' : s.state === 'off' ? 'off' : 'ready', ['no key', 'not set up'].includes(s.state) ? 'muted' : ''), l = el('span');
+        l.append(a); r.append(l, right);
+        if (s.state === 'connected') { const b = btn('Test', async () => { const x = await json('/api/services/test', 'POST', { id: s.id }); right.textContent = x.ok ? 'works' : x.why; right.className = x.ok ? '' : 'low'; }); b.setAttribute('aria-label', 'Test ' + s.name); r.append(b); }
+        f.append(r);
+      }
+      box.append(f);
+    }
+    box.append(el('p', 'Keys go in with "python scripts/api_keys.py setup" on the laptop, never on this page. docs/API_KEYS.md has the steps.', 'muted'));
+  }
+  services().catch(() => { $('services').hidden = true; });
+
+  const tick = () => { $('clock').textContent = new Date().toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
+
+  // -- telling Hestia something --
+  async function send(text) {
+    const a = $('answer'); a.hidden = false; a.textContent = 'Working on it';
+    try {
+      const r = await json('/api/chat', 'POST', { text }); a.textContent = r.response || 'Done.';
+      if (/Say yes to go ahead/.test(r.response || '')) { const x = el('div', undefined, 'acts'); x.append(btn('Yes', () => send('yes'), 'main'), btn('No', () => send('no'))); a.append(x); }
+      load();
+    } catch (e) { a.textContent = e.message; }
+  }
+  $('ask').onsubmit = e => { e.preventDefault(); const t = $('q').value.trim(); if (t) { $('q').value = ''; send(t); } };
+  $('tellAll').onclick = async () => { const text = prompt('Message for all devices'); if (!text) return; const to = data.devices.filter(d => d.companion || d.push), r = await Promise.allSettled(to.map(d => json(`/api/devices/${d.id}/do`, 'POST', { action: 'notify', text }))); say(to.length ? 'Reached ' + r.filter(x => x.value && x.value.state === 'done').length + ' of ' + to.length : 'No device takes messages yet. Turn on notifications on the Devices page there.'); };
+  $('syncAll').onclick = async () => { const b = $('syncAll'); b.disabled = true; const to = data.devices.filter(d => (d.info.actions || []).includes('sync')), r = await Promise.allSettled(to.map(d => json(`/api/devices/${d.id}/do`, 'POST', { action: 'sync' }))); b.disabled = false; for (const k of Object.keys(kept)) delete kept[k]; say(r.every(x => x.value && x.value.state === 'done') ? 'Up to date.' : 'Not every phone answers now. They send by themselves every quarter of an hour.'); was = ''; load(); };
+  $('stop').onclick = async () => { const on = data.work && data.work.stopped; if (!on && !confirm('Stop everything Hestia is doing? It changes nothing until you let it go on.')) return; try { await json('/api/work/stop', 'POST', on ? { resume: true } : {}); await load(); } catch (e) { say(e.message); } };
+  tick(); setInterval(tick, 10000); load();
+  setInterval(() => { if (!document.hidden && (!bad || Date.now() / 10000 % Math.min(6, bad) < 1)) load(); }, 10000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+})();
+{% endraw %}
+</script>
+</body>
+</html>

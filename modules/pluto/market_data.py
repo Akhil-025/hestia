@@ -44,7 +44,7 @@ def retry_settings() -> dict:
     """A copy of the retry tuning currently in force.
 
     Returns:
-        dict: The result of retry settings.
+        dict: A copy of the retry tuning currently in force.
     """
     return dict(RETRY_SETTINGS)
 
@@ -56,10 +56,10 @@ def configure_retry(**changes) -> dict:
     ignored, so a typo can't leave the old setting in place unnoticed.
 
     Args:
-        **changes: Extra keyword arguments, passed through.
+        **changes: The fields to change.
 
     Returns:
-        dict: The configure retry.
+        dict: The new settings.
 
     Raises:
         ValueError: If ``key == 'max_retries' and (int(value) != value or value < 1)``.
@@ -114,7 +114,7 @@ def throttle_hint(exc: Exception) -> str:
         exc (Exception): The exception that was raised.
 
     Returns:
-        str: The result of throttle hint.
+        str: A short ' (rate-limited, try again in about Ns)' suffix, or '' for other errors.
     """
     if isinstance(exc, MarketDataThrottled):
         if exc.retry_after:
@@ -132,10 +132,10 @@ class PriceSeries:
 
     @property
     def available(self) -> bool:
-        """The available.
+        """Whether there are enough prices.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if there are enough prices, otherwise False.
         """
         return len(self.closes) >= 2
 
@@ -143,7 +143,7 @@ class PriceSeries:
         """Simple day-over-day percentage returns, one shorter than closes.
 
         Returns:
-            list[float]: The daily returns.
+            list[float]: Simple day-over-day percentage returns, one shorter than closes.
         """
         return [
             (self.closes[i] / self.closes[i - 1]) - 1.0
@@ -183,11 +183,11 @@ def fetch_price_history(ticker: str, range_: str = "1y", interval: str = "1d") -
 
     Args:
         ticker (str): Ticker symbol.
-        range_ (str): The range. Defaults to ``'1y'``.
-        interval (str): The interval. Defaults to ``'1d'``.
+        range_ (str): How far back, such as ``1y``. Defaults to ``'1y'``.
+        interval (str): How many seconds between two looks. Defaults to ``'1d'``.
 
     Returns:
-        PriceSeries: The price history.
+        PriceSeries: A daily close-price history for `ticker` from Yahoo Finance.
 
     Raises:
         MarketDataThrottled: If ``remaining > 0``.
@@ -208,15 +208,15 @@ def fetch_price_history(ticker: str, range_: str = "1y", interval: str = "1d") -
 
 
 def _fetch_price_history_once(ticker: str, range_: str, interval: str) -> PriceSeries:
-    """Fetch price history once.
+    """Fetch prices from Yahoo once.
 
     Args:
         ticker (str): Ticker symbol.
-        range_ (str): The range.
-        interval (str): The interval.
+        range_ (str): How far back, such as ``1y``.
+        interval (str): How many seconds between two looks.
 
     Returns:
-        PriceSeries: The price history once.
+        PriceSeries: The ``PriceSeries``.
 
     Raises:
         MarketDataError: If ``len(closes) < 2``.

@@ -1,3 +1,9 @@
+"""Turn text into speech on this computer.
+
+Piper is used when it is set up, otherwise the voices of the operating system (pyttsx3). Several voices
+can be defined, and speech can be stopped at any time.
+"""
+
 # core/tts.py
 
 import logging
@@ -26,10 +32,10 @@ except (ImportError, OSError) as _exc:  # noqa: BLE001
 
 
 def _require_voice_libraries(component: str) -> None:
-    """Require voice libraries.
+    """Stop with an instruction when the packages for sound aren't installed.
 
     Args:
-        component (str): The component.
+        component (str): The part that needs the package, for the message.
 
     Raises:
         RuntimeError: If ``_VOICE_IMPORT_ERRORS``.
@@ -77,11 +83,11 @@ def _is_abbreviation(segment: str) -> bool:
     or a single-letter initial, so that period isn't a sentence end.
 
     Args:
-        segment (str): True if *segment* (text before a lone period) ends in an abbreviation or a
-            single-letter initial, so that period isn't a sentence end.
+        segment (str): The text up to the full stop.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if *segment* (text before a lone period) ends in an abbreviation or a
+            single-letter initial, so that period isn't a sentence end, otherwise False.
     """
     words = segment.split()
     if not words:
@@ -101,10 +107,10 @@ def split_speakable(buffer: str) -> tuple[list[str], str]:
     remainder is cut at its last clause break so speech can begin.
 
     Args:
-        buffer (str): Split streamed *buffer* into (complete sentences, unfinished remainder).
+        buffer (str): The text that has come so far.
 
     Returns:
-        tuple[list[str], str]: The result of split speakable.
+        tuple[list[str], str]: In this order: ``sentences`` and ``rest``.
     """
     sentences: list[str] = []
     start = 0
@@ -303,7 +309,7 @@ class HestiaTTS:
         """The active engine: "piper" or "pyttsx3".
 
         Returns:
-            str: The engine.
+            str: The active engine: "piper" or "pyttsx3".
         """
         return self._engine
 
@@ -312,7 +318,7 @@ class HestiaTTS:
         """Names of the configured voice profiles.
 
         Returns:
-            list: The voice profiles.
+            list: Names of the configured voice profiles.
         """
         return sorted(self._profiles)
 
@@ -323,7 +329,7 @@ class HestiaTTS:
             name (Optional[str]): Name to use.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if there is voice, otherwise False.
         """
         return bool(name) and name in self._profiles
 
@@ -336,10 +342,10 @@ class HestiaTTS:
         failing startup over a cosmetic feature.
 
         Args:
-            voices (Optional[dict]): Resolve the ``voices`` config into ready-to-use profile dicts.
+            voices (Optional[dict]): The voices by name.
 
         Returns:
-            dict: The profiles.
+            dict: The ``voices`` config into ready-to-use profile dicts.
         """
         profiles: dict = {}
         for name, spec in (voices or {}).items():
@@ -390,10 +396,10 @@ class HestiaTTS:
         """Settings for *voice*, or {} (= base voice) if unknown/None.
 
         Args:
-            voice (Optional[str]): Settings for *voice*, or {} (= base voice) if unknown/None.
+            voice (Optional[str]): Which voice speaks.
 
         Returns:
-            dict: The result of profile.
+            dict: Settings for *voice*, or {} (= base voice) if unknown/None.
         """
         if voice and voice in self._profiles:
             return self._profiles[voice]
@@ -407,7 +413,7 @@ class HestiaTTS:
 
         Args:
             text (str): The text to work on.
-            voice (Optional[str]): The voice. Optional.
+            voice (Optional[str]): Which voice speaks. Optional.
         """
 
         if not text or not text.strip():
@@ -441,7 +447,7 @@ class HestiaTTS:
 
         Args:
             chunks: Text chunks.
-            voice (Optional[str]): The voice. Optional.
+            voice (Optional[str]): Which voice speaks. Optional.
         """
 
         gen = self._bump_generation()
@@ -538,7 +544,7 @@ class HestiaTTS:
         """Set speech volume from 0.0 to 1.0.
 
         Args:
-            volume (float): The volume.
+            volume (float): How loud, from 0 to 1.
         """
 
         self.volume = max(0.0, min(volume, 1.0))
@@ -557,10 +563,10 @@ class HestiaTTS:
 
         Args:
             text (str): The text to work on.
-            voice (Optional[str]): The voice. Optional.
+            voice (Optional[str]): Which voice speaks. Optional.
 
         Returns:
-            bytes: The result of synthesize wav bytes.
+            bytes: The data, as bytes.
         """
 
         if not text or not text.strip():
@@ -584,10 +590,10 @@ class HestiaTTS:
 
         Args:
             text (str): The text to work on.
-            voice (Optional[str]): The voice. Optional.
+            voice (Optional[str]): Which voice speaks. Optional.
 
         Returns:
-            bytes: The result of synthesize pyttsx3 wav.
+            bytes: The data, as bytes.
         """
 
         import tempfile
@@ -627,10 +633,10 @@ class HestiaTTS:
 
         Args:
             text (str): The text to work on.
-            voice (Optional[str]): The voice. Optional.
+            voice (Optional[str]): Which voice speaks. Optional.
 
         Returns:
-            bytes: The result of synthesize piper wav.
+            bytes: The data, as bytes.
 
         Raises:
             RuntimeError: If ``proc.returncode != 0``.
@@ -666,10 +672,10 @@ class HestiaTTS:
 
     def _bump_generation(self) -> int:
 
-        """Bump generation.
+        """Make everything that is still waiting to be spoken outdated.
 
         Returns:
-            int: The result of bump generation.
+            int: The number.
         """
         with self._gen_lock:
             self._generation += 1
@@ -678,10 +684,10 @@ class HestiaTTS:
 
     def _current_generation(self) -> int:
 
-        """Return the current generation.
+        """The number that marks speech as current.
 
         Returns:
-            int: The current generation.
+            int: The number that marks speech as current.
         """
         with self._gen_lock:
             return self._generation
@@ -750,8 +756,8 @@ class HestiaTTS:
 
         Args:
             text (str): The text to work on.
-            gen (int): The gen.
-            voice (Optional[str]): The voice. Optional.
+            gen (int): The number of this speech; it stops when a newer one began.
+            voice (Optional[str]): Which voice speaks. Optional.
         """
 
         if self._engine == "piper":
@@ -789,8 +795,8 @@ class HestiaTTS:
 
         Args:
             text (str): The text to work on.
-            gen (int): The gen.
-            voice (Optional[str]): The voice. Optional.
+            gen (int): The number of this speech; it stops when a newer one began.
+            voice (Optional[str]): Which voice speaks. Optional.
         """
 
         engine = None
@@ -868,8 +874,8 @@ class HestiaTTS:
 
         Args:
             text (str): The text to work on.
-            gen (int): The gen.
-            voice (Optional[str]): The voice. Optional.
+            gen (int): The number of this speech; it stops when a newer one began.
+            voice (Optional[str]): Which voice speaks. Optional.
 
         Raises:
             RuntimeError: If ``not cancelled and proc.returncode != 0``.
@@ -992,11 +998,11 @@ class NullTTS:
     voice_profiles: list = []
 
     def speak(self, text: str, voice: Optional[str] = None) -> None:
-        """Speak the ``NullTTS``.
+        """Say nothing; used when speech is off.
 
         Args:
             text (str): The text to work on.
-            voice (Optional[str]): The voice. Optional.
+            voice (Optional[str]): Which voice speaks. Optional.
         """
         return None
 
@@ -1006,21 +1012,21 @@ class NullTTS:
 
         Args:
             chunks: Text chunks.
-            voice (Optional[str]): The voice. Optional.
+            voice (Optional[str]): Which voice speaks. Optional.
         """
         for _ in chunks:
             pass
 
     def stop(self) -> None:
-        """Stop the ``NullTTS``."""
+        """Do nothing; used when speech is off."""
         return None
 
     def wait_until_done(self) -> None:
-        """Wait until done."""
+        """Return at once; nothing is spoken."""
         return None
 
     def set_rate(self, rate: int) -> None:
-        """Set rate.
+        """Accept a speed that has no effect.
 
         Args:
             rate (int): Rate (as a fraction unless noted).
@@ -1028,10 +1034,10 @@ class NullTTS:
         return None
 
     def set_volume(self, volume: float) -> None:
-        """Set volume.
+        """Accept a volume that has no effect.
 
         Args:
-            volume (float): The volume.
+            volume (float): How loud, from 0 to 1.
         """
         return None
 
@@ -1042,18 +1048,18 @@ class NullTTS:
             name (Optional[str]): Name to use.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if there is voice, otherwise False.
         """
         return False
 
     def synthesize_wav_bytes(self, text: str, voice: Optional[str] = None) -> bytes:
-        """Synthesize wav bytes.
+        """Give no sound.
 
         Args:
             text (str): The text to work on.
-            voice (Optional[str]): The voice. Optional.
+            voice (Optional[str]): Which voice speaks. Optional.
 
         Returns:
-            bytes: The result of synthesize wav bytes.
+            bytes: The data, as bytes.
         """
         return b""

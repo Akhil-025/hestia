@@ -447,7 +447,7 @@ class OllamaConfig:
             cfg (dict[str, Any]): Configuration mapping.
 
         Returns:
-            'OllamaConfig': The from dict.
+            'OllamaConfig': An instance from dict.
         """
         return cls(
             model=str(cfg.get("model", _DEFAULT_MODEL)),
@@ -494,8 +494,11 @@ class MetisEngine(BaseModule):
     export_dir:
         Directory ``export_session`` writes into (default ``data/exports``).
     """
+    SKILLS = "modules.metis.skills"
 
     name = "metis"
+
+    QUERIES = {"film_script": "query_film_script"}
 
     _INTENTS: frozenset[str] = frozenset(
         {
@@ -571,6 +574,18 @@ class MetisEngine(BaseModule):
     # BaseModule interface
     # ------------------------------------------------------------------
 
+    def query_film_script(self, params: dict) -> Optional[dict]:
+        """A saved script in the form that can be filmed.
+
+        Args:
+            params (dict): ``name``; the newest when empty.
+
+        Returns:
+            Optional[dict]: The script, or None.
+        """
+        from .muse_skills import script_for_film
+        return script_for_film(params)
+
     def can_handle(self, intent: str) -> bool:
         """Return whether this module handles *intent*.
 
@@ -578,7 +593,7 @@ class MetisEngine(BaseModule):
             intent (str): Intent name.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if this module handles *intent*, otherwise False.
         """
         return intent in self._INTENTS
 
@@ -605,7 +620,7 @@ class MetisEngine(BaseModule):
         """Return a lightweight context snapshot for NLU enrichment.
 
         Returns:
-            dict: The context.
+            dict: A dictionary with ``metis_recent_types`` and ``metis_total_items``.
         """
         try:
             recent = self.db.get_all(limit=3)
@@ -643,8 +658,8 @@ class MetisEngine(BaseModule):
         reporting every search hit as a match.
 
         Args:
-            search_fn (Any): Callback for search.
-            fetch_fn (Any): Callback for fetch. Optional.
+            search_fn (Any): Searches the web.
+            fetch_fn (Any): Reads a page. Optional.
         """
         self._search_fn = search_fn
         self._fetch_fn = fetch_fn
@@ -733,7 +748,8 @@ class MetisEngine(BaseModule):
             entities (dict): Entities the NLU extracted for this request.
 
         Returns:
-            str: The payload.
+            str: The text the request is about: an explicit entity, else what follows the command
+                ("...: <text>").
         """
         text = _extract(entities, "text", "content")
         if text:
@@ -747,13 +763,14 @@ class MetisEngine(BaseModule):
         return "" if m else raw
 
     def _doc_text(self, entities: dict) -> tuple[str, Optional[Path]]:
-        """Return the doc text.
+        """The text to work on: a file's, or what stands in the request.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
 
         Returns:
-            tuple[str, Optional[Path]]: The doc text.
+            tuple[str, Optional[Path]]: The text to work on: a file's, or what stands in the
+                request.
         """
         from modules.metis import document as doc
         raw = _extract(entities, "raw_query", "query", "path", "file")
@@ -766,10 +783,10 @@ class MetisEngine(BaseModule):
         """'proofread chapter3.docx' with no folder: look it up in Athena's laptop index, then the usual folders.
 
         Args:
-            raw (str): The raw.
+            raw (str): Your own words.
 
         Returns:
-            Optional[Path]: The doc by name.
+            Optional[Path]: The ``Path``. None if ``not m``.
         """
         from modules.metis import document as doc
         m = re.search(r"([\w\- ()]+\.(?:docx|md|markdown|txt|tex))\b", raw or "", re.I)
@@ -782,7 +799,10 @@ class MetisEngine(BaseModule):
         return doc.find_path(name, roots=("~/Documents", "~/Desktop", "~/Downloads"))
 
     def _technical_check(self, entities: dict) -> dict:
-        """Return the technical check.
+        """Check a technical text: units, symbols, references and abbreviations.
+
+        Say, for example: "check my thesis paragraph for units, acronyms and references: The PEMFC
+        ran at 5kN".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -818,7 +838,7 @@ class MetisEngine(BaseModule):
         return _ok(head + checks.format_report(issues), data=data, confidence=0.95)
 
     def _convert_spelling(self, entities: dict) -> dict:
-        """Convert spelling.
+        """Answer requests such as "convert this to British English: we analyzed the color".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -865,30 +885,30 @@ class MetisEngine(BaseModule):
                    data={"converted": out, "changes": uniq}, confidence=0.95)
 
     def _proofreader(self):
-        """Return the proofreader.
+        """The proofreader for whole documents, made on first use.
 
         Returns:
-            The proofreader.
+            The proofreader for whole documents, made on first use.
         """
         pr = getattr(self, "_proof", None)
         if pr is None:
             from modules.metis.document import Proofreader
 
             def correct(paragraph: str):
-                """Correct.
+                """Correct one paragraph.
 
                 Args:
-                    paragraph (str): The paragraph.
+                    paragraph (str): One paragraph of your text.
 
                 Returns:
-                    The result of correct.
+                    The value of ``str(out) if out else None``.
                 """
                 result = self._llm_json(_CORRECT_PROMPT.format(text=paragraph, style_block=""))
                 out = result.get("corrected") if isinstance(result, dict) else None
                 return str(out) if out else None
 
             def announce(text: str):
-                """Announce.
+                """Tell you that a document is done.
 
                 Args:
                     text (str): The text to work on.
@@ -902,7 +922,9 @@ class MetisEngine(BaseModule):
         return pr
 
     def _proofread_file(self, entities: dict) -> dict:
-        """Return the proofread file.
+        """Correct a whole document.
+
+        Say, for example: "proofread C:/Users/me/Documents/chapter3.docx".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -938,13 +960,13 @@ class MetisEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _llm_text(self, prompt: str) -> str:
-        """Return the llm text.
+        """Ask the language model for text.
 
         Args:
             prompt (str): Prompt sent to the language model.
 
         Returns:
-            str: The llm text.
+            str: The finished text.
 
         Raises:
             LLMResponseError: If ``not result or not result.strip()``.
@@ -961,13 +983,13 @@ class MetisEngine(BaseModule):
         return result.strip()
 
     def _llm_json(self, prompt: str) -> dict[str, Any]:
-        """Return the llm json.
+        """Ask the language model for JSON.
 
         Args:
             prompt (str): Prompt sent to the language model.
 
         Returns:
-            dict[str, Any]: The llm json.
+            dict[str, Any]: What was collected, with ``str`` keys.
 
         Raises:
             LLMResponseError: When the wrapped operation fails.
@@ -1009,14 +1031,14 @@ class MetisEngine(BaseModule):
         that need to refer back to the item — sessions, exports — can.
 
         Args:
-            type_ (str): The type.
+            type_ (str): Which kind it is.
             content (str): Content to work on.
             title (str): Title text.
-            input_text (str): The input text.
-            metadata (dict): The metadata.
+            input_text (str): Your text.
+            metadata (dict): More about the work, as JSON.
 
         Returns:
-            Optional[int]: The result of save.
+            Optional[int]: The new row id .
         """
         item_id = _safe_db(
             self.db.save, type_, content,
@@ -1038,7 +1060,7 @@ class MetisEngine(BaseModule):
         """The stored voice profile as a dict, or None (never raises).
 
         Returns:
-            Optional[dict]: The profile.
+            Optional[dict]: The stored voice profile as a dict, or None (never raises).
         """
         try:
             row = self.db.get_style_profile()
@@ -1061,7 +1083,7 @@ class MetisEngine(BaseModule):
             entities (dict): Entities the NLU extracted for this request.
 
         Returns:
-            str: The style block.
+            str: Prompt text asking the model to respect the user's learned voice.
         """
         if "use_style" in entities and not _truthy(entities.get("use_style"), default=True):
             return ""
@@ -1116,6 +1138,8 @@ class MetisEngine(BaseModule):
     def _correct_text(self, entities: dict) -> dict:
         """Correct text.
 
+        Say, for example: "can you check my spelling on this paragraph".
+
         Args:
             entities (dict): Entities the NLU extracted for this request.
 
@@ -1161,7 +1185,7 @@ class MetisEngine(BaseModule):
                     confidence=0.93)
 
     def _improve_clarity(self, entities: dict) -> dict:
-        """Improve clarity.
+        """Answer requests such as "simplify this sentence, it's too wordy".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1200,7 +1224,7 @@ class MetisEngine(BaseModule):
                     confidence=0.92)
 
     def _suggest_style(self, entities: dict) -> dict:
-        """Suggest style.
+        """Answer requests such as "give me style suggestions for this paragraph".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1235,7 +1259,7 @@ class MetisEngine(BaseModule):
                     confidence=0.9)
 
     def _detect_tone(self, entities: dict) -> dict:
-        """Detect tone.
+        """Answer requests such as "what tone does this email come across as".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1296,7 +1320,7 @@ class MetisEngine(BaseModule):
         )
 
     def _rewrite_text(self, entities: dict) -> dict:
-        """Rewrite text.
+        """Answer requests such as "rewrite this to sound more confident".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1328,7 +1352,7 @@ class MetisEngine(BaseModule):
                     confidence=0.93)
 
     def _draft_content(self, entities: dict) -> dict:
-        """Draft content.
+        """Answer requests such as "draft an email asking my landlord to fix the heater".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1383,7 +1407,7 @@ class MetisEngine(BaseModule):
         )
 
     def _summarize_text(self, entities: dict) -> dict:
-        """Summarize text.
+        """Answer requests such as "summarize this article for me".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1427,7 +1451,7 @@ class MetisEngine(BaseModule):
                     confidence=0.93)
 
     def _expand_text(self, entities: dict) -> dict:
-        """Expand text.
+        """Answer requests such as "expand this paragraph with more detail".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1465,7 +1489,9 @@ class MetisEngine(BaseModule):
                     confidence=0.9)
 
     def _shorten_text(self, entities: dict) -> dict:
-        """Return the shorten text.
+        """Shorten a text to a wanted length.
+
+        Say, for example: "shorten this to fit in a tweet" or "cut this down to under 100 words".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1503,7 +1529,7 @@ class MetisEngine(BaseModule):
                     confidence=0.9)
 
     def _generate_outline(self, entities: dict) -> dict:
-        """Generate outline.
+        """Answer requests such as "give me an outline for a report on renewable energy".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1549,6 +1575,8 @@ class MetisEngine(BaseModule):
 
         With no search attached it says so honestly and hands back the
         passages as ready-made quoted queries for a manual check.
+
+        Say, for example: "is this plagiarized".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1640,7 +1668,7 @@ class MetisEngine(BaseModule):
         Args:
             text (str): The text to work on.
             phrases (list[str]): The phrases.
-            search_failed (bool): If True, search failed. Defaults to ``False``.
+            search_failed (bool): Whether the search itself didn't work. Defaults to ``False``.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -1670,7 +1698,7 @@ class MetisEngine(BaseModule):
         )
 
     def _generate_citation(self, entities: dict) -> dict:
-        """Generate citation.
+        """Answer requests such as "give me an APA citation for this article".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1713,6 +1741,9 @@ class MetisEngine(BaseModule):
 
     def _project(self, intent: str, entities: dict) -> dict:
         """Start a writing project, log words to it, or say where your projects stand.
+
+        Say, for example: "wrote 800 words on the thesis report" or "start a writing project: thesis
+        report, 15000 words by 1 March".
 
         Args:
             intent (str): ``project_start``, ``project_log`` or ``project_status``.
@@ -1766,6 +1797,8 @@ class MetisEngine(BaseModule):
 
         Hermes asks for this before it shows you a draft to send. Nothing is sent here.
 
+        Say, for example: "word an email asking Priya to move our meeting to Friday".
+
         Args:
             entities (dict): ``instruction``, and optionally ``name`` (recipient's first name), ``subject``
                 and ``tone``.
@@ -1796,6 +1829,9 @@ class MetisEngine(BaseModule):
 
     def _translate_text(self, entities: dict) -> dict:
         """Translate text into another language, in pieces small enough for the model.
+
+        Say, for example: "translate this into French: good morning, everyone" or "translate into
+        Marathi: the meeting is moved to Friday".
 
         Args:
             entities (dict): ``text`` (or ``content``) and ``target_language`` (or ``language``).
@@ -1836,7 +1872,8 @@ class MetisEngine(BaseModule):
                                              "pieces": len(out)}, confidence=0.85 if not failed else 0.6)
 
     def _check_consistency(self, entities: dict) -> dict:
-        """Check consistency.
+        """Answer requests such as "check this document for consistent capitalization and
+        terminology".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1864,7 +1901,9 @@ class MetisEngine(BaseModule):
         return _ok(response, data={"issues": issues}, confidence=0.88)
 
     def _readability_report(self, entities: dict) -> dict:
-        """Return the readability report.
+        """Say how easy a text is to read.
+
+        Say, for example: "how readable is this piece".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1893,7 +1932,9 @@ class MetisEngine(BaseModule):
         return _ok(response, data=data, confidence=0.88)
 
     def _writing_stats(self) -> dict:
-        """Return the writing stats.
+        """Say what you had Metis do so far.
+
+        Say, for example: "how much writing have I had you help with".
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -1939,10 +1980,10 @@ class MetisEngine(BaseModule):
             text (str): The text to work on.
             kind (str): Kind of item. Defaults to ``'prose'``.
             entities (Optional[dict]): Entities the NLU extracted for this request. Optional.
-            revise (bool): If True, revise. Defaults to ``True``.
+            revise (bool): Whether to correct the text or only judge it. Defaults to ``True``.
 
         Returns:
-            dict[str, Any]: The polish pass.
+            dict[str, Any]: One round of critique, then (optionally) one revision.
         """
         entities = entities or {}
         text = (text or "").strip()
@@ -2003,7 +2044,9 @@ class MetisEngine(BaseModule):
         return result
 
     def _polish_text(self, entities: dict) -> dict:
-        """Return the polish text.
+        """Polish a text without changing what it says.
+
+        Say, for example: "polish this paragraph".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2046,6 +2089,8 @@ class MetisEngine(BaseModule):
         The original Orpheus draft is always kept (as version 1 of the
         creation); the polished text is added as version 2, so the session
         never costs you the draft.
+
+        Say, for example: "start a writing session for a short story about a lighthouse keeper".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2131,7 +2176,7 @@ class MetisEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _learn_style(self, entities: dict) -> dict:
-        """Learn style.
+        """Learn your writing style from a text of yours.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2192,10 +2237,10 @@ class MetisEngine(BaseModule):
         """Measure every sample; add an LLM voice summary from the latest few.
 
         Args:
-            samples (list[dict]): The samples.
+            samples (list[dict]): Your texts.
 
         Returns:
-            tuple[dict, bool]: The profile.
+            tuple[dict, bool]: What was measured.
         """
         texts = [str(x["text"]) for x in samples]
         stats = compute_style_stats(texts)
@@ -2222,7 +2267,7 @@ class MetisEngine(BaseModule):
         return profile, bool(profile["voice_summary"] or profile["signature_traits"])
 
     def _show_style_profile(self) -> dict:
-        """Show style profile.
+        """Answer requests such as "what's my writing style profile".
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -2243,7 +2288,7 @@ class MetisEngine(BaseModule):
         )
 
     def _clear_style_profile(self) -> dict:
-        """Clear style profile.
+        """Answer requests such as "forget my writing style".
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -2268,6 +2313,8 @@ class MetisEngine(BaseModule):
 
         Picks, in order: the item ``session_id`` / ``id`` names; otherwise
         the latest writing session; otherwise the latest item of any kind.
+
+        Say, for example: "export that writing session as a text file".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2349,7 +2396,7 @@ def _extract(entities: dict, *keys: str) -> str:
 
     Args:
         entities (dict): Entities the NLU extracted for this request.
-        *keys (str): Return the first non-empty value found under any of *keys*.
+        *keys (str): The names of the details to try, in this order.
 
     Returns:
         str: The parsed value.
@@ -2366,10 +2413,10 @@ def _truthy(value: Any, default: bool = False) -> bool:
 
     Args:
         value (Any): The value to work on.
-        default (bool): Interpret a loosely-typed flag from NLU entities; unknown -> *default*.
+        default (bool): What to give when nothing fits. Defaults to ``False``.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True for yes, False for no.
     """
     if isinstance(value, bool):
         return value
@@ -2390,7 +2437,7 @@ def _to_int(value: Any) -> Optional[int]:
         value (Any): The value to work on.
 
     Returns:
-        Optional[int]: The value as int.
+        Optional[int]: What was understood; see above.
     """
     if isinstance(value, bool):
         return None
@@ -2406,10 +2453,10 @@ def _str_list(value: Any, limit: int) -> list[str]:
 
     Args:
         value (Any): The value to work on.
-        limit (int): Keep only non-empty strings from an LLM-supplied list, capped at *limit*.
+        limit (int): How many to give at most.
 
     Returns:
-        list[str]: The str list.
+        list[str]: The entries, each a ``str``.
     """
     if not isinstance(value, list):
         return []
@@ -2424,7 +2471,7 @@ def _session_kind(entities: dict) -> str:
         entities (dict): Entities the NLU extracted for this request.
 
     Returns:
-        str: The session kind.
+        str: The text.
     """
     for key in ("kind", "type", "form", "medium", "content_type"):
         word = str(entities.get(key, "")).strip().lower()
@@ -2443,12 +2490,12 @@ def _session_status(result: dict, changed: bool, do_polish: bool,
 
     Args:
         result (dict): Result to inspect.
-        changed (bool): If True, changed.
-        do_polish (bool): If True, do polish.
+        changed (bool): Whether the text was changed.
+        do_polish (bool): Whether to improve the style after correcting.
         creation_id (Any): Identifier of the creation.
 
     Returns:
-        str: The session status.
+        str: One-line footer saying what the session did with the draft.
     """
     ref = f" (creation #{creation_id})" if creation_id is not None else ""
     if not result.get("ok"):
@@ -2470,10 +2517,10 @@ def _style_clause(profile: dict) -> str:
     nothing usable in it.
 
     Args:
-        profile (dict): The profile.
+        profile (dict): How you write.
 
     Returns:
-        str: The style clause.
+        str: The prompt fragment that carries a learned voice profile.
     """
     summary = str(profile.get("voice_summary") or "").strip()
     traits = _str_list(profile.get("signature_traits"), 6) + _str_list(profile.get("traits"), 8)
@@ -2492,10 +2539,10 @@ def _style_clause(profile: dict) -> str:
 
 
 def _format_style_profile(profile: dict) -> str:
-    """Format style profile as text.
+    """Write what is typical for your way of writing.
 
     Args:
-        profile (dict): The profile.
+        profile (dict): How you write.
 
     Returns:
         str: The formatted style profile.
@@ -2524,13 +2571,13 @@ def _target_block(target: Optional[LengthTarget]) -> str:
         target (Optional[LengthTarget]): The target to act on.
 
     Returns:
-        str: The target block.
+        str: Prompt fragment for a length target ("" when none).
     """
     return target.instructions() if target is not None and target.is_set else ""
 
 
 def _describe_target(target: LengthTarget) -> str:
-    """Describe target.
+    """Say the wanted length and level in words.
 
     Args:
         target (LengthTarget): The target to act on.
@@ -2556,10 +2603,10 @@ def _target_footer(text: str, target: Optional[LengthTarget], met: bool = True) 
     Args:
         text (str): The text to work on.
         target (Optional[LengthTarget]): The target to act on.
-        met (bool): If True, met. Defaults to ``True``.
+        met (bool): Whether the wanted length was reached. Defaults to ``True``.
 
     Returns:
-        str: The target footer.
+        str: The text.
     """
     if target is None or not target.is_set:
         return ""
@@ -2581,11 +2628,12 @@ def _target_data(output: str, source: str, target: Optional[LengthTarget],
         output (str): Where to write the output.
         source (str): Where the data came from.
         target (Optional[LengthTarget]): The target to act on.
-        met (bool): If True, met.
-        attempts (int): The attempts.
+        met (bool): Whether the wanted length was reached.
+        attempts (int): How many tries went into the work.
 
     Returns:
-        dict[str, Any]: The target data.
+        dict[str, Any]: A dictionary with ``target``, ``target_met``, ``attempts``,
+            ``output_words``, ``input_words`` and ``reading_grade``.
     """
     if target is None or not target.is_set:
         return {}
@@ -2605,9 +2653,9 @@ def _format_plagiarism(checked: int, sources: list[dict],
     """Render the spot-check outcome, sources first, with honest caveats.
 
     Args:
-        checked (int): The checked.
+        checked (int): How many sentences were compared.
         sources (list[dict]): The sources.
-        matched (set[str]): The matched.
+        matched (set[str]): The sentences that were found elsewhere.
 
     Returns:
         str: The formatted plagiarism.
@@ -2642,9 +2690,9 @@ def _normalise(value: str, valid: frozenset[str], default: str) -> str:
     """Return *value* if it is in *valid* (case-insensitive), else *default*.
 
     Args:
-        value (str): Return *value* if it is in *valid* (case-insensitive), else *default*.
-        valid (frozenset[str]): Return *value* if it is in *valid* (case-insensitive), else *default*.
-        default (str): Return *value* if it is in *valid* (case-insensitive), else *default*.
+        value (str): The value.
+        valid (frozenset[str]): The allowed words.
+        default (str): What to give when nothing fits.
 
     Returns:
         str: The cleaned value.
@@ -2662,22 +2710,22 @@ def _normalise(value: str, valid: frozenset[str], default: str) -> str:
 
 
 def _collect_missing(*checks: tuple[str, str, str]) -> list[str]:
-    """Collect missing.
+    """List the questions for whatever is missing.
 
     Args:
-        *checks (tuple[str, str, str]): Extra positional arguments, passed through.
+        *checks (tuple[str, str, str]): What is needed: the detail, its question and its value.
 
     Returns:
-        list[str]: The missing.
+        list[str]: The questions for whatever is missing.
     """
     return [question for _, value, question in checks if not value]
 
 
 def _clarify(questions: list[str]) -> dict:
-    """Return the clarify.
+    """Build a question back to you.
 
     Args:
-        questions (list[str]): The questions.
+        questions (list[str]): The questions to ask you.
 
     Returns:
         dict: Response dict with the reply text under ``response``.
@@ -2690,11 +2738,11 @@ def _clarify(questions: list[str]) -> dict:
 
 
 def _format_corrections(corrected: str, changes: list[dict]) -> str:
-    """Format corrections as text.
+    """Write the corrected text and what was changed.
 
     Args:
-        corrected (str): The corrected.
-        changes (list[dict]): The changes.
+        corrected (str): The corrected text.
+        changes (list[dict]): The changes that were made.
 
     Returns:
         str: The formatted corrections.
@@ -2711,11 +2759,11 @@ def _format_corrections(corrected: str, changes: list[dict]) -> str:
 
 
 def _format_style_suggestions(suggestions: list[dict], revised: str) -> str:
-    """Format style suggestions as text.
+    """Write the text in your style, with what was changed.
 
     Args:
-        suggestions (list[dict]): The suggestions.
-        revised (str): The revised.
+        suggestions (list[dict]): What could be better.
+        revised (str): The text in your style.
 
     Returns:
         str: The formatted style suggestions.
@@ -2734,11 +2782,11 @@ def _format_style_suggestions(suggestions: list[dict], revised: str) -> str:
 
 
 def _format_outline(title: str, sections: list[dict]) -> str:
-    """Format outline as text.
+    """Write an outline as text.
 
     Args:
         title (str): Title text.
-        sections (list[dict]): The sections.
+        sections (list[dict]): The parts of the outline.
 
     Returns:
         str: The formatted outline.
@@ -2753,10 +2801,10 @@ def _format_outline(title: str, sections: list[dict]) -> str:
 
 
 def _format_consistency(issues: list[dict]) -> str:
-    """Format consistency as text.
+    """Write where a text contradicts itself or changes its spelling.
 
     Args:
-        issues (list[dict]): The issues.
+        issues (list[dict]): What was found.
 
     Returns:
         str: The formatted consistency.
@@ -2775,11 +2823,11 @@ def _format_consistency(issues: list[dict]) -> str:
 
 
 def _format_readability(result: dict, metrics: Optional[dict] = None) -> str:
-    """Format readability as text.
+    """Write how easy a text is to read.
 
     Args:
         result (dict): Result to inspect.
-        metrics (Optional[dict]): The metrics. Optional.
+        metrics (Optional[dict]): The figures that were measured. Optional.
 
     Returns:
         str: The formatted readability.
@@ -2811,10 +2859,10 @@ def _format_readability(result: dict, metrics: Optional[dict] = None) -> str:
 
 
 def _format_stats(stats: dict) -> str:
-    """Format stats as text.
+    """Write how often each ability was used.
 
     Args:
-        stats (dict): The stats.
+        stats (dict): The figures.
 
     Returns:
         str: The formatted stats.
@@ -2843,7 +2891,7 @@ def _safe_db(fn: Any, *args: Any, **kwargs: Any) -> Any:
         **kwargs (Any): Extra keyword arguments, passed through.
 
     Returns:
-        Any: The safe db.
+        Any: The function's result . None if ``Exception`` is caught.
     """
     try:
         return fn(*args, **kwargs)
@@ -2854,12 +2902,12 @@ def _safe_db(fn: Any, *args: Any, **kwargs: Any) -> Any:
 
 def _ok(response: str, data: Optional[dict[str, Any]] = None,
         confidence: float = 0.9) -> dict[str, Any]:
-    """Return the ok.
+    """Build a normal answer.
 
     Args:
         response (str): Response to inspect.
         data (Optional[dict[str, Any]]): Input data. Optional.
-        confidence (float): The confidence. Defaults to ``0.9``.
+        confidence (float): How sure the answer is, from 0 to 1. Defaults to ``0.9``.
 
     Returns:
         dict[str, Any]: Response dict with the reply text under ``response``.
@@ -2868,7 +2916,7 @@ def _ok(response: str, data: Optional[dict[str, Any]] = None,
 
 
 def _err(response: str) -> dict[str, Any]:
-    """Return the err.
+    """Build an answer for something that didn't work.
 
     Args:
         response (str): Response to inspect.

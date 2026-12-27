@@ -64,13 +64,13 @@ GOAL_TEMPLATES: dict[str, dict] = {
 
 
 def _norm(text: str) -> str:
-    """Return the norm.
+    """Write a text without capitals and marks, for comparing.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        str: The norm.
+        str: A text without capitals and marks.
     """
     return re.sub(r"[^a-z0-9 ]+", " ", (text or "").lower()).strip()
 
@@ -79,11 +79,11 @@ def find_template(query: str) -> Optional[str]:
     """Template key whose key, title or alias appears in *query* (longest match wins), else None.
 
     Args:
-        query (str): Template key whose key, title or alias appears in *query* (longest match wins), else
-            None.
+        query (str): The words to look for.
 
     Returns:
-        Optional[str]: The template.
+        Optional[str]: Template key whose key, title or alias appears in *query* (longest match
+            wins), else None.
     """
     q = f" {_norm(query)} "
     best, best_len = None, 0
@@ -96,9 +96,9 @@ def find_template(query: str) -> Optional[str]:
 
 
 def template_names() -> list[str]:
-    """Return the template names.
+    """The names of the goal templates.
 
     Returns:
-        list[str]: The template names.
+        list[str]: The names of the goal templates.
     """
     return [t["title"] for t in GOAL_TEMPLATES.values()]

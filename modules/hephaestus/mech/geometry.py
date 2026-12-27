@@ -32,10 +32,10 @@ def load(path) -> np.ndarray:
         path: Filesystem path to work on.
 
     Returns:
-        np.ndarray: The requested value.
+        np.ndarray: What was read.
 
     Raises:
-        MeshError: When this point is reached.
+        MeshError: When nothing above fits.
     """
     p = Path(path)
     ext = p.suffix.lower()
@@ -49,13 +49,13 @@ def load(path) -> np.ndarray:
 
 
 def _stl(data: bytes) -> np.ndarray:
-    """Return the stl.
+    """Read an STL file, in binary or text form.
 
     Args:
         data (bytes): Input data.
 
     Returns:
-        np.ndarray: The stl.
+        np.ndarray: An STL file.
 
     Raises:
         MeshError: If ``len(v) % 3``.
@@ -76,13 +76,13 @@ def _stl(data: bytes) -> np.ndarray:
 
 
 def _obj(text: str) -> np.ndarray:
-    """Return the obj.
+    """Read an OBJ file.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        np.ndarray: The obj.
+        np.ndarray: An OBJ file.
 
     Raises:
         MeshError: If ``not faces``.
@@ -103,15 +103,15 @@ def _obj(text: str) -> np.ndarray:
 
 
 def save_stl(tris: np.ndarray, path, name: str = "hestia") -> Path:
-    """Save stl.
+    """Save triangles as a binary STL file.
 
     Args:
-        tris (np.ndarray): The tris.
+        tris (np.ndarray): The triangles of the shape.
         path: Filesystem path to work on.
         name (str): Name to use. Defaults to ``'hestia'``.
 
     Returns:
-        Path: The result of save stl.
+        Path: The ``Path``.
     """
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -129,14 +129,14 @@ def save_stl(tris: np.ndarray, path, name: str = "hestia") -> Path:
 # --- analysis ---------------------------------------------------------------------------------------------------------
 
 def _index(tris: np.ndarray, tol: Optional[float] = None):
-    """Index.
+    """Join corners that lie in the same place.
 
     Args:
-        tris (np.ndarray): The tris.
-        tol (Optional[float]): The tol. Optional.
+        tris (np.ndarray): The triangles of the shape.
+        tol (Optional[float]): From which distance two corners count as one. Optional.
 
     Returns:
-        The result of index.
+        The value of ``(V / counts, inv.reshape(-1, 3))``.
     """
     pts = tris.reshape(-1, 3)
     span = float(np.ptp(pts, axis=0).max()) if len(pts) else 1.0
@@ -150,13 +150,14 @@ def _index(tris: np.ndarray, tol: Optional[float] = None):
 
 
 def mass_properties(tris: np.ndarray) -> dict:
-    """Return the mass properties.
+    """Work out volume, surface, centre and size of a model.
 
     Args:
-        tris (np.ndarray): The tris.
+        tris (np.ndarray): The triangles of the shape.
 
     Returns:
-        dict: The mass properties.
+        dict: A dictionary with ``volume``, ``signed_volume``, ``area``, ``centroid``, ``bbox_min``,
+            ``bbox_max``, ``size`` and ``triangles``.
     """
     a, b, c = tris[:, 0], tris[:, 1], tris[:, 2]
     cross = np.cross(b - a, c - a)
@@ -170,13 +171,15 @@ def mass_properties(tris: np.ndarray) -> dict:
 
 
 def check(tris: np.ndarray) -> dict:
-    """Check.
+    """Find holes, loose shells and wrong normals in a model.
 
     Args:
-        tris (np.ndarray): The tris.
+        tris (np.ndarray): The triangles of the shape.
 
     Returns:
-        dict: The result of check.
+        dict: A dictionary with ``vertices``, ``faces``, ``boundary_edges``, ``nonmanifold_edges``,
+            ``inconsistent_edges``, ``degenerate_faces``, ``duplicate_faces``, ``shells``,
+            ``watertight`` and ``inverted``.
     """
     V, F = _index(tris)
     a, b, c = V[F[:, 0]], V[F[:, 1]], V[F[:, 2]]
@@ -197,13 +200,13 @@ def check(tris: np.ndarray) -> dict:
     parent = np.arange(len(F))
 
     def find(x):
-        """Find.
+        """Find the group that a triangle belongs to.
 
         Args:
-            x: The x.
+            x: The number of the part.
 
         Returns:
-            The requested value.
+            The group that a triangle belongs to.
         """
         while parent[x] != x:
             parent[x] = parent[parent[x]]
@@ -230,10 +233,11 @@ def quality(tris: np.ndarray) -> dict:
     """Surface triangle quality: aspect ratio (1 = equilateral) and minimum angles.
 
     Args:
-        tris (np.ndarray): The tris.
+        tris (np.ndarray): The triangles of the shape.
 
     Returns:
-        dict: The quality.
+        dict: A dictionary with ``aspect_mean``, ``aspect_max``, ``slivers``, ``min_angle``,
+            ``edge_min``, ``edge_max`` and ``edge_mean``.
     """
     a, b, c = tris[:, 0], tris[:, 1], tris[:, 2]
     la, lb, lc = np.linalg.norm(b - c, axis=1), np.linalg.norm(c - a, axis=1), np.linalg.norm(a - b, axis=1)
@@ -260,10 +264,10 @@ def repair(tris: np.ndarray) -> tuple[np.ndarray, list]:
     """Merge coincident vertices, drop degenerate and duplicate faces, make orientation consistent and outward.
 
     Args:
-        tris (np.ndarray): The tris.
+        tris (np.ndarray): The triangles of the shape.
 
     Returns:
-        tuple[np.ndarray, list]: The result of repair.
+        tuple[np.ndarray, list]: The values, in a fixed order: ``np.ndarray``, ``list``.
     """
     notes = []
     V, F = _index(tris)
@@ -329,11 +333,11 @@ def slice_layers(tris: np.ndarray, layer: float = 0.2) -> dict:
     """Cross-section area and perimeter at the middle of every layer (closed meshes).
 
     Args:
-        tris (np.ndarray): The tris.
-        layer (float): The layer. Defaults to ``0.2``.
+        tris (np.ndarray): The triangles of the shape.
+        layer (float): The thickness of a layer in millimetres. Defaults to ``0.2``.
 
     Returns:
-        dict: The result of slice layers.
+        dict: A dictionary with ``z``, ``area``, ``perimeter``, ``layer`` and ``count``.
     """
     z0, z1 = tris[:, :, 2].min(), tris[:, :, 2].max()
     n = max(1, int(math.ceil((z1 - z0) / layer)))
@@ -384,12 +388,13 @@ def overhangs(tris: np.ndarray, angle_deg: float = 45.0) -> dict:
     """Downward faces steeper than *angle_deg* from vertical that are above the bed.
 
     Args:
-        tris (np.ndarray): The tris.
-        angle_deg (float): Downward faces steeper than *angle_deg* from vertical that are above the bed.
-            Defaults to ``45.0``.
+        tris (np.ndarray): The triangles of the shape.
+        angle_deg (float): The steepest angle that prints without support, in degrees. Defaults to
+            ``45.0``.
 
     Returns:
-        dict: The overhangs.
+        dict: A dictionary with ``overhang_area``, ``overhang_projected``, ``support_volume``,
+            ``bed_contact`` and ``fraction``.
     """
     n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
     area = 0.5 * np.linalg.norm(n, axis=1)
@@ -415,14 +420,15 @@ _ORIENT = {"as modelled": np.eye(3), "on its back (Y up)": np.array([[1, 0, 0], 
 
 
 def best_orientation(tris: np.ndarray, angle_deg: float = 45.0) -> list[dict]:
-    """Return the best orientation.
+    """Find the position in which a model prints with the least support.
 
     Args:
-        tris (np.ndarray): The tris.
-        angle_deg (float): The angle deg. Defaults to ``45.0``.
+        tris (np.ndarray): The triangles of the shape.
+        angle_deg (float): The steepest angle that prints without support, in degrees. Defaults to
+            ``45.0``.
 
     Returns:
-        list[dict]: The best orientation.
+        list[dict]: The position in which a model prints with the least support.
     """
     out = []
     for name, R in _ORIENT.items():
@@ -441,12 +447,12 @@ def _prism(outer: np.ndarray, inner: Optional[np.ndarray], h: float) -> np.ndarr
     """Extrude a ring (outer, inner as matching CCW loops) or a star-shaped polygon (inner None) to height h.
 
     Args:
-        outer (np.ndarray): The outer.
-        inner (Optional[np.ndarray]): The inner.
-        h (float): The h.
+        outer (np.ndarray): The outline.
+        inner (Optional[np.ndarray]): The outline of the hole.
+        h (float): The height in millimetres.
 
     Returns:
-        np.ndarray: The prism.
+        np.ndarray: The values, as an array.
     """
     tris = []
     n = len(outer)
@@ -469,15 +475,15 @@ def _prism(outer: np.ndarray, inner: Optional[np.ndarray], h: float) -> np.ndarr
 
 
 def box(x: float, y: float, z: float) -> np.ndarray:
-    """Return the box.
+    """Build a box.
 
     Args:
-        x (float): The x.
-        y (float): The y.
-        z (float): The z.
+        x (float): The number of the part.
+        y (float): The width in millimetres.
+        z (float): The height in millimetres.
 
     Returns:
-        np.ndarray: The box.
+        np.ndarray: A box.
     """
     v = np.array([[0, 0, 0], [x, 0, 0], [x, y, 0], [0, y, 0], [0, 0, z], [x, 0, z], [x, y, z], [0, y, z]], float)
     f = [(0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7)]
@@ -485,45 +491,45 @@ def box(x: float, y: float, z: float) -> np.ndarray:
 
 
 def _circle(r: float, n: int) -> np.ndarray:
-    """Return the circle.
+    """The points of a circle.
 
     Args:
-        r (float): The r.
-        n (int): How many items to return.
+        r (float): The radius in millimetres.
+        n (int): How many points.
 
     Returns:
-        np.ndarray: The circle.
+        np.ndarray: The points of a circle.
     """
     t = np.linspace(0, 2 * math.pi, n, endpoint=False)
     return np.stack([r * np.cos(t), r * np.sin(t)], 1)
 
 
 def cylinder(d: float, h: float, segments: Optional[int] = None) -> np.ndarray:
-    """Return the cylinder.
+    """Build a cylinder.
 
     Args:
-        d (float): The d.
-        h (float): The h.
-        segments (Optional[int]): The segments. Optional.
+        d (float): The width in millimetres.
+        h (float): The height in millimetres.
+        segments (Optional[int]): How many sides stand for the circle. Optional.
 
     Returns:
-        np.ndarray: The cylinder.
+        np.ndarray: A cylinder.
     """
     n = segments or max(32, min(256, int(math.pi * d / 0.5)))
     return _prism(_circle(d / 2, n), None, h)
 
 
 def tube(od: float, id_: float, h: float, segments: Optional[int] = None) -> np.ndarray:
-    """Return the tube.
+    """Build a tube.
 
     Args:
-        od (float): The od.
-        id_ (float): The id.
-        h (float): The h.
-        segments (Optional[int]): The segments. Optional.
+        od (float): The outer width in millimetres.
+        id_ (float): The inner width in millimetres.
+        h (float): The height in millimetres.
+        segments (Optional[int]): How many sides stand for the circle. Optional.
 
     Returns:
-        np.ndarray: The tube.
+        np.ndarray: A tube.
 
     Raises:
         MeshError: If ``id_ >= od``.
@@ -539,12 +545,13 @@ def gear_profile(module: float, teeth: int, pressure_angle: float = 20.0, pts_pe
 
     Args:
         module (float): The module to work with.
-        teeth (int): The teeth.
-        pressure_angle (float): The pressure angle. Defaults to ``20.0``.
-        pts_per_flank (int): The pts per flank. Defaults to ``8``.
+        teeth (int): How many teeth.
+        pressure_angle (float): The angle of the teeth in degrees. Defaults to ``20.0``.
+        pts_per_flank (int): How many points each side of a tooth gets. Defaults to ``8``.
 
     Returns:
-        np.ndarray: The gear profile.
+        np.ndarray: Involute spur gear outline, CCW, monotonic in polar angle (no undercut
+            modelling).
 
     Raises:
         MeshError: If ``gap <= 0``.
@@ -586,17 +593,17 @@ def gear_profile(module: float, teeth: int, pressure_angle: float = 20.0, pts_pe
 
 
 def spur_gear(module: float, teeth: int, width: float, bore: float = 0.0, pressure_angle: float = 20.0) -> np.ndarray:
-    """Return the spur gear.
+    """Build a spur gear with real tooth flanks.
 
     Args:
         module (float): The module to work with.
-        teeth (int): The teeth.
-        width (float): Width in pixels.
-        bore (float): The bore. Defaults to ``0.0``.
-        pressure_angle (float): The pressure angle. Defaults to ``20.0``.
+        teeth (int): How many teeth.
+        width (float): The width of the gear in millimetres.
+        bore (float): The width of the hole in millimetres. Defaults to ``0.0``.
+        pressure_angle (float): The angle of the teeth in degrees. Defaults to ``20.0``.
 
     Returns:
-        np.ndarray: The spur gear.
+        np.ndarray: A spur gear with real tooth flanks.
 
     Raises:
         MeshError: If ``bore / 2 >= rf * 0.9``.
@@ -615,13 +622,13 @@ def spur_gear(module: float, teeth: int, width: float, bore: float = 0.0, pressu
 # --- STEP -------------------------------------------------------------------------------------------------------------
 
 def step_info(path) -> dict:
-    """Step info.
+    """Read what a STEP file contains.
 
     Args:
         path: Filesystem path to work on.
 
     Returns:
-        dict: The result of step info.
+        dict: What a STEP file contains.
 
     Raises:
         MeshError: If ``'ISO-10303-21' not in text[:200]``.

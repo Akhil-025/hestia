@@ -34,37 +34,40 @@ def retry(
 
     Args:
         max_retries (int): Maximum retries. Defaults to ``3``.
-        exceptions (Tuple[Type[Exception], ...]): The exceptions. Defaults to ``(Exception,)``.
-        delay (float): The delay. Defaults to ``1.0``.
-        backoff (float): The backoff. Defaults to ``2.0``.
-        jitter (float): The jitter. Defaults to ``0.5``.
+        exceptions (Tuple[Type[Exception], ...]): The errors after which it is tried again. Defaults
+            to ``(Exception,)``.
+        delay (float): How many seconds to wait between tries. Defaults to ``1.0``.
+        backoff (float): By how much the wait grows after each failure. Defaults to ``2.0``.
+        jitter (float): How much chance is in the wait, so that not all ask at once. Defaults to
+            ``0.5``.
         give_up_on (Tuple[Type[Exception], ...]): ``give_up_on``: exception types that propagate at once,
             without a retry (for example a rate-limit error, where retrying only makes it worse). Defaults to
             ``()``.
-        on_retry (Optional[Callable[[int, Exception, float], None]]): The on retry. Optional.
+        on_retry (Optional[Callable[[int, Exception, float], None]]): Is told about each new try.
+            Optional.
 
     Returns:
-        Callable: The result of retry.
+        Callable: The ``Callable``.
     """
     def decorator(func: Callable) -> Callable:
-        """Helper used by ``retry``: decorator.
+        """Wrap a function so that it is tried again after an error.
 
         Args:
             func (Callable): Function to call.
 
         Returns:
-            Callable: The decorator.
+            Callable: The ``Callable``.
         """
         @functools.wraps(func)
         def wrapper(*args, **kwargs) -> Any:
-            """Helper used by ``decorator``: wrapper.
+            """Call the function, wait longer after each failure, and give up in the end.
 
             Args:
                 *args: Extra positional arguments, passed through.
                 **kwargs: Extra keyword arguments, passed through.
 
             Returns:
-                Any: The wrapper.
+                Any: What the wrapped function gives.
             """
             current_delay = delay
             for attempt in range(max_retries):

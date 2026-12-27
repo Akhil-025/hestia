@@ -6,7 +6,7 @@ restaurants, outings, recipes, and dismiss/mark-seen history).
 
 This module previously had zero test coverage. These tests cover every
 public intent, the dismiss/mark_seen history feature, and the module's
-external-API integration points (OMDB, Spotify, TheAudioDB/MealDB/
+external-API integration points (OMDB, Deezer, TheAudioDB/MealDB/
 CocktailDB/TriviaDB via core.free_apis), all via mocking at the
 appropriate boundary (requests / free_apis helpers / the injected LLM).
 
@@ -536,53 +536,27 @@ class TestFindRestaurant:
 
 class TestRecommendMusic:
     """Tests for recommend music."""
-    def test_happy_path_with_spotify_data(self, tmp_path, monkeypatch):
-        """Check that happy path with spotify data.
+    def test_happy_path_with_deezer(self, tmp_path):
+        """A known song gets its popularity, a link and where to hear it in full.
 
         Args:
             tmp_path: Pytest fixture giving a temporary directory.
-            monkeypatch: Pytest fixture for patching attributes and environment variables.
         """
-        monkeypatch.setattr("modules.dionysus.engine.SPOTIFY_CLIENT_ID", "id")
-        monkeypatch.setattr("modules.dionysus.engine.SPOTIFY_CLIENT_SECRET", "secret")
-        engine, _ = make_engine(
-            tmp_path,
-            llm_response=json.dumps({"recommendations": [
-                {"artist": "Tame Impala", "track": "The Less I Know The Better", "reason": "dreamy"}
-            ]}),
-        )
-        token_resp = MagicMock()
-        token_resp.raise_for_status.return_value = None
-        token_resp.json.return_value = {"access_token": "tok123"}
-
-        search_resp = MagicMock()
-        search_resp.raise_for_status.return_value = None
-        search_resp.json.return_value = {
-            "tracks": {"items": [{
-                "preview_url": "http://preview",
-                "external_urls": {"spotify": "http://open.spotify.com/track/x"},
-                "popularity": 77,
-            }]}
-        }
-
-        with patch("modules.dionysus.engine.requests.post", return_value=token_resp), \
-             patch("modules.dionysus.engine.requests.get", return_value=search_resp):
+        engine, _ = make_engine(tmp_path, llm_response=json.dumps({"recommendations": [
+            {"artist": "Tame Impala", "track": "The Less I Know The Better", "reason": "dreamy"}]}))
+        song = {"id": 1, "title": "The Less I Know The Better", "artist": {"name": "Tame Impala"}, "link": "https://www.deezer.com/track/1", "rank": 770000, "preview": "https://p.example/x.mp3"}
+        with patch("core.api_hub.get", return_value={"data": [song]}):
             result = engine.handle("recommend_music", {"mood": "chill"}, {})
-
-        assert "Tame Impala" in result["response"]
-        assert "77/100" in result["response"]
-        assert "open.spotify.com" in result["response"]
+        assert "77/100" in result["response"] and "deezer.com/track/1" in result["response"] and "music.youtube.com/search?q=Tame+Impala" in result["response"]
         assert result["data"]["recommendations"][0]["popularity"] == 77
 
-    def test_falls_back_to_audiodb_when_spotify_not_configured(self, tmp_path, monkeypatch):
-        """Check that it falls back to audiodb when spotify not configured.
+    def test_falls_back_to_audiodb_when_deezer_has_nothing(self, tmp_path, monkeypatch):
+        """Check that it falls back to audiodb when Deezer has nothing.
 
         Args:
             tmp_path: Pytest fixture giving a temporary directory.
             monkeypatch: Pytest fixture for patching attributes and environment variables.
         """
-        monkeypatch.setattr("modules.dionysus.engine.SPOTIFY_CLIENT_ID", "")
-        monkeypatch.setattr("modules.dionysus.engine.SPOTIFY_CLIENT_SECRET", "")
         engine, _ = make_engine(
             tmp_path,
             llm_response=json.dumps({"recommendations": [
@@ -603,7 +577,6 @@ class TestRecommendMusic:
             tmp_path: Pytest fixture giving a temporary directory.
             monkeypatch: Pytest fixture for patching attributes and environment variables.
         """
-        monkeypatch.setattr("modules.dionysus.engine.SPOTIFY_CLIENT_ID", "")
         engine, _ = make_engine(
             tmp_path,
             llm_response=json.dumps({"recommendations": [

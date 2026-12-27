@@ -17,6 +17,7 @@ import threading
 from datetime import date, datetime
 from pathlib import Path
 from typing import Optional
+from core.safe_sqlite import SafeConnection
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS writing_projects (
@@ -53,7 +54,7 @@ class ProjectStore:
         path = str(db_path)
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(path, check_same_thread=False)
+        self._conn = sqlite3.connect(path, check_same_thread=False, factory=SafeConnection)
         self._conn.row_factory = sqlite3.Row
         self._lock = threading.Lock()
         with self._lock, self._conn:
@@ -98,7 +99,7 @@ class ProjectStore:
         return dict(row, words=int(words))
 
     def active(self) -> list[dict]:
-        """Return the active projects.
+        """The projects you are working on.
 
         Returns:
             list[dict]: Projects with ``words``.
@@ -130,7 +131,7 @@ class ProjectStore:
         Args:
             name (str): Project name.
             words (int): Words written.
-            day (Optional[date]): The day. Optional; today.
+            day (Optional[date]): The day it is about. Optional.
 
         Returns:
             Optional[dict]: The project after logging, or None when it doesn't exist.
@@ -149,7 +150,7 @@ def status_line(p: dict, today: date) -> str:
 
     Args:
         p (dict): A project with ``words``.
-        today (date): Today.
+        today (date): The day that counts as today.
 
     Returns:
         str: The sentence.

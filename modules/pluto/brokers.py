@@ -65,13 +65,13 @@ class BrokerHolding:
 
 
 def _num(value: Any) -> Optional[float]:
-    """Return the num.
+    """Read a number; None when it isn't one.
 
     Args:
         value (Any): The value to work on.
 
     Returns:
-        Optional[float]: The num.
+        Optional[float]: A number.
     """
     if isinstance(value, bool):
         return None
@@ -114,12 +114,12 @@ def fetch_kite_holdings(api_key: str, access_token: str, get: Callable = request
     """Call Kite. Raises BrokerError with a user-facing message on any failure.
 
     Args:
-        api_key (str): The api key.
-        access_token (str): The access token.
-        get (Callable): The get. Defaults to ``requests.get``.
+        api_key (str): The key for the service.
+        access_token (str): The token that the broker gave you.
+        get (Callable): Fetches an address; for tests. Defaults to ``requests.get``.
 
     Returns:
-        list[BrokerHolding]: The kite holdings.
+        list[BrokerHolding]: The entries, each a ``BrokerHolding``.
 
     Raises:
         BrokerError: When the wrapped operation fails.
@@ -160,14 +160,14 @@ _PRICE_HEADERS = ("average buy price", "avg. cost", "avg cost", "average price",
 
 
 def _pick(headers: dict, wanted: tuple) -> Optional[str]:
-    """Pick.
+    """Find the column with one of several names.
 
     Args:
-        headers (dict): The headers.
-        wanted (tuple): The wanted.
+        headers (dict): The titles of the columns.
+        wanted (tuple): The names under which it may stand.
 
     Returns:
-        Optional[str]: The result of pick.
+        Optional[str]: The column with one of several names. None when there is nothing to give.
     """
     for w in wanted:
         if w in headers:
@@ -176,10 +176,10 @@ def _pick(headers: dict, wanted: tuple) -> Optional[str]:
 
 
 def parse_holdings_csv(path_text: str) -> list[BrokerHolding]:
-    """Parse holdings csv.
+    """Read the holdings that a broker exported.
 
     Args:
-        path_text (str): The path text.
+        path_text (str): Where the file is.
 
     Returns:
         list[BrokerHolding]: The parsed holdings csv.
@@ -225,13 +225,13 @@ def parse_holdings_csv(path_text: str) -> list[BrokerHolding]:
 # ---- the sync ------------------------------------------------------------------
 
 def _match_key(name: str) -> str:
-    """Match key.
+    """Write a share's name so that brokers can be compared.
 
     Args:
         name (str): Name to use.
 
     Returns:
-        str: The result of match key.
+        str: A share's name so that brokers can be compared.
     """
     return re.sub(r"(\.NS|\.BO)$", "", re.sub(r"\s+", "", str(name).upper()))
 
@@ -245,8 +245,9 @@ class BrokerSync:
         Args:
             db (Any): Database handle.
             symbol (str): Ticker symbol. Defaults to ``'₹'``.
-            env (Optional[dict]): The env. Optional.
-            kite_fn (Callable): Callback for kite. Defaults to ``fetch_kite_holdings``.
+            env (Optional[dict]): The environment variables; the real ones when left out.
+            kite_fn (Callable): Fetches your holdings from Zerodha. Defaults to
+                ``fetch_kite_holdings``.
         """
         self.db = db
         self.symbol = symbol
@@ -254,7 +255,7 @@ class BrokerSync:
         self._kite = kite_fn
 
     def sync(self, entities: dict) -> dict:
-        """Sync the ``BrokerSync``.
+        """Compare your records with those of your broker, and take over changes after your yes.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -329,11 +330,11 @@ class BrokerSync:
 
 
 def _reply(text: str, confidence: float, data: Optional[dict] = None) -> dict:
-    """Reply.
+    """Build an answer.
 
     Args:
         text (str): The text to work on.
-        confidence (float): The confidence.
+        confidence (float): How sure the answer is, from 0 to 1.
         data (Optional[dict]): Input data. Optional.
 
     Returns:

@@ -38,10 +38,10 @@ def resolve_tz(name: Optional[str]) -> tzinfo:
     """Return a tzinfo for *name*, falling back to UTC on anything unusable.
 
     Args:
-        name (Optional[str]): Return a tzinfo for *name*, falling back to UTC on anything unusable.
+        name (Optional[str]): The name of the time zone, such as ``Asia/Kolkata``.
 
     Returns:
-        tzinfo: The result of resolve tz.
+        tzinfo: A tzinfo for *name*, falling back to UTC on anything unusable.
     """
     if not name or ZoneInfo is None:
         return timezone.utc
@@ -59,36 +59,36 @@ def week_start(d: date) -> date:
     """Monday of the ISO week containing *d*.
 
     Args:
-        d (date): Monday of the ISO week containing *d*.
+        d (date): The day.
 
     Returns:
-        date: The week start.
+        date: Monday of the ISO week containing *d*.
     """
     return d - timedelta(days=d.weekday())
 
 
 def clamp(value: float, lo: float, hi: float) -> float:
-    """Return the clamp.
+    """Keep a number within limits.
 
     Args:
         value (float): The value to work on.
-        lo (float): The lo.
-        hi (float): The hi.
+        lo (float): The least allowed value.
+        hi (float): The greatest allowed value.
 
     Returns:
-        float: The clamp.
+        float: The number.
     """
     return max(lo, min(hi, value))
 
 
 def mean(values: Iterable[float]) -> Optional[float]:
-    """Return the mean.
+    """The average, or None without any values.
 
     Args:
         values (Iterable[float]): The values.
 
     Returns:
-        Optional[float]: The mean.
+        Optional[float]: The average, or None without any values.
     """
     vals = list(values)
     return sum(vals) / len(vals) if vals else None
@@ -100,13 +100,13 @@ def mean(values: Iterable[float]) -> Optional[float]:
 
 
 def _t(n: int) -> str:
-    """Return the t.
+    """Build the search pattern for a time of day with its own group names.
 
     Args:
-        n (int): How many items to return.
+        n (int): How many digits count.
 
     Returns:
-        str: The t.
+        str: The search pattern for a time of day with its own group names.
     """
     return (
         rf"(?P<h{n}>\d{{1,2}})(?::(?P<m{n}>\d{{2}}))?\s*(?P<ap{n}>[ap]\.?m\.?)?"
@@ -129,12 +129,12 @@ def _to_minutes(h: str, m: Optional[str], ap: Optional[str]) -> Optional[int]:
     guess.
 
     Args:
-        h (str): The h.
-        m (Optional[str]): The m.
-        ap (Optional[str]): The ap.
+        h (str): The hour.
+        m (Optional[str]): The minute.
+        ap (Optional[str]): The word ``am`` or ``pm``, if there was one.
 
     Returns:
-        Optional[int]: The value as minutes.
+        Optional[int]: One clock time -> minutes after midnight, or None if ambiguous/invalid.
     """
     hour = int(h)
     minute = int(m) if m is not None else 0
@@ -151,13 +151,13 @@ def _to_minutes(h: str, m: Optional[str], ap: Optional[str]) -> Optional[int]:
 
 
 def min_to_hhmm(minutes: int) -> str:
-    """Return the min to hhmm.
+    """Write minutes after midnight as a time of day.
 
     Args:
         minutes (int): Duration in minutes.
 
     Returns:
-        str: The min to hhmm.
+        str: The finished text.
     """
     minutes %= 1440
     return f"{minutes // 60:02d}:{minutes % 60:02d}"
@@ -170,7 +170,7 @@ def hhmm_to_min(text: Any) -> Optional[int]:
         text (Any): The text to work on.
 
     Returns:
-        Optional[int]: The hhmm to min.
+        Optional[int]: The number. None if ``text is None``.
     """
     if text is None:
         return None
@@ -222,11 +222,12 @@ def window_hours(bed: str, wake: str) -> Optional[float]:
     """Hours between bed and wake, wrapping past midnight.
 
     Args:
-        bed (str): The bed.
-        wake (str): The wake.
+        bed (str): When you went to bed, as ``HH:MM``.
+        wake (str): When you got up, as ``HH:MM``.
 
     Returns:
-        Optional[float]: The window hours.
+        Optional[float]: Hours between bed and wake, wrapping past midnight. None if ``b is None or
+            w is None``.
     """
     b, w = hhmm_to_min(bed), hhmm_to_min(wake)
     if b is None or w is None:
@@ -254,10 +255,11 @@ def circular_std_minutes(times_min: list[int]) -> Optional[float]:
     standard deviation of the times mapped onto a 24-hour circle.
 
     Args:
-        times_min (list[int]): The times min.
+        times_min (list[int]): The minutes of the day.
 
     Returns:
-        Optional[float]: The circular std minutes.
+        Optional[float]: Spread of clock times in minutes, correct across midnight. None if
+            ``len(times_min) < 2``.
     """
     if len(times_min) < 2:
         return None
@@ -271,13 +273,13 @@ def circular_std_minutes(times_min: list[int]) -> Optional[float]:
 
 
 def duration_score(hours: float) -> float:
-    """Return the duration score.
+    """Rate the length of a night: 7 to 9 hours are full marks.
 
     Args:
         hours (float): Duration in hours.
 
     Returns:
-        float: The duration score.
+        float: The rating.
     """
     if hours < 7:
         return clamp((hours - 3) / 4 * 100, 0, 100)
@@ -292,12 +294,12 @@ def consistency_score(
     """0-100 from the spread of bed and wake times (100 = within ~15 min).
 
     Args:
-        bed_times (list[str]): The bed times.
-        wake_times (list[str]): The wake times.
+        bed_times (list[str]): When you went to bed on each day.
+        wake_times (list[str]): When you got up on each day.
         min_nights (int): Minimum nights. Defaults to ``3``.
 
     Returns:
-        Optional[float]: The consistency score.
+        Optional[float]: The number. None if ``not spreads``.
     """
     spreads = []
     for series in (bed_times, wake_times):
@@ -316,11 +318,11 @@ def rating_score(rating: Any = None, quality: Any = None) -> Optional[float]:
     """1-5 rating (or a quality word) -> 0-100; None when there's neither.
 
     Args:
-        rating (Any): The rating. Optional.
-        quality (Any): The quality. Optional.
+        rating (Any): How well you slept, from 1 to 10. Optional.
+        quality (Any): How well you slept, in words. Optional.
 
     Returns:
-        Optional[float]: The rating score.
+        Optional[float]: The number.
     """
     if rating not in (None, ""):
         try:
@@ -350,13 +352,13 @@ def sleep_quality_score(
 
     Args:
         hours (Optional[float]): Duration in hours.
-        rating (Any): The rating. Optional.
-        quality (Any): The quality. Optional.
-        bed_times (Optional[list[str]]): The bed times. Optional.
-        wake_times (Optional[list[str]]): The wake times. Optional.
+        rating (Any): How well you slept, from 1 to 10. Optional.
+        quality (Any): How well you slept. Optional.
+        bed_times (Optional[list[str]]): When you went to bed on each day. Optional.
+        wake_times (Optional[list[str]]): When you got up on each day. Optional.
 
     Returns:
-        dict[str, Any]: The result of sleep quality score.
+        dict[str, Any]: A dictionary with ``score``, ``components`` and ``missing``.
     """
     if hours is None:
         return {"score": None, "components": {}, "missing": list(_SLEEP_WEIGHTS)}
@@ -417,7 +419,7 @@ def mood_score(text: Any) -> Optional[float]:
         text (Any): The text to work on.
 
     Returns:
-        Optional[float]: The mood score.
+        Optional[float]: The number.
     """
     tokens = re.findall(r"[a-z']+", str(text or "").lower())
     scores: list[float] = []
@@ -434,13 +436,13 @@ def mood_score(text: Any) -> Optional[float]:
 
 
 def mood_valence(score: Optional[float]) -> str:
-    """Return the mood valence.
+    """Name a mood positive, neutral or negative.
 
     Args:
-        score (Optional[float]): The score.
+        score (Optional[float]): Your mood as a number.
 
     Returns:
-        str: The mood valence.
+        str: A mood positive.
     """
     if score is None:
         return "unknown"
@@ -459,7 +461,7 @@ def daily_mood(rows: list[dict], tz: tzinfo) -> dict[date, float]:
         tz (tzinfo): Time zone to use.
 
     Returns:
-        dict[date, float]: The daily mood.
+        dict[date, float]: Mean scorable mood per calendar day (rows with unscorable text skipped).
     """
     buckets: dict[date, list[float]] = defaultdict(list)
     for row in rows:
@@ -479,13 +481,14 @@ def compare_groups(
     """Compare mean mood of two groups of days, refusing on thin data.
 
     Args:
-        a (list[float]): The a.
-        b (list[float]): The b.
-        min_n (int): Minimum n. Defaults to ``4``.
+        a (list[float]): The values of the first group.
+        b (list[float]): The values of the second group.
+        min_n (int): How many days each group needs before it is compared. Defaults to ``4``.
         min_diff (float): Minimum diff. Defaults to ``0.5``.
 
     Returns:
-        dict[str, Any]: The result of compare groups.
+        dict[str, Any]: A dictionary with ``n_a``, ``n_b``, ``min_n``, ``mean_a``, ``mean_b`` and
+            ``diff``.
     """
     out: dict[str, Any] = {
         "n_a": len(a), "n_b": len(b), "min_n": min_n,
@@ -510,14 +513,14 @@ def mood_by_sleep(
     """Mood on days with short sleep (a) vs long sleep (b). 6-7h is skipped.
 
     Args:
-        sleep_by_day (dict[date, float]): The sleep by day.
-        mood_by_day (dict[date, float]): The mood by day.
-        short_below (float): The short below. Defaults to ``6.0``.
-        long_from (float): The long from. Defaults to ``7.0``.
-        min_n (int): Minimum n. Defaults to ``4``.
+        sleep_by_day (dict[date, float]): How long you slept on each day.
+        mood_by_day (dict[date, float]): Your mood on each day.
+        short_below (float): Up to how many hours a night counts as short. Defaults to ``6.0``.
+        long_from (float): From how many hours a night counts as long. Defaults to ``7.0``.
+        min_n (int): How many days each group needs before it is compared. Defaults to ``4``.
 
     Returns:
-        dict[str, Any]: The mood by sleep.
+        dict[str, Any]: Mood on days with short sleep (a) vs long sleep (b). 6-7h is skipped.
     """
     short, long_ = [], []
     for d, hours in sleep_by_day.items():
@@ -538,12 +541,12 @@ def mood_by_workout(
     """Mood on workout days (a) vs non-workout days (b).
 
     Args:
-        workout_days (set[date]): The workout days.
-        mood_by_day (dict[date, float]): The mood by day.
-        min_n (int): Minimum n. Defaults to ``4``.
+        workout_days (set[date]): The days on which you trained.
+        mood_by_day (dict[date, float]): Your mood on each day.
+        min_n (int): How many days each group needs before it is compared. Defaults to ``4``.
 
     Returns:
-        dict[str, Any]: The mood by workout.
+        dict[str, Any]: Mood on workout days (a) vs non-workout days (b).
     """
     with_w = [m for d, m in mood_by_day.items() if d in workout_days]
     without = [m for d, m in mood_by_day.items() if d not in workout_days]
@@ -566,7 +569,8 @@ def consecutive_days(days: set[date], today: date) -> int:
         today (date): Today's date (injectable for tests).
 
     Returns:
-        int: The consecutive days.
+        int: Run of consecutive days ending today (or yesterday, so a streak isn't 'broken' just
+            because today's session hasn't happened yet).
     """
     cursor = today if today in days else today - timedelta(days=1)
     n = 0
@@ -583,12 +587,12 @@ def consecutive_weeks(sessions: list[date], today: date, min_sessions: int = 1) 
     skipped rather than counted as a break.
 
     Args:
-        sessions (list[date]): The sessions.
+        sessions (list[date]): The days on which you trained.
         today (date): Today's date (injectable for tests).
-        min_sessions (int): Run of consecutive ISO weeks with >= *min_sessions* sessions. Defaults to ``1``.
+        min_sessions (int): How many times a week count. Defaults to ``1``.
 
     Returns:
-        int: The consecutive weeks.
+        int: Run of consecutive ISO weeks with >= *min_sessions* sessions.
     """
     counts = Counter(week_start(d) for d in sessions)
     cursor = week_start(today)
@@ -610,10 +614,11 @@ def type_streaks(
         workouts (list[dict]): The workouts.
         tz (tzinfo): Time zone to use.
         today (date): Today's date (injectable for tests).
-        min_sessions (int): Minimum sessions. Defaults to ``2``.
+        min_sessions (int): How many times a week count. Defaults to ``2``.
 
     Returns:
-        dict[str, dict[str, Any]]: The result of type streaks.
+        dict[str, dict[str, Any]]: Per exercise type: consecutive days and consecutive qualifying
+            weeks.
     """
     by_type: dict[str, list[date]] = defaultdict(list)
     for w in workouts:
@@ -665,20 +670,21 @@ def red_flags(text: Any) -> list[str]:
         text (Any): The text to work on.
 
     Returns:
-        list[str]: The red flags.
+        list[str]: Phrases that should prompt a 'see a clinician' message.
     """
     lowered = str(text or "").lower()
     return [label for pattern, label in _RED_FLAGS if re.search(pattern, lowered)]
 
 
 def guess_body_area(text: Any) -> Optional[str]:
-    """Guess body area.
+    """Find the part of the body that a sentence speaks of.
 
     Args:
         text (Any): The text to work on.
 
     Returns:
-        Optional[str]: The result of guess body area.
+        Optional[str]: The part of the body that a sentence speaks of. None when there is nothing to
+            give.
     """
     lowered = str(text or "").lower()
     for area in sorted(_BODY_AREAS, key=len, reverse=True):
@@ -698,7 +704,7 @@ def pain_summary(
         today (date): Today's date (injectable for tests).
 
     Returns:
-        list[dict[str, Any]]: The pain summary.
+        list[dict[str, Any]]: The entries, each a ``dict``.
     """
     by_area: dict[str, list[tuple[date, float]]] = defaultdict(list)
     for r in rows:
@@ -742,10 +748,10 @@ def clinician_advice(summary: dict[str, Any]) -> Optional[str]:
     """A 'see a clinician' nudge for a single area's summary, or None.
 
     Args:
-        summary (dict[str, Any]): The summary.
+        summary (dict[str, Any]): The health figures.
 
     Returns:
-        Optional[str]: The clinician advice.
+        Optional[str]: A 'see a clinician' nudge for a single area's summary, or None.
     """
     area = summary["area"]
     if summary["latest"] >= 9:
@@ -775,10 +781,10 @@ def linear_slope(points: list[tuple[float, float]]) -> Optional[float]:
     """Least-squares slope of y over x (units of y per unit of x).
 
     Args:
-        points (list[tuple[float, float]]): The points.
+        points (list[tuple[float, float]]): Pairs of x and y.
 
     Returns:
-        Optional[float]: The linear slope.
+        Optional[float]: The number. None if ``len(points) < 2`` or ``den == 0``.
     """
     if len(points) < 2:
         return None
@@ -806,15 +812,17 @@ def goal_pace(
     reached, on_pace, behind, moving_away, no_trend, or steady_no_deadline.
 
     Args:
-        current (float): The current.
+        current (float): Where you are now.
         target (float): The target to act on.
         slope_per_day (Optional[float]): ``slope_per_day`` is the recent trend in the metric's own units (e.g.
         start (Optional[float]): Start of the range. Optional.
         days_left (Optional[int]): ``days_left`` comes from an optional deadline.
-        reached_tolerance (float): The reached tolerance. Defaults to ``0.1``.
+        reached_tolerance (float): How close to the goal counts as reached. Defaults to ``0.1``.
 
     Returns:
-        dict[str, Any]: The goal pace.
+        dict[str, Any]: A dictionary with ``current``, ``target``, ``start``, ``remaining``,
+            ``rate_per_day``, ``eta_days``, ``days_left``, ``required_per_day`` and
+            ``progress_pct``.
     """
     remaining = target - current
     out: dict[str, Any] = {
@@ -867,10 +875,10 @@ KG_PER_LB = 0.45359237
 
 
 def fmt_weight(kg: float, unit: str) -> str:
-    """Format weight as text.
+    """Write a weight in your unit.
 
     Args:
-        kg (float): The kg.
+        kg (float): The weight in kilograms.
         unit (str): The unit.
 
     Returns:
@@ -886,10 +894,10 @@ def build_weekly_summary(d: dict[str, Any]) -> str:
     never editorialise about weight or food.
 
     Args:
-        d (dict[str, Any]): The d.
+        d (dict[str, Any]): The figures of the week.
 
     Returns:
-        str: The weekly summary.
+        str: Deterministic weekly summary text from pre-computed numbers.
     """
     unit = d.get("weight_unit", "kg")
     lines = ["Your week in health (last 7 days):"]

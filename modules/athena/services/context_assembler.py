@@ -33,10 +33,10 @@ class ContextConfig:
 
     @classmethod
     def for_local_llm(cls) -> "ContextConfig":
-        """Return the for local llm.
+        """Settings for a model on this computer: few, short sources.
 
         Returns:
-            'ContextConfig': The for local llm.
+            'ContextConfig': Settings for a model on this computer: few, short sources.
         """
         return cls(
             max_sources=3,
@@ -46,10 +46,10 @@ class ContextConfig:
 
     @classmethod
     def for_cloud_llm(cls) -> "ContextConfig":
-        """Return the for cloud llm.
+        """Settings for a model on the internet: longer, numbered sources.
 
         Returns:
-            'ContextConfig': The for cloud llm.
+            'ContextConfig': Settings for a model on the internet: longer, numbered sources.
         """
         return cls(max_sources=3, max_chars_per_source=2000, strategy=FormattingStrategy.NUMBERED)
 
@@ -58,11 +58,11 @@ class DetailedFormatter:
     """Detailed formatter."""
     @staticmethod
     def format_source(source: SourceDocument, index: int) -> str:
-        """Format source as text.
+        """Write a passage with everything about its source.
 
         Args:
             source (SourceDocument): Where the data came from.
-            index (int): The index.
+            index (int): Its number in the list.
 
         Returns:
             str: The formatted source.
@@ -84,11 +84,11 @@ class CompactFormatter:
     """Compact formatter."""
     @staticmethod
     def format_source(source: SourceDocument, index: int) -> str:
-        """Format source as text.
+        """Write a passage with number, file and page.
 
         Args:
             source (SourceDocument): Where the data came from.
-            index (int): The index.
+            index (int): Its number in the list.
 
         Returns:
             str: The formatted source.
@@ -100,11 +100,11 @@ class PlainFormatter:
     """Plain formatter."""
     @staticmethod
     def format_source(source: SourceDocument, index: int) -> str:
-        """Format source as text.
+        """Write a passage without its source.
 
         Args:
             source (SourceDocument): Where the data came from.
-            index (int): The index.
+            index (int): Its number in the list.
 
         Returns:
             str: The formatted source.
@@ -116,11 +116,11 @@ class NumberedFormatter:
     """Numbered formatter."""
     @staticmethod
     def format_source(source: SourceDocument, index: int) -> str:
-        """Format source as text.
+        """Write a passage with its source in one line.
 
         Args:
             source (SourceDocument): Where the data came from.
-            index (int): The index.
+            index (int): Its number in the list.
 
         Returns:
             str: The formatted source.
@@ -153,7 +153,7 @@ class ContextAssembler:
         max_sources: Optional[int] = None,
         max_chars_per_source: Optional[int] = None,
     ) -> str:
-        """Return the assemble.
+        """Write sources as the text that a language model gets, within the limits.
 
         Args:
             sources (List[SourceDocument]): The sources.
@@ -161,7 +161,7 @@ class ContextAssembler:
             max_chars_per_source (Optional[int]): Maximum chars per source. Optional.
 
         Returns:
-            str: The assemble.
+            str: The finished text.
         """
         if not sources:
             return "No relevant context available."
@@ -183,14 +183,14 @@ class ContextAssembler:
         return self.config.separator.join(formatted_parts)
 
     def _truncate_sources(self, sources: List[SourceDocument], max_chars: int) -> List[SourceDocument]:
-        """Truncate sources.
+        """Shorten the sources that are too long.
 
         Args:
             sources (List[SourceDocument]): The sources.
-            max_chars (int): Maximum chars.
+            max_chars (int): How many characters at most.
 
         Returns:
-            List[SourceDocument]: The result of truncate sources.
+            List[SourceDocument]: The entries, each a ``SourceDocument``.
         """
         truncated = []
         for source in sources:
@@ -211,14 +211,14 @@ class ContextAssembler:
         return truncated
 
     def _smart_truncate(self, text: str, max_chars: int) -> str:
-        """Return the smart truncate.
+        """Cut a text at the end of a sentence near the limit.
 
         Args:
             text (str): The text to work on.
-            max_chars (int): Maximum chars.
+            max_chars (int): How many characters at most.
 
         Returns:
-            str: The smart truncate.
+            str: The finished text.
         """
         if len(text) <= max_chars:
             return text
@@ -240,11 +240,11 @@ class ContextAssembler:
         """Build an instance from search results.
 
         Args:
-            search_results (SearchResults): The search results.
+            search_results (SearchResults): What the search found.
             config (Optional[ContextConfig]): Configuration mapping. Optional.
 
         Returns:
-            str: The from search results.
+            str: An instance from search results.
         """
         assembler = cls(config)
         return assembler.assemble(search_results.to_source_documents())
@@ -252,14 +252,15 @@ class ContextAssembler:
 
 # Backward compat
 def assemble_context(sources: List[SourceDocument], include_headers: bool = True) -> str:
-    """Return the assemble context.
+    """Write sources as the text that a language model gets.
 
     Args:
         sources (List[SourceDocument]): The sources.
-        include_headers (bool): If True, include headers. Defaults to ``True``.
+        include_headers (bool): Whether each passage gets a line with its source. Defaults to
+            ``True``.
 
     Returns:
-        str: The assemble context.
+        str: The finished text.
     """
     config = ContextConfig(
         strategy=FormattingStrategy.DETAILED if include_headers else FormattingStrategy.PLAIN

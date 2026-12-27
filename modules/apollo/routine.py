@@ -193,10 +193,10 @@ class Regimen:
         return {"name": name.strip(), "schedule": schedule, "per_week": _per_week(schedule)}
 
     def items(self) -> list[dict]:
-        """Return the active items.
+        """The medicines and habits that are planned.
 
         Returns:
-            list[dict]: Items.
+            list[dict]: The medicines and habits that are planned.
         """
         with self._lock:
             rows = self._conn.execute("SELECT * FROM regimen WHERE active=1 ORDER BY name").fetchall()
@@ -221,7 +221,7 @@ class Regimen:
 
         Args:
             name_key (str): The item's key.
-            when (Optional[datetime]): When. Optional; now.
+            when (Optional[datetime]): The time; now when left out.
         """
         when = when or datetime.now()
         with self._lock, self._conn:
@@ -232,7 +232,7 @@ class Regimen:
         """How well each item has been kept over the last *days* days.
 
         Args:
-            today (date): Today.
+            today (date): The day that counts as today.
             days (int): Window. Defaults to ``14``.
 
         Returns:

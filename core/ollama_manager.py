@@ -1,3 +1,5 @@
+"""Start Ollama when it isn't running yet."""
+
 # core/ollama_manager.py
 
 import logging
@@ -26,7 +28,7 @@ class OllamaManager:
         """Return whether running.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if running, otherwise False.
         """
         try:
             r = requests.get(self.base_url, timeout=3)
@@ -45,11 +47,11 @@ class OllamaManager:
         """Step 1: Check if already running.
 
         Args:
-            retries (int): The retries. Defaults to ``5``.
-            delay (int): The delay. Defaults to ``2``.
+            retries (int): How often to try. Defaults to ``5``.
+            delay (int): How many seconds to wait between tries. Defaults to ``2``.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         if self.is_running():
             logger.info("Ollama is running at %s.", self.base_url)

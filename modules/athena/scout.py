@@ -34,6 +34,7 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Optional
+from core.safe_sqlite import SafeConnection
 
 logger = logging.getLogger(__name__)
 
@@ -152,13 +153,13 @@ class ScoutConfig:
 
     @classmethod
     def load(cls, path: str = "config/laptop_config.yaml") -> "ScoutConfig":
-        """Load the ``ScoutConfig``.
+        """Read the settings for the search over your files.
 
         Args:
             path (str): Filesystem path to work on. Defaults to ``'config/laptop_config.yaml'``.
 
         Returns:
-            'ScoutConfig': The requested value.
+            'ScoutConfig': What was read.
         """
         cfg = cls()
         try:
@@ -175,13 +176,13 @@ class ScoutConfig:
 
 # ------------------------------------------------------------------ drives
 def _windows_drives(include_network: bool) -> list[tuple[str, str]]:
-    """Return the windows drives.
+    """List the drives of a Windows computer.
 
     Args:
-        include_network (bool): If True, include network.
+        include_network (bool): Whether to add network drives.
 
     Returns:
-        list[tuple[str, str]]: The windows drives.
+        list[tuple[str, str]]: The drives of a Windows computer.
     """
     import ctypes
     out = []
@@ -204,7 +205,7 @@ def discover_roots(cfg: ScoutConfig | None = None) -> list[tuple[str, str]]:
         cfg (ScoutConfig | None): Configuration mapping. Optional.
 
     Returns:
-        list[tuple[str, str]]: The result of discover roots.
+        list[tuple[str, str]]: The entries, each a ``tuple``.
     """
     cfg = cfg or ScoutConfig()
     if cfg.roots:
@@ -247,33 +248,33 @@ def is_secret_name(name: str) -> bool:
         name (str): Name to use.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if secret name, otherwise False.
     """
     low = name.lower()
     return any(fnmatch.fnmatch(low, pat) for pat in SECRET_NAMES)
 
 
 def looks_secret(text: str) -> bool:
-    """Return whether it looks secret.
+    """Whether a text seems to hold a password or key.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if a text seems to hold a password or key, otherwise False.
     """
     return bool(_SECRET_TEXT.search(text or ""))
 
 
 def kind_of(ext: str, include_code: bool = True) -> str:
-    """Return the kind of.
+    """Sort a file by its ending: document, code, drawing or other.
 
     Args:
-        ext (str): The ext.
-        include_code (bool): If True, include code. Defaults to ``True``.
+        ext (str): The ending of the file, such as ``.pdf``.
+        include_code (bool): Whether source code counts as a document. Defaults to ``True``.
 
     Returns:
-        str: The kind of.
+        str: The group it belongs to.
     """
     if ext in DOC_EXT:
         return "doc"
@@ -293,13 +294,13 @@ def priority(path: str, size: int, mtime: float, ext: str, now: float | None = N
 
     Args:
         path (str): Filesystem path to work on.
-        size (int): The size.
-        mtime (float): The mtime.
-        ext (str): The ext.
+        size (int): The size of the file in bytes.
+        mtime (float): When the file was last changed.
+        ext (str): The ending of the file, such as ``.pdf``.
         now (float | None): Current time (injectable for tests). Optional.
 
     Returns:
-        float: The priority.
+        float: Higher = read sooner: recent, in a documents-like folder, PDF/Word, not huge.
     """
     now = now or time.time()
     age_days = max(0.0, (now - (mtime or 0)) / 86400)
@@ -314,15 +315,15 @@ def priority(path: str, size: int, mtime: float, ext: str, now: float | None = N
 
 # ------------------------------------------------------------------ text extraction
 def _zip_xml_text(path: str, members: Callable[[list[str]], list[str]], limit: int) -> str:
-    """Zip xml text.
+    """Read the text of an Office file.
 
     Args:
         path (str): Filesystem path to work on.
-        members (Callable[[list[str]], list[str]]): The members.
-        limit (int): Maximum number of items to return.
+        members (Callable[[list[str]], list[str]]): Chooses the parts of the file that hold text.
+        limit (int): How many characters to read.
 
     Returns:
-        str: The result of zip xml text.
+        str: The text of an Office file.
     """
     from xml.etree import ElementTree as ET
     out, total = [], 0
@@ -357,7 +358,7 @@ def _zip_xml_text(path: str, members: Callable[[list[str]], list[str]], limit: i
 
 
 def _pdf_text(path: str, max_pages: int, limit: int) -> tuple[str, int]:
-    """Return the pdf text.
+    """Read the text of a PDF, up to a limit.
 
     Args:
         path (str): Filesystem path to work on.
@@ -365,7 +366,7 @@ def _pdf_text(path: str, max_pages: int, limit: int) -> tuple[str, int]:
         limit (int): Maximum number of items to return.
 
     Returns:
-        tuple[str, int]: The pdf text.
+        tuple[str, int]: The text of a PDF.
     """
     try:
         import pymupdf as fitz
@@ -387,14 +388,14 @@ def _pdf_text(path: str, max_pages: int, limit: int) -> tuple[str, int]:
 
 
 def _read_text_file(path: str, limit: int) -> str:
-    """Read text file.
+    """Read a text file in whichever encoding fits; empty for anything else.
 
     Args:
         path (str): Filesystem path to work on.
-        limit (int): Maximum number of items to return.
+        limit (int): How many bytes to read.
 
     Returns:
-        str: The text file.
+        str: A text file in whichever encoding fits.
     """
     with open(path, "rb") as f:
         raw = f.read(limit * 2)
@@ -409,13 +410,13 @@ def _read_text_file(path: str, limit: int) -> str:
 
 
 def _html_text(s: str) -> str:
-    """Return the html text.
+    """Take the text out of a page.
 
     Args:
-        s (str): The s.
+        s (str): The text.
 
     Returns:
-        str: The html text.
+        str: The text.
     """
     s = re.sub(r"(?is)<(script|style|noscript)[^>]*>.*?</\1>", " ", s)
     s = re.sub(r"(?s)<br\s*/?>|</p>|</div>|</h\d>|</li>|</tr>", "\n", s)
@@ -425,13 +426,13 @@ def _html_text(s: str) -> str:
 
 
 def _step_header(text: str) -> str:
-    """Step header.
+    """Read what a STEP file says about itself.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        str: The result of step header.
+        str: What a STEP file says about itself.
     """
     keep = []
     for m in re.finditer(r"(FILE_DESCRIPTION|FILE_NAME|PRODUCT|PRODUCT_DEFINITION|SHAPE_REPRESENTATION)\s*\((.{0,400}?)\)\s*;",
@@ -447,7 +448,7 @@ def extract_text(path: str, ext: str, cfg: ScoutConfig) -> tuple[str, int]:
 
     Args:
         path (str): Filesystem path to work on.
-        ext (str): The ext.
+        ext (str): The ending of the file, such as ``.pdf``.
         cfg (ScoutConfig): Configuration mapping.
 
     Returns:
@@ -497,11 +498,11 @@ def extract_text(path: str, ext: str, cfg: ScoutConfig) -> tuple[str, int]:
 
 
 def _clean(text: str, limit: int) -> str:
-    """Clean.
+    """Tidy a text and cut it to length.
 
     Args:
         text (str): The text to work on.
-        limit (int): Maximum number of items to return.
+        limit (int): How many characters to keep.
 
     Returns:
         str: The cleaned value.
@@ -512,14 +513,14 @@ def _clean(text: str, limit: int) -> str:
 
 
 def fingerprint(path: str, size: int) -> str:
-    """Return the fingerprint.
+    """Fingerprint a file by its size and first megabyte, to notice copies.
 
     Args:
         path (str): Filesystem path to work on.
-        size (int): The size.
+        size (int): The size of the file in bytes.
 
     Returns:
-        str: The fingerprint.
+        str: Fingerprint a file by its size and first megabyte, to notice copies.
     """
     h = hashlib.sha1(str(size).encode())
     with open(path, "rb") as f:
@@ -545,30 +546,30 @@ class Hit:
 
     @property
     def where(self) -> str:
-        """The where.
+        """Where the file lies, and whether its drive is connected.
 
         Returns:
-            str: The where.
+            str: Where the file lies, and whether its drive is connected.
         """
         return self.path if self.online else f"{self.path} (drive not connected)"
 
 
 # ------------------------------------------------------------------ the scout
 class Scout:
-    """Scout."""
+    """Searches every document on the laptop, quietly and without copying any."""
     def __init__(self, cfg: ScoutConfig | None = None, *, roots_fn: Callable[[ScoutConfig], list] | None = None,
                  clock: Callable[[], float] = time.time, sleep: Callable[[float], None] = time.sleep) -> None:
         """Initialise the ``Scout``.
 
         Args:
             cfg (ScoutConfig | None): Configuration mapping. Optional.
-            roots_fn (Callable[[ScoutConfig], list] | None): Callback for roots. Optional.
+            roots_fn (Callable[[ScoutConfig], list] | None): Gives the folders to search. Optional.
             clock (Callable[[], float]): Clock function returning the current time. Defaults to ``time.time``.
-            sleep (Callable[[float], None]): The sleep. Defaults to ``time.sleep``.
+            sleep (Callable[[float], None]): Waits; for tests. Defaults to ``time.sleep``.
         """
         self.cfg = cfg or ScoutConfig.load()
         Path(self.cfg.db_path).parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(self.cfg.db_path, check_same_thread=False, timeout=30)
+        self._db = sqlite3.connect(self.cfg.db_path, check_same_thread=False, factory=SafeConnection, timeout=30)
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA synchronous=NORMAL")
@@ -589,14 +590,14 @@ class Scout:
 
     # ---------------------------------------------------------- small helpers
     def _meta(self, k: str, v: str | None = None) -> str | None:
-        """Return the meta.
+        """Read or set a note of the search, such as when it last ran.
 
         Args:
-            k (str): How many items to return.
-            v (str | None): The v. Optional.
+            k (str): The name of the note.
+            v (str | None): The value to save; left out for reading.
 
         Returns:
-            str | None: The meta.
+            str | None: The text.
         """
         with self._lock:
             if v is None:
@@ -611,20 +612,20 @@ class Scout:
         """Whether it has index.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if it has index, otherwise False.
         """
         return self._meta("first_scan") is not None
 
     def _skip_dir(self, entry_name: str, full: str, home: str) -> bool:
-        """Skip dir.
+        """Whether a folder is left out: system folders, caches and the like.
 
         Args:
-            entry_name (str): The entry name.
-            full (str): The full.
-            home (str): The home.
+            entry_name (str): The name of the folder.
+            full (str): Where the folder is.
+            home (str): Your own folder.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if a folder is left out, otherwise False.
         """
         low = entry_name.lower()
         if low in self._excluded:
@@ -643,14 +644,14 @@ class Scout:
         return False
 
     def _skip_file(self, entry: os.DirEntry, st: os.stat_result) -> str | None:
-        """Skip file.
+        """Why a file is left out, such as one with passwords; None when it is read.
 
         Args:
-            entry (os.DirEntry): The entry.
-            st (os.stat_result): The st.
+            entry (os.DirEntry): The file found on the disk.
+            st (os.stat_result): Size and date of the file.
 
         Returns:
-            str | None: The result of skip file.
+            str | None: Why a file is left out, such as one with passwords; None when it is read.
         """
         if is_secret_name(entry.name):
             return "secret"
@@ -666,10 +667,10 @@ class Scout:
         """Record every file under *roots*. Returns counts. Cheap on a second run (only changed folders write).
 
         Args:
-            roots (Iterable[tuple[str, str]] | None): Record every file under *roots*. Optional.
+            roots (Iterable[tuple[str, str]] | None): The folders to go through. Optional.
 
         Returns:
-            dict: The result of walk.
+            dict: A dictionary with ``files``, ``new``, ``changed``, ``removed`` and ``roots``.
         """
         roots = list(roots if roots is not None else self._roots_fn(self.cfg))
         home = str(Path.home())
@@ -758,10 +759,10 @@ class Scout:
         return counts
 
     def _remove(self, fid: int) -> None:
-        """Remove the ``Scout``.
+        """Remove a file from the index.
 
         Args:
-            fid (int): The fid.
+            fid (int): The number of the file.
         """
         self._db.execute("DELETE FROM doc_fts WHERE rowid=?", (fid,))
         self._db.execute("UPDATE files SET dup_of=NULL, status='pending' WHERE dup_of=?", (fid,))
@@ -769,10 +770,10 @@ class Scout:
 
     # ---------------------------------------------------------- pass 2: read
     def _should_pause(self) -> float:
-        """Return whether it should pause.
+        """How long to rest now, because the computer is busy or on battery.
 
         Returns:
-            float: True if so, otherwise False.
+            float: How long to rest now, because the computer is busy or on battery.
         """
         try:
             import psutil
@@ -793,11 +794,11 @@ class Scout:
         """Read the text of waiting documents, most useful first. Returns counts.
 
         Args:
-            budget_s (float): The budget s. Defaults to ``0.0``.
+            budget_s (float): How many seconds this may take. Defaults to ``0.0``.
             max_files (int): Maximum files. Defaults to ``0``.
 
         Returns:
-            dict: The pending.
+            dict: A dictionary with ``read``, ``empty``, ``secret``, ``dup`` and ``error``.
         """
         start = self._clock()
         done = {"read": 0, "empty": 0, "secret": 0, "dup": 0, "error": 0}
@@ -829,13 +830,13 @@ class Scout:
         return done
 
     def _read_one(self, row: sqlite3.Row) -> str:
-        """Read one.
+        """Read one file into the index and note how that went.
 
         Args:
             row (sqlite3.Row): Database row.
 
         Returns:
-            str: The one.
+            str: How it went.
         """
         fid, path, ext = row["id"], row["path"], row["ext"]
         now = self._clock()
@@ -872,14 +873,14 @@ class Scout:
 
     # ---------------------------------------------------------- running
     def scan(self, roots: Iterable[tuple[str, str]] | None = None, budget_s: float = 0.0) -> dict:
-        """Scan the ``Scout``.
+        """Look for new, changed and deleted files, and read them.
 
         Args:
-            roots (Iterable[tuple[str, str]] | None): The roots. Optional.
-            budget_s (float): The budget s. Defaults to ``0.0``.
+            roots (Iterable[tuple[str, str]] | None): The folders to go through. Optional.
+            budget_s (float): How many seconds this may take. Defaults to ``0.0``.
 
         Returns:
-            dict: The result of scan.
+            dict: A dictionary with ``walk`` and ``read``.
         """
         self.progress.update(phase="finding files", walked=0, read=0, started=self._clock(), finished=None, error=None)
         try:
@@ -901,10 +902,10 @@ class Scout:
         """Scan in the background. False when a scan is already running.
 
         Args:
-            roots (Iterable[tuple[str, str]] | None): The roots. Optional.
+            roots (Iterable[tuple[str, str]] | None): The folders to go through. Optional.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         if self.running:
             return False
@@ -915,10 +916,10 @@ class Scout:
         return True
 
     def _run_safe(self, roots) -> None:
-        """Run safe.
+        """Scan, and note an error instead of raising it.
 
         Args:
-            roots: The roots.
+            roots: The folders to go through.
         """
         try:
             self.scan(roots)
@@ -927,18 +928,18 @@ class Scout:
 
     @property
     def running(self) -> bool:
-        """The running.
+        """Whether a scan runs.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if a scan runs, otherwise False.
         """
         return bool(self._thread and self._thread.is_alive())
 
     def stop(self) -> bool:
-        """Stop the ``Scout``.
+        """End the search for files.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         was = self.running
         self._stop.set()
@@ -948,13 +949,13 @@ class Scout:
         """Rescan every auto_rescan_hours, but only once you have asked for a first scan.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         if self._auto or not self.cfg.auto_rescan_hours or not self.has_index:
             return False
 
         def loop():
-            """Loop."""
+            """Scan again whenever the time has come."""
             while True:
                 last = float(self._meta("last_scan") or 0)
                 wait = max(60.0, last + self.cfg.auto_rescan_hours * 3600 - self._clock())
@@ -968,10 +969,13 @@ class Scout:
 
     # ---------------------------------------------------------- status
     def status(self) -> dict:
-        """Return the status.
+        """Say how many files are known and how far the search is.
+
+        Say, for example: "how many documents have I indexed".
 
         Returns:
-            dict: The status.
+            dict: A dictionary with ``files``, ``by_status``, ``roots``, ``chars``, ``running``,
+                ``progress`` and ``last_scan``.
         """
         with self._lock:
             rows = dict(self._db.execute("SELECT status, COUNT(*) FROM files GROUP BY status").fetchall())
@@ -984,10 +988,10 @@ class Scout:
                 "progress": dict(self.progress), "last_scan": self._meta("last_scan")}
 
     def _safe_roots(self) -> list:
-        """Return the safe roots.
+        """The folders to search.
 
         Returns:
-            list: The safe roots.
+            list: The folders to search.
         """
         try:
             return self._roots_fn(self.cfg)
@@ -996,16 +1000,16 @@ class Scout:
 
     # ---------------------------------------------------------- search
     def search(self, query: str, limit: int = 20, names_only: bool = False, kinds: tuple[str, ...] = ()) -> list[Hit]:
-        """Search the ``Scout``.
+        """Find passages in your files.
 
         Args:
             query (str): The user's query.
             limit (int): Maximum number of items to return. Defaults to ``20``.
-            names_only (bool): If True, names only. Defaults to ``False``.
-            kinds (tuple[str, ...]): The kinds. Defaults to ``()``.
+            names_only (bool): Whether to look at file names only. Defaults to ``False``.
+            kinds (tuple[str, ...]): Which kinds to include. Defaults to ``()``.
 
         Returns:
-            list[Hit]: The requested value.
+            list[Hit]: The entries, each a ``Hit``.
         """
         expr = fts_query(query)
         if not expr:
@@ -1034,13 +1038,13 @@ class Scout:
         return out
 
     def text_of(self, fid: int) -> str:
-        """Return the text of.
+        """The text of a file.
 
         Args:
-            fid (int): The fid.
+            fid (int): The number of the file.
 
         Returns:
-            str: The text of.
+            str: The text of a file.
         """
         with self._lock:
             row = self._db.execute("SELECT body FROM doc_fts WHERE rowid=?", (fid,)).fetchone()
@@ -1050,15 +1054,14 @@ class Scout:
         """The *k* passages of a found file that best match *query*, as Athena SourceDocuments (with PDF pages).
 
         Args:
-            hit (Hit): The hit.
-            query (str): The *k* passages of a found file that best match *query*, as Athena SourceDocuments
-                (with PDF pages).
-            k (int): The *k* passages of a found file that best match *query*, as Athena SourceDocuments (with
-                PDF pages). Defaults to ``2``.
-            size (int): The size. Defaults to ``900``.
+            hit (Hit): The file that was found.
+            query (str): The words to look for.
+            k (int): How many to give. Defaults to ``2``.
+            size (int): The size of the file in bytes. Defaults to ``900``.
 
         Returns:
-            The passages.
+            The *k* passages of a found file that best match *query*, as Athena SourceDocuments
+                (with PDF pages).
         """
         from modules.athena.models import SourceDocument
         from core.text_rank import BM25
@@ -1090,7 +1093,7 @@ class Scout:
                 for i in order]                      # best first
 
     def close(self) -> None:
-        """Close the ``Scout``."""
+        """End the work and close the index."""
         self.stop()
         with self._lock:
             self._db.close()
@@ -1103,7 +1106,7 @@ def _name_words(name: str) -> str:
         name (str): Name to use.
 
     Returns:
-        str: The result of name words.
+        str: The text.
     """
     stem = re.sub(r"([a-z])([A-Z])", r"\1 \2", name)
     return re.sub(r"[_\-.]+", " ", stem) + " " + name
@@ -1124,7 +1127,7 @@ def fts_query(query: str) -> str:
         query (str): The user's query.
 
     Returns:
-        str: The fts query.
+        str: The text.
     """
     q = query or ""
     phrases = re.findall(r'"([^"]{2,80})"', q)
@@ -1142,10 +1145,10 @@ _SCOUT_LOCK = threading.Lock()
 
 
 def get_scout() -> Scout:
-    """Return the scout.
+    """The one search of this process.
 
     Returns:
-        Scout: The scout.
+        Scout: The one search of this process.
     """
     global _SCOUT
     with _SCOUT_LOCK:
@@ -1155,10 +1158,10 @@ def get_scout() -> Scout:
 
 
 def set_scout(scout: Optional[Scout]) -> None:
-    """Set scout.
+    """Replace the search; for tests.
 
     Args:
-        scout (Optional[Scout]): The scout.
+        scout (Optional[Scout]): The search over your files.
     """
     global _SCOUT
     _SCOUT = scout

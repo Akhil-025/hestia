@@ -106,10 +106,10 @@ def _is_test_file(rel: str) -> bool:
     """Return whether test file.
 
     Args:
-        rel (str): The rel.
+        rel (str): The file's place in the folder.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if test file, otherwise False.
     """
     parts = rel.lower().replace("\\", "/").split("/")
     base = parts[-1]
@@ -120,11 +120,11 @@ def _is_test_file(rel: str) -> bool:
 
 
 def _python_findings(source: str, rel: str, out: dict[str, Any]) -> None:
-    """Python findings.
+    """Note functions without explanation, broad error handling and other weak points.
 
     Args:
         source (str): Where the data came from.
-        rel (str): The rel.
+        rel (str): The file's place in the folder.
         out (dict[str, Any]): Where to write the output.
     """
     try:
@@ -165,7 +165,7 @@ def _blank_noncode(source: str, lang: str) -> str:
         lang (str): Language code.
 
     Returns:
-        str: The blank noncode.
+        str: The text.
     """
     out = []
     i, n = 0, len(source)
@@ -208,10 +208,11 @@ def _rust_char_at(source: str, i: int) -> bool:
 
     Args:
         source (str): Where the data came from.
-        i (int): True if the ``'`` at *i* starts a Rust char literal rather than a lifetime.
+        i (int): The place in the text.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if the ``'`` at *i* starts a Rust char literal rather than a lifetime, otherwise
+            False.
     """
     return bool(re.match(r"'(?:\\.|[^'\\\n])'", source[i:i + 6]))
 
@@ -221,11 +222,11 @@ def _brace_function_lengths(clean: str, lang: str) -> Optional[list[tuple[int, i
     in comment/string-blanked source, or None if the braces don't balance.
 
     Args:
-        clean (str): The clean.
+        clean (str): The source without comments and texts.
         lang (str): Language code.
 
     Returns:
-        Optional[list[tuple[int, int, str]]]: The brace function lengths.
+        Optional[list[tuple[int, int, str]]]: The entries, each a ``tuple``.
     """
     if clean.count("{") != clean.count("}"):
         return None
@@ -266,10 +267,10 @@ def _brace_findings(source: str, rel: str, lang: str, out: dict[str, Any], is_te
 
     Args:
         source (str): Where the data came from.
-        rel (str): The rel.
+        rel (str): The file's place in the folder.
         lang (str): Language code.
         out (dict[str, Any]): Where to write the output.
-        is_test (bool): If True, is test.
+        is_test (bool): Whether the file holds tests, which are judged less strictly.
     """
     clean = _blank_noncode(source, lang)
     lengths = _brace_function_lengths(clean, lang)
@@ -298,10 +299,10 @@ def _dependency_counts(root: str, manifests: list[str]) -> dict[str, dict[str, i
 
     Args:
         root (str): Root directory to start from.
-        manifests (list[str]): The manifests.
+        manifests (list[str]): The files that name a project's packages.
 
     Returns:
-        dict[str, dict[str, int]]: The dependency counts.
+        dict[str, dict[str, int]]: What was collected, with ``str`` keys.
     """
     out: dict[str, dict[str, int]] = {}
     for rel in manifests:
@@ -350,7 +351,7 @@ def summarize_repo(path: str) -> dict[str, Any]:
     Raises ``NotADirectoryError`` if *path* isn't a directory.
 
     Args:
-        path (str): Scan *path* and return a plain dict (see ``format_summary``).
+        path (str): The project's folder.
 
     Returns:
         dict[str, Any]: The text.
@@ -463,7 +464,7 @@ def format_summary(s: dict[str, Any], name: str = "") -> str:
     """Short spoken-style summary of a ``summarize_repo`` result.
 
     Args:
-        s (dict[str, Any]): The s.
+        s (dict[str, Any]): What was found out about the project.
         name (str): Name to use. Defaults to ``''``.
 
     Returns:
@@ -547,7 +548,7 @@ def _redact(line: str) -> str:
         line (str): One line of text.
 
     Returns:
-        str: The result of redact.
+        str: Blank a line that looks like it assigns a secret.
     """
     return "[line removed: looks like a secret]" if _SECRET_LINE.search(line) else line
 
@@ -558,11 +559,12 @@ def _review_files(root: str, summary: dict[str, Any], max_files: int) -> list[st
 
     Args:
         root (str): Always inside *root*.
-        summary (dict[str, Any]): The summary.
+        summary (dict[str, Any]): What was found out about the project.
         max_files (int): Maximum files.
 
     Returns:
-        list[str]: The result of review files.
+        list[str]: Relative paths worth showing a reviewer, most interesting first: entry points,
+            then files the scan flagged.
     """
     wanted: list[str] = list(summary.get("entry_points") or [])
     for _n, where in (summary.get("long_functions") or []):
@@ -594,12 +596,13 @@ def build_review_prompt(summary: dict[str, Any], max_chars: int = 6000, max_file
     numbers are measured facts and to say so when it is guessing.
 
     Args:
-        summary (dict[str, Any]): The summary.
-        max_chars (int): Maximum chars. Defaults to ``6000``.
+        summary (dict[str, Any]): What was found out about the project.
+        max_chars (int): How many characters at most. Defaults to ``6000``.
         max_files (int): Maximum files. Defaults to ``4``.
 
     Returns:
-        str: The review prompt.
+        str: Prompt asking a local model to review a project from its scan result plus short
+            excerpts of the files the scan flagged.
     """
     root = summary["path"]
     header = [

@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f1e6d3">
+<meta name="apple-mobile-web-app-title" content="Hestia">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/img/app-apple.png">
+<link rel="icon" href="/static/img/app-192.png">
+<link rel="stylesheet" href="/static/fonts.css">
+<title>Devices - Hestia</title>
+<script>try{const t=localStorage.getItem('hestia_theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}</script>
+<style>
+:root{--bg:#f1e6d3;--surface:#faf3e6;--border:#d9c49b;--text:#1f3b3d;--muted:#6b5b47;--accent:#a63f28;--on:#2f5f66;--on-text:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#14201f;--surface:#1b2928;--border:#3a4c49;--text:#ecdfc8;--muted:#a59d8d;--accent:#e0805a;--on:#4a8790}}
+:root[data-theme=dark]{--bg:#14201f;--surface:#1b2928;--border:#3a4c49;--text:#ecdfc8;--muted:#a59d8d;--accent:#e0805a;--on:#4a8790}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--text);font:16px/1.5 'DM Sans',system-ui,sans-serif;padding:max(20px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+main{max-width:980px;margin:auto}
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between;margin-bottom:18px}
+h1{font:400 32px/1.2 'DM Serif Display',Georgia,serif}
+h2{font:400 22px/1.3 'DM Serif Display',Georgia,serif}
+h3{font-size:16px;font-weight:600}
+a{color:var(--accent)}
+.cols{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:28px;align-items:start}
+@media (max-width:820px){.cols{grid-template-columns:minmax(0,1fr)}}
+.sec{margin-bottom:30px}
+.sec>.top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px}
+.muted{color:var(--muted);font-size:14px}
+.row{padding:14px 0;border-top:1px solid var(--border)}
+.row .line{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.row .line>div:first-child{min-width:0;overflow-wrap:anywhere}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--border);margin-right:7px}
+.dot.on{background:#3f8f5f}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+button,select,input,textarea{font:inherit;font-size:15px;color:var(--text);background:transparent;border:1px solid var(--border);border-radius:8px;padding:9px 13px;min-height:44px}
+input,textarea{width:100%;font-size:16px;background:var(--surface)}
+textarea{resize:vertical;min-height:76px}
+button{cursor:pointer;white-space:nowrap}
+button.main{background:var(--on);border-color:var(--on);color:var(--on-text)}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.paper{background:var(--surface);border-radius:12px;padding:18px}
+.kinds{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:12px}
+.kinds button{white-space:normal;text-align:left}
+#steps{margin-top:16px}
+#steps ol{padding-left:20px;margin:10px 0}
+#steps li{margin:6px 0}
+#steps h3{margin-top:16px}
+.code{font:500 30px/1.2 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.1em}
+pre{font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;background:var(--bg);border-radius:8px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}
+.qr svg{width:190px;height:190px;border-radius:8px;display:block;margin:10px 0}
+#say{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--text);color:var(--bg);border-radius:10px;padding:11px 18px;max-width:92vw;z-index:9;white-space:pre-line}
+.two{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.two select{flex:1;min-width:130px}
+.drag{outline:2px dashed var(--accent);outline-offset:6px}
+</style>
+<script src="/static/app.js"></script>
+</head>
+<body>
+<main>
+<header><h1>Devices</h1><a href="/">Back to Hestia</a></header>
+<div class="cols">
+<div>
+<div class="sec"><div class="top"><h2>Connected</h2><button class="main" id="addBtn">Add a device</button></div>
+<div class="paper" id="add" hidden>
+<h3>What do you want to connect?</h3>
+<div class="kinds">
+<button data-add="browser">Phone, iPad or computer, to use Hestia on it</button>
+<button data-add="voice">"Hey Hestia" on a phone, hands-free</button>
+<button data-add="tv">TV</button>
+<button data-add="companion">Computer that Hestia can control and search</button>
+<button data-add="auto">iPhone or Android automation, for health and location</button>
+</div>
+<div id="steps" aria-live="polite"></div>
+</div>
+<div id="list"><p class="muted">Loading</p></div></div>
+<div class="sec"><h2>Find a file on any computer</h2><form id="find" class="two"><input id="q" type="search" placeholder="Such as thesis pdf" aria-label="File name" style="flex:1;min-width:180px"><button>Search</button></form><div id="found"></div></div>
+</div>
+<div>
+<div class="sec paper" id="this" hidden></div>
+<div class="sec" id="shelf"><h2>Shelf</h2><p class="muted">Texts, links, photos and files you pass between devices.</p>
+<form id="give" style="margin-top:10px"><textarea id="text" placeholder="Type or paste a text or a link" aria-label="Text or link"></textarea>
+<input type="file" id="files" multiple hidden>
+<div class="two"><select id="to" aria-label="For which device"></select><button type="button" id="pick">Choose files</button><button class="main">Send</button></div></form>
+<div id="drops" style="margin-top:14px"></div></div>
+<div class="sec"><h2>Reach it from anywhere</h2>
+<p class="muted">At home, devices can use this address over Wi-Fi. For everywhere else, and for notifications and the microphone, use Tailscale: it gives Hestia a private https address that only your own devices can open. <span id="reach"></span></p>
+<pre>tailscale serve --bg 5000</pre></div>
+</div>
+</div>
+</main>
+<div id="say" role="status" hidden></div>
+<script>
+const $ = id => document.getElementById(id), { json } = HestiaApp;
+const el = (t, text, cls) => { const e = document.createElement(t); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const btn = (text, fn, cls) => { const b = el('button', text, cls); b.type = 'button'; b.onclick = async () => { b.disabled = true; try { await fn(b); } catch (e) { say(e.message); } b.disabled = false; }; return b; };
+let sayTimer, devices = [], me = '', here = false;
+function say(t) { $('say').textContent = t; $('say').hidden = false; clearTimeout(sayTimer); sayTimer = setTimeout(() => { $('say').hidden = true; }, 5000); }
+const size = n => n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
+const ago = t => { const s = Date.now() / 1000 - t; return s < 120 ? 'now' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 129600 ? Math.round(s / 3600) + ' h ago' : new Date(t * 1000).toLocaleDateString([], { day: 'numeric', month: 'short' }); };
+const SCOPE = { owner: 'uses Hestia', tv: 'TV page', sync: 'hands in data', ask: 'hands in data and may ask questions' };
+
+function drawDevice(d) {
+  const r = el('div', null, 'row'), line = el('div', null, 'line'), a = el('div'), i = d.info || {};
+  const h = el('h3'); h.append(el('span', null, 'dot' + (d.online ? ' on' : '')), d.name + (d.id === me ? ' (this one)' : '')); a.append(h);
+  const bits = [d.online ? 'online' : 'last seen ' + ago(d.seen), d.companion && !d.voice ? 'companion' : d.voice ? 'listens for Hey Hestia' : SCOPE[d.scope], d.trusted && 'trusted', i.os || d.platform];
+  if (i.battery != null) bits.push(Math.round(i.battery) + '%' + (i.charging ? ', charging' : ''));
+  if (i.disk_free_gb != null) bits.push(Math.round(i.disk_free_gb) + ' GB free');
+  if (i.files) bits.push(i.files + (i.files === 1 ? ' file' : ' files') + ' listed');
+  a.append(el('p', bits.filter(Boolean).join(' · '), 'muted')); line.append(a); r.append(line);
+  const acts = el('div', null, 'acts'), can = i.actions || [];
+  const go = (action, more = {}) => async () => {
+    const x = await json(`/api/devices/${d.id}/do`, 'POST', { action, ...more });
+    say(x.state === 'done' ? (x.result.text || 'Done') : x.state === 'waiting' ? `${d.name} hasn't answered yet` : (x.result.text || 'That didn\'t work'));
+  };
+  if (d.companion || d.push) acts.append(btn('Ring', go('ring', { text: 'Here I am' })));
+  if (d.companion) {
+    if (can.includes('open')) acts.append(btn('Open link', () => { const url = prompt('Address to open on ' + d.name, 'https://'); return url && go('open', { url })(); }));
+    if (can.includes('clipboard_get')) acts.append(btn('Get clipboard', async () => { const x = await json(`/api/devices/${d.id}/do`, 'POST', { action: 'clipboard_get' }); if (x.state !== 'done') throw new Error(x.result.text || 'No answer'); $('text').value = x.result.clipboard || ''; say('Put in the box on the shelf'); }));
+    if (can.includes('pause')) acts.append(btn('Play or pause', go('pause')));
+    if (can.includes('lock')) acts.append(btn('Lock', go('lock')));
+    if (can.includes('sleep')) acts.append(btn('Sleep', () => confirm(`Put ${d.name} to sleep?`) && go('sleep')()));
+    if (can.includes('shutdown')) acts.append(btn('Shut down', () => confirm(`Shut ${d.name} down? Unsaved work there is lost.`) && go('shutdown')()));
+  }
+  if (d.scope !== 'tv' && d.scope !== 'sync' && here) acts.append(btn(d.trusted ? 'Stop trusting' : 'Trust like this computer', async () => {
+    if (d.trusted || confirm(`Let ${d.name} change settings, services and files on this computer, as if you sat here? Whoever holds or talks to it can then do that too. Hestia still asks before each change.`)) { await json('/api/devices/' + d.id, 'POST', { trusted: !d.trusted }); await load(); }
+  }));
+  acts.append(btn('Rename', async () => { const name = prompt('Name', d.name); if (name) { await json('/api/devices/' + d.id, 'POST', { name }); await load(); } }));
+  if (d.push || d.companion) acts.append(btn(d.notify ? 'Mute' : 'Unmute', async () => { await json('/api/devices/' + d.id, 'POST', { notify: !d.notify }); await load(); }));
+  acts.append(btn('Remove', async () => { if (confirm(`Remove ${d.name}? It loses access at once.`)) { await json('/api/devices/' + d.id, 'DELETE'); if (d.id === me) location.href = '/join'; else await load(); } }));
+  r.append(acts); return r;
+}
+
+async function load() {
+  const d = await json('/api/devices'); devices = d.devices; me = d.me; here = d.here;
+  $('list').textContent = '';
+  if (!devices.length) $('list').append(el('p', 'No other device is connected yet. Start with your phone.', 'muted'));
+  devices.forEach(x => $('list').append(drawDevice(x)));
+  const to = $('to'), was = to.value; to.textContent = ''; to.append(new Option('For all devices', ''));
+  devices.filter(x => x.id !== me && x.scope !== 'ask' && (x.scope !== 'sync' || x.companion)).forEach(x => to.append(new Option('For ' + x.name, x.id))); to.value = was; if (to.selectedIndex < 0) to.value = '';
+}
+async function drops() {
+  const rows = await json('/api/drops'), box = $('drops'); box.textContent = '';
+  rows.forEach(d => {
+    const r = el('div', null, 'row'), a = el('div');
+    if (d.has_file) { const l = el('a', d.name); l.href = `/api/drops/${d.id}/file`; l.download = ''; a.append(l); }
+    else if (d.kind === 'link' && /^https?:\/\//.test(d.text)) { const l = el('a', d.text); l.href = d.text; l.target = '_blank'; l.rel = 'noopener noreferrer'; a.append(l); }
+    else { const p = el('p', d.text); p.style.whiteSpace = 'pre-line'; a.append(p); }
+    a.style.overflowWrap = 'anywhere';
+    a.append(el('p', [`from ${d.source}`, d.target && `for ${d.target}`, ago(d.made), d.size && size(d.size)].filter(Boolean).join(' · '), 'muted'));
+    const acts = el('div', null, 'acts');
+    if (!d.has_file && navigator.clipboard) acts.append(btn('Copy', async () => { await navigator.clipboard.writeText(d.text); say('Copied'); }));
+    acts.append(btn('Delete', async () => { await json('/api/drops/' + d.id, 'DELETE'); await drops(); }));
+    r.append(a, acts); box.append(r);
+  });
+}
+async function give(files, text) {
+  const f = new FormData(); f.append('target', $('to').value);
+  if (text) f.append('text', text); for (const x of files) f.append('files', x);
+  const r = await json('/api/drops', 'POST', f);
+  say(r.delivered === 'there' ? 'Delivered' : r.delivered === 'told' ? 'Sent, with a notification' : 'On the shelf'); $('text').value = ''; $('files').value = ''; await drops();
+}
+$('give').addEventListener('submit', e => { e.preventDefault(); const t = $('text').value.trim(); if (t) give([], t).catch(x => say(x.message)); else say('Write something or choose a file'); });
+$('pick').onclick = () => $('files').click();
+$('files').onchange = () => $('files').files.length && (say('Uploading'), give($('files').files).catch(x => say(x.message)));
+const shelf = $('shelf');
+['dragover', 'dragleave', 'drop'].forEach(n => shelf.addEventListener(n, e => { e.preventDefault(); shelf.classList.toggle('drag', n === 'dragover'); if (n === 'drop' && e.dataTransfer.files.length) give(e.dataTransfer.files).catch(x => say(x.message)); }));
+$('find').addEventListener('submit', async e => {
+  e.preventDefault(); const box = $('found'); box.textContent = '';
+  try {
+    const rows = await json('/api/files?q=' + encodeURIComponent($('q').value));
+    if (!rows.length) box.append(el('p', devices.some(d => d.companion) ? 'Nothing found.' : 'No computer has shared its folders yet. Add one with the companion.', 'muted'));
+    rows.forEach(f => {
+      const r = el('div', null, 'row'), a = el('div'); a.style.overflowWrap = 'anywhere';
+      a.append(el('h3', f.name), el('p', `${f.device_name} · ${size(f.size)} · ${ago(f.changed)}`, 'muted'), el('p', f.path, 'muted'));
+      const acts = el('div', null, 'acts');
+      acts.append(btn('Bring it here', async b => { b.textContent = 'Fetching'; const x = await json(`/api/devices/${f.device}/do`, 'POST', { action: 'fetch', path: f.path }); b.textContent = 'Bring it here'; if (x.state !== 'done') throw new Error(x.result.text || `${f.device_name} isn't answering`); location.href = `/api/drops/${x.result.id}/file`; drops(); }));
+      r.append(a, acts); box.append(r);
+    });
+  } catch (x) { say(x.message); }
+});
+
+// -- adding --
+$('addBtn').onclick = () => { $('add').hidden = !$('add').hidden; $('steps').textContent = ''; };
+const steps = $('steps'), ol = (...items) => { const o = el('ol'); items.forEach(i => { const l = el('li'); l.append(...[].concat(i)); o.append(l); }); return o; };
+let watch;
+function waitFor(stay) {
+  const have = new Set(devices.map(d => d.id)); clearInterval(watch);
+  watch = setInterval(async () => { await load().catch(() => {}); const n = devices.find(d => !have.has(d.id)); if (n) { clearInterval(watch); if (!stay) $('add').hidden = true; say(`${n.name} is connected`); } }, 3000);
+  setTimeout(() => clearInterval(watch), 600000);
+}
+const warn = c => c.reachable ? [] : [el('p', 'Other devices can\'t reach Hestia yet: it only listens on this computer. Set webui.host to "0.0.0.0" in config/laptop_config.yaml for your home Wi-Fi, or use the Tailscale command on this page, then restart Hestia.')];
+document.querySelectorAll('[data-add]').forEach(b => b.onclick = async () => {
+  steps.textContent = '';
+  try {
+    if (b.dataset.add === 'browser') {
+      const c = await json('/api/devices/code', 'POST', { scope: 'owner' });
+      const q = el('div', null, 'qr'); q.innerHTML = c.qr;
+      steps.append(...warn(c), ol('Scan this with the camera of the phone or tablet, or open the address on the other computer.', ['Address: ', el('strong', c.address + '/join')], ['Code: ', el('span', c.code, 'code')], 'To keep it as an app, use Add to Home Screen (iPhone, iPad: Share menu) or Install app (Chrome, Edge). On iPhone and iPad do that first, then open the app and type the code there.'), q, el('p', 'The code works once, for ten minutes. It gives full use of Hestia, so use it only for your own devices.', 'muted'));
+      waitFor();
+    } else if (b.dataset.add === 'voice') {
+      const c = await json('/api/devices/code', 'POST', { scope: 'ask' }), android = /Android/.test(navigator.userAgent);
+      const get = el('a', 'Download the Hestia app'); get.href = '/hestia.apk';
+      const go = el('a', 'Connect this phone'); go.href = `hestia://join?hub=${encodeURIComponent(c.address)}&code=${encodeURIComponent(c.code)}`; go.style.fontWeight = '600';
+      const two = el('div', null, 'two'), and = el('div'), ios = el('div'); ios.hidden = true; and.hidden = true;
+      const show = x => { and.hidden = x !== and; ios.hidden = x !== ios; };
+      two.append(btn('Android', () => show(and)), btn('iPhone or iPad', () => show(ios)));
+      and.append(ol(android ? [get, ' and install it. Android asks whether your browser may install apps, and may warn that it doesn\'t know the maker: you got it from your own computer.'] : ['On the phone, open ', el('strong', c.address + '/hestia.apk'), ' and install the app. Android asks whether the browser may install apps, and may warn that it doesn\'t know the maker: you got it from your own computer.'],
+        android ? ['Then tap ', go, '. Or type the address ', el('strong', c.address), ' and the code ', el('span', c.code, 'code')] : ['In the app, type the address ', el('strong', c.address), ' and the code ', el('span', c.code, 'code')], 'Press Start listening and allow what it asks for: microphone, calls, contacts, texts, opening apps, and running in the background.', 'Say "Hey Hestia" and what you want. It works with the screen off.'),
+        el('p', 'The code works once, for ten minutes.', 'muted'));
+      const key = el('pre'), copy = btn('Make the key', async x => {
+        const k = await json('/api/devices/join', 'POST', { code: c.code, name: 'iPhone voice', kind: 'phone', platform: 'automation' });
+        key.textContent = `Bearer ${k.key}`; x.replaceWith(btn('Copy the key', async () => { await navigator.clipboard.writeText(key.textContent); say('Copied'); })); await load();
+      });
+      ios.append(el('p', 'Apple lets no app listen by itself, but the phone\'s own Vocal Shortcuts (iOS 18 or newer) can wait for "Hey Hestia" and start a shortcut.'),
+        el('h3', '1. The shortcut'), copy, key, el('p', 'In the Shortcuts app make a new shortcut named Hey Hestia with these actions:'),
+        ol('Repeat 10 times. Put everything below inside it.', 'Dictate Text. Under Show More, stop listening After Pause.', ['Get Contents of URL: ', el('strong', c.address + '/api/device/ask?json=1'), '. Method POST. Header Authorization with the key above. Request body JSON with a text field named text: Dictated Text.'], 'Get Dictionary Value: say. Then Speak Text: Dictionary Value, with Wait Until Finished.',
+          'Get Dictionary Value: open, from Contents of URL. If it has any value: Open URLs with it. This makes calls, opens maps and apps.', 'Get Dictionary Value: listen, from Contents of URL. If it is not 1: Stop This Shortcut.'),
+        el('h3', '2. The words'), el('p', 'Settings, Accessibility, Vocal Shortcuts, Set Up: choose the shortcut Hey Hestia, type Hey Hestia and say it three times. While the phone is locked it may ask you to unlock first. Without iOS 18, say "Hey Siri, Hey Hestia".'),
+        el('p', 'Say "Hey Hestia", wait for the dictation sound, then speak.', 'muted'));
+      steps.append(...warn(c), two, and, ios); if (android) show(and); else if (HestiaApp.ios) show(ios);
+      waitFor(true);
+    } else if (b.dataset.add === 'tv') {
+      const c = await json('/api/devices/code', 'POST', { scope: 'owner' });
+      const f = el('form', null, 'two'), i = el('input'); i.placeholder = 'Code on the TV'; i.setAttribute('aria-label', 'Code on the TV'); i.style.flex = '1'; i.autocapitalize = 'characters'; f.append(i, el('button', 'Connect', 'main'));
+      f.onsubmit = async e => { e.preventDefault(); try { await json('/api/devices/tv', 'POST', { code: i.value, name: 'TV' }); say('Connecting the TV'); } catch (x) { say(x.message); } };
+      steps.append(...warn(c), ol(['Open the TV\'s web browser at ', el('strong', c.address + '/tv')], 'Type the code it shows here:'), f, el('p', 'A TV only shows the clock, weather, today\'s plan and what you send to it. It can\'t open anything else.', 'muted'));
+      waitFor();
+    } else if (b.dataset.add === 'companion') {
+      const c = await json('/api/devices/code', 'POST', { scope: 'sync' });
+      steps.append(...warn(c), el('p', 'On the other computer, with Python 3.9 or newer, run:'), el('h3', 'Windows'), el('pre', `curl.exe -o hestia_companion.py ${c.address}/companion.py\npython hestia_companion.py join ${c.address} ${c.code}\npython hestia_companion.py install`),
+        el('h3', 'Mac, Linux, or Android with Termux'), el('pre', `curl -o hestia_companion.py ${c.address}/companion.py\npython3 hestia_companion.py join ${c.address} ${c.code}\npython3 hestia_companion.py install`),
+        el('p', 'It asks which folders Hestia may search. Shutting down and sleep stay off unless you allow them there. The code works once, for ten minutes.', 'muted'));
+      waitFor();
+    } else {
+      const make = scope => async () => {
+        const c = await json('/api/devices/code', 'POST', { scope }), name = HestiaApp.ios ? 'iPhone automation' : 'Phone automation';
+        const k = await json('/api/devices/join', 'POST', { code: c.code, name, kind: 'phone', platform: 'automation' });
+        steps.textContent = '';
+        steps.append(...warn(c), el('p', 'Copy this key now; it is not shown again.'), el('pre', k.key), btn('Copy key', async () => { await navigator.clipboard.writeText(k.key); say('Copied'); }),
+          el('h3', 'iPhone and iPad: Shortcuts'), ol('Make a shortcut with "Get Current Location", "Get Battery Level" or "Find Health Samples" (steps, sleep, weight, workouts).', ['Add "Get Contents of URL": ', el('strong', c.address + '/api/device/report'), ', method POST, header Authorization with the value "Bearer " and the key, body JSON.'], 'Name the JSON fields battery, steps, sleep_hours, weight_kg, workout_minutes, water_ml or heart_rate. For the place, add a dictionary named location with lat and lon.', 'Under Automation, run it when you leave or arrive, when the alarm stops, or at set times, with "Run Immediately".'),
+          el('h3', 'Android: Tasker, MacroDroid or HTTP Shortcuts'), el('p', 'Send the same request from a profile, such as every hour or when Wi-Fi changes.'), el('pre', `POST ${c.address}/api/device/report\nAuthorization: Bearer YOUR-KEY\nContent-Type: application/json\n\n{"battery": 64, "steps": 5230, "location": {"lat": 0.0, "lon": 0.0}}`));
+        await load();
+      };
+await make('sync')();
+    }
+  } catch (x) { say(x.message); }
+});
+
+// -- this browser --
+function drawThis(m) {
+  const box = $('this'); box.hidden = false; box.textContent = '';
+  if (!m.id) { box.append(el('h3', 'This browser isn\'t a device yet'), el('p', 'You can use Hestia here. To get notifications here, connect it with a code too.', 'muted'), Object.assign(btn('Connect this browser', async () => { const c = await json('/api/devices/code', 'POST', { scope: 'owner' }); location.href = '/join#' + c.code; }), { style: 'margin-top:10px' })); return; }
+  box.append(el('h3', 'This device: ' + m.name));
+  const why = HestiaApp.canNotify();
+  if (why) box.append(el('p', why, 'muted'));
+  else { box.append(el('p', m.subscribed ? 'Notifications are on. They stay quiet while you have Hestia open somewhere.' : 'Turn on notifications to hear from Hestia while it is closed.', 'muted')); const a = el('div', null, 'acts'); a.append(btn(m.subscribed ? 'Turn off notifications' : 'Turn on notifications', async () => { await HestiaApp.notifications(!m.subscribed); drawThis(HestiaApp.me); await load(); }, m.subscribed ? '' : 'main')); box.append(a); }
+}
+let drawn = '';
+document.addEventListener('hestia-me', e => { const k = JSON.stringify(e.detail); if (k !== drawn) { drawn = k; drawThis(e.detail); } });
+$('reach').textContent = isSecureContext && location.protocol === 'https:' ? 'You are on an https address now.' : '';
+if (location.hash === '#not-shared') say('That could not be sent. Is Hestia running?');
+load().catch(e => say(e.message)); drops().catch(() => {});
+setInterval(() => { if (!document.hidden && $('add').hidden && !document.querySelector('#list button:disabled')) { load().catch(() => {}); drops().catch(() => {}); } }, 20000);
+</script>
+</body>
+</html>

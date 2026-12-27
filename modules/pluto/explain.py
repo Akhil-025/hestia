@@ -27,13 +27,13 @@ from typing import Any, Optional
 
 
 def _lean(signal: float) -> str:
-    """Return the lean.
+    """Name a signal bullish, bearish or neutral.
 
     Args:
-        signal (float): The signal.
+        signal (float): What the figure says: above 0 for rising, below 0 for falling.
 
     Returns:
-        str: The lean.
+        str: A signal bullish.
     """
     if signal > 0.1:
         return "bullish"
@@ -43,10 +43,10 @@ def _lean(signal: float) -> str:
 
 
 def _fmt_raw(component: dict) -> str:
-    """Format raw as text.
+    """Write one figure as it was measured.
 
     Args:
-        component (dict): The component.
+        component (dict): The name of the figure.
 
     Returns:
         str: The formatted raw.
@@ -63,10 +63,10 @@ def render_score_breakdown(ticker: str, quant: dict) -> str:
 
     Args:
         ticker (str): Ticker symbol.
-        quant (dict): The quant.
+        quant (dict): The figures behind the score.
 
     Returns:
-        str: The score breakdown.
+        str: The text.
     """
     method = quant.get("method")
     score = quant.get("score")
@@ -126,17 +126,18 @@ def heuristic_breakdown(momentum_pct: Optional[float], momentum_signal: float,
     """Assemble the heuristic's breakdown dict. Pure arithmetic; no scoring decisions.
 
     Args:
-        momentum_pct (Optional[float]): The momentum pct.
-        momentum_signal (float): The momentum signal.
-        trend_pct (Optional[float]): The trend pct.
-        trend_signal (float): The trend signal.
-        rsi (Optional[float]): The rsi.
-        rsi_signal (float): The rsi signal.
-        weights (tuple[float, float, float]): The weights.
-        score (float): The score.
+        momentum_pct (Optional[float]): How much the price rose lately, in percent.
+        momentum_signal (float): What the figure says: above 0 for rising, below 0 for falling.
+        trend_pct (Optional[float]): How far the price is above its average, in percent.
+        trend_signal (float): What the figure says: above 0 for rising, below 0 for falling.
+        rsi (Optional[float]): How far the price ran up lately, from 0 to 100.
+        rsi_signal (float): What the figure says: above 0 for rising, below 0 for falling.
+        weights (tuple[float, float, float]): How much each part counts.
+        score (float): How well it fits.
 
     Returns:
-        dict: The heuristic breakdown.
+        dict: A dictionary with ``base``, ``components``, ``score_unclipped``, ``clipped`` and
+            ``final_score``.
     """
     w_m, w_t, w_r = weights
     rows = [

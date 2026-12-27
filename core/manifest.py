@@ -49,6 +49,7 @@ MODULE_DIRS = {
     "chronos": ["modules/chronos"],
     "hermes": ["modules/hermes"],
     "hephaestus": ["modules/hephaestus"],
+    "prometheus": ["modules/prometheus"],
     "apollo": ["modules/apollo"],
     "artemis": ["modules/artemis"],
     "ares": ["modules/ares"],
@@ -57,6 +58,11 @@ MODULE_DIRS = {
     "metis": ["modules/metis"],
     "orpheus": ["modules/orpheus"],
     "oracle": ["modules/oracle"],
+    "tethys": ["modules/tethys"],
+    "charon": ["modules/charon"],
+    "aeolus": ["modules/aeolus"],
+    "soteria": ["modules/soteria"],
+    "demeter": ["modules/demeter"],
 }
 GENERATED_FIELDS = ("intents", "publishes", "subscribes", "autonomy_defaults")
 _CREATE_RE = re.compile(r"CREATE\s+(?:VIRTUAL\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[\"`\[]?([A-Za-z_][A-Za-z0-9_]*)",
@@ -409,7 +415,7 @@ def find_manifest(module: str, root: Path = ROOT) -> Optional[Manifest]:
         root (Path): Project root. Defaults to ``ROOT``.
 
     Returns:
-        Optional[Manifest]: The manifest.
+        Optional[Manifest]: *module*'s manifest, or None when it has none.
     """
     p = manifest_path(module, root)
     return load(p) if p.exists() else None

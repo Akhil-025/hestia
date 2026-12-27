@@ -220,7 +220,7 @@ class RuleStore:
         """Return the enabled rules waiting for *event_type*.
 
         Args:
-            event_type (str): The event type.
+            event_type (str): The name of the event.
 
         Returns:
             list[Rule]: Matching rules.
@@ -232,7 +232,7 @@ class RuleStore:
         """Count a firing.
 
         Args:
-            rule (Rule): The rule.
+            rule (Rule): The rule that was used.
             when (float): When it fired.
         """
         with self._lock:
@@ -260,10 +260,10 @@ class RuleEngine:
         self.min_gap_seconds = min_gap_seconds
 
     def _runner(self) -> Any:
-        """Return the plan runner.
+        """Give the part that runs plans.
 
         Returns:
-            Any: The runner.
+            Any: The part that runs plans.
         """
         return self._plans() if callable(self._plans) and not hasattr(self._plans, "create") else self._plans
 

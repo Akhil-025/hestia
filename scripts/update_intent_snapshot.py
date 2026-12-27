@@ -23,13 +23,13 @@ VERSION_FILE = ROOT / "tests" / "snapshots" / "registry_version.txt"
 
 
 def current_registry(root: Path = ROOT) -> dict[str, str]:
-    """Return the current registry.
+    """The intents as they are now.
 
     Args:
         root (Path): Root directory to start from. Defaults to ``ROOT``.
 
     Returns:
-        dict[str, str]: The current registry.
+        dict[str, str]: The intents as they are now.
     """
     sys.path.insert(0, str(root))
     from modules.hecate.intent_registry import INTENT_MODULE_MAP
@@ -37,13 +37,13 @@ def current_registry(root: Path = ROOT) -> dict[str, str]:
 
 
 def current_version(root: Path = ROOT) -> str:
-    """Return the current version.
+    """The present version of the registry.
 
     Args:
         root (Path): Root directory to start from. Defaults to ``ROOT``.
 
     Returns:
-        str: The current version.
+        str: The present version of the registry.
     """
     sys.path.insert(0, str(root))
     from modules.hecate.intent_registry import REGISTRY_VERSION
@@ -51,13 +51,13 @@ def current_version(root: Path = ROOT) -> str:
 
 
 def load_snapshot(path: Path = SNAPSHOT) -> dict[str, str]:
-    """Load snapshot.
+    """Read the snapshot that the tests compare with.
 
     Args:
         path (Path): Filesystem path to work on. Defaults to ``SNAPSHOT``.
 
     Returns:
-        dict[str, str]: The snapshot.
+        dict[str, str]: The snapshot that the tests compare with.
     """
     if not path.exists():
         return {}
@@ -65,14 +65,14 @@ def load_snapshot(path: Path = SNAPSHOT) -> dict[str, str]:
 
 
 def diff(snapshot: dict[str, str], registry: dict[str, str]) -> dict[str, list]:
-    """Diff.
+    """Name the intents that were added, removed or moved.
 
     Args:
-        snapshot (dict[str, str]): The snapshot.
-        registry (dict[str, str]): The registry.
+        snapshot (dict[str, str]): The intents as they were.
+        registry (dict[str, str]): The intents as they are now.
 
     Returns:
-        dict[str, list]: The result of diff.
+        dict[str, list]: A dictionary with ``added``, ``removed`` and ``moved``.
     """
     return {
         "added": sorted(set(registry) - set(snapshot)),
@@ -82,13 +82,13 @@ def diff(snapshot: dict[str, str], registry: dict[str, str]) -> dict[str, list]:
 
 
 def main(argv=None) -> int:
-    """Return the main.
+    """Bring the snapshot up to date after an intended change.
 
     Args:
         argv: Command-line arguments (defaults to ``sys.argv``).
 
     Returns:
-        int: The main.
+        int: The exit code: 0 when all went well.
     """
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--check", action="store_true", help="only report; exit 1 if anything differs")

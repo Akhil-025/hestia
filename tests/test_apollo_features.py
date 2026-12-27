@@ -823,7 +823,7 @@ class TestStepImport:
         """
         e, folder = self._engine(tmp_path)
         (folder / "steps.csv").write_text(
-            "Start Date,Step Count\n2026-09-01,8000\n2026-09-02,\"10,500\"\nbad,row\n2026-09-03,-5\n"
+            "Start Date,Step Count\n2026-09-01,8000\n2026-09-02,\"10,500\"\nbad,row\n2026-09-03,-5\n", encoding="utf-8"
         )
         r = run(e, "import_steps")
         assert r["data"]["inserted"] == 2 and r["data"]["skipped_rows"] == 2
@@ -839,7 +839,7 @@ class TestStepImport:
             tmp_path: Pytest fixture giving a temporary directory.
         """
         e, folder = self._engine(tmp_path)
-        (folder / "h.csv").write_text("date,steps\n2026-09-01,1000\n2026-09-01,2500\n")
+        (folder / "h.csv").write_text("date,steps\n2026-09-01,1000\n2026-09-01,2500\n", encoding="utf-8")
         run(e, "import_steps")
         assert e.db.get_steps(400)[0]["steps"] == 3500
 
@@ -851,9 +851,9 @@ class TestStepImport:
         """
         e, folder = self._engine(tmp_path)
         f = folder / "s.csv"
-        f.write_text("date,steps\n2026-09-01,1000\n")
+        f.write_text("date,steps\n2026-09-01,1000\n", encoding="utf-8")
         run(e, "import_steps")
-        f.write_text("date,steps\n2026-09-01,1200\n")
+        f.write_text("date,steps\n2026-09-01,1200\n", encoding="utf-8")
         assert run(e, "import_steps")["data"]["updated"] == 1
 
     @pytest.mark.parametrize("payload", [
@@ -869,7 +869,7 @@ class TestStepImport:
             payload: Request or event payload.
         """
         e, folder = self._engine(tmp_path)
-        (folder / "s.json").write_text(json.dumps(payload))
+        (folder / "s.json").write_text(json.dumps(payload), encoding="utf-8")
         assert run(e, "import_steps")["data"]["inserted"] == 1
 
     def test_path_traversal_cannot_leave_the_folder(self, tmp_path):
@@ -880,7 +880,7 @@ class TestStepImport:
         """
         e, folder = self._engine(tmp_path)
         outside = tmp_path / "secret.csv"
-        outside.write_text("date,steps\n2026-09-01,1\n")
+        outside.write_text("date,steps\n2026-09-01,1\n", encoding="utf-8")
         r = run(e, "import_steps", file="../secret.csv")
         assert "can't find" in r["response"]
         assert e.db.get_steps(400) == []
@@ -893,7 +893,7 @@ class TestStepImport:
         """
         e, folder = self._engine(tmp_path)
         outside = tmp_path / "secret.csv"
-        outside.write_text("date,steps\n2026-09-01,1\n")
+        outside.write_text("date,steps\n2026-09-01,1\n", encoding="utf-8")
         try:
             (folder / "link.csv").symlink_to(outside)
         except OSError:
@@ -908,7 +908,7 @@ class TestStepImport:
             tmp_path: Pytest fixture giving a temporary directory.
         """
         e, folder = self._engine(tmp_path)
-        (folder / "x.csv").write_text("foo,bar\n1,2\n")
+        (folder / "x.csv").write_text("foo,bar\n1,2\n", encoding="utf-8")
         r = run(e, "import_steps")
         assert "Skipped 1 row" in r["response"] and "date column" in r["response"]
 

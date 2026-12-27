@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f1e6d3">
+<link rel="icon" href="/static/img/app-192.png">
+<link rel="stylesheet" href="/static/fonts.css">
+<meta name="robots" content="noindex">
+<title>Party</title>
+<link rel="stylesheet" href="/static/page.css">
+<link rel="stylesheet" href="/static/party.css">
+<script src="/static/party.js"></script>
+<style>main{max-width:560px}header{margin-bottom:8px}#err{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--text);color:var(--bg);border-radius:10px;padding:11px 18px;width:max-content;max-width:92vw;z-index:9}#err:empty{display:none}form{display:flex;gap:8px;margin:12px 0}form input{flex:1;min-width:0}#join{display:grid;gap:14px;margin-top:20px}#join label{display:grid;gap:4px}#code{font-size:30px;letter-spacing:.2em;text-transform:uppercase}#wishes .row{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0}#wishes .row span{min-width:0}</style>
+</head>
+<body>
+<main>
+<header><h1 id="title">Party</h1><span class="clock" id="clock" aria-hidden="true"></span></header>
+<form id="join" hidden>
+  <label>The code on the big screen <input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>
+  <label>Your name <input id="name" maxlength="16" autocomplete="nickname" required></label>
+  <button class="main">Join</button>
+</form>
+<div id="in" hidden>
+  <div id="head"></div>
+  <div class="bar"><i id="bar"></i></div>
+  <div id="pad-box"></div>
+  <div id="live" aria-live="polite"></div>
+  <form id="words" hidden></form>
+  <details class="sec" style="margin-top:28px"><summary>Songs you want to hear</summary>
+    <form id="song"><input id="songname" maxlength="80" aria-label="Song and artist" placeholder="Song and artist"><button>Wish</button></form>
+    <div id="wishes"></div>
+  </details>
+  <button id="leave" type="button">Leave the party</button>
+</div>
+<p id="err" role="alert"></p>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id), store = { get k() { try { return localStorage.getItem('hestia_play') || ''; } catch (e) { return this.x || ''; } }, set k(v) { this.x = v; try { localStorage.setItem('hestia_play', v); } catch (e) { /* only until the page is closed */ } } };
+  let key = store.k, busy = false, failed;
+  const fail = m => { $('err').textContent = m; clearTimeout(failed); failed = setTimeout(() => { $('err').textContent = ''; }, 5000); };
+  async function call(url, body) {
+    const r = await fetch(url, { method: body ? 'POST' : 'GET', headers: { 'X-Play': key, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    if (r.redirected) { show(null, 'The party is over.'); throw new Error('The party is over.'); }
+    const d = await r.json().catch(() => ({}));
+    if (d.gone || r.status === 401) { key = store.k = ''; show(null, d.error || (r.status === 401 ? 'The party is over.' : '')); }
+    if (!r.ok) throw new Error(d.error || 'That did not work');
+    return d;
+  }
+  const room = Party.make({ role: 'player', fail, act: async b => show(await call('/api/play?' + room.params(), b)), root: { head: $('head'), live: $('live'), padBox: $('pad-box'), form: $('words'), bar: $('bar'), clock: $('clock') },
+    lobby: (s, h, table) => [h('p', { className: 'big' }, `You are in, ${s.me.name}.`), h('p', {}, 'The host starts the next game.'), table(s.players, s.me.id)] });
+  function show(s, why) {
+    if (s && s.gone) return;
+    $('join').hidden = Boolean(s); $('in').hidden = !s;
+    if (!s) { room.rest(); $('title').textContent = 'Party'; if (why) fail(why); return; }
+    $('title').textContent = s.me.name;
+    room.draw(s);
+    const w = $('wishes'), sig = JSON.stringify(s.songs);
+    if (w.dataset.sig !== sig) { w.dataset.sig = sig; w.replaceChildren(...s.songs.map(x => Party.h('div', { className: 'row' }, Party.h('span', {}, x.title), Party.h('button', { type: 'button', 'aria-pressed': String(x.mine), className: x.mine ? 'main' : '', onclick: () => call('/api/play', { do: 'song', vote: x.id }).then(show).catch(e => fail(e.message)) }, `${x.votes} ${x.votes === 1 ? 'vote' : 'votes'}`)))); }
+  }
+  async function poll() {
+    if (key && !busy && !document.hidden) { busy = true; try { show(await call('/api/play?' + room.params())); } catch (e) { if (key) fail('No connection. Trying again.'); } busy = false; }
+    setTimeout(poll, 900);
+  }
+  $('join').onsubmit = async e => {
+    e.preventDefault();
+    try { key = store.k = (await call('/api/play/join', { code: $('code').value, name: $('name').value })).key; show(await call('/api/play')); Party.awake(); } catch (x) { fail(x.message); }
+  };
+  $('song').onsubmit = e => { e.preventDefault(); const t = $('songname').value.trim(); if (t) call('/api/play', { do: 'song', title: t }).then(s => { $('songname').value = ''; show(s); }).catch(x => fail(x.message)); };
+  $('leave').onclick = () => call('/api/play', { do: 'leave' }).catch(() => {}).then(() => { key = store.k = ''; show(null); });
+  $('code').value = decodeURIComponent(location.hash.slice(1)).replace(/[^a-z]/gi, '').slice(0, 5).toUpperCase();
+  if (!key) show(null);
+  poll();
+})();
+</script>
+</body>
+</html>

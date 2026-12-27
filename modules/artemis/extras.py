@@ -25,19 +25,19 @@ SESSIONS_CAP = 1000          # oldest sessions are dropped first
 
 
 def _iso(dt: datetime) -> str:
-    """Return the iso.
+    """Write a time as text.
 
     Args:
-        dt (datetime): The dt.
+        dt (datetime): The time.
 
     Returns:
-        str: The iso.
+        str: A time as text.
     """
     return dt.isoformat(timespec="seconds")
 
 
 def _parse(value: str) -> Optional[datetime]:
-    """Parse.
+    """Read a time that was saved as text.
 
     Args:
         value (str): The value to work on.
@@ -55,13 +55,13 @@ def focus_start(focus: dict, now: datetime, minutes: int, task: str = "") -> dic
     """Start a session in *focus* (mutated). Returns the active session.
 
     Args:
-        focus (dict): Start a session in *focus* (mutated).
+        focus (dict): The focus session.
         now (datetime): Current time (injectable for tests).
         minutes (int): Duration in minutes.
-        task (str): The task. Defaults to ``''``.
+        task (str): What you want to work on. Defaults to ``''``.
 
     Returns:
-        dict: The focus start.
+        dict: A dictionary with ``start``, ``planned`` and ``task``.
     """
     active = {"start": _iso(now), "planned": int(minutes), "task": task.strip()[:120]}
     focus["active"] = active
@@ -73,11 +73,12 @@ def focus_finish(focus: dict, now: datetime) -> Optional[dict]:
     planned length (walking away does not earn extra minutes). None when nothing was running.
 
     Args:
-        focus (dict): The focus.
+        focus (dict): The focus session.
         now (datetime): Current time (injectable for tests).
 
     Returns:
-        Optional[dict]: The focus finish.
+        Optional[dict]: A dictionary with ``start``, ``minutes``, ``planned``, ``task`` and
+            ``completed``. None if ``not active``.
     """
     active = focus.get("active")
     if not active:
@@ -101,11 +102,12 @@ def focus_remaining(active: dict, now: datetime) -> Optional[float]:
     """Minutes left in *active* (negative once over); None if its start can't be read.
 
     Args:
-        active (dict): Minutes left in *active* (negative once over); None if its start can't be read.
+        active (dict): The focus session that is running.
         now (datetime): Current time (injectable for tests).
 
     Returns:
-        Optional[float]: The focus remaining.
+        Optional[float]: Minutes left in *active* (negative once over); None if its start can't be
+            read.
     """
     start = _parse(active.get("start", ""))
     if start is None:
@@ -117,13 +119,13 @@ def focus_stats(focus: dict, now: datetime, days: int = 7) -> dict[str, Any]:
     """Minutes and sessions over the last *days* calendar days (today included), plus all-time.
 
     Args:
-        focus (dict): The focus.
+        focus (dict): The focus session.
         now (datetime): Current time (injectable for tests).
-        days (int): Minutes and sessions over the last *days* calendar days (today included), plus all-time.
-            Defaults to ``7``.
+        days (int): How many days to look at. Defaults to ``7``.
 
     Returns:
-        dict[str, Any]: The focus stats.
+        dict[str, Any]: A dictionary with ``days``, ``minutes``, ``sessions``, ``completed``,
+            ``total_minutes``, ``total_sessions`` and ``tasks``.
     """
     cutoff = (now - timedelta(days=days - 1)).date().isoformat()
     window = [s for s in focus.get("sessions", []) if str(s.get("start", ""))[:10] >= cutoff]
@@ -163,10 +165,10 @@ def evaluate_badges(habits: dict, goals: dict, focus: dict) -> set[str]:
     Args:
         habits (dict): *habits*/*goals* are Habit/Goal objects keyed by name.
         goals (dict): *habits*/*goals* are Habit/Goal objects keyed by name.
-        focus (dict): The focus.
+        focus (dict): The focus session.
 
     Returns:
-        set[str]: The result of evaluate badges.
+        set[str]: Badge ids currently earned.
     """
     best = max((h.best_streak for h in habits.values()), default=0)
     done = sum(h.total_completions for h in habits.values())
@@ -194,20 +196,20 @@ def typical_minute(times: list[int]) -> Optional[int]:
     """Median minute-of-day a habit is usually logged, or None with too few samples.
 
     Args:
-        times (list[int]): The times.
+        times (list[int]): The minutes of the day.
 
     Returns:
-        Optional[int]: The typical minute.
+        Optional[int]: Median minute-of-day a habit is usually logged, or None with too few samples.
     """
     vals = [int(t) for t in times if isinstance(t, (int, float)) and 0 <= t < 1440]
     return int(median(vals)) if len(vals) >= MIN_NUDGE_SAMPLES else None
 
 
 def fmt_minute(minute: int) -> str:
-    """Format minute as text.
+    """Write a minute of the day as a time.
 
     Args:
-        minute (int): The minute.
+        minute (int): The minute of the day.
 
     Returns:
         str: The formatted minute.

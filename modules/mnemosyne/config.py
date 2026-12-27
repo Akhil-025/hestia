@@ -39,10 +39,10 @@ class MnemosyneConfig:
 _config: Optional[MnemosyneConfig] = None
 
 def get_config() -> MnemosyneConfig:
-    """Return the config.
+    """Mnemosyne's settings.
 
     Returns:
-        MnemosyneConfig: The config.
+        MnemosyneConfig: The ``MnemosyneConfig``.
     """
     global _config
     if _config is None:
@@ -50,7 +50,7 @@ def get_config() -> MnemosyneConfig:
     return _config
 
 def set_config(config: MnemosyneConfig) -> None:
-    """Set config.
+    """Replace the settings; for tests.
 
     Args:
         config (MnemosyneConfig): Configuration mapping.

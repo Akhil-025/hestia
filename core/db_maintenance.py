@@ -49,15 +49,19 @@ class DBMaintenance:
         """Initialise the ``DBMaintenance``.
 
         Args:
-            paths (Optional[Iterable[str | Path]]): The paths. Optional.
+            paths (Optional[Iterable[str | Path]]): The files. Optional.
             root (Optional[Path]): Root directory to start from. Optional.
-            discover (bool): If True, discover. Defaults to ``True``.
-            free_ratio_threshold (float): The free ratio threshold. Defaults to ``0.2``.
+            discover (bool): Whether to look for every database under ``data/``. Defaults to
+                ``True``.
+            free_ratio_threshold (float): How much of the file may be empty before it is packed, as
+                a share. Defaults to ``0.2``.
             min_free_pages (int): Minimum free pages. Defaults to ``64``.
             min_interval_days (int): Minimum interval days. Defaults to ``7``.
-            state_path (Optional[Path]): Path of the state. Optional.
-            busy_timeout_ms (int): The busy timeout ms. Defaults to ``2000``.
-            disk_headroom (float): The disk headroom. Defaults to ``2.0``.
+            state_path (Optional[Path]): The file that remembers the last run. Optional.
+            busy_timeout_ms (int): How long to wait for a database that is in use, in milliseconds.
+                Defaults to ``2000``.
+            disk_headroom (float): How many times the file's size must be free on the disk. Defaults
+                to ``2.0``.
         """
         self.root = Path(root) if root else _PROJECT_ROOT
         self._extra = [Path(p) for p in (paths or [])]
@@ -74,10 +78,10 @@ class DBMaintenance:
     # ------------------------------------------------------------------
 
     def databases(self) -> list[Path]:
-        """Return the databases.
+        """Find every SQLite database that needs upkeep.
 
         Returns:
-            list[Path]: The databases.
+            list[Path]: Every SQLite database that needs upkeep.
         """
         found: dict[str, Path] = {}
         if self._discover:
@@ -92,10 +96,10 @@ class DBMaintenance:
         return sorted(found.values())
 
     def _load_state(self) -> dict[str, str]:
-        """Load state.
+        """Read when each database was last looked after.
 
         Returns:
-            dict[str, str]: The state.
+            dict[str, str]: When each database was last looked after.
         """
         try:
             return json.loads(self.state_path.read_text(encoding="utf-8"))
@@ -103,7 +107,7 @@ class DBMaintenance:
             return {}
 
     def _save_state(self, state: dict[str, str]) -> None:
-        """Save state.
+        """Save when each database was last looked after, without ever leaving half a file.
 
         Args:
             state (dict[str, str]): Current state.
@@ -124,7 +128,7 @@ class DBMaintenance:
             path (Path): Filesystem path to work on.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if sqlite, otherwise False.
         """
         try:
             with open(path, "rb") as fh:
@@ -143,7 +147,8 @@ class DBMaintenance:
             path (Path): Filesystem path to work on.
 
         Returns:
-            dict[str, Any]: The result of inspect.
+            dict[str, Any]: A dictionary with ``pages``, ``free_pages``, ``page_size``,
+                ``free_ratio`` and ``size_bytes``.
         """
         conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True,
                                timeout=self.busy_timeout_ms / 1000)
@@ -172,7 +177,7 @@ class DBMaintenance:
             state (Optional[dict[str, str]]): Current state. Optional.
 
         Returns:
-            dict[str, Any]: The maintain.
+            dict[str, Any]: A dictionary with ``path`` and ``status``.
         """
         now = now or datetime.now(timezone.utc)
         state = state if state is not None else self._load_state()
@@ -248,7 +253,7 @@ class DBMaintenance:
             now (Optional[datetime]): Current time (injectable for tests). Optional.
 
         Returns:
-            list[dict[str, Any]]: The result of run.
+            list[dict[str, Any]]: The entries, each a ``dict``.
         """
         state = self._load_state()
         results = [self.maintain(p, now, state) for p in self.databases()]
@@ -263,9 +268,9 @@ class DBMaintenance:
         """True if any database was skipped for a transient reason.
 
         Args:
-            results (list[dict[str, Any]]): The results.
+            results (list[dict[str, Any]]): What was done with each database.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if any database was skipped for a transient reason, otherwise False.
         """
         return any(r["status"] in ("locked", "no_space") for r in results)

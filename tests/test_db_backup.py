@@ -370,7 +370,7 @@ class TestSchedule:
             svc: The svc.
         """
         svc.state_path.parent.mkdir(parents=True, exist_ok=True)
-        svc.state_path.write_text("{not json")
+        svc.state_path.write_text("{not json", encoding="utf-8")
         assert svc.last_run() is None and svc.due(NOW)
 
 

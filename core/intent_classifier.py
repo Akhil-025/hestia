@@ -65,7 +65,7 @@ def _np():
     """numpy, or None. The classifier degrades to 'unavailable', never raises.
 
     Returns:
-        The np.
+        The package numpy.
     """
     try:
         import numpy as np
@@ -102,7 +102,7 @@ def featurize(text: str) -> list[str]:
         text (str): The text to work on.
 
     Returns:
-        list[str]: The featurize.
+        list[str]: Feature names for one query: words, word pairs, char 2-5-grams per word.
     """
     words = _WORD_RE.findall(normalise(text))
     feats: list[str] = [f"w:{w}" for w in words]
@@ -118,13 +118,13 @@ def featurize(text: str) -> list[str]:
 
 
 def _term_counts(text: str) -> dict[str, int]:
-    """Return the term counts.
+    """Count the words and word pieces of a request.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        dict[str, int]: The term counts.
+        dict[str, int]: What was collected, with ``str`` keys.
     """
     counts: dict[str, int] = {}
     for f in featurize(text):
@@ -145,7 +145,7 @@ def risky_for_guessing(intent: str) -> bool:
         intent (str): Intent name.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True for yes, False for no.
     """
     try:
         from modules.hecate.intent_registry import DESTRUCTIVE, EXTERNAL, risk_for
@@ -198,12 +198,15 @@ def decide(
     uses this one function so they all decline the same way.
 
     Args:
-        top (Sequence[tuple[str, float]]): The top.
-        min_prob (float): Minimum prob.
-        min_margin (float): Minimum margin.
+        top (Sequence[tuple[str, float]]): The best guesses with their certainty.
+        min_prob (float): How sure the best guess must be, from 0 to 1; the measured limit when left
+            out.
+        min_margin (float): How far the best guess must lead the second; the measured limit when
+            left out.
 
     Returns:
-        Optional[Prediction]: The result of decide.
+        Optional[Prediction]: The shared answer-or-decline rule: the best intent, or None when its
+            probability or its lead over the runner-up is too small.
     """
     if not top:
         return None
@@ -221,7 +224,8 @@ def decide(
 
 class IntentClassifier:
     """Softmax regression over TF-IDF features. Thread-safe once fitted
-    (prediction only reads arrays; ``fit`` builds new ones and swaps them in)."""
+    (prediction only reads arrays; ``fit`` builds new ones and swaps them in).
+    """
 
     def __init__(
         self,
@@ -234,9 +238,9 @@ class IntentClassifier:
         """Initialise the ``IntentClassifier``.
 
         Args:
-            l2 (float): The l2. Defaults to ``3e-05``.
-            epochs (int): The epochs. Defaults to ``160``.
-            learning_rate (float): The learning rate. Defaults to ``0.25``.
+            l2 (float): How strongly large weights are held back. Defaults to ``3e-05``.
+            epochs (int): How many times the examples are gone through. Defaults to ``160``.
+            learning_rate (float): How fast the classifier learns. Defaults to ``0.25``.
             min_count (int): Minimum count. Defaults to ``1``.
             seed (int): Random seed. Defaults to ``0``.
         """
@@ -256,28 +260,28 @@ class IntentClassifier:
 
     @property
     def trained(self) -> bool:
-        """The trained.
+        """Whether the model has learned from any examples yet.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if the model has learned from any examples yet, otherwise False.
         """
         return self._W is not None and bool(self._classes)
 
     @property
     def classes(self) -> list[str]:
-        """The classes.
+        """The intents the model knows.
 
         Returns:
-            list[str]: The classes.
+            list[str]: The intents the model knows.
         """
         return list(self._classes)
 
     @property
     def default_thresholds(self) -> tuple[float, float]:
-        """The default thresholds.
+        """The limits below which a guess isn't trusted.
 
         Returns:
-            tuple[float, float]: The default thresholds.
+            tuple[float, float]: In this order: ``DEFAULT_MIN_PROB`` and ``DEFAULT_MIN_MARGIN``.
         """
         return (DEFAULT_MIN_PROB, DEFAULT_MIN_MARGIN)
 
@@ -290,7 +294,7 @@ class IntentClassifier:
             text (str): The text to work on.
 
         Returns:
-            The vectorise.
+            The places and values of the numbers that are not zero.
         """
         np = _np()
         idx: list[int] = []
@@ -319,10 +323,10 @@ class IntentClassifier:
         and report these rather than letting a bad log poison routing.
 
         Args:
-            examples (Sequence[Example]): Train from scratch on *examples* and replace the current model.
+            examples (Sequence[Example]): Example sentences with the right intent.
 
         Returns:
-            TrainStats: The result of fit.
+            TrainStats: The ``TrainStats``.
 
         Raises:
             ValueError: If ``len(classes) < 2``.
@@ -418,10 +422,11 @@ class IntentClassifier:
 
         Args:
             text (str): The text to work on.
-            k (int): The *k* most likely ``(intent, probability)`` pairs, best first. Defaults to ``3``.
+            k (int): How many to give. Defaults to ``3``.
 
         Returns:
-            list[tuple[str, float]]: The result of predict.
+            list[tuple[str, float]]: The *k* most likely ``(intent, probability)`` pairs, best
+                first.
         """
         if not self.trained:
             return []
@@ -447,11 +452,13 @@ class IntentClassifier:
 
         Args:
             text (str): The text to work on.
-            min_prob (Optional[float]): Minimum prob. Optional.
-            min_margin (Optional[float]): Minimum margin. Optional.
+            min_prob (Optional[float]): How sure the best guess must be, from 0 to 1; the measured
+                limit when left out.
+            min_margin (Optional[float]): How far the best guess must lead the second; the measured
+                limit when left out.
 
         Returns:
-            Optional[Prediction]: The result of classify.
+            Optional[Prediction]: The best intent, or None when it isn't sure enough to answer.
         """
         d_prob, d_margin = self.default_thresholds
         return decide(self.predict(text, k=3),
@@ -461,7 +468,7 @@ class IntentClassifier:
     # -- persistence ---------------------------------------------------
 
     def save(self, path: "str | Path") -> None:
-        """Save the ``IntentClassifier``.
+        """Save what was learned as a file, never leaving half a file.
 
         Args:
             path ('str | Path'): Filesystem path to work on.
@@ -494,7 +501,7 @@ class IntentClassifier:
             path ('str | Path'): Filesystem path to work on.
 
         Returns:
-            'IntentClassifier': The requested value.
+            'IntentClassifier': What was read.
 
         Raises:
             ValueError: If ``clf._W.shape != (len(clf._vocab), len(clf._classes))``.
@@ -523,14 +530,15 @@ def _csr(np, indptr, indices, data, shape):
     small numpy stand-in (slower, same results).
 
     Args:
-        np: The np.
-        indptr: The indptr.
-        indices: The indices.
+        np: The package numpy, passed in so that it is only loaded when needed.
+        indptr: Part of a table that only stores what isn't zero.
+        indices: Part of a table that only stores what isn't zero.
         data: Input data.
-        shape: The shape.
+        shape: Part of a table that only stores what isn't zero.
 
     Returns:
-        The csr.
+        A CSR matrix with ``.dot`` and ``.T.dot``: scipy's if available, else a small numpy stand-in
+            (slower, same results).
     """
     try:
         from scipy.sparse import csr_matrix
@@ -548,11 +556,11 @@ class _DenseFallback:
         """Initialise the ``_DenseFallback``.
 
         Args:
-            np: The np.
-            indptr: The indptr.
-            indices: The indices.
+            np: The package numpy, passed in so that it is only loaded when needed.
+            indptr: Part of a table that only stores what isn't zero.
+            indices: Part of a table that only stores what isn't zero.
             data: Input data.
-            shape: The shape.
+            shape: Part of a table that only stores what isn't zero.
         """
         self._np = np
         self.A = np.zeros(shape, dtype=np.float32)
@@ -561,41 +569,41 @@ class _DenseFallback:
                 self.A[r, indices[p]] = data[p]
 
     def dot(self, other):
-        """Return the dot.
+        """Multiply with another matrix.
 
         Args:
             other: The object to compare with.
 
         Returns:
-            The dot.
+            The value of ``self.A.dot(other)``.
         """
         return self.A.dot(other)
 
     @property
     def T(self):
-        """The t.
+        """The matrix with rows and columns exchanged.
 
         Returns:
-            The t.
+            The matrix with rows and columns exchanged.
         """
         class _T:
-            """T."""
+            """A transposed matrix that can only be multiplied."""
             def __init__(s, a):
                 """Initialise the ``_T``.
 
                 Args:
-                    a: The a.
+                    a: The table of numbers.
                 """
                 s.a = a
 
             def dot(s, o):
-                """Helper used by ``T``: dot.
+                """Multiply the transposed matrix with another one.
 
                 Args:
-                    o: The o.
+                    o: What to multiply with.
 
                 Returns:
-                    The dot.
+                    The value of ``s.a.T.dot(o)``.
                 """
                 return s.a.T.dot(o)
         return _T(self.A)
@@ -659,13 +667,14 @@ class ClassifierService:
                 own thresholds (fixed for tfidf, cross-validated for the others).
             min_margin (Optional[float]): ``min_prob`` / ``min_margin`` left as ``None`` use the loaded
                 model's own thresholds (fixed for tfidf, cross-validated for the others).
-            examples_fn: Callback for examples. Optional.
-            valid_intents (Optional[Iterable[str]]): The valid intents. Optional.
+            examples_fn: Gives the example sentences. Optional.
+            valid_intents (Optional[Iterable[str]]): The intents that exist. Optional.
             backend (str): ``backend``, see ``core/classifier_backends.py``: * ``tfidf``       word/char
                 TF-IDF model (default; no downloads).
-            embedding_model (Optional[str]): The embedding model. Optional.
-            device (str): The device. Defaults to ``'cpu'``.
-            embedder: The embedder. Optional.
+            embedding_model (Optional[str]): The model that turns text into numbers. Optional.
+            device (str): The device that calculates: ``cpu``, ``cuda`` or ``auto``. Defaults to
+                ``'cpu'``.
+            embedder: Turns text into numbers that carry its meaning; loaded when left out.
         """
         import threading
         from core.classifier_backends import BACKENDS
@@ -686,19 +695,19 @@ class ClassifierService:
 
     @property
     def enabled(self) -> bool:
-        """The enabled.
+        """Whether the classifier is switched on.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if the classifier is switched on, otherwise False.
         """
         return self.mode != "off"
 
     @property
     def ready(self) -> bool:
-        """The ready.
+        """Whether the classifier has finished training.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if the classifier has finished training, otherwise False.
         """
         return self._clf is not None and self._clf.trained
 
@@ -707,7 +716,7 @@ class ClassifierService:
         """False for the fine-tuned backend: it is produced by its own script.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         return self.backend != "transformer"
 
@@ -715,7 +724,7 @@ class ClassifierService:
         """Load the saved model if there is a good one. Never raises.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if that was done, otherwise False.
         """
         if not self.model_path.exists():
             return False
@@ -736,7 +745,7 @@ class ClassifierService:
         previous model serving).
 
         Returns:
-            dict: The result of train.
+            dict: A dictionary with ``ok`` and ``error``.
         """
         if not self.trainable:
             return {"ok": False, "error": "the transformer backend is trained with "
@@ -775,11 +784,10 @@ class ClassifierService:
         examples since the loaded model was fitted. Cheap to call. Never raises.
 
         Args:
-            min_new (int): Retrain when the training data has grown by at least *min_new* examples since the
-                loaded model was fitted. Defaults to ``20``.
+            min_new (int): How many new examples are worth a new training. Defaults to ``20``.
 
         Returns:
-            dict: The result of retrain if needed.
+            dict: A dictionary with the details.
         """
         if not self.enabled or self._examples_fn is None:
             return {"ok": False, "skipped": "classifier off or no data source"}
@@ -799,7 +807,8 @@ class ClassifierService:
         by default so a slow first run can never delay startup.
 
         Args:
-            background (bool): If True, background. Defaults to ``True``.
+            background (bool): Whether to work in the background and return at once. Defaults to
+                ``True``.
         """
         if not self.enabled or self.ready:
             return
@@ -825,7 +834,7 @@ class ClassifierService:
             text (str): The text to work on.
 
         Returns:
-            Optional[Prediction]: The result of classify.
+            Optional[Prediction]: A confident prediction for a registered intent, or None.
         """
         if not self.enabled or not self.ready:
             return None
@@ -840,11 +849,30 @@ class ClassifierService:
             return None
         return pred
 
-    def status(self) -> dict:
-        """Return the status.
+    def predict(self, text: str, k: int = 5) -> list[tuple[str, float]]:
+        """The likeliest intents, however unsure, to narrow the language model's choice.
+
+        Args:
+            text (str): The request.
+            k (int): How many. Defaults to ``5``.
 
         Returns:
-            dict: The status.
+            list[tuple[str, float]]: Intent and probability; empty when no model is ready.
+        """
+        guess = getattr(self._clf, "predict", None) if self.ready else None
+        try:
+            return list(guess(text, k)) if callable(guess) else []
+        except Exception:
+            logger.debug("the classifier could not rank the intents", exc_info=True)
+            return []
+
+    def status(self) -> dict:
+        """Report the mode, the kind of model and its training, for the status page.
+
+        Returns:
+            dict: A dictionary with ``mode``, ``backend``, ``ready``, ``training``, ``model_path``,
+                ``last_error``, ``examples``, ``classes``, ``train_accuracy``, ``sources`` and
+                ``thresholds``.
         """
         s = self._clf.stats if self.ready else None
         return {
@@ -865,6 +893,6 @@ def stable_hash(text: str) -> int:
         text (str): The text to work on.
 
     Returns:
-        int: The stable hash.
+        int: The number.
     """
     return zlib.crc32((text or "").encode("utf-8")) & 0xFFFFFFFF

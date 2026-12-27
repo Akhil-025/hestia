@@ -1,4 +1,4 @@
-"""New features for the thinnest modules: Dionysus lists, Orpheus craft tools, Hephaestus price history."""
+"""New features for the thinnest modules: Dionysus lists, Orpheus craft tools, Prometheus price history."""
 import os
 import sys
 import tempfile
@@ -263,7 +263,7 @@ class TestWritingLog:
         assert (_int_from("2k"), _int_from(None, "1,500 words"), _int_from(None, "none")) == (2000, 1500, None)
 
 
-# ====================================================================== Hephaestus price history
+# ====================================================================== Prometheus price history
 
 class TestPriceHistory:
     """Tests for price history."""
@@ -276,10 +276,10 @@ class TestPriceHistory:
         Returns:
             The engine with store.
         """
-        from modules.hephaestus.engine import HephaestusEngine
-        from modules.hephaestus.monitor import MonitorStore
+        from modules.prometheus.engine import PrometheusEngine
+        from modules.prometheus.monitor import MonitorStore
         store = MonitorStore(str(tmp_path / "m.db"))
-        eng = HephaestusEngine.__new__(HephaestusEngine)
+        eng = PrometheusEngine.__new__(PrometheusEngine)
         eng._monitor_store = store
         return eng, store
 
@@ -329,5 +329,5 @@ def test_registered():
     for intent, mod in (("dionysus_list_add", "dionysus"), ("dionysus_show_list", "dionysus"),
                         ("dionysus_finish_item", "dionysus"), ("orpheus_check_form", "orpheus"),
                         ("orpheus_log_words", "orpheus"), ("orpheus_writing_progress", "orpheus"),
-                        ("hephaestus_price_history", "hephaestus")):
+                        ("prometheus_price_history", "prometheus")):
         assert M[intent] == mod

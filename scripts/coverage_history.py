@@ -54,8 +54,8 @@ def summarise(per_file: dict[str, tuple[int, int]], worst_n: int = 5) -> Summary
     count and the ranking: they can't be covered or uncovered.
 
     Args:
-        per_file (dict[str, tuple[int, int]]): ``per_file`` maps path -> ``(statements, missing)``.
-        worst_n (int): The worst n. Defaults to ``5``.
+        per_file (dict[str, tuple[int, int]]): The tested and untested lines of each file.
+        worst_n (int): How many of the least tested files to name. Defaults to ``5``.
 
     Returns:
         Summary: The text.
@@ -83,7 +83,7 @@ def read_history(path: str) -> list[dict[str, str]]:
         path (str): Filesystem path to work on.
 
     Returns:
-        list[dict[str, str]]: The history.
+        list[dict[str, str]]: All recorded rows, oldest first.
     """
     try:
         with open(path, newline="", encoding="utf-8") as fh:
@@ -98,9 +98,9 @@ def append_history(path: str, summary: Summary, *, commit: str = "", tests_ok: b
 
     Args:
         path (str): Filesystem path to work on.
-        summary (Summary): The summary.
-        commit (str): The commit. Defaults to ``''``.
-        tests_ok (bool): If True, tests ok. Defaults to ``True``.
+        summary (Summary): The figures of this run.
+        commit (str): The commit that was tested. Defaults to ``''``.
+        tests_ok (bool): Whether the tests passed. Defaults to ``True``.
         when (Optional[datetime]): When it should happen. Optional.
     """
     new = not os.path.exists(path) or os.path.getsize(path) == 0
@@ -115,13 +115,14 @@ def append_history(path: str, summary: Summary, *, commit: str = "", tests_ok: b
 
 
 def previous_percent(history: list[dict[str, str]]) -> Optional[float]:
-    """Return the previous percent.
+    """The share of tested code at the last run.
 
     Args:
         history (list[dict[str, str]]): Conversation or value history.
 
     Returns:
-        Optional[float]: The previous percent.
+        Optional[float]: The share of tested code at the last run. None when there is nothing to
+            give.
     """
     for row in reversed(history):
         try:
@@ -135,7 +136,7 @@ def describe_change(previous: Optional[float], now: float) -> str:
     """One line comparing this run with the last recorded one.
 
     Args:
-        previous (Optional[float]): The previous.
+        previous (Optional[float]): The share at the last run.
         now (float): Current time (injectable for tests).
 
     Returns:
@@ -154,11 +155,11 @@ def describe_change(previous: Optional[float], now: float) -> str:
 
 
 def format_report(summary: Summary, change: str) -> str:
-    """Format report as text.
+    """Write how much of the code is tested, and which files least.
 
     Args:
-        summary (Summary): The summary.
-        change (str): The change.
+        summary (Summary): What it comes to.
+        change (str): What changed since the last run, in words.
 
     Returns:
         str: The formatted report.
@@ -182,11 +183,11 @@ def git_commit(root: str) -> str:
         root (str): Root directory to start from.
 
     Returns:
-        str: The git commit.
+        str: Short hash of HEAD, or ``""`` outside a git checkout.
     """
     try:
         out = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=root,
-                             capture_output=True, text=True, timeout=5)
+                             capture_output=True, text=True, timeout=5, encoding="utf-8", errors="replace")
         return out.stdout.strip() if out.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -204,10 +205,10 @@ def split_cov_args(argv: list[str]) -> tuple[dict[str, Any], list[str]]:
     ``--cov-fail-under N``    exit non-zero when coverage is below N percent
 
     Args:
-        argv (list[str]): Pull this script's flags out of *argv*; everything else is for pytest.
+        argv (list[str]): The words of the command line.
 
     Returns:
-        tuple[dict[str, Any], list[str]]: The result of split cov args.
+        tuple[dict[str, Any], list[str]]: In this order: ``opts`` and ``rest``.
     """
     opts: dict[str, Any] = {"coverage": False, "record": True, "fail_under": None}
     rest: list[str] = []
@@ -240,7 +241,8 @@ def iter_source_files(root: str, sources: Iterable[str] = DEFAULT_SOURCES) -> li
         sources (Iterable[str]): The sources. Defaults to ``DEFAULT_SOURCES``.
 
     Returns:
-        list[str]: The iter source files.
+        list[str]: Every ``.py`` file under the measured sources, so a module no test ever imports
+            counts as 0% instead of silently not existing.
     """
     found: list[str] = []
     for src in sources:
@@ -254,15 +256,15 @@ def iter_source_files(root: str, sources: Iterable[str] = DEFAULT_SOURCES) -> li
 
 
 def collect_per_file(cov: Any, files: Iterable[str], root: str) -> dict[str, tuple[int, int]]:
-    """Collect per file.
+    """Count the tested lines of each file.
 
     Args:
-        cov (Any): The cov.
+        cov (Any): The measurement of which lines were run.
         files (Iterable[str]): The files.
         root (str): Root directory to start from.
 
     Returns:
-        dict[str, tuple[int, int]]: The per file.
+        dict[str, tuple[int, int]]: What was collected, with ``str`` keys.
     """
     out: dict[str, tuple[int, int]] = {}
     for f in files:
@@ -288,17 +290,17 @@ def run_with_coverage(
     """Run the suite under coverage, print a report, optionally record it.
 
     Args:
-        pytest_args (list[str]): The pytest args.
-        pytest_main (Callable[[list[str]], int]): The pytest main.
-        coverage_module (Any): The coverage module.
+        pytest_args (list[str]): What to pass on to the tests.
+        pytest_main (Callable[[list[str]], int]): Runs the tests; for tests of this script.
+        coverage_module (Any): The package that measures it, passed in for tests.
         root (str): Root directory to start from.
-        history_path (str): Path of the history.
+        history_path (str): The file with the earlier results.
         record (bool): The record to work on. Defaults to ``True``.
-        fail_under (Optional[float]): The fail under. Optional.
-        printer (Callable[[str], None]): The printer. Defaults to ``print``.
+        fail_under (Optional[float]): The least share of tested lines. Optional.
+        printer (Callable[[str], None]): Writes a line; for tests. Defaults to ``print``.
 
     Returns:
-        int: The result of run with coverage.
+        int: The number.
     """
     cov = coverage_module.Coverage(
         source=[os.path.join(root, s) for s in DEFAULT_SOURCES if os.path.exists(os.path.join(root, s))],

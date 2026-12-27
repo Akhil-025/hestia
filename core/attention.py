@@ -56,7 +56,7 @@ class AttentionItem:
     delivered: str = ""          # "spoken", "inbox" or "muted"
 
     def to_dict(self) -> dict:
-        """Return the item as a plain dict.
+        """Write the item as a plain dictionary, so that it can be saved as JSON.
 
         Returns:
             dict: Its fields.
@@ -165,7 +165,7 @@ class AttentionEngine:
         """Score an item: urgency, kind of event, and how you reacted to this kind before.
 
         Args:
-            item (AttentionItem): The item.
+            item (AttentionItem): What wants your attention.
             etype (str): Its event type. Defaults to ``''``.
 
         Returns:
@@ -195,7 +195,7 @@ class AttentionEngine:
         """Score an item and deliver it: speak now, or keep it in the inbox and for the brief.
 
         Args:
-            item (AttentionItem): The item.
+            item (AttentionItem): What wants your attention.
             etype (str): Its event type. Defaults to ``''``.
 
         Returns:
@@ -298,7 +298,7 @@ class AttentionEngine:
         return was
 
     def muted(self) -> list[str]:
-        """Return the muted kinds.
+        """The kinds of message that you switched off.
 
         Returns:
             list[str]: Sorted kinds.
@@ -329,7 +329,7 @@ class AttentionEngine:
 
 
 def match_kind(words: str, known: list[str]) -> str:
-    """Pick the item kind a phrase refers to ("price alerts" -> ``price``).
+    """Find the kind of message that your words name; "price alerts" gives ``price``.
 
     Args:
         words (str): What you said.

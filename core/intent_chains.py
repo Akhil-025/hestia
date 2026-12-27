@@ -77,10 +77,10 @@ def detect_summary_reference(segment_text: str) -> bool:
     "hephaestus_summarize_repo"), because a bare pronoun carries no content to classify.
 
     Args:
-        segment_text (str): The segment text.
+        segment_text (str): One part of your request.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True for yes, False for no.
     """
     return bool(segment_text and _SUMMARY_REF_RE.match(segment_text.strip()))
 
@@ -93,11 +93,11 @@ def detect_chain_reference(segment_text: str, target_intent: str) -> Optional[st
     nothing to chain.
 
     Args:
-        segment_text (str): The segment text.
-        target_intent (str): The target intent.
+        segment_text (str): One part of your request.
+        target_intent (str): The intent of this part of the request.
 
     Returns:
-        Optional[str]: The result of detect chain reference.
+        Optional[str]: The text. None when there is nothing to give.
     """
     entity_key = CHAINABLE_TARGETS.get(target_intent)
     if entity_key is None:
@@ -125,12 +125,12 @@ def apply_chain(
     piped-in result.
 
     Args:
-        entities (dict): Return a copy of *entities* with *entity_key* set to *piped_content*.
-        entity_key (str): Return a copy of *entities* with *entity_key* set to *piped_content*.
-        piped_content (str): Return a copy of *entities* with *entity_key* set to *piped_content*.
+        entities (dict): The details that were read out of the request.
+        entity_key (str): The detail that takes the earlier answer.
+        piped_content (str): The earlier answer that is passed on.
 
     Returns:
-        dict: The result of apply chain.
+        dict: A copy of *entities* with *entity_key* set to *piped_content*.
     """
     updated = dict(entities or {})
     if entity_key == "text":

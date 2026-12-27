@@ -11,10 +11,13 @@
     try { var __t = localStorage.getItem("hestia_theme");
       if (__t === "dark" || __t === "light") document.documentElement.setAttribute("data-theme", __t); } catch (e) {}
   </script>
-  <link rel="manifest" href="/static/manifest.json">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Mono:wght@300;400;500&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;1,9..40,300&display=swap" rel="stylesheet">
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/static/img/app-apple.png">
+  <link rel="icon" href="/static/img/app-192.png">
+  <meta name="apple-mobile-web-app-title" content="Hestia">
+  <script src="/static/app.js"></script>
+  <link rel="stylesheet" href="/static/fonts.css">
+  <script src="/static/vendor/chart.min.js"></script>
   <style>
     :root {
       --bg:        #f1e6d3;
@@ -82,7 +85,7 @@
       content: '';
       position: fixed;
       inset: 0;
-      background-image: url("/static/img/motifs/tex_tan.png");
+      background-image: url("/static/img/motifs/seated_duo.png");
       background-size: 340px auto;
       background-repeat: repeat;
       opacity: 0.35;
@@ -227,15 +230,16 @@
       letter-spacing: 2px;
       color: var(--muted);
       padding: 0 12px;
-      margin-bottom: 8px;
-      margin-top: 4px;
+      margin-bottom: 4px;
+      margin-top: 10px;
     }
+    .nav-label:first-child { margin-top: 4px; }
 
     .nav a {
       display: flex;
       align-items: center;
       gap: 11px;
-      padding: 9px 12px;
+      padding: 3px 12px;
       border-radius: 9px;
       color: var(--muted);
       text-decoration: none;
@@ -292,7 +296,10 @@
     }
 
     .sidebar-stats {
-      padding: 16px 16px 14px;
+      padding: 8px 16px;
+      display: grid;
+      grid-template-columns: 3fr 2fr;
+      gap: 0 16px;
       border-top: 1px solid var(--border);
       margin: 0;
       position: relative;
@@ -315,7 +322,7 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 5px 0;
+      padding: 3px 0;
       position: relative;
     }
 
@@ -359,7 +366,7 @@
       justify-content: space-between;
       gap: 16px;
       padding: 14px 44px;
-      background: rgba(250,243,230,0.82);
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
       backdrop-filter: blur(8px);
       border-bottom: 1px solid var(--border);
       position: sticky;
@@ -509,7 +516,7 @@
       content: '';
       position: absolute;
       inset: 0;
-      background-image: url("/static/img/motifs/tex_blue.png");
+      background-image: url("/static/img/motifs/star_small.png");
       background-size: 420px auto;
       opacity: 0.25;
       mix-blend-mode: overlay;
@@ -1609,7 +1616,11 @@
       }
       .mobile-tabbar a.active { color: var(--accent2); }
       .mobile-tabbar img { width: 18px; height: 18px; }
+      input[type=text], input[type=search], textarea, select { font-size: 16px !important; }   /* smaller text makes iPhones zoom in */
       .main { padding-bottom: 64px; }
+      .chat-footer { flex-wrap: wrap; }              /* the field gets its own line, so Send is never pushed off the screen */
+      .chat-footer .chat-input { flex: 1 0 100%; min-width: 0; }
+      .chat-footer .send-btn { margin-left: auto; }
       .toast-stack { bottom: calc(76px + env(safe-area-inset-bottom)); }
     }
 
@@ -1714,6 +1725,21 @@
     .t-bar > i { display: block; height: 100%; background: var(--teal); }
     .t-empty { color: var(--muted); font-size: 13px; }
     .t-wide { grid-column: span 2; }
+    a.t-link { color: inherit; text-decoration: none; transition: border-color .15s; }
+    a.t-link:hover, a.t-link:focus-visible { border-color: var(--accent3); }
+
+    .ab-find { width: 100%; max-width: 480px; margin-bottom: 8px; }
+    #ab-help { margin-bottom: 16px; }
+    .ab-mod { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 10px; }
+    .ab-mod summary { cursor: pointer; padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; list-style: none; }
+    .ab-mod summary::-webkit-details-marker { display: none; }
+    .ab-mod summary b { font: 400 20px/1.3 'DM Serif Display', serif; }
+    .ab-mod summary .t-tag { font: 11px 'DM Mono', monospace; color: var(--muted); }
+    .ab-about { flex-basis: 100%; color: var(--muted); font-size: 14px; }
+    .ab-says { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 0 18px; padding: 0 16px 12px; }
+    .ab-say { font: inherit; font-size: 14px; text-align: left; color: var(--text); background: none; border: 0; border-top: 1px dashed var(--border); padding: 11px 0; min-height: 44px; cursor: pointer; overflow-wrap: anywhere; }
+    .ab-say:hover { color: var(--accent2); }
+    .ab-say .t-tag { display: block; font: 11px 'DM Mono', monospace; color: var(--muted); }
 
     .feed-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
     .chip { padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface);
@@ -1814,7 +1840,8 @@
     .vc-captions { width: min(92vw, 720px); max-height: 32vh; overflow-y: auto; text-align: center; line-height: 1.45; }
     .vc-you { opacity: .65; font-size: 15px; margin-bottom: 8px; }
     .vc-her { font-size: 19px; }
-    .vc-controls { display: flex; gap: 12px; }
+    .vc-controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; padding: 0 12px; }
+    @media (hover: none) and (max-width: 700px) { #vc-ptt { display: none; } }      /* it needs a space bar */
     .vc-controls button { border: 1px solid rgba(236,223,200,.25); background: rgba(236,223,200,.06); color: inherit;
       border-radius: 999px; padding: 10px 18px; font-size: 14px; cursor: pointer; }
     .vc-controls button:hover { background: rgba(236,223,200,.14); }
@@ -1846,57 +1873,98 @@
   <div class="meander"></div>
 
   <nav class="nav" role="tablist" aria-label="Sections">
-    <div class="nav-label">Navigate</div>
+    <div class="nav-label">Now</div>
     <a href="#" class="active" role="tab" aria-selected="true" data-section="today">
       <span class="nav-icon"><img src="/static/img/motifs/sun.png" alt=""></span> Today
     </a>
-    <a href="#" role="tab" aria-selected="false" data-section="overview">
-      <span class="nav-icon"><img src="/static/img/motifs/torch_alt.png" alt=""></span> Overview
+    <a href="/command">
+      <span class="nav-icon"><img src="/static/img/motifs/pedestal.png" alt=""></span> Command centre
+    </a>
+    <a href="#" role="tab" aria-selected="false" data-section="chat">
+      <span class="nav-icon"><img src="/static/img/motifs/lyre_alt.png" alt=""></span> Chat
+    </a>
+    <a href="#" role="tab" aria-selected="false" data-section="calendar">
+      <span class="nav-icon"><img src="/static/img/motifs/chariot.png" alt=""></span> Calendar
     </a>
     <a href="#" role="tab" aria-selected="false" data-section="activity">
       <span class="nav-icon"><img src="/static/img/motifs/torch_alt.png" alt=""></span> Activity
     </a>
-    <a href="#" role="tab" aria-selected="false" data-section="search">
-      <span class="nav-icon"><img src="/static/img/motifs/book_man.png" alt=""></span> Search
+    <div class="nav-label">You</div>
+    <a href="#" role="tab" aria-selected="false" data-section="habits">
+      <span class="nav-icon"><img src="/static/img/motifs/archer_deer.png" alt=""></span> Habits
     </a>
-    <a href="#" role="tab" aria-selected="false" data-section="history">
-      <span class="nav-icon"><img src="/static/img/motifs/sun.png" alt=""></span> History
-    </a>
-    <a href="#" role="tab" aria-selected="false" data-section="notes">
-      <span class="nav-icon"><img src="/static/img/motifs/book_man.png" alt=""></span> Notes
-    </a>
-    <a href="#" role="tab" aria-selected="false" data-section="facts">
-      <span class="nav-icon"><img src="/static/img/motifs/warrior_diamond.png" alt=""></span> Facts
-    </a>
-    <a href="#" role="tab" aria-selected="false" data-section="graph">
-      <span class="nav-icon"><img src="/static/img/motifs/warrior_diamond.png" alt=""></span> Graph
-    </a>
-    <a href="#" role="tab" aria-selected="false" data-section="moods">
-      <span class="nav-icon"><img src="/static/img/motifs/apple.png" alt=""></span> Moods
+    <a href="#" role="tab" aria-selected="false" data-section="heatmap">
+      <span class="nav-icon"><img src="/static/img/motifs/star_small.png" alt=""></span> Heatmap
     </a>
     <a href="#" role="tab" aria-selected="false" data-section="health">
       <span class="nav-icon"><img src="/static/img/motifs/apple.png" alt=""></span> Health
     </a>
-    <a href="#" role="tab" aria-selected="false" data-section="heatmap">
-      <span class="nav-icon"><img src="/static/img/motifs/sun.png" alt=""></span> Heatmap
-    </a>
-    <a href="#" role="tab" aria-selected="false" data-section="skills">
-      <span class="nav-icon"><img src="/static/img/motifs/crown.png" alt=""></span> Skills
+    <a href="#" role="tab" aria-selected="false" data-section="moods">
+      <span class="nav-icon"><img src="/static/img/motifs/centaur.png" alt=""></span> Moods
     </a>
     <a href="#" role="tab" aria-selected="false" data-section="portfolio">
-      <span class="nav-icon"><img src="/static/img/motifs/warrior_diamond.png" alt=""></span> Portfolio
+      <span class="nav-icon"><img src="/static/img/motifs/crown.png" alt=""></span> Portfolio
     </a>
-    <a href="#" role="tab" aria-selected="false" data-section="habits">
-      <span class="nav-icon"><img src="/static/img/motifs/apple.png" alt=""></span> Habits
+    <div class="nav-label">Home and devices</div>
+    <a href="/home">
+      <span class="nav-icon"><img src="/static/img/motifs/pedestal.png" alt=""></span> Home
+    </a>
+    <a href="/devices">
+      <span class="nav-icon"><img src="/static/img/motifs/wings_boat.png" alt=""></span> Devices
+    </a>
+    <a href="/apollo">
+      <span class="nav-icon"><img src="/static/img/motifs/apple.png" alt=""></span> Apollo
+    </a>
+    <a href="/kitchen">
+      <span class="nav-icon"><img src="/static/img/motifs/vase.png" alt=""></span> Kitchen
+    </a>
+    <a href="/party">
+      <span class="nav-icon"><img src="/static/img/motifs/lyre_alt.png" alt=""></span> Party
+    </a>
+    <a href="/studio">
+      <span class="nav-icon"><img src="/static/img/motifs/torch_alt.png" alt=""></span> Studio
+    </a>
+    <a href="/team">
+      <span class="nav-icon"><img src="/static/img/motifs/seated_duo.png" alt=""></span> Team
+    </a>
+    <a href="/soteria">
+      <span class="nav-icon"><img src="/static/img/motifs/warrior_diamond.png" alt=""></span> Soteria
+    </a>
+    <div class="nav-label">Knowledge</div>
+    <a href="#" role="tab" aria-selected="false" data-section="search">
+      <span class="nav-icon"><img src="/static/img/motifs/mountain.png" alt=""></span> Search
+    </a>
+    <a href="#" role="tab" aria-selected="false" data-section="notes">
+      <span class="nav-icon"><img src="/static/img/motifs/book_man.png" alt=""></span> Notes
     </a>
     <a href="#" role="tab" aria-selected="false" data-section="documents">
-      <span class="nav-icon"><img src="/static/img/motifs/book_man.png" alt=""></span> Documents
+      <span class="nav-icon"><img src="/static/img/motifs/vase.png" alt=""></span> Documents
     </a>
-    <a href="#" role="tab" aria-selected="false" data-section="calendar">
-      <span class="nav-icon"><img src="/static/img/motifs/sun.png" alt=""></span> Calendar
+    <a href="#" role="tab" aria-selected="false" data-section="facts">
+      <span class="nav-icon"><img src="/static/img/motifs/seated_duo.png" alt=""></span> Facts
     </a>
-    <a href="#" role="tab" aria-selected="false" data-section="chat">
-      <span class="nav-icon"><img src="/static/img/motifs/lyre_alt.png" alt=""></span> Chat
+    <a href="#" role="tab" aria-selected="false" data-section="graph">
+      <span class="nav-icon"><img src="/static/img/motifs/star8.png" alt=""></span> Graph
+    </a>
+    <a href="#" role="tab" aria-selected="false" data-section="history">
+      <span class="nav-icon"><img src="/static/img/motifs/arcade.png" alt=""></span> History
+    </a>
+    <div class="nav-label">Work</div>
+    <a href="/work">
+      <span class="nav-icon"><img src="/static/img/motifs/offering_woman.png" alt=""></span> Work
+    </a>
+    <a href="/board">
+      <span class="nav-icon"><img src="/static/img/motifs/seated_duo.png" alt=""></span> Board
+    </a>
+    <a href="/live">
+      <span class="nav-icon"><img src="/static/img/motifs/star_small.png" alt=""></span> Live
+    </a>
+    <div class="nav-label">Hestia</div>
+    <a href="#" role="tab" aria-selected="false" data-section="skills">
+      <span class="nav-icon"><img src="/static/img/motifs/star8.png" alt=""></span> Abilities
+    </a>
+    <a href="#" role="tab" aria-selected="false" data-section="overview">
+      <span class="nav-icon"><img src="/static/img/motifs/torch_alt.png" alt=""></span> Overview
     </a>
     <a href="#" role="tab" aria-selected="false" data-section="settings">
       <span class="nav-icon"><img src="/static/img/motifs/crown.png" alt=""></span> Settings
@@ -1927,10 +1995,10 @@
 <!-- ── Mobile tab bar ───────────────────────────────────── -->
 <nav class="mobile-tabbar" id="mobileTabbar" aria-label="Sections (mobile)">
   <a href="#" class="active" data-section="today"><img src="/static/img/motifs/sun.png" alt=""><span>Today</span></a>
-  <a href="#" data-section="history"><img src="/static/img/motifs/sun.png" alt=""><span>History</span></a>
+  <a href="/command"><img src="/static/img/motifs/pedestal.png" alt=""><span>Command</span></a>
   <a href="#" data-section="chat"><img src="/static/img/motifs/lyre_alt.png" alt=""><span>Chat</span></a>
   <a href="#" data-section="notes"><img src="/static/img/motifs/book_man.png" alt=""><span>Notes</span></a>
-  <button type="button" id="mobileMoreBtn"><span>More</span></button>
+  <button type="button" id="mobileMoreBtn"><img src="/static/img/motifs/star8.png" alt=""><span>More</span></button>
 </nav>
 
 <!-- ── Main ─────────────────────────────────────────────── -->
@@ -2159,18 +2227,17 @@
     <section id="skills" class="section">
       <div class="page-header">
         <div class="page-header-text">
-          <div class="page-eyebrow">Capabilities</div>
-          <h1 class="page-title">Loaded <em>Skills</em></h1>
+          <div class="page-eyebrow" id="ab-count">Abilities</div>
+          <h1 class="page-title">What Hestia <em>can do</em></h1>
         </div>
         <div class="page-figure" aria-hidden="true">
           <img src="/static/img/gods/zeus.png" alt="">
         </div>
       </div>
-      <div class="skills-grid" id="skills-grid">
-        <div class="empty" style="grid-column:1/-1">
-          <div class="empty-icon spin"><img src="/static/img/motifs/sun.png" alt=""></div><div class="empty-text">Loading…</div>
-        </div>
-      </div>
+      <input type="search" class="chat-input ab-find" id="ab-find" placeholder="Search, such as invoice, wifi or sleep" aria-label="Search abilities" maxlength="80">
+      <p class="t-empty" id="ab-help">Choose a sentence and it is put into Chat, where you can change it before you send it.</p>
+      <div id="ab-list"><div class="t-empty">Loading…</div></div>
+      <div class="skills-grid" id="skills-grid"></div>
     </section>
 
     <!-- Portfolio (Pluto) -->
@@ -2531,8 +2598,10 @@
   <canvas class="vc-orb" id="vc-orb" width="520" height="520" title="Tap to interrupt or to talk"></canvas>
   <div class="vc-state" id="vc-state" aria-live="polite">Starting…</div>
   <div class="vc-captions"><div class="vc-you" id="vc-you"></div><div class="vc-her" id="vc-her"></div></div>
+  <div id="vc-do"></div>
   <div class="vc-controls">
     <button type="button" id="vc-mute" aria-pressed="false">Mute mic</button>
+    <button type="button" id="vc-wake" aria-pressed="false" title="Wait for the words Hey Hestia before listening">Hey Hestia</button>
     <button type="button" id="vc-ptt" aria-pressed="false" title="Hold space (or this button) to talk instead of hands-free">Push to talk</button>
     <button type="button" class="end" id="vc-end">End</button>
   </div>
@@ -2758,11 +2827,13 @@
       current.classList.remove('active');
       next.classList.add('active');
       mainEl.scrollTop = 0;
+      if (sec === 'chat') chatMsgs.scrollTop = chatMsgs.scrollHeight;      // the newest message, not the oldest
       void next.offsetWidth;
       requestAnimationFrame(() => next.classList.add('show'));
     }, 200);
   }
 
+  function goTo(item) { if (item.href) location.href = item.href; else jumpTo(item.section); }
   function jumpTo(section) {
     document.querySelectorAll('.nav a, .mobile-tabbar a').forEach(l => {
       l.classList.remove('active');
@@ -2775,7 +2846,7 @@
     switchSection(section);
   }
 
-  document.querySelectorAll('.nav a, .mobile-tabbar a').forEach(link => {
+  document.querySelectorAll('.nav a[data-section], .mobile-tabbar a[data-section]').forEach(link => {
     link.addEventListener('click', e => {
       e.preventDefault();
       jumpTo(link.dataset.section);
@@ -3015,7 +3086,7 @@
     if (window.d3) return Promise.resolve(window.d3);
     return new Promise((resolve, reject) => {
       const s = document.createElement('script');
-      s.src = 'https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js';
+      s.src = '/static/vendor/d3.min.js';
       s.onload = () => resolve(window.d3);
       s.onerror = () => reject(new Error('d3 failed to load'));
       document.head.appendChild(s);
@@ -3334,9 +3405,10 @@
     }
 
     if (section === 'skills') {
+      loadAbilities();
       fetchJSON('/api/skills').then(data => {
         const el = document.getElementById('skills-grid');
-        if (!data.length) { el.innerHTML = emptyState('crown.png', 'No skills loaded.'); return; }
+        if (!data.length) { el.innerHTML = ''; return; }   // these are plugins; Hestia's own abilities are listed above
         el.innerHTML = data.map((sk) => {
           const hasEx = sk.examples?.length;
           return `
@@ -3358,7 +3430,7 @@
           </div>`;
         }).join('');
       }).catch(() => {
-        document.getElementById('skills-grid').innerHTML = emptyState('crown.png', 'Could not load skills.');
+        document.getElementById('skills-grid').innerHTML = emptyState('crown.png', 'Could not load your plugins.');
       });
     }
 
@@ -3720,18 +3792,54 @@
     const $ = id => document.getElementById(id);
     const S = { on: false, state: 'idle', ctx: null, stream: null, node: null, src: null, analyser: null, caps: null,
       frames: [], preroll: [], speaking: false, speechMs: 0, silenceMs: 0, floor: 0.004, muted: false, ptt: false,
-      pttDown: false, abort: null, playing: [], nextAt: 0, level: 0, outLevel: 0, turnId: 0, browserRec: null, raf: 0 };
-    const FRAME_MS = 20, START_MS = 120, END_MS = 750, PREROLL_MS = 400, MAX_MS = 30000, MIN_SPEECH_MS = 280;
+      pttDown: false, abort: null, playing: [], nextAt: 0, level: 0, outLevel: 0, turnId: 0, browserRec: null, raf: 0,
+      wake: false, awakeUntil: 0, asleep: false, checkId: 0, verdict: null, held: null, skip: false, lock: null };
+    const FRAME_MS = 20, START_MS = 120, END_MS = 750, PREROLL_MS = 400, MAX_MS = 30000, MIN_SPEECH_MS = 280,
+      CHECK_MS = 1700, AWAKE_MS = 8000;      // only this much is sent to find out whether you said "Hey Hestia"
 
     function setState(st, label) {
       S.state = st;
       $('vc-state').textContent = label || ({ listening: 'Listening…', hearing: 'Hearing you…', thinking: 'Thinking…',
-        speaking: 'Speaking — talk to interrupt', muted: 'Mic muted', idle: '' }[st] || '');
+        speaking: 'Speaking — talk to interrupt', muted: 'Mic muted', waiting: 'Say “Hey Hestia”', idle: '' }[st] || '');
+    }
+    const rest = () => S.muted ? 'muted' : S.wake && Date.now() >= S.awakeUntil ? 'waiting' : 'listening';
+    function stayAwake() {                    // after an answer you can go on for a while without the words
+      S.awakeUntil = Date.now() + AWAKE_MS;
+      setTimeout(() => { if (S.on && S.wake && S.state === 'listening' && Date.now() >= S.awakeUntil) setState('waiting'); }, AWAKE_MS + 50);
+    }
+    async function screenOn() {
+      try { if (S.on && S.wake && navigator.wakeLock && !document.hidden) S.lock = await navigator.wakeLock.request('screen'); } catch (_) { /* the phone decides */ }
+      if (S.ctx && S.ctx.state === 'suspended') S.ctx.resume().catch(() => {});
+    }
+    document.addEventListener('visibilitychange', () => { if (S.on && !document.hidden) screenOn(); });
+    function setWake(on) {
+      S.wake = on; S.awakeUntil = 0;
+      const b = $('vc-wake'); b.classList.toggle('active', on); b.setAttribute('aria-pressed', on);
+      try { localStorage.setItem('hestia_wake', on ? '1' : ''); } catch (_) { /* no storage */ }
+      $('vc-hint').textContent = on ? 'Say “Hey Hestia” and what you want in one breath. This works while this page is open; the screen stays on. For a phone in your pocket, see Devices, "Hey Hestia on a phone".' : 'Just talk. She answers as soon as you pause, and you can interrupt her any time by speaking.';
+      if (S.on) { setState(rest()); screenOn(); if (!on && S.lock) { S.lock.release().catch(() => {}); S.lock = null; } }
+    }
+    function chirp() {
+      if (!S.ctx) return;
+      const o = S.ctx.createOscillator(), v = S.ctx.createGain(); o.frequency.value = 880; v.gain.setValueAtTime(0.12, S.ctx.currentTime); v.gain.exponentialRampToValueAtTime(0.001, S.ctx.currentTime + 0.18);
+      o.connect(v); v.connect(S.ctx.destination); o.start(); o.stop(S.ctx.currentTime + 0.2);
+    }
+    async function check(frames) {            // is it "Hey Hestia"? Everything else is forgotten, here and there
+      const id = ++S.checkId; S.verdict = null;
+      const fd = new FormData(); fd.append('audio', encodeWav(frames, S.ctx.sampleRate), 'start.wav'); fd.append('wake', 'check');
+      let yes = false;
+      try { const r = await fetch('/api/voice/converse', { method: 'POST', body: fd, headers: headers() }); if (r.status === 401) { handleUnauthorized(); close(); return; } yes = r.ok && JSON.parse(await r.text()).t === 'awake'; } catch (_) { /* no connection */ }
+      if (id !== S.checkId || !S.on) return;
+      S.verdict = yes;
+      if (yes) { chirp(); setState('hearing', 'Go ahead…'); if (S.held) { const h = S.held; S.held = null; send({ audio: encodeWav(h, S.ctx.sampleRate), wake: true }); } }
+      else { S.held = null; if (S.speaking) { S.frames = []; S.speaking = false; S.skip = true; S.silenceMs = 0; } setState('waiting'); }
     }
     function headers() { return apiKey ? { 'X-API-Key': apiKey } : {}; }
 
-    async function open() {
+    async function open(opts = {}) {
       if (S.on) return;
+      let was = false; try { was = !!localStorage.getItem('hestia_wake'); } catch (_) { /* no storage */ }
+      setWake(opts.wake === undefined ? was : opts.wake);
       $('vc').classList.add('on');
       S.on = true; setState('idle', 'Starting…');
       try { S.caps = await (await fetch('/api/voice/capabilities', { headers: headers() })).json(); }
@@ -3763,7 +3871,8 @@
         S.src.connect(S.node); S.node.connect(S.ctx.destination);
       }
       if (!S.caps.stt) startBrowserRecognition();
-      setState('listening');
+      setState(rest()); screenOn();
+      if (S.ctx.state === 'suspended') { setState('idle', 'Tap the circle to start'); S.ctx.onstatechange = () => { if (S.on && S.ctx.state === 'running' && S.state === 'idle') setState(rest()); }; }
       if (!S.caps.stt && !S.browserRec) setState('idle', 'Speech recognition isn\'t available here: type below and she\'ll answer out loud.');
       draw();
     }
@@ -3771,6 +3880,7 @@
     function close() {
       if (!S.on) return;
       S.on = false; stopPlayback(); if (S.abort) S.abort.abort();
+      S.checkId++; S.held = null; S.skip = false; if (S.lock) { S.lock.release().catch(() => {}); S.lock = null; } $('vc-do').textContent = '';
       try { S.browserRec && S.browserRec.stop(); } catch (_) {}
       S.browserRec = null;
       if (S.stream) S.stream.getTracks().forEach(t => t.stop());
@@ -3793,17 +3903,22 @@
       if (S.browserRec) return;            // the browser's recogniser is doing the listening
       const thr = Math.max(0.012, S.floor * 3.2) * (herTurn ? 2.2 : 1);   // talking over her has to be clearer
       const voiced = S.ptt ? true : r > thr;
+      if (S.skip) { S.silenceMs = voiced ? 0 : S.silenceMs + FRAME_MS; if (S.silenceMs < 450) return; S.skip = false; }   // wait for a pause before listening again
+      if (S.held) return;                        // you finished before we knew whether you meant her
       if (!S.speaking) {
         S.preroll.push(f); if (S.preroll.length > PREROLL_MS / FRAME_MS) S.preroll.shift();
         S.speechMs = voiced ? S.speechMs + FRAME_MS : 0;
         if (S.speechMs >= (herTurn ? 220 : START_MS)) {
           if (herTurn) interrupt();
-          S.speaking = true; S.frames = S.preroll.slice(); S.preroll = []; S.silenceMs = 0; setState('hearing');
+          S.speaking = true; S.frames = S.preroll.slice(); S.preroll = []; S.silenceMs = 0;
+          S.asleep = S.wake && !herTurn && Date.now() >= S.awakeUntil; S.verdict = S.asleep ? undefined : true;
+          if (!S.asleep) setState('hearing');
         }
         return;
       }
       S.frames.push(f);
       S.silenceMs = voiced ? 0 : S.silenceMs + FRAME_MS;
+      if (S.asleep && S.verdict === undefined && S.frames.length * FRAME_MS >= CHECK_MS) check(S.frames.slice());
       if ((!S.ptt && S.silenceMs >= END_MS) || S.frames.length * FRAME_MS >= MAX_MS) endUtterance();
     }
 
@@ -3815,8 +3930,12 @@
     function endUtterance() {
       const frames = S.frames; S.frames = []; S.speaking = false; S.speechMs = 0;
       const voicedMs = frames.length * FRAME_MS - S.silenceMs;
-      if (voicedMs < MIN_SPEECH_MS) { setState('listening'); return; }
-      send({ audio: encodeWav(frames, S.ctx.sampleRate) });
+      if (voicedMs < MIN_SPEECH_MS) { setState(rest()); return; }
+      if (S.asleep) {
+        if (S.verdict === undefined) check(frames);
+        if (S.verdict !== true) { S.held = frames; return; }
+      }
+      send({ audio: encodeWav(frames, S.ctx.sampleRate), wake: S.asleep });
     }
 
     function encodeWav(frames, rate) {
@@ -3839,20 +3958,21 @@
 
     const ENDINGS = /^(?:bye|goodbye|good ?night|end (?:the )?call|hang up|stop listening|that'?s all for now)[\s.!,]*(?:hestia)?[.!]*$/i;
 
-    async function send({ audio, text }) {
+    async function send({ audio, text, wake }) {
       const id = ++S.turnId;
-      setState('thinking'); $('vc-her').textContent = '';
+      setState('thinking'); $('vc-her').textContent = ''; $('vc-do').textContent = '';
       const fd = new FormData();
       if (audio) fd.append('audio', audio, 'utterance.wav'); else fd.append('text', text);
       if (!S.caps.tts) fd.append('speak', '0');
+      if (wake) fd.append('wake', '1');
       S.abort = new AbortController();
       let resp;
       try { resp = await fetch('/api/voice/converse', { method: 'POST', body: fd, headers: headers(), signal: S.abort.signal }); }
-      catch (e) { if (id === S.turnId) setState('listening'); return; }
+      catch (e) { if (id === S.turnId) { setState(rest()); $('vc-her').textContent = 'I can\'t be reached right now.'; } return; }
       if (resp.status === 401) { handleUnauthorized(); close(); return; }
       if (!resp.ok || !resp.body) {
         const j = await resp.json().catch(() => ({}));
-        if (id === S.turnId) { setState('listening'); $('vc-her').textContent = j.error || 'That didn\'t work.'; }
+        if (id === S.turnId) { setState(rest()); $('vc-her').textContent = j.error || 'That didn\'t work.'; }
         return;
       }
       const reader = resp.body.getReader(), dec = new TextDecoder();
@@ -3869,10 +3989,14 @@
             const ev = JSON.parse(line);
             if (ev.t === 'heard') {
               heard = ev.text || '';
-              if (!heard) { setState('listening'); return; }
+              if (!heard) { setState(rest()); return; }
               $('vc-you').textContent = '“' + heard + '”';
               addBubble('🎙 ' + heard, 'user', new Date());
+              if (S.wake && /^(?:stop|never ?mind|thanks?(?: you)?|that'?s (?:all|it)|no thanks?)[\s.!,]*(?:hestia)?[.!]*$/i.test(heard.trim())) { S.abort.abort(); S.awakeUntil = 0; setState('waiting'); return; }
               if (ENDINGS.test(heard.trim())) { S.abort.abort(); close(); return; }
+            } else if (ev.t === 'asleep') { setState('waiting'); return;
+            } else if (ev.t === 'yes') { $('vc-her').textContent = 'Yes?'; stayAwake(); setState('listening'); return;
+            } else if (ev.t === 'do') { HestiaApp.perform(ev.do, $('vc-do'));
             } else if (ev.t === 'text') {
               reply += ev.delta; $('vc-her').textContent = reply.replace(/\*\*|`|#+ /g, '');
               if (!S.caps.tts) spokenUpTo = browserSpeak(reply, spokenUpTo, false);
@@ -3886,7 +4010,7 @@
           }
         }
       } catch (e) { /* interrupted */ }
-      if (id === S.turnId) whenPlaybackEnds(() => { if (id === S.turnId && S.on) setState(S.muted ? 'muted' : 'listening'); });
+      if (id === S.turnId) whenPlaybackEnds(() => { if (id === S.turnId && S.on) { if (S.wake) stayAwake(); setState(rest()); } });
     }
 
     async function playWav(b64, id) {
@@ -3934,7 +4058,7 @@
         const r = e.results[e.results.length - 1];
         if (S.state === 'speaking' || S.state === 'thinking') { if (r[0].transcript.trim().length > 3) interrupt(); }
         $('vc-you').textContent = r[0].transcript;
-        if (r.isFinal && !S.muted && r[0].transcript.trim()) send({ text: r[0].transcript.trim() });
+        if (r.isFinal && !S.muted && r[0].transcript.trim()) send({ text: r[0].transcript.trim(), wake: S.wake && Date.now() >= S.awakeUntil });
       };
       rec.onend = () => { if (S.on && S.browserRec === rec) try { rec.start(); } catch (_) {} };
       try { rec.start(); S.browserRec = rec; } catch (_) { S.browserRec = null; }
@@ -3950,7 +4074,7 @@
         S.outLevel = S.outLevel * 0.8 + out * 0.2;
         const lvl = S.state === 'speaking' ? S.outLevel * 6 : Math.min(1, S.level * 18);
         g.clearRect(0, 0, W, H);
-        const base = W * 0.26, col = { listening: [214, 103, 63], hearing: [236, 160, 90], thinking: [154, 146, 130],
+        const base = W * 0.26, col = { listening: [214, 103, 63], hearing: [236, 160, 90], thinking: [154, 146, 130], waiting: [92, 124, 128],
           speaking: [224, 128, 90], muted: [90, 90, 90], idle: [120, 120, 120] }[S.state] || [214, 103, 63];
         for (let k = 3; k >= 0; k--) {
           const r = base * (1 + k * 0.16) + lvl * W * 0.12 * (1 + k * 0.4) + (S.state === 'thinking' ? Math.sin(t / 300 + k) * 6 : 0);
@@ -3971,12 +4095,13 @@
     // controls
     document.addEventListener('DOMContentLoaded', () => {});
     $('vc-end').addEventListener('click', close);
-    $('vc-orb').addEventListener('click', () => { if (S.state === 'speaking' || S.state === 'thinking') { interrupt(); setState('listening'); } });
+    $('vc-wake').addEventListener('click', () => setWake(!S.wake));
+    $('vc-orb').addEventListener('click', () => { if (S.ctx && S.ctx.state === 'suspended') { S.ctx.resume().then(() => setState(rest())); return; } if (S.state === 'speaking' || S.state === 'thinking') { interrupt(); setState('listening'); } });
     $('vc-mute').addEventListener('click', e => {
       S.muted = !S.muted; e.target.classList.toggle('active', S.muted); e.target.setAttribute('aria-pressed', S.muted);
       e.target.textContent = S.muted ? 'Unmute' : 'Mute mic';
       if (S.muted && S.speaking) { S.frames = []; S.speaking = false; }
-      setState(S.muted ? 'muted' : 'listening');
+      setState(rest());
     });
     const pttBtn = $('vc-ptt');
     pttBtn.addEventListener('click', () => {
@@ -4063,6 +4188,13 @@
 
     setThinking(false);
 
+    if (!resp) {                                    // no connection: keep it, and let you decide when it goes out
+      HestiaApp.queue(text);
+      addBubble('I can\'t be reached right now, so I kept your message. Tap Send at the top once you are connected again.', 'hestia', new Date());
+      chatBusy = false;
+      return;
+    }
+
     if (!resp || !resp.ok || !resp.body) {
       let msg = 'Request failed';
       if (resp) { try { const j = await resp.json(); msg = j.error || msg; } catch (_) {} }
@@ -4089,6 +4221,7 @@
     const sep = full.indexOf('\x1e');
     if (sep >= 0) { try { trace = JSON.parse(full.slice(sep + 1)); } catch (e) { /* none */ } full = full.slice(0, sep); }
     setBubbleText(bubbleEl, full.trim() ? full : 'Done.');
+    if (trace && trace.do) HestiaApp.perform(trace.do, bubbleEl.closest('.bubble-wrap'));
     try { attachExplain(bubbleEl, trace || JSON.parse(resp.headers.get('X-Hestia-Trace') || 'null')); } catch (e) { /* no trace */ }
     chatBusy = false;
   }
@@ -4246,24 +4379,36 @@
 
   // ── Command palette ──────────────────────────────────
   const CMDK_ITEMS = [
-    { section: 'today',     label: 'Today',      desc: 'Dashboard',    icon: 'sun.png' },
-    { section: 'overview',  label: 'Overview',   desc: 'Dashboard',    icon: 'torch_alt.png' },
-    { section: 'activity',  label: 'Activity',   desc: 'Live feed',    icon: 'torch_alt.png' },
-    { section: 'search',    label: 'Search',     desc: 'Everything',   icon: 'book_man.png' },
-    { section: 'history',   label: 'History',    desc: 'Memory',       icon: 'sun.png' },
-    { section: 'notes',     label: 'Notes',      desc: 'Mnemosyne',    icon: 'book_man.png' },
-    { section: 'facts',     label: 'Facts',      desc: 'Mnemosyne',    icon: 'warrior_diamond.png' },
-    { section: 'graph',     label: 'Graph',      desc: 'Mnemosyne',    icon: 'warrior_diamond.png' },
-    { section: 'moods',     label: 'Moods',      desc: 'Wellbeing',    icon: 'apple.png' },
-    { section: 'health',    label: 'Health',     desc: 'Apollo',       icon: 'apple.png' },
-    { section: 'heatmap',   label: 'Heatmap',    desc: 'Artemis',      icon: 'sun.png' },
-    { section: 'skills',    label: 'Skills',     desc: 'Capabilities', icon: 'crown.png' },
-    { section: 'portfolio', label: 'Portfolio',  desc: 'Pluto',        icon: 'warrior_diamond.png' },
-    { section: 'habits',    label: 'Habits',     desc: 'Artemis',      icon: 'apple.png' },
-    { section: 'documents', label: 'Documents',  desc: 'Athena',       icon: 'book_man.png' },
-    { section: 'calendar',  label: 'Calendar',   desc: 'Chronos',      icon: 'sun.png' },
-    { section: 'chat',      label: 'Chat',       desc: 'Interface',    icon: 'lyre_alt.png' },
-    { section: 'settings',  label: 'Settings',   desc: 'System',       icon: 'crown.png' },
+    { section: 'today', label: 'Today', desc: 'Dashboard', icon: 'sun.png' },
+    { href: '/command', label: 'Command centre', desc: 'Every device, live', icon: 'pedestal.png' },
+    { section: 'chat', label: 'Chat', desc: 'Talk to Hestia', icon: 'lyre_alt.png' },
+    { section: 'calendar', label: 'Calendar', desc: 'Chronos', icon: 'chariot.png' },
+    { section: 'activity', label: 'Activity', desc: 'Live feed', icon: 'torch_alt.png' },
+    { section: 'habits', label: 'Habits', desc: 'Artemis', icon: 'archer_deer.png' },
+    { section: 'heatmap', label: 'Heatmap', desc: 'Artemis', icon: 'star_small.png' },
+    { section: 'health', label: 'Health', desc: 'Apollo', icon: 'apple.png' },
+    { section: 'moods', label: 'Moods', desc: 'Wellbeing', icon: 'centaur.png' },
+    { section: 'portfolio', label: 'Portfolio', desc: 'Pluto', icon: 'crown.png' },
+    { section: 'search', label: 'Search', desc: 'Everything', icon: 'mountain.png' },
+    { section: 'notes', label: 'Notes', desc: 'Mnemosyne', icon: 'book_man.png' },
+    { section: 'documents', label: 'Documents', desc: 'Athena', icon: 'vase.png' },
+    { section: 'facts', label: 'Facts', desc: 'Mnemosyne', icon: 'seated_duo.png' },
+    { section: 'graph', label: 'Graph', desc: 'Mnemosyne', icon: 'star8.png' },
+    { section: 'history', label: 'History', desc: 'Memory', icon: 'arcade.png' },
+    { href: '/home', label: 'Home', desc: 'Aeolus, your house', icon: 'pedestal.png' },
+    { href: '/devices', label: 'Devices', desc: 'Phone, tablet, TV, computers', icon: 'wings_boat.png' },
+    { href: '/apollo', label: 'Apollo', desc: 'First aid, vital signs, medicines, breathing', icon: 'apple.png' },
+    { href: '/kitchen', label: 'Kitchen', desc: 'Demeter: cooking, pantry, shopping', icon: 'vase.png' },
+    { href: '/party', label: 'Party', desc: 'Dionysus: games on everybody\'s phones', icon: 'lyre_alt.png' },
+    { href: '/studio', label: 'Studio', desc: 'Orpheus: songs, films, voices, pictures', icon: 'torch_alt.png' },
+    { href: '/team', label: 'Team', desc: 'Hecate: several modules on one goal, lessons', icon: 'seated_duo.png' },
+    { href: '/soteria', label: 'Soteria', desc: 'Security, ad filter, VPN', icon: 'warrior_diamond.png' },
+    { href: '/work', label: 'Work', desc: 'Workflows and jobs', icon: 'offering_woman.png' },
+    { href: '/board', label: 'Board', desc: 'List that works offline', icon: 'seated_duo.png' },
+    { href: '/live', label: 'Live', desc: 'Captions and camera', icon: 'star_small.png' },
+    { section: 'skills', label: 'Abilities', desc: 'Everything Hestia can do', icon: 'star8.png' },
+    { section: 'overview', label: 'Overview', desc: 'Usage', icon: 'torch_alt.png' },
+    { section: 'settings', label: 'Settings', desc: 'System', icon: 'crown.png' },
   ];
 
   const cmdkOverlay = document.getElementById('cmdkOverlay');
@@ -4278,7 +4423,7 @@
       return;
     }
     cmdkList.innerHTML = cmdkFiltered.map((item, i) => `
-      <div class="cmdk-item${i === cmdkActive ? ' active' : ''}" data-section="${item.section}">
+      <div class="cmdk-item${i === cmdkActive ? ' active' : ''}" data-section="${item.section || ''}" data-href="${item.href || ''}">
         <span class="nav-icon"><img src="/static/img/motifs/${item.icon}" alt=""></span>
         <span>${item.label}</span>
         <span class="cmdk-desc">${item.desc}</span>
@@ -4309,7 +4454,7 @@
   cmdkList.addEventListener('click', (e) => {
     const item = e.target.closest('.cmdk-item');
     if (!item) return;
-    jumpTo(item.dataset.section);
+    goTo(item.dataset);
     closeCmdk();
   });
 
@@ -4323,7 +4468,7 @@
     if (e.key === 'Escape') { closeCmdk(); return; }
     if (e.key === 'ArrowDown') { e.preventDefault(); cmdkActive = Math.min(cmdkActive + 1, cmdkFiltered.length - 1); renderCmdkList(); }
     if (e.key === 'ArrowUp') { e.preventDefault(); cmdkActive = Math.max(cmdkActive - 1, 0); renderCmdkList(); }
-    if (e.key === 'Enter' && cmdkFiltered[cmdkActive]) { jumpTo(cmdkFiltered[cmdkActive].section); closeCmdk(); }
+    if (e.key === 'Enter' && cmdkFiltered[cmdkActive]) { goTo(cmdkFiltered[cmdkActive]); closeCmdk(); }
   });
 
   // ═══ Section 17 additions ═════════════════════════════════════════
@@ -4331,6 +4476,7 @@
   const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   function handleUnauthorized() {
+    if (AUTH_MODE === 'none') { location.href = '/join'; return; }
     if (AUTH_MODE === 'password') {
       location.href = '/login?next=' + encodeURIComponent(location.pathname);
     } else {
@@ -4338,6 +4484,30 @@
       if (gate) gate.hidden = false;
     }
   }
+
+  // ── Abilities ───────────────────────────────────
+  let abilities = [];
+  function sayInChat(phrase) { jumpTo('chat'); chatInput.value = phrase; chatInput.focus(); }
+  function drawAbilities() {
+    const want = document.getElementById('ab-find').value.toLowerCase().split(/\s+/).filter(Boolean), box = document.getElementById('ab-list');
+    let n = 0;
+    box.innerHTML = abilities.map(m => {
+      const about = (m.name + ' ' + m.about).toLowerCase(), own = want.length && want.every(w => about.includes(w));
+      const rows = m.abilities.filter(a => own || want.every(w => (a.say + ' ' + a.id.replace(/_/g, ' ')).toLowerCase().includes(w)));
+      if (want.length && !rows.length) return '';
+      n += rows.length;
+      return `<details class="ab-mod"${want.length ? ' open' : ''}><summary><b>${esc(m.name)}</b><span class="t-tag">${m.on ? rows.length : 'off'}</span><span class="ab-about">${esc(m.about)}</span></summary>
+        <div class="ab-says">${rows.map(a => `<button type="button" class="ab-say" data-say="${esc(a.say)}">${esc(a.say)}${a.asks ? '<span class="t-tag">' + (a.asks === 'changes' ? 'changes something' : a.asks === 'deletes' ? 'deletes, asks first' : 'goes outside, asks first') + '</span>' : ''}</button>`).join('')}</div></details>`;
+    }).join('') || '<div class="t-empty">Nothing by that name. Ask in Chat all the same; the wording there is free.</div>';
+    document.getElementById('ab-count').textContent = `${n.toLocaleString()} abilities`;
+  }
+  function loadAbilities() {
+    if (abilities.length) return;
+    fetchJSON('/api/abilities').then(d => { abilities = d.modules; drawAbilities(); })
+      .catch(err => { document.getElementById('ab-list').innerHTML = `<div class="t-empty">Couldn't load the abilities: ${esc(err.message)}</div>`; loaded['skills'] = false; });
+  }
+  document.getElementById('ab-find').addEventListener('input', drawAbilities);
+  document.getElementById('ab-list').addEventListener('click', e => { const b = e.target.closest('.ab-say'); if (b) sayInChat(b.dataset.say); });
 
   // ── Today ───────────────────────────────────────
   function relDays(n) {
@@ -4400,6 +4570,17 @@
       cards.push(`<div class="t-card"><h3>Study</h3><div class="t-big">${d.study.due}<span class="t-sub"> card${d.study.due === 1 ? '' : 's'} due</span></div>
         <div class="t-sub">${d.study.total} in total</div></div>`);
     }
+    const row = (text, tag, late) => `<div class="t-row"><span class="t-text">${esc(text)}</span><span class="t-tag${late ? ' late' : ''}">${esc(tag)}</span></div>`;
+    const linked = (href, title, body) => cards.push(`<a class="t-card t-link" href="${href}"><h3>${esc(title)}</h3>${body}</a>`);
+    if (d.protection) {
+      const p = d.protection, low = p.scores.length ? Math.min(...p.scores.map(x => x.score)) : null;
+      linked('/soteria', 'Protection', (low === null ? '<div class="t-empty">No device has been checked yet.</div>' : p.scores.slice(0, 4).map(x => row(x.name, `${x.score} / 100`, x.score < 60)).join(''))
+        + row('Ad and telemetry filter', p.filter === 'on' ? `${p.blocked.toLocaleString()} blocked` : p.filter === 'broken' ? 'not running' : 'off', p.filter === 'broken'));
+    }
+    if (d.devices && d.devices.length) linked('/devices', 'Devices', d.devices.slice(0, 5).map(x => row(x.name, x.battery != null ? `${Math.round(x.battery)}%${x.charging ? ', charging' : ''}` : x.online ? 'online' : 'offline', x.battery != null && x.battery < 20 && !x.charging)).join(''));
+    if (d.house) linked('/home', 'Home', d.house.error ? `<div class="t-empty">${esc(d.house.error)}</div>` : row('Switched on', String(d.house.on)) + (d.house.kwh != null ? row('Electricity today', d.house.kwh + ' kWh') : '') + (d.house.offline ? row('Not answering', String(d.house.offline), true) : ''));
+    if (d.trip) cards.push(`<div class="t-card"><h3>Next trip</h3><div class="t-big">${esc(d.trip.name)}</div><div class="t-sub">${d.trip.days < 0 ? 'under way' : esc(relDays(d.trip.days))}${d.trip.ends ? ', until ' + esc(new Date(d.trip.ends + 'T12:00:00').toLocaleDateString([], { day: 'numeric', month: 'long' })) : ''}</div></div>`);
+    if (d.work && d.work.length) linked('/work', 'In the background', d.work.slice(0, 4).map(x => row(x.title, x.state)).join(''));
     cards.push('<div class="t-card t-wide"><h3>Latest</h3><div id="today-feed"><div class="t-empty">Loading…</div></div></div>');
     return cards.join('');
   }
@@ -4523,10 +4704,10 @@
       if (feed.loaded && (!feed.module || feed.module === ev.module)) {
         feed.items.unshift(item); feed.items = feed.items.slice(0, feed.limit); renderFeed(true);
       }
-      if (ev.origin === 'other') {            // arrived by voice / Telegram, not typed here
+      if (ev.origin && ev.origin !== 'web' && ev.origin !== 'web:' + HestiaApp.page) {      // said by voice, in Telegram or on another device
         const u = addBubble(ev.query, 'user', ev.ts);
         const a = addBubble(ev.response, 'hestia', ev.ts);
-        [u, a].forEach(b => { const ts = b.closest('.bubble-wrap').querySelector('.bubble-ts'); if (ts) ts.textContent += ' · other channel'; });
+        [u, a].forEach(b => { const ts = b.closest('.bubble-wrap').querySelector('.bubble-ts'); if (ts) ts.textContent += ' · ' + (ev.origin === 'other' ? 'other channel' : 'other device'); });
       }
       scheduleTodayRefresh();
     } else if (type === 'reminder' || type === 'notification') {
@@ -4743,10 +4924,15 @@
       .catch(err => toast('Not saved: ' + err.message));
   });
 
-  // ── PWA service worker ────────────────────────────────
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/static/sw.js').catch(() => {});
-  }
+  // ── The same conversation on every device ─────────────
+  document.addEventListener('hestia-sent', e => { addBubble(e.detail.text, 'user', new Date()); addBubble(e.detail.reply, 'hestia', new Date()); });
+  fetchJSON('/api/history?limit=8').then(rows => {
+    if (chatMsgs.querySelector('.bubble-wrap')) return;
+    rows.slice().reverse().forEach(r => { addBubble(r.query, 'user', r.timestamp); addBubble(r.response, 'hestia', r.timestamp); });
+  }).catch(() => {});
+  if (location.hash === '#chat') jumpTo('chat');
+  // "Hey Google, open Hestia", the app's shortcut, or your own choice: start listening for "Hey Hestia" at once
+  try { if (/[?&]listen\b/.test(location.search)) VoiceChat.open({ wake: true }); else if (localStorage.getItem('hestia_wake') && HestiaApp.standalone) VoiceChat.open(); } catch (e) { /* no storage */ }
 
   // ── Boot ─────────────────────────────────────────────
   fetchJSON('/api/stats').then(updateStats).catch(() => {});

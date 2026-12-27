@@ -1,3 +1,5 @@
+"""Sum up older conversations, so that memory stays small but nothing important is lost."""
+
 # modules/mnemosyne/summariser.py
 
 import logging
@@ -7,13 +9,13 @@ from .config import get_config
 logger = logging.getLogger(__name__)
 
 class Summariser:
-    """Summariser."""
+    """Sums up older conversations, so that memory stays small."""
     def __init__(self, engine, hestia_llm):
         """Initialise the ``Summariser``.
 
         Args:
             engine: The engine under test or in use.
-            hestia_llm: The hestia llm.
+            hestia_llm: Hestia's language model.
         """
         self.engine = engine
         self.hestia_llm = hestia_llm
@@ -22,10 +24,10 @@ class Summariser:
         self._skip_until = 0   # interaction count at which to retry
 
     def should_summarise(self) -> bool:
-        """Return whether it should summarise.
+        """Whether there is enough new talk to sum up.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if there is enough new talk to sum up, otherwise False.
         """
         with self.engine.db._lock:
             cur = self.engine.db._conn.execute(
@@ -40,10 +42,10 @@ class Summariser:
         return unsummarised >= self.config.summarise_every_n
 
     def run(self) -> bool:
-        """Run the ``Summariser``.
+        """Sum up the talk that nobody has summed up yet.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         interactions = self.engine.get_unsummarised()
         if len(interactions) < self.config.summarise_every_n:
@@ -53,7 +55,7 @@ class Summariser:
         period_start = interactions[0].get("pushed_at") or "unknown"
         period_end   = interactions[-1].get("pushed_at") or "unknown"
         texts        = [
-            f"User: {i['user_text']}\nHestia: {i['hestia_response']}"
+            f"User: {i['user_text'][:400]}\nHestia: {i['hestia_response'][:400]}"        # a story or a long table says no more about what you talked about
             for i in interactions
         ]
         joined = "\n".join(texts)
@@ -86,6 +88,8 @@ class Summariser:
                 "skipping next %d interactions",
                 self._failure_count, backoff
             )
+            if self._failure_count < 3:
+                return False                    # they are tried again; marking them now would lose them
             # Mark interactions with a placeholder so they don't pile up
             with self.engine.db._lock, self.engine.db._conn:
                 self.engine.db._conn.execute(

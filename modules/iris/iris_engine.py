@@ -95,6 +95,7 @@ def parse_circuit_reply(reply: str) -> dict:
 
 class IrisEngine(BaseModule):               
     """Iris engine."""
+    SKILLS = "modules.iris.skills"
     name = "iris"
     QUERIES = {"media_index": "query_media_index", "image_text": "query_image_text"}
 
@@ -103,12 +104,12 @@ class IrisEngine(BaseModule):
         """Initialise the ``IrisEngine``.
 
         Args:
-            hestia_llm: The hestia llm. Optional.
-            embedder: The embedder. Optional.
-            vector_index: The vector index. Optional.
-            face_service: The face service. Optional.
-            detector: The detector. Optional.
-            camera_factory: The camera factory. Optional.
+            hestia_llm: Hestia's language model. Optional.
+            embedder: Turns text into numbers that carry its meaning; loaded when left out.
+            vector_index: The search by meaning. Optional.
+            face_service: Recognises faces. Optional.
+            detector: Finds things in pictures. Optional.
+            camera_factory: Opens a camera; for tests. Optional.
         """
         try:
             self.config: IrisConfig = get_config()
@@ -116,7 +117,7 @@ class IrisEngine(BaseModule):
             self.ingestor = FileIngestor(self.config, self.db)
             self.hestia_llm = hestia_llm
 
-            # CLIP semantic search (README roadmap item — see embeddings.py).
+            # CLIP semantic search (see embeddings.py).
             # Both are injectable for tests; default to real implementations
             # that degrade to unavailable on their own if torch/chromadb
             # aren't installed, so Iris as a whole never fails to construct
@@ -180,7 +181,7 @@ class IrisEngine(BaseModule):
             intent (str): Intent name.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         return intent in {
             "iris_search", "iris_ingest", "iris_analyse", "iris_status", "iris_query",
@@ -212,7 +213,7 @@ class IrisEngine(BaseModule):
         }
 
     def handle(self, intent: str, entities: dict, context: dict) -> dict:
-        """Handle the ``IrisEngine``.
+        """Send a request to the method that answers it.
 
         Args:
             intent (str): Intent name.
@@ -266,6 +267,8 @@ class IrisEngine(BaseModule):
             }
 
         elif canonical == "analyse":
+            if re.search(r"\b(?:last|latest|newest|most recent)\b", raw) and not re.search(r"\b(?:photos|images|pictures|\d+)\b", raw):
+                return self._describe_latest(raw)
             response = self.analyse(limit=20)
             return {"response": response, "data": {}, "confidence": 0.9}
 
@@ -455,7 +458,7 @@ class IrisEngine(BaseModule):
         """Captioned photos, for other modules through the Query Port (the memory web).
 
         Args:
-            params (dict): Optional ``limit`` (default 3000).
+            params (dict): What to ask for.
 
         Returns:
             list[dict]: ``id``, ``file_path``, ``caption``, ``tags``, ``location_name``, ``ocr_text`` (first 300
@@ -473,10 +476,11 @@ class IrisEngine(BaseModule):
         return out
 
     def get_context(self) -> dict:
-        """Return the context.
+        """Tell the other modules how many photos there are and what the latest show.
 
         Returns:
-            dict: The context.
+            dict: A dictionary with ``iris_total``, ``iris_processed``, ``iris_pending`` and
+                ``iris_recent_captions``.
         """
         try:
             s = self.stats()
@@ -506,11 +510,11 @@ class IrisEngine(BaseModule):
         mode a "guard" must never have.
 
         Args:
-            source_dir (str): Returns None if no quota is configured, or if ingesting *source_dir* wouldn't
-                push total ingested media past it.
+            source_dir (str): The folder with the pictures. Optional.
 
         Returns:
-            'dict | None': The result of check storage quota.
+            'dict | None': A dictionary with ``exceeds_quota``, ``quota_bytes``, ``current_bytes``,
+                ``estimated_incoming_bytes`` and ``projected_bytes``.
         """
         quota = getattr(self.config, "storage_quota_bytes", None)
         if not quota:
@@ -541,7 +545,7 @@ class IrisEngine(BaseModule):
         }
 
     def ingest(self, source_dir: str = None, force: bool = False) -> dict:
-        """Ingest the ``IrisEngine``.
+        """Read the pictures and videos of a folder.
 
         Args:
             source_dir (str): Path of the source folder. Optional.
@@ -599,7 +603,7 @@ class IrisEngine(BaseModule):
             limit (int): Maximum number of items to return.
 
         Returns:
-            list[dict]: The semantic matches.
+            list[dict]: The entries, each a ``dict``.
         """
         try:
             query_vector = self.embedder.embed_text(query)
@@ -636,7 +640,7 @@ class IrisEngine(BaseModule):
             limit (int): Maximum number of items to return. Defaults to ``10``.
 
         Returns:
-            list[dict]: The records.
+            list[dict]: The entries, each a ``dict``.
         """
         if not query or not query.strip():
             return []
@@ -657,7 +661,7 @@ class IrisEngine(BaseModule):
         """Say why nothing came back when the CLIP model could not be loaded.
 
         Returns:
-            str: The no match message.
+            str: The finished text.
         """
         try:
             emb = getattr(self, "embedder", None) or getattr(self, "_embedder", None)
@@ -671,14 +675,14 @@ class IrisEngine(BaseModule):
         return "No matching media found."
 
     def search(self, query: str, limit: int = 10) -> "str | None":
-        """Search the ``IrisEngine``.
+        """Find pictures by what your words say about them.
 
         Args:
             query (str): The user's query.
             limit (int): Maximum number of items to return. Defaults to ``10``.
 
         Returns:
-            'str | None': The requested value.
+            'str | None': The text. None if ``not combined`` or ``Exception`` is caught.
         """
         try:
             # Date taken / camera / "with location" filters, alongside the
@@ -780,14 +784,14 @@ class IrisEngine(BaseModule):
                     "text", "the", "a", "an", "of", "where", "which", "containing", "contains", "on", "in", "from", "at"}
 
     def _text_matches(self, query: str, limit: int) -> list:
-        """Return the text matches.
+        """Find photos by the text in them.
 
         Args:
             query (str): The user's query.
             limit (int): Maximum number of items to return.
 
         Returns:
-            list: The text matches.
+            list: The entries, as a list.
         """
         fn = getattr(self.db, "search_files_by_text", None)
         if fn is None:
@@ -803,14 +807,14 @@ class IrisEngine(BaseModule):
             return []
 
     def _place_matches(self, query: str, limit: int) -> list:
-        """Place matches.
+        """Find photos by a place named in the request.
 
         Args:
             query (str): The user's query.
             limit (int): Maximum number of items to return.
 
         Returns:
-            list: The result of place matches.
+            list: The entries, as a list.
         """
         fn = getattr(self.db, "distinct_places", None)
         if fn is None:
@@ -827,17 +831,17 @@ class IrisEngine(BaseModule):
         return []
 
     def _target_photo(self, entities: dict, raw: str) -> "dict | None":
-        """Return the target photo.
+        """Find the photo that a request means, such as "photo 12" or "my latest photo".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
-            raw (str): The raw.
+            raw (str): Your own words.
 
         Returns:
-            'dict | None': The target photo.
+            'dict | None': The photo that a request means. None when there is nothing to give.
         """
-        fid = entities.get("file_id")
-        if fid is not None:
+        fid = str(entities.get("file_id") or "").strip()
+        if fid.isdigit():                       # the model sometimes sends "latest" or a placeholder here
             return self.db.get_file(int(fid))
         m = re.search(r"\b(?:photo|picture|image|pic|file|screenshot|video)\s*#?\s*(\d+)\b", raw, re.I)
         if m:
@@ -859,8 +863,35 @@ class IrisEngine(BaseModule):
         if re.search(r"\b(?:this|that|the same)\s+(?:photo|picture|image|pic|screenshot)\b", raw, re.I) and getattr(self, "_last_photo", None):
             return self._last_photo
         if re.search(r"\b(?:last|latest|newest|most recent|recent)\b", raw, re.I):
+            if re.search(r"\bscreen ?shot\b", raw, re.I):
+                return self.db.latest_file(name_like="screenshot") or self.db.latest_file()
             return self.db.latest_file()
         return None
+
+    def _describe_latest(self, raw: str) -> dict:
+        """Describe the newest photo, analysing just that one when it hasn't been looked at yet.
+
+        Args:
+            raw (str): The user's words.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        rec = self._target_photo({}, raw)
+        if not rec:
+            return {"response": "I don't have any photos indexed yet. Say \"ingest my gallery\" first.", "data": {}, "confidence": 0.6}
+        if not rec.get("caption") and self.analyser:
+            try:
+                self.analyser.analyse_file(rec["id"])
+            except Exception:
+                logger.exception("[Iris] describing the latest photo failed.")
+            rec = self.db.get_file(rec["id"]) or rec
+        name = Path(str(rec.get("file_path") or "")).name
+        if not rec.get("caption"):
+            return {"response": f"Your latest photo is {name}, but I couldn't describe it just now.", "data": {"file_id": rec.get("id")},
+                    "confidence": 0.4}
+        self._last_photo = rec
+        return {"response": f"{name}: {rec['caption']}", "data": {"file_id": rec.get("id")}, "confidence": 0.9}
 
     def _publish_detections(self, ident: Any, path: str) -> list[str]:
         """Publish one typed event per kind of thing seen in a photo (receipt, food); parts are handled below.
@@ -953,6 +984,8 @@ class IrisEngine(BaseModule):
         from modules.iris import ocr as ocr_mod
         raw = str(entities.get("raw_query") or context.get("raw_query") or "")
         vision = getattr(self.analyser, "vision_prompt", None) if self.analyser else None
+        if op == "scan_text" and re.search(r"\b(?:last|latest|newest|most recent)\s+(?:photo|picture|image|pic|screenshot)\b", raw, re.I):
+            op = "read_text"                # one photo was named, so read that one, not a hundred
         if op == "scan_text":
             everything = bool(re.search(r"\ball\b|\bevery\b", raw, re.I))
             todo = [r for r in self.db.files_needing_ocr(100, not everything)
@@ -1037,7 +1070,7 @@ class IrisEngine(BaseModule):
             record (dict): The record to work on.
 
         Returns:
-            str: The kind suffix.
+            str: The text.
         """
         if record.get("file_type") != "video":
             return ""
@@ -1045,7 +1078,7 @@ class IrisEngine(BaseModule):
         return f" (video, {length})" if length else " (video)"
 
     def _describe(self, record: dict) -> str:
-        """Describe the ``IrisEngine``.
+        """Describe a picture in one line.
 
         Args:
             record (dict): The record to work on.
@@ -1060,14 +1093,14 @@ class IrisEngine(BaseModule):
         return line + self._kind_suffix(record)
 
     def _object_matches(self, query: str, limit: int) -> list:
-        """Return the object matches.
+        """Find photos by an object in them.
 
         Args:
             query (str): The user's query.
             limit (int): Maximum number of items to return.
 
         Returns:
-            list: The object matches.
+            list: The entries, as a list.
         """
         try:
             return self.db.search_files_by_objects(query, limit)
@@ -1083,7 +1116,8 @@ class IrisEngine(BaseModule):
             query (str): The user's query.
 
         Returns:
-            The person search.
+            A reply for 'photos of <known person>', or None if the query doesn't name anyone Iris
+                knows (so ordinary search carries on).
         """
         try:
             hit = self.faces.person_in_query(query)
@@ -1102,9 +1136,8 @@ class IrisEngine(BaseModule):
         the reply says so rather than quietly ignoring the words.
 
         Args:
-            ref: The ref.
-            rest (str): Photos containing a person, optionally narrowed to those whose caption/tags/objects
-                mention a word from *rest* ("beach").
+            ref: The name or number of the person.
+            rest (str): What is left of the request.
 
         Returns:
             Response dict with the reply text under ``response``.
@@ -1121,13 +1154,13 @@ class IrisEngine(BaseModule):
         words = [w for w in (rest or "").split() if len(w) >= 3]
         if words:
             def hay(f):
-                """Helper used by ``_person_files_reply``: hay.
+                """What is known about a photo, as one searchable text.
 
                 Args:
                     f: Open file handle.
 
                 Returns:
-                    The hay.
+                    What is known about a photo, as one searchable text.
                 """
                 return " ".join(str(f.get(k) or "") for k in ("caption", "tags", "objects")).lower()
             narrowed = [f for f in files if any(w in hay(f) for w in words)]
@@ -1152,7 +1185,7 @@ class IrisEngine(BaseModule):
             limit (int): Maximum number of items to return. Defaults to ``10``.
 
         Returns:
-            dict: The similar.
+            dict: A dictionary with ``matches`` and ``error``.
         """
         try:
             record = self.db.get_file(file_id)
@@ -1195,7 +1228,7 @@ class IrisEngine(BaseModule):
             limit (int): Works in batches of *limit*; run again for more. Defaults to ``200``.
 
         Returns:
-            dict: The result of reindex embeddings.
+            dict: A dictionary with ``indexed``, ``failed``, ``remaining`` and ``unavailable``.
         """
         stats = {"indexed": 0, "failed": 0, "remaining": 0, "unavailable": False}
         try:
@@ -1238,10 +1271,8 @@ class IrisEngine(BaseModule):
         frames are never saved. Never raises.
 
         Args:
-            file_id: What common objects are in a saved photo (``file_id``), or in view of the camera now (one
-                frame) or over ``seconds`` seconds. Optional.
-            seconds: What common objects are in a saved photo (``file_id``), or in view of the camera now (one
-                frame) or over ``seconds`` seconds. Optional.
+            file_id: The number of the picture. Optional.
+            seconds: How many seconds. Optional.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -1288,13 +1319,13 @@ class IrisEngine(BaseModule):
             return {"response": "Something went wrong running object detection.", "confidence": 0.2}
 
     def analyse(self, limit: int = 10) -> str:
-        """Analyse the ``IrisEngine``.
+        """Look at the pictures that nobody has looked at yet.
 
         Args:
             limit (int): Maximum number of items to return. Defaults to ``10``.
 
         Returns:
-            str: The result of analyse.
+            str: The text.
         """
         if not self.analyser:
             return "IrisAnalyser is not available."
@@ -1307,7 +1338,7 @@ class IrisEngine(BaseModule):
         """— a whole-library cleanup scan, not the at-ingest check.
 
         Returns:
-            list: The duplicates.
+            list: The entries, as a list.
         """
         try:
             return self.ingestor.duplicate_detector.find_all_duplicate_groups()
@@ -1335,7 +1366,7 @@ class IrisEngine(BaseModule):
         a parallel "albums" concept.
 
         Returns:
-            list: The result of organize into albums.
+            list: The entries, as a list.
         """
         try:
             embeddings = self.vector_index.get_all_embeddings()
@@ -1382,19 +1413,20 @@ class IrisEngine(BaseModule):
             threshold (float): Threshold to compare against.
 
         Returns:
-            list: The result of cluster by distance.
+            list: Greedy single-linkage-style clustering: for each not-yet-assigned embedding,
+                gather every other not-yet-assigned embedding within `threshold` cosine distance.
         """
         import math
 
         def cosine_distance(a, b):
-            """Helper used by ``_cluster_by_distance``: cosine distance.
+            """How different two vectors are.
 
             Args:
-                a: The a.
-                b: The b.
+                a: The first list of numbers.
+                b: The second list of numbers.
 
             Returns:
-                The cosine distance.
+                How different two vectors are.
             """
             dot = sum(x * y for x, y in zip(a, b))
             norm_a = math.sqrt(sum(x * x for x in a))
@@ -1426,8 +1458,8 @@ class IrisEngine(BaseModule):
         direct before/after comparison the model itself could make).
 
         Args:
-            file_id_a (int): The file id a.
-            file_id_b (int): The file id b.
+            file_id_a (int): The number of the first picture.
+            file_id_b (int): The number of the second picture.
 
         Returns:
             dict: The text.
@@ -1476,7 +1508,7 @@ class IrisEngine(BaseModule):
             file_id: Identifier of the file. Optional.
 
         Returns:
-            dict: The result of check circuit.
+            dict: A dictionary with the details.
         """
         if self.analyser is None:
             return {"error": "vision analysis is not configured"}
@@ -1541,10 +1573,10 @@ class IrisEngine(BaseModule):
         return {"response": text, "data": result, "confidence": confidence}
 
     def stats(self) -> dict:
-        """Return the stats.
+        """Count the photos: all, described and waiting.
 
         Returns:
-            dict: The stats.
+            dict: A dictionary with ``total_files``, ``processed`` and ``pending``.
         """
         try:
             return {
@@ -1557,10 +1589,10 @@ class IrisEngine(BaseModule):
             return {"total_files": 0, "processed": 0, "pending": 0}
 
     def status(self) -> str:
-        """Return the status.
+        """Say how many photos are known and described.
 
         Returns:
-            str: The status.
+            str: The finished text.
         """
         try:
             s = self.stats()
@@ -1572,37 +1604,38 @@ class IrisEngine(BaseModule):
 
 class _Fixed:
     """A detector that returns a fixed list: lets a photo's detections go
-    through the same summary code as a camera stream."""
+    through the same summary code as a camera stream.
+    """
 
     def __init__(self, detections):
         """Initialise the ``_Fixed``.
 
         Args:
-            detections: The detections.
+            detections: The things that were seen.
         """
         self._d = detections
 
     def detect(self, _frame):
-        """Detect the ``_Fixed``.
+        """Give the same things every time; used in tests.
 
         Args:
-            _frame: The frame.
+            _frame: The interrupted code; not used.
 
         Returns:
-            The result of detect.
+            The same things every time.
         """
         return self._d
 
 
 def _as_int(value, default):
-    """Return the as int.
+    """Read a whole number; the default when it isn't one.
 
     Args:
         value: The value to work on.
         default: Value to fall back to.
 
     Returns:
-        The as int.
+        A whole number.
     """
     try:
         return int(value)
@@ -1611,14 +1644,14 @@ def _as_int(value, default):
 
 
 def _as_float(value, default):
-    """Return the as float.
+    """Read a number; the default when it isn't one.
 
     Args:
         value: The value to work on.
         default: Value to fall back to.
 
     Returns:
-        The as float.
+        A number.
     """
     try:
         return float(value)

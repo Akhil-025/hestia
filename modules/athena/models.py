@@ -33,13 +33,14 @@ class SourceDocument:
     bm25_score: Optional[float] = None
 
     def to_dict(self, include_score_breakdown: bool = False) -> Dict[str, Any]:
-        """Convert to dict.
+        """Write it as a plain dictionary, so that it can be saved or sent.
 
         Args:
-            include_score_breakdown (bool): If True, include score breakdown. Defaults to ``False``.
+            include_score_breakdown (bool): Whether to say how the rating came about. Defaults to
+                ``False``.
 
         Returns:
-            Dict[str, Any]: The value as dict.
+            Dict[str, Any]: The fields by name.
         """
         d = {
             "text":         self.text,
@@ -84,18 +85,18 @@ class SearchResults:
             response (Any): Response to inspect.
 
         Returns:
-            'SearchResults': The from rag response.
+            'SearchResults': The ``SearchResults``.
         """
 
         def read(name: str, default):
-            """Read.
+            """Read a field, whether the answer is a dict or an object.
 
             Args:
                 name (str): Name to use.
                 default: Value to fall back to.
 
             Returns:
-                The requested value.
+                A field.
             """
             if isinstance(response, dict):
                 return response.get(name, default)
@@ -159,10 +160,10 @@ class QueryResult:
     metrics:       Optional[Dict[str, Any]] = None
 
     def to_dict(self) -> Dict[str, Any]:
-        """Convert to dict.
+        """Write it as a plain dictionary, so that it can be saved or sent.
 
         Returns:
-            Dict[str, Any]: The value as dict.
+            Dict[str, Any]: The fields by name.
         """
         return {
             "question":      self.question,

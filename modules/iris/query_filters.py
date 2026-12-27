@@ -40,16 +40,16 @@ class PhotoQuery:
 
     @property
     def active(self) -> bool:
-        """The active.
+        """Whether the search is limited in any way.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if the search is limited in any way, otherwise False.
         """
         return bool(self.date_from or self.camera or self.has_location is not None)
 
 
 def parse_photo_query(query: str, today: Optional[date] = None) -> PhotoQuery:
-    """Parse photo query.
+    """Take date, camera and place out of a photo search.
 
     Args:
         query (str): The user's query.

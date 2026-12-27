@@ -46,7 +46,7 @@ def installed_languages() -> set[str]:
     """Tesseract packs actually installed (``osd`` excluded). {"eng"} on any error.
 
     Returns:
-        set[str]: The installed languages.
+        set[str]: Tesseract packs actually installed (``osd`` excluded). {"eng"} on any error.
     """
     try:
         import pytesseract
@@ -61,10 +61,10 @@ def probe_language_string(installed: Iterable[str]) -> str:
     """``eng+fra+deu``-style string for the probe pass; just ``eng`` if nothing else is installed.
 
     Args:
-        installed (Iterable[str]): The installed.
+        installed (Iterable[str]): The languages that can be read.
 
     Returns:
-        str: The result of probe language string.
+        str: The text.
     """
     have = set(installed)
     extras = [l for l in _PROBE_PRIORITY if l in have][: _MAX_PROBE_LANGS - 1]
@@ -75,10 +75,11 @@ def detect_language(text: str) -> Optional[str]:
     """ISO 639-1 code of *text*, or None when it can't be told (too short, no langdetect).
 
     Args:
-        text (str): ISO 639-1 code of *text*, or None when it can't be told (too short, no langdetect).
+        text (str): The text.
 
     Returns:
-        Optional[str]: The result of detect language.
+        Optional[str]: ISO 639-1 code of *text*, or None when it can't be told (too short, no
+            langdetect).
     """
     sample = " ".join((text or "").split())
     if len(sample) < _MIN_SAMPLE_CHARS:
@@ -96,11 +97,11 @@ def choose_ocr_language(detected_iso: Optional[str], installed: Iterable[str]) -
     """Tesseract ``-l`` value for a detected language; ``eng`` if unknown or pack missing.
 
     Args:
-        detected_iso (Optional[str]): The detected iso.
-        installed (Iterable[str]): The installed.
+        detected_iso (Optional[str]): The language that was found, as two letters.
+        installed (Iterable[str]): The languages that can be read.
 
     Returns:
-        str: The result of choose ocr language.
+        str: Tesseract ``-l`` value for a detected language; ``eng`` if unknown or pack missing.
     """
     if not detected_iso:
         return DEFAULT_LANG
@@ -121,12 +122,12 @@ def auto_ocr_language(probe_ocr, sample_image, installed: Optional[Iterable[str]
     returns text (injected so this is testable without Tesseract). Never raises.
 
     Args:
-        probe_ocr: The probe ocr.
-        sample_image: The sample image.
-        installed (Optional[Iterable[str]]): The installed. Optional.
+        probe_ocr: Reads the test page.
+        sample_image: The page to try out.
+        installed (Optional[Iterable[str]]): The languages that can be read. Optional.
 
     Returns:
-        str: The auto ocr language.
+        str: Full pipeline for one document.
     """
     try:
         have = set(installed) if installed is not None else installed_languages()

@@ -380,6 +380,8 @@ def test_real_model_beats_chance_on_held_out_golden_prompts(tmp_path):
     Args:
         tmp_path: Pytest fixture giving a temporary directory.
     """
+    if not cd.held_out_queries():
+        pytest.skip("hestia_test_prompts.md is git-ignored and isn't in this copy")
     svc = ClassifierService(model_path=tmp_path / "m.npz",
                             examples_fn=cd.make_examples_fn(), valid_intents=ALL_INTENTS)
     assert svc.train()["ok"]

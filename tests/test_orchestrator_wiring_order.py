@@ -53,7 +53,7 @@ def _order(optional: dict):
     return list(result[0]._modules)
 
 
-MANDATORY = ["core", "mnemosyne", "chronos", "artemis", "hephaestus", "apollo", "ares", "orpheus", "metis", "dionysus", "pluto", "oracle"]
+MANDATORY = ["core", "mnemosyne", "chronos", "artemis", "prometheus", "hephaestus", "apollo", "ares", "orpheus", "metis", "dionysus", "pluto", "oracle", "tethys", "charon", "aeolus", "soteria", "demeter"]
 
 
 def test_mandatory_modules_register_in_priority_order():
@@ -94,5 +94,5 @@ def test_each_optional_module_appears_when_supplied_and_only_then():
 def test_the_full_order_is_exactly_this():
     """Check that the full order is exactly this."""
     full = _order({"athena": _module_mock("athena"), "iris": _module_mock("iris"), "google_agent": MagicMock()})
-    assert full == ["core", "mnemosyne", "athena", "iris", "chronos", "artemis", "hermes", "hephaestus", "apollo",
-                    "ares", "orpheus", "metis", "dionysus", "pluto", "oracle"]
+    assert full == ["core", "mnemosyne", "athena", "iris", "chronos", "artemis", "hermes", "prometheus", "hephaestus", "apollo",
+                    "ares", "orpheus", "metis", "dionysus", "pluto", "oracle", "tethys", "charon", "aeolus", "soteria", "demeter"]

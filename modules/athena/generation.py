@@ -85,13 +85,13 @@ class ReportModel:
     generated_on: str = field(default_factory=lambda: date.today().isoformat())
 
     def paragraphs(self, section: Section) -> list[str]:
-        """Return the paragraphs.
+        """Split a section into paragraphs.
 
         Args:
-            section (Section): The section.
+            section (Section): The part of the report.
 
         Returns:
-            list[str]: The paragraphs.
+            list[str]: The parts.
         """
         return [p.strip() for p in re.split(r"\n\s*\n", section.body) if p.strip()]
 
@@ -126,7 +126,7 @@ def build_references(sources: list[dict[str, Any]]) -> list[Reference]:
         sources (list[dict[str, Any]]): The sources.
 
     Returns:
-        list[Reference]: The references.
+        list[Reference]: The entries, each a ``Reference``.
     """
     from modules.athena.services.citation_service import CitationRegistry
 
@@ -152,10 +152,10 @@ def review_failed(review: str) -> bool:
     """SynthesisService reports failure as a plain sentence; detect it.
 
     Args:
-        review (str): The review.
+        review (str): What was found wrong with the report.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True for yes, False for no.
     """
     low = (review or "").strip().lower()
     return not low or low.startswith(_FAILURE_PREFIXES)
@@ -167,12 +167,12 @@ def build_report_from_subject(synthesis, subject: str, title: Optional[str] = No
     good to build from; never returns an empty report.
 
     Args:
-        synthesis: The synthesis.
-        subject (str): Report on *subject* from the literature review plus the reference list.
+        synthesis: What was worked out from the sources.
+        subject (str): The subject.
         title (Optional[str]): Title text. Optional.
 
     Returns:
-        ReportModel: The report from subject.
+        ReportModel: An empty report.
 
     Raises:
         GenerationError: If ``review_failed(review)``.
@@ -221,7 +221,7 @@ def _extract_json_object(text: str) -> Optional[dict]:
     """The first JSON object in *text*, tolerating code fences and chatter.
 
     Args:
-        text (str): The first JSON object in *text*, tolerating code fences and chatter.
+        text (str): The text.
 
     Returns:
         Optional[dict]: The parsed json object.
@@ -266,10 +266,10 @@ def validate_methodology(obj: Any) -> Optional[dict[str, Any]]:
     dependent variable. Lists are coerced from a single string if needed.
 
     Args:
-        obj (Any): The obj.
+        obj (Any): The value to turn into something simple.
 
     Returns:
-        Optional[dict[str, Any]]: The result of validate methodology.
+        Optional[dict[str, Any]]: Normalised methodology dict, or None if it isn't usable.
     """
     if not isinstance(obj, dict):
         return None
@@ -292,22 +292,22 @@ def validate_methodology(obj: Any) -> Optional[dict[str, Any]]:
 
 
 def methodology_to_report(m: dict[str, Any]) -> ReportModel:
-    """Return the methodology to report.
+    """Turn a planned study into a report.
 
     Args:
-        m (dict[str, Any]): The m.
+        m (dict[str, Any]): The method of the paper.
 
     Returns:
-        ReportModel: The methodology to report.
+        ReportModel: The ``ReportModel``.
     """
     def bullets(items: list[str]) -> str:
-        """Helper used by ``methodology_to_report``: bullets.
+        """Write items as a list.
 
         Args:
             items (list[str]): Items to work on.
 
         Returns:
-            str: The bullets.
+            str: The finished text.
         """
         return "\n\n".join(f"- {i}" for i in items)
 
@@ -381,7 +381,7 @@ def _bulletize(body: str) -> list[str]:
         body (str): Body text.
 
     Returns:
-        list[str]: The bulletize.
+        list[str]: Deterministic bullets: list items as written, otherwise first sentences.
     """
     items: list[str] = []
     for para in re.split(r"\n\s*\n", body):
@@ -401,13 +401,13 @@ def _bulletize(body: str) -> list[str]:
 
 
 def deterministic_outline(model: ReportModel) -> list[dict[str, Any]]:
-    """Return the deterministic outline.
+    """Turn a report into slides without a language model, one for each section.
 
     Args:
         model (ReportModel): Name of the model to use.
 
     Returns:
-        list[dict[str, Any]]: The deterministic outline.
+        list[dict[str, Any]]: The entries, each a ``dict``.
     """
     return [{"title": s.heading, "bullets": _bulletize(s.body)} for s in model.sections]
 
@@ -417,11 +417,11 @@ def outline_with_llm(ai, model: ReportModel) -> list[dict[str, Any]]:
     outline on ANY problem (model down, junk JSON, empty result).
 
     Args:
-        ai: The ai.
+        ai: The outline from the language model.
         model (ReportModel): Name of the model to use.
 
     Returns:
-        list[dict[str, Any]]: The outline with llm.
+        list[dict[str, Any]]: The entries, each a ``dict``.
     """
     body = "\n\n".join(f"{s.heading}\n{s.body}" for s in model.sections)[:6000]
     prompt = (
@@ -454,26 +454,26 @@ def outline_with_llm(ai, model: ReportModel) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 def _ref_line(r: Reference) -> str:
-    """Return the ref line.
+    """Write a source for a reference list.
 
     Args:
-        r (Reference): The r.
+        r (Reference): The reference.
 
     Returns:
-        str: The ref line.
+        str: A source for a reference list.
     """
     pages = f" (pp. {r.pages})" if r.pages else ""
     return f"{r.title}{pages}. [{r.file_name}]"
 
 
 def _xml_escape(text: str) -> str:
-    """Return the xml escape.
+    """Make a text safe for XML.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        str: The xml escape.
+        str: A text safe for XML.
     """
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
@@ -482,11 +482,11 @@ def render_pdf(model: ReportModel, path: str) -> str:
     """Write *model* to a PDF at *path* (reportlab). Returns the path.
 
     Args:
-        model (ReportModel): Write *model* to a PDF at *path* (reportlab).
-        path (str): Write *model* to a PDF at *path* (reportlab).
+        model (ReportModel): The report to write.
+        path (str): Where the file is.
 
     Returns:
-        str: The pdf.
+        str: The path.
     """
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet
@@ -524,13 +524,13 @@ _LATEX_SPECIALS = {
 
 
 def latex_escape(text: str) -> str:
-    """Return the latex escape.
+    """Make a text safe for LaTeX.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        str: The latex escape.
+        str: A text safe for LaTeX.
     """
     return "".join(_LATEX_SPECIALS.get(ch, ch) for ch in text)
 
@@ -542,7 +542,7 @@ def _bib_value(text: str) -> str:
         text (str): The text to work on.
 
     Returns:
-        str: The bib value.
+        str: A value that is safe inside BibTeX braces.
     """
     return latex_escape(text)
 
@@ -555,10 +555,10 @@ def render_latex(model: ReportModel, tex_path: str) -> tuple[str, str]:
 
     Args:
         model (ReportModel): Name of the model to use.
-        tex_path (str): Path of the tex.
+        tex_path (str): The report in LaTeX.
 
     Returns:
-        tuple[str, str]: The latex.
+        tuple[str, str]: The values, in a fixed order: ``str``, ``str``.
     """
     tex = Path(tex_path)
     bib = tex.with_suffix(".bib")
@@ -584,7 +584,7 @@ def render_latex(model: ReportModel, tex_path: str) -> tuple[str, str]:
         items: list[str] = []
 
         def flush() -> None:
-            """Flush."""
+            """Write the collected items as a LaTeX list."""
             if items:
                 lines.append(r"\begin{itemize}[noitemsep]")
                 lines.extend(rf"  \item {i}" for i in items)
@@ -622,10 +622,11 @@ def render_pptx(model: ReportModel, path: str,
     Args:
         model (ReportModel): Name of the model to use.
         path (str): Filesystem path to work on.
-        outline (Optional[list[dict[str, Any]]]): The outline. Optional.
+        outline (Optional[list[dict[str, Any]]]): The slides to make; worked out from the report
+            when left out.
 
     Returns:
-        str: The pptx.
+        str: A slide deck.
     """
     from pptx import Presentation
     from pptx.util import Pt
@@ -666,14 +667,14 @@ def render_pptx(model: ReportModel, path: str,
 # ---------------------------------------------------------------------------
 
 def slugify(text: str, max_len: int = 40) -> str:
-    """Slugify.
+    """Turn a title into a file name.
 
     Args:
         text (str): The text to work on.
-        max_len (int): Maximum len. Defaults to ``40``.
+        max_len (int): How many characters at most. Defaults to ``40``.
 
     Returns:
-        str: The result of slugify.
+        str: The finished text.
     """
     slug = re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")
     return (slug[:max_len].strip("-")) or "report"
@@ -684,14 +685,14 @@ def render(model: ReportModel, fmt: str, out_dir: str, stem: str,
     """Render *model* as *fmt* into *out_dir*; returns the file paths created.
 
     Args:
-        model (ReportModel): Render *model* as *fmt* into *out_dir*; returns the file paths created.
-        fmt (str): Render *model* as *fmt* into *out_dir*; returns the file paths created.
-        out_dir (str): Render *model* as *fmt* into *out_dir*; returns the file paths created.
-        stem (str): The stem.
-        outline_fn: Callback for outline. Optional.
+        model (ReportModel): The report to write.
+        fmt (str): The form that is wanted.
+        out_dir (str): The folder for the result.
+        stem (str): The name without its ending.
+        outline_fn: Makes the outline of the slides. Optional.
 
     Returns:
-        list[str]: The result.
+        list[str]: The file paths created.
 
     Raises:
         GenerationError: When the wrapped operation fails.
@@ -734,7 +735,7 @@ def parse_report_request(raw: str) -> tuple[str, Optional[str]]:
     empty/None when it can't be found.
 
     Args:
-        raw (str): The raw.
+        raw (str): Your own words.
 
     Returns:
         tuple[str, Optional[str]]: The parsed report request.
@@ -763,7 +764,7 @@ def parse_methodology_request(raw: str) -> str:
     """The topic after "methodology for/on/about", or the query minus its lead-in.
 
     Args:
-        raw (str): The raw.
+        raw (str): Your own words.
 
     Returns:
         str: The parsed methodology request.

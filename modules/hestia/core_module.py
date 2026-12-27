@@ -1,3 +1,8 @@
+"""The abilities that belong to Hestia herself.
+
+Conversation, notes, status, undoing, shortcuts, the inbox, jobs and learning from corrections.
+"""
+
 # modules/hestia/core_module.py
 
 import logging
@@ -14,11 +19,11 @@ def _safe_int(value, default: int) -> int:
     """Coerce *value* to int, falling back to *default* if that fails.
 
     Args:
-        value: Coerce *value* to int, falling back to *default* if that fails.
-        default (int): Coerce *value* to int, falling back to *default* if that fails.
+        value: The value.
+        default (int): What to give when nothing fits.
 
     Returns:
-        int: The safe int.
+        int: The number.
     """
     if value is None:
         return default
@@ -28,8 +33,14 @@ def _safe_int(value, default: int) -> int:
         return default
 
 
+# This prompt only produces words. Without the reminder the model once "found" a screenshot nobody had searched for.
+_CHAT_LIMITS = ("In this reply you can only talk: you have not searched, opened, found, sent, saved or changed anything, "
+                "so never say that you did.")
+
+
 class CoreModule(PlatformIntentsMixin, BaseModule):
     """Core module."""
+    SKILLS = "modules.hestia.skills"
     name = "core"
 
     _INTENTS = {
@@ -76,8 +87,9 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
             memory: Memory engine to use.
             ollama_cfg (dict): Ollama settings (``model``, ``host``, ``port``).
             llm: Language-model client. Optional.
-            timezone_name (str): The timezone name. Defaults to ``'UTC'``.
-            diagnostics: The diagnostics. Optional.
+            timezone_name (str): The name of the time zone, such as ``Asia/Kolkata``. Defaults to
+                ``'UTC'``.
+            diagnostics: Keeps the figures for the status page. Optional.
         """
         self._memory = memory
         self._ollama = ollama_cfg
@@ -118,12 +130,12 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
             intent (str): Intent name.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if this module handles *intent*, otherwise False.
         """
         return intent in self._INTENTS
 
     def handle(self, intent: str, entities: dict, context: dict) -> dict:
-        """Handle the ``CoreModule``.
+        """Send a request to the method that answers it.
 
         Args:
             intent (str): Intent name.
@@ -222,10 +234,10 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
         return {"response": "", "data": {}, "confidence": 0.0}
 
     def get_context(self) -> dict:
-        """Return the context.
+        """Share nothing with other modules in advance; they ask when they need something.
 
         Returns:
-            dict: The context.
+            dict: What other modules may know; empty when there is nothing.
         """
         return {}
 
@@ -245,6 +257,9 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
     def _system_health(self) -> dict:
         """Backups, databases, libraries, disk, tax figures, the NLU prompt and module performance, in a few sentences
         (core/status.py). No Ollama probe: if Hestia is answering, it is running, and a probe would only slow the reply.
+
+        Say, for example: "are my backups working" or "how healthy is the system, disk and
+        databases".
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -271,6 +286,8 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
         """Everything that wants attention, from every module that offers inbox items, plus alerts
         held during focus mode. What is shown is marked seen.
 
+        Say, for example: "what needs my attention".
+
         Returns:
             dict: Response dict with the reply text under ``response``.
         """
@@ -286,16 +303,18 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
         return {"response": text, "data": {"items": items, "errors": errors}, "confidence": 0.95}
 
     def attach_daily_score(self, providers_fn) -> None:
-        """Attach daily score.
+        """Connect the modules that contribute to the daily score.
 
         Args:
-            providers_fn: Callback for providers.
+            providers_fn: Gives the parts from which the score is made.
         """
         self._score_providers = providers_fn
 
     def _daily_score(self) -> dict:
         """A weighted average of what each module scores about today (habits, water, spending), with
         the parts shown. Only computed when asked; never volunteered.
+
+        Say, for example: "what's my score today".
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -322,12 +341,14 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
                 "data": {"score": total, "parts": parts}, "confidence": 0.95}
 
     def _shortcuts(self, intent: str, entities: dict, raw: str) -> dict:
-        """Return the shortcuts.
+        """Save, list or delete shortcuts.
+
+        Say, for example: "delete the /standup shortcut" or "show my shortcuts".
 
         Args:
             intent (str): Intent name.
             entities (dict): Entities the NLU extracted for this request.
-            raw (str): The raw.
+            raw (str): Your own words.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -376,7 +397,9 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
         self._self_check_fn = self_check_fn
 
     def _self_check(self) -> dict:
-        """Return the self check.
+        """Check whether Hestia still understands what she learned.
+
+        Say, for example: "run a self check".
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -391,7 +414,9 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
         return {"response": report.summary(), "data": report.to_dict(), "confidence": 0.95}
 
     def _learning_report(self) -> dict:
-        """Return the learning report.
+        """Say what Hestia learned from your corrections.
+
+        Say, for example: "what have you learned".
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -414,11 +439,11 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
         return {"response": text, "data": s, "confidence": 0.95}
 
     def _forget_learned(self, entities: dict, raw: str) -> dict:
-        """Forget learned.
+        """Answer requests such as "forget the shortcut for gym time".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
-            raw (str): The raw.
+            raw (str): Your own words.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -442,7 +467,7 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
         """Problems the last self-check couldn't fix.
 
         Returns:
-            list[dict]: The inbox items.
+            list[dict]: Problems the last self-check couldn't fix.
         """
         try:
             from core.self_check import last_report
@@ -457,7 +482,9 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
                 for i, f in enumerate(rep.get("findings", [])) if f["severity"] != "info" and not f["fixed"]][:10]
 
     def _inbox_clear(self) -> dict:
-        """Return the inbox clear.
+        """Clear the inbox.
+
+        Say, for example: "mark everything in my hestia inbox as seen".
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -471,6 +498,8 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
     def _undo_last(self, entities: dict) -> dict:
         """Put back what the most recent destructive action removed (core/undo.py).
 
+        Say, for example: "undo that".
+
         Args:
             entities (dict): Entities the NLU extracted for this request.
 
@@ -483,7 +512,7 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
         return {"response": result["text"], "data": result, "confidence": 0.95 if result["ok"] else 0.6}
 
     def _undo_list(self) -> dict:
-        """Undo list.
+        """Answer requests such as "what can i undo".
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -503,6 +532,8 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
         """Every database, vector store and file Hestia keeps, grouped by module, as counts and
         dates (never contents). Read-only.
 
+        Say, for example: "what data do you store about me".
+
         Returns:
             dict: Response dict with the reply text under ``response``.
         """
@@ -517,6 +548,8 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
 
     def _modules_status(self) -> dict:
         """One-shot health report across every registered module.
+
+        Say, for example: "module status" or "are all your modules working".
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -538,6 +571,9 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
     def _explain_routing(self) -> dict:
         """Explain where the *previous* query was routed, and why.
 
+        Say, for example: "why did you route that to pluto" or "why did that go to the wrong
+        module".
+
         Returns:
             dict: Response dict with the reply text under ``response``.
         """
@@ -557,6 +593,8 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
 
     def _audit_routing(self) -> dict:
         """List every check Hecate ran before the previous answer.
+
+        Say, for example: "what did you check before answering that".
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -587,9 +625,12 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
         two modules with a stake in the topic, or the conference layer isn't
         attached. Say so plainly and say what would help.
 
+        Say, for example: "weigh my budget against my sleep and my goals before I take this on" or
+        "should I cut my hours to study for GATE, look at it from every angle".
+
         Args:
             entities (dict): Entities the NLU extracted for this request.
-            raw (str): The raw.
+            raw (str): Your own words.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -609,8 +650,11 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
         """Reached only if the what-if layer isn't attached; a normal
         run replaces this reply with the projection.
 
+        Say, for example: "what if I cancel my netflix subscription" or "what if I only slept 5
+        hours a night".
+
         Args:
-            raw (str): The raw.
+            raw (str): Your own words.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -638,7 +682,7 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
-            raw (str): The raw.
+            raw (str): Your own words.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -661,9 +705,12 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
         record is a labelled data point for the eval set, not just a
         logged complaint — see scripts/eval_intents.py.
 
+        Say, for example: "that was wrong" or "that was wrong, I meant my sleep log not my workout
+        log".
+
         Args:
             entities (dict): Entities the NLU extracted for this request.
-            raw (str): The raw.
+            raw (str): Your own words.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -708,20 +755,23 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
 
         Args:
             query (str): The user's query.
-            extra (str): The extra. Defaults to ``''``.
+            extra (str): Anything else to keep with it. Defaults to ``''``.
 
         Returns:
-            str: The chat prompt.
+            str: The chat prompt, grounded in what Hestia remembers (Mnemosyne.personal_context):
+                the user's name, facts relevant to this question, facts marked important, and the
+                last few exchanges.
         """
         personal = ""
         mem = getattr(self, "_memory", None)
-        if mem is not None and hasattr(mem, "personal_context"):
+        from core.request_origin import is_guest, is_shared
+        if mem is not None and hasattr(mem, "personal_context") and not is_guest() and not is_shared():
             try:
                 personal = mem.personal_context(query)
             except Exception:
                 logger.debug("personal_context failed", exc_info=True)
         if not personal and not extra:
-            return f"You are Hestia. Answer concisely in 1-2 sentences.\n\nQuestion: {query}"
+            return f"You are Hestia. Answer concisely in 1-2 sentences. {_CHAT_LIMITS}\n\nQuestion: {query}"
         try:
             from datetime import datetime as _dt
             now = _dt.now(getattr(self, "_tz", None)).strftime("%A %d %B %Y, %H:%M")
@@ -730,12 +780,15 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
         return ("You are Hestia, the user's personal assistant" + (f". It is {now}" if now else "") + ".\n"
                 "Use the personal context below only when it is relevant to the question, naturally and without reciting "
                 "it. Never invent personal details; if asked about something you don't know about the user, say so.\n"
+                + _CHAT_LIMITS + "\n"
                 + (f"\n{personal}\n" if personal else "")
                 + (f"\nRelevant context:\n{extra}\n" if extra else "")
                 + f"\nAnswer concisely in 1-3 sentences unless asked for more.\nUser: {query}\nHestia:")
 
     def _chat(self, query: str) -> dict:
-        """Return the chat.
+        """Talk with you, when a request is for no special ability.
+
+        Say, for example: "how are you today" or "what is fft".
 
         Args:
             query (str): The user's query.
@@ -851,7 +904,7 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
             return
 
     def _sys_info(self) -> dict:
-        """Return the sys info.
+        """Say which system Hestia runs on.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -871,6 +924,8 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
         explicit null (entities={"name": None}), and "".strip() on None raises AttributeError. `or ""`
         covers both, matching the defensive pattern used throughout modules/hermes.
 
+        Say, for example: "my name is Akhil".
+
         Args:
             entities (dict): Entities the NLU extracted for this request.
 
@@ -887,9 +942,11 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
     def _take_note(self, entities: dict, raw: str) -> dict:
         """Take note. Kept for older callers; Mnemosyne answers ``take_note`` now.
 
+        Say, for example: "ye note kar lo ki milk khatam ho gaya hai" or "take a note: buy milk".
+
         Args:
             entities (dict): Entities the NLU extracted for this request.
-            raw (str): The raw.
+            raw (str): Your own words.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -931,7 +988,9 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
     _NOTE_PREFIX_RE = re.compile(r'^Note saved:\s*', re.IGNORECASE)
 
     def _get_notes(self, entities: dict | None = None) -> dict:
-        """Return the notes. Kept for older callers; Mnemosyne answers ``get_notes`` now.
+        """Read your notes, perhaps only those on a subject.
+
+        Say, for example: "show my notes".
 
         Args:
             entities (dict | None): Entities the NLU extracted for this request. Optional.
@@ -957,13 +1016,13 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
             return {"response": "No notes saved yet.", "data": {}, "confidence": 0.9}
 
         def _content(n: dict) -> str:
-            """Helper used by ``_get_notes``: content.
+            """The text of a note without its introduction.
 
             Args:
-                n (dict): How many items to return.
+                n (dict): The note.
 
             Returns:
-                str: The content.
+                str: The text of a note without its introduction.
             """
             resp = n.get("response") or ""
             if self._NOTE_PREFIX_RE.match(resp):
@@ -998,6 +1057,8 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
         shot with no undo, so the first call only reports how many notes
         would be deleted and asks for confirmation. Only a confirmed
         second call actually deletes anything.
+
+        Say, for example: "delete all my notes" or "clear my notes".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1046,6 +1107,8 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
         user as the orchestrator's generic "something went wrong" instead of just falling back to a sane
         default, so coerce defensively rather than trusting the entity.
 
+        Say, for example: "what did we talk about yesterday" or "what did we discuss earlier".
+
         Args:
             entities (dict): Entities the NLU extracted for this request.
 
@@ -1082,6 +1145,11 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
         if not recent:
             return {"response": "We haven't talked much yet.", "data": {}, "confidence": 0.9}
 
+        if re.search(r"\bjust\b|\ba (?:moment|minute) ago\b", when):
+            last = recent[0]
+            others = [r["query"] for r in recent[1:4]]
+            return {"response": f"Just now you said \"{last['query']}\"." + (f" Before that: {'; '.join(others)}." if others else ""),
+                    "data": {"history": recent}, "confidence": 0.9}
         body = "Here's what we talked about:\n" + "\n".join(
             f"- {r['query']}" for r in recent
         )
@@ -1107,17 +1175,50 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
     _NAME_KEYS = frozenset({"name", "user_name", "my_name", "users_name"})
     _NAME_QUERY_RE = re.compile(r"\b(?:name|naam)\b", re.IGNORECASE)
 
+    def _related_facts(self, key: str) -> str:
+        """Facts whose name shares its main word with *key*: "allergy" finds "allergic to peanuts".
+
+        Args:
+            key (str): What was asked for.
+
+        Returns:
+            str: A short answer, or "" when nothing is related.
+        """
+        stems = {w[:6] for w in re.findall(r"[a-z]{5,}", key.lower()) if w not in ("favourite", "favorite", "about", "which")}
+        if not stems:
+            return ""
+        try:
+            facts = self._memory.db.get_all_facts(limit=200)
+            hits = [f for f in facts if any(w.startswith(tuple(stems)) for w in str(f["key"]).lower().split("_"))][:5]
+        except Exception:
+            logger.debug("_related_facts failed", exc_info=True)
+            return ""
+        parts = []
+        for f in hits:
+            name, value = str(f["key"]), str(f["value"])
+            if name.startswith("user_is_") and value.lower() == "yes":
+                parts.append("you're " + name[len("user_is_"):].replace("_", " "))
+            else:
+                parts.append(f"{name.replace('_', ' ')}: {value}")
+        text = "; ".join(parts)
+        return text[:1].upper() + text[1:] + "." if text else ""
+
     def _get_user_info(self, entities: dict, raw: str = "") -> dict:
-        """Return the user info.
+        """Say what Hestia knows about you.
+
+        Say, for example: "what do you know about me" or "tell me about myself".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
-            raw (str): The raw. Defaults to ``''``.
+            raw (str): Your own words. Defaults to ``''``.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
         """
         key = (entities.get("key") or "").strip().lower()
+
+        if raw and re.search(r"\b(?:what(?:'s|\u2019s| is)|tell me)\s+your\s+name\b|\bwho\s+are\s+you\b", raw, re.I):
+            return {"response": "I'm Hestia, your personal assistant.", "data": {"key": "assistant_name"}, "confidence": 0.95}
 
         if key in self._DATE_KEYS:
             return {
@@ -1148,11 +1249,18 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
                 value = None
             if value:
                 return {"response": value, "data": {"key": key}, "confidence": 0.85}
+            related = self._related_facts(key)
+            if related:
+                return {"response": related, "data": {"key": key}, "confidence": 0.8}
             # A specific key was asked for (or aliased from name/date/time)
             # but nothing is stored under it — don't fall through to the
             # general fact dump below, since that would answer a different
             # question than the one asked.
             return {"response": "I don't have that information yet.", "data": {}, "confidence": 0.3}
+
+        if raw and not re.search(r"\b(?:me|my|mine|myself|i|i'm|i've|i'd|mera|mere|meri|mujhe|main)\b", raw, re.I):
+            # "Who is the prime minister" isn't about you: listing what I know about you would answer another question.
+            return {"response": f"I don't know that from my memory. Say \"look up {raw.strip().rstrip('?.! ')}\" and I'll search the web.", "data": {}, "confidence": 0.3}
 
         # No specific key could be resolved at all — this is a broad
         # "what do you know about me?" style question. Previously this
@@ -1169,24 +1277,13 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
         if not facts:
             return {"response": "I don't have that information yet.", "data": {}, "confidence": 0.3}
 
-        def _label(k: str) -> str:
-            """Label.
-
-            Args:
-                k (str): How many items to return.
-
-            Returns:
-                str: The result of label.
-            """
-            return k.replace("_", " ").strip()
-
         # Hide module-generated artefacts (e.g. orpheus_poem_* stores whole
         # poems under fact keys) and cap long values.
         facts = [f for f in facts if not str(f["key"]).startswith(("orpheus_", "metis_", "ares_"))][:10]
         if not facts:
             return {"response": "I don't have that information yet.", "data": {}, "confidence": 0.3}
-        lines = [f"- {_label(f['key'])}: {(str(f['value'])[:140] + '…') if len(str(f['value'])) > 140 else f['value']}"
-                 for f in facts]
+        from modules.mnemosyne.keys import in_words
+        lines = [f"- {line[:160]}{'…' if len(line) > 160 else ''}" for line in (in_words(f["key"], f["value"]) for f in facts)]
         body = "Here's what I know about you:\n" + "\n".join(lines)
         return {"response": body, "data": {"facts": facts}, "confidence": 0.8}
 

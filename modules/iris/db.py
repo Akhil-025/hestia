@@ -7,18 +7,19 @@ import re
 import sqlite3
 import threading
 from typing import Optional, List, Dict, Any, Tuple
+from core.safe_sqlite import SafeConnection
 
 class IrisDB:
         """Iris DB."""
         def search_files_by_tags(self, query: str, limit: int = 10) -> list:
-            """Search files by tags.
+            """Find photos by a tag.
 
             Args:
                 query (str): The user's query.
                 limit (int): Maximum number of items to return. Defaults to ``10``.
 
             Returns:
-                list: The files by tags.
+                list: The entries, as a list.
             """
             cur = self._conn.execute(
                 "SELECT * FROM files WHERE tags LIKE ? AND processed = 1 ORDER BY ingested_at DESC LIMIT ?",
@@ -32,7 +33,7 @@ class IrisDB:
                 db_path (str): Path of the SQLite database file.
             """
             self._lock = threading.Lock()
-            self._conn = sqlite3.connect(db_path, check_same_thread=False)
+            self._conn = sqlite3.connect(db_path, check_same_thread=False, factory=SafeConnection)
             self._conn.row_factory = sqlite3.Row
             with self._conn:
                 self._conn.execute("PRAGMA journal_mode=WAL;")
@@ -40,7 +41,7 @@ class IrisDB:
             self._init_schema()
 
         def _init_schema(self):
-            """Initialise schema."""
+            """Create the tables that don't exist yet."""
             with self._conn:
                 self._conn.executescript('''
     CREATE TABLE IF NOT EXISTS files (
@@ -187,25 +188,25 @@ class IrisDB:
 
         # --- Files ---
         def file_exists(self, file_path: str) -> bool:
-            """Return the file exists.
+            """Whether a file is already known.
 
             Args:
                 file_path (str): Path of the file to work on.
 
             Returns:
-                bool: True if so, otherwise False.
+                bool: True if a file is already known, otherwise False.
             """
             cur = self._conn.execute("SELECT 1 FROM files WHERE file_path = ?", (file_path,))
             return cur.fetchone() is not None
 
         def file_exists_by_hash(self, file_hash: str) -> bool:
-            """Return the file exists by hash.
+            """Whether the same picture is already known under any name.
 
             Args:
-                file_hash (str): The file hash.
+                file_hash (str): The fingerprint of the file's content.
 
             Returns:
-                bool: True if so, otherwise False.
+                bool: True if the same picture is already known under any name, otherwise False.
             """
             cur = self._conn.execute("SELECT 1 FROM files WHERE file_hash = ?", (file_hash,))
             return cur.fetchone() is not None
@@ -219,7 +220,8 @@ class IrisDB:
             gives it the candidate set to compare against.
 
             Returns:
-                List[Tuple[int, str, str]]: The perceptual hashes.
+                List[Tuple[int, str, str]]: (id, file_path, perceptual_hash) for every ingested file
+                    that has a stored perceptual hash.
             """
             cur = self._conn.execute(
                 "SELECT id, file_path, perceptual_hash FROM files WHERE perceptual_hash IS NOT NULL"
@@ -227,18 +229,18 @@ class IrisDB:
             return [(row["id"], row["file_path"], row["perceptual_hash"]) for row in cur.fetchall()]
 
         def insert_file(self, file_path, file_hash, perceptual_hash, file_size, file_type, mime_type) -> int:
-            """Insert file.
+            """Add a file.
 
             Args:
                 file_path: Path of the file to work on.
-                file_hash: The file hash.
-                perceptual_hash: The perceptual hash.
-                file_size: The file size.
-                file_type: The file type.
-                mime_type: The mime type.
+                file_hash: The fingerprint of the file's content.
+                perceptual_hash: The picture's fingerprint, by which similar pictures are found.
+                file_size: The size in bytes.
+                file_type: The kind of file, such as picture or video.
+                mime_type: The kind of file, such as ``image/jpeg``.
 
             Returns:
-                int: The result of insert file.
+                int: The number of the new entry.
             """
             with self._lock, self._conn:
                 cur = self._conn.execute(
@@ -251,16 +253,16 @@ class IrisDB:
                 return cur.lastrowid
 
         def update_file_analysis(self, file_id, caption, tags, objects, mood, is_sensitive, blur_score) -> None:
-            """Update file analysis.
+            """Save what was seen in a photo.
 
             Args:
                 file_id: Identifier of the file.
-                caption: The caption.
+                caption: What the picture shows.
                 tags: Tags to attach.
-                objects: The objects.
-                mood: The mood.
-                is_sensitive: The is sensitive.
-                blur_score: The blur score.
+                objects: The things in the picture.
+                mood: The mood of the picture.
+                is_sensitive: Whether the picture is private.
+                blur_score: How sharp the picture is; low means blurred.
             """
             with self._lock, self._conn:
                 self._conn.execute(
@@ -272,7 +274,7 @@ class IrisDB:
                 )
 
         def mark_file_processed(self, file_id: int) -> None:
-            """Mark file processed.
+            """Mark a photo as described.
 
             Args:
                 file_id (int): Identifier of the file.
@@ -288,7 +290,7 @@ class IrisDB:
 
             Args:
                 file_id (int): Identifier of the file.
-                error_msg (str): The error msg.
+                error_msg (str): What went wrong.
             """
             with self._lock, self._conn:
                 self._conn.execute(
@@ -297,53 +299,53 @@ class IrisDB:
                 )
 
         def get_file(self, file_id: int) -> Optional[dict]:
-            """Return the file.
+            """Read one photo's record.
 
             Args:
                 file_id (int): Identifier of the file.
 
             Returns:
-                Optional[dict]: The file.
+                Optional[dict]: One photo's record.
             """
             cur = self._conn.execute("SELECT * FROM files WHERE id=?", (file_id,))
             row = cur.fetchone()
             return dict(row) if row else None
 
         def get_all_files(self, limit: int = 100) -> List[dict]:
-            """Return the all files.
+            """The photos that came last.
 
             Args:
                 limit (int): Maximum number of items to return. Defaults to ``100``.
 
             Returns:
-                List[dict]: The all files.
+                List[dict]: The photos that came last.
             """
             cur = self._conn.execute("SELECT * FROM files ORDER BY ingested_at DESC LIMIT ?", (limit,))
             return [dict(row) for row in cur.fetchall()]
 
         # -- text in photos and place names -------------------------------------------------------------------
         def _ensure_place_cache(self) -> None:
-            """Ensure place cache."""
+            """Make the table for names of places, if it is missing."""
             with self._lock, self._conn:
                 self._conn.execute("CREATE TABLE IF NOT EXISTS place_cache (lat REAL, lon REAL, name TEXT, "
                                    "PRIMARY KEY (lat, lon))")
 
         def get_place_cache(self, lat: float, lon: float):
-            """Return the place cache.
+            """The name that was found for a place before.
 
             Args:
                 lat (float): Latitude in degrees.
                 lon (float): Longitude in degrees.
 
             Returns:
-                The place cache.
+                The name that was found for a place before.
             """
             self._ensure_place_cache()
             row = self._conn.execute("SELECT name FROM place_cache WHERE lat=? AND lon=?", (lat, lon)).fetchone()
             return row[0] if row else None
 
         def set_place_cache(self, lat: float, lon: float, name: str) -> None:
-            """Set place cache.
+            """Remember the name of a place.
 
             Args:
                 lat (float): Latitude in degrees.
@@ -355,7 +357,7 @@ class IrisDB:
                 self._conn.execute("INSERT OR REPLACE INTO place_cache VALUES (?,?,?)", (lat, lon, name))
 
         def set_ocr_text(self, file_id: int, text: str, engine: str) -> None:
-            """Set ocr text.
+            """Save the text that was read in a photo.
 
             Args:
                 file_id (int): Identifier of the file.
@@ -366,7 +368,7 @@ class IrisDB:
                 self._conn.execute("UPDATE files SET ocr_text=?, ocr_engine=? WHERE id=?", (text or "", engine or "", file_id))
 
         def set_location_name(self, file_id: int, name: str) -> None:
-            """Set location name.
+            """Save where a photo was taken.
 
             Args:
                 file_id (int): Identifier of the file.
@@ -376,14 +378,15 @@ class IrisDB:
                 self._conn.execute("UPDATE files SET location_name=? WHERE id=?", (name, file_id))
 
         def files_needing_ocr(self, limit: int = 200, textual_only: bool = True) -> List[dict]:
-            """Return the files needing ocr.
+            """Photos whose text hasn't been read.
 
             Args:
                 limit (int): Maximum number of items to return. Defaults to ``200``.
-                textual_only (bool): If True, textual only. Defaults to ``True``.
+                textual_only (bool): Whether only pictures that seem to show text count. Defaults to
+                    ``True``.
 
             Returns:
-                List[dict]: The files needing ocr.
+                List[dict]: Photos whose text hasn't been read.
             """
             cur = self._conn.execute(
                 "SELECT * FROM files WHERE ocr_engine IS NULL AND (file_type IS NULL OR file_type != 'video') "
@@ -391,13 +394,13 @@ class IrisDB:
             return [dict(r) for r in cur.fetchall()]
 
         def files_needing_place(self, limit: int = 500) -> List[dict]:
-            """Return the files needing place.
+            """Photos with coordinates but no name of a place.
 
             Args:
                 limit (int): Maximum number of items to return. Defaults to ``500``.
 
             Returns:
-                List[dict]: The files needing place.
+                List[dict]: Photos with coordinates but no name of a place.
             """
             cur = self._conn.execute("SELECT * FROM files WHERE gps_lat IS NOT NULL AND gps_lon IS NOT NULL "
                                      "AND location_name IS NULL LIMIT ?", (limit,))
@@ -407,11 +410,11 @@ class IrisDB:
             """Photos whose OCR text contains every word of *query* (any order).
 
             Args:
-                query (str): Photos whose OCR text contains every word of *query* (any order).
+                query (str): The words to look for.
                 limit (int): Maximum number of items to return. Defaults to ``10``.
 
             Returns:
-                List[dict]: The files by text.
+                List[dict]: Photos whose OCR text contains every word of *query* (any order).
             """
             words = [w for w in re.findall(r"[\w'-]{2,}", query or "")][:6]
             if not words:
@@ -422,51 +425,53 @@ class IrisDB:
             return [dict(r) for r in cur.fetchall()]
 
         def distinct_places(self) -> List[str]:
-            """Return the distinct places.
+            """All places at which photos were taken.
 
             Returns:
-                List[str]: The distinct places.
+                List[str]: All places at which photos were taken.
             """
             cur = self._conn.execute("SELECT DISTINCT location_name FROM files WHERE location_name IS NOT NULL")
             return [r[0] for r in cur.fetchall() if r[0]]
 
         def search_files_by_place(self, place: str, limit: int = 50) -> List[dict]:
-            """Search files by place.
+            """Find photos by place.
 
             Args:
-                place (str): The place.
+                place (str): The place it was taken.
                 limit (int): Maximum number of items to return. Defaults to ``50``.
 
             Returns:
-                List[dict]: The files by place.
+                List[dict]: The entries, each a ``dict``.
             """
             cur = self._conn.execute("SELECT * FROM files WHERE location_name LIKE ? ORDER BY date_taken DESC LIMIT ?",
                                      (f"%{place}%", limit))
             return [dict(r) for r in cur.fetchall()]
 
-        def latest_file(self, images_only: bool = True) -> Optional[dict]:
-            """Return the latest file.
+        def latest_file(self, images_only: bool = True, name_like: str = "") -> Optional[dict]:
+            """The latest photo, perhaps with a certain name.
 
             Args:
-                images_only (bool): If True, images only. Defaults to ``True``.
+                images_only (bool): Whether to leave out videos. Defaults to ``True``.
+                name_like (str): Only files whose path contains this. Defaults to ``''``.
 
             Returns:
-                Optional[dict]: The latest file.
+                Optional[dict]: The latest photo, perhaps with a certain name.
             """
-            q = "SELECT * FROM files " + ("WHERE file_type IS NULL OR file_type != 'video' " if images_only else "") + \
+            q = "SELECT * FROM files WHERE file_path LIKE ? " + \
+                ("AND (file_type IS NULL OR file_type != 'video') " if images_only else "") + \
                 "ORDER BY COALESCE(date_taken, ingested_at) DESC, id DESC LIMIT 1"
-            row = self._conn.execute(q).fetchone()
+            row = self._conn.execute(q, (f"%{name_like}%",)).fetchone()
             return dict(row) if row else None
 
         def search_files_by_caption(self, query: str, limit: int = 10) -> List[dict]:
-            """Search files by caption.
+            """Find photos by their description.
 
             Args:
                 query (str): The user's query.
                 limit (int): Maximum number of items to return. Defaults to ``10``.
 
             Returns:
-                List[dict]: The files by caption.
+                List[dict]: The entries, each a ``dict``.
             """
             cur = self._conn.execute("SELECT * FROM files WHERE caption LIKE ? ORDER BY ingested_at DESC LIMIT ?", (f"%{query}%", limit))
             return [dict(row) for row in cur.fetchall()]
@@ -479,11 +484,11 @@ class IrisDB:
 
             Args:
                 file_id (int): Identifier of the file.
-                date_taken: The date taken. Optional.
-                gps_lat: The gps lat. Optional.
-                gps_lon: The gps lon. Optional.
-                camera_make: The camera make. Optional.
-                camera_model: The camera model. Optional.
+                date_taken: When the picture was taken. Optional.
+                gps_lat: How far north the picture was taken. Optional.
+                gps_lon: How far east the picture was taken. Optional.
+                camera_make: Who made the camera. Optional.
+                camera_model: The camera's model. Optional.
             """
             with self._lock, self._conn:
                 self._conn.execute(
@@ -505,14 +510,15 @@ class IrisDB:
             via LIKE's default collation).
 
             Args:
-                date_from: The date from. Optional.
-                date_to: The date to. Optional.
-                camera: The camera. Optional.
-                has_location: The has location. Optional.
+                date_from: Only from this day on. Optional.
+                date_to: Only up to this day. Optional.
+                camera: Only pictures from this camera. Optional.
+                has_location: Only pictures with a place, or only those without. Optional.
                 limit (int): Maximum number of items to return. Defaults to ``50``.
 
             Returns:
-                List[dict]: The files by exif.
+                List[dict]: Any combination of filters may be given; all supplied filters are ANDed
+                    together.
             """
             clauses: List[str] = []
             params: List[Any] = []
@@ -549,11 +555,11 @@ class IrisDB:
 
             Args:
                 file_id (int): Identifier of the file.
-                caption (Optional[str]): The caption. Optional.
+                caption (Optional[str]): What the picture shows. Optional.
                 tags (Optional[str]): Tags to attach. Optional.
 
             Returns:
-                bool: True if so, otherwise False.
+                bool: True for yes, False for no.
             """
             if caption is None and tags is None:
                 return False
@@ -581,17 +587,17 @@ class IrisDB:
             as distinct from get_perceptual_hashes' near-duplicate one.
 
             Returns:
-                List[Tuple[int, str, str]]: The all file hashes.
+                List[Tuple[int, str, str]]: The entries, each a ``Tuple``.
             """
             cur = self._conn.execute("SELECT id, file_path, file_hash FROM files")
             return [(row["id"], row["file_path"], row["file_hash"]) for row in cur.fetchall()]
 
         # --- Storage budget ---
         def get_total_ingested_bytes(self) -> int:
-            """Return the total ingested bytes.
+            """The size of all known files together.
 
             Returns:
-                int: The total ingested bytes.
+                int: The size of all known files together.
             """
             cur = self._conn.execute("SELECT COALESCE(SUM(file_size), 0) FROM files")
             return cur.fetchone()[0]
@@ -604,7 +610,7 @@ class IrisDB:
                 name (str): Name to use.
 
             Returns:
-                int: The event.
+                int: The number of the new entry.
             """
             with self._lock, self._conn:
                 cur = self._conn.execute(
@@ -613,11 +619,11 @@ class IrisDB:
                 return cur.lastrowid
 
         def add_files_to_event(self, event_id: int, file_ids: List[int]) -> None:
-            """Add files to event.
+            """Put photos into an event.
 
             Args:
                 event_id (int): Identifier of the event.
-                file_ids (List[int]): The file ids.
+                file_ids (List[int]): The numbers of the files.
             """
             if not file_ids:
                 return
@@ -633,13 +639,13 @@ class IrisDB:
                 )
 
         def get_events(self, limit: int = 50) -> List[dict]:
-            """Return the events.
+            """The latest events.
 
             Args:
                 limit (int): Maximum number of items to return. Defaults to ``50``.
 
             Returns:
-                List[dict]: The events.
+                List[dict]: The latest events.
             """
             cur = self._conn.execute(
                 "SELECT * FROM events ORDER BY created_at DESC LIMIT ?", (limit,)
@@ -647,13 +653,13 @@ class IrisDB:
             return [dict(row) for row in cur.fetchall()]
 
         def get_files_in_event(self, event_id: int) -> List[dict]:
-            """Return the files in event.
+            """The photos of an event.
 
             Args:
                 event_id (int): Identifier of the event.
 
             Returns:
-                List[dict]: The files in event.
+                List[dict]: The photos of an event.
             """
             cur = self._conn.execute(
                 """
@@ -666,7 +672,8 @@ class IrisDB:
             return [dict(row) for row in cur.fetchall()]
 
         def clear_all_events(self) -> None:
-            """Wipe existing album groupings before a fresh re-cluster (organize_into_albums re-runs from scratch each time, not incrementally)."""
+            """Wipe existing album groupings before a fresh re-cluster (organize_into_albums re-runs from scratch each time, not incrementally).
+            """
             with self._lock, self._conn:
                 self._conn.execute("DELETE FROM event_files")
                 self._conn.execute("DELETE FROM events")
@@ -674,11 +681,11 @@ class IrisDB:
 
         # --- Video and object metadata (re-index) ---
         def update_video_info(self, file_id: int, duration_seconds: Optional[float]) -> None:
-            """Update video info.
+            """Save the length of a video.
 
             Args:
                 file_id (int): Identifier of the file.
-                duration_seconds (Optional[float]): The duration seconds.
+                duration_seconds (Optional[float]): How long the video is, in seconds.
             """
             with self._lock, self._conn:
                 self._conn.execute(
@@ -689,11 +696,11 @@ class IrisDB:
             """Files of the given type(s), oldest first (stable order for re-indexing).
 
             Args:
-                file_types: The file types.
+                file_types: The kind of file, such as picture or video.
                 limit (int): Maximum number of items to return. Defaults to ``1000``.
 
             Returns:
-                List[dict]: The files by type.
+                List[dict]: Files of the given type(s), oldest first (stable order for re-indexing).
             """
             types = list(file_types)
             if not types:
@@ -706,11 +713,11 @@ class IrisDB:
             return [dict(row) for row in cur.fetchall()]
 
         def update_file_objects(self, file_id: int, objects_json: str) -> None:
-            """Update file objects.
+            """Save the objects that were found in a photo.
 
             Args:
                 file_id (int): Identifier of the file.
-                objects_json (str): The objects json.
+                objects_json (str): The things in the picture, as JSON.
             """
             with self._lock, self._conn:
                 self._conn.execute("UPDATE files SET objects=? WHERE id=?", (objects_json, file_id))
@@ -720,12 +727,12 @@ class IrisDB:
             so 'cup' doesn't match 'cupboard').
 
             Args:
-                query (str): Files whose detected-objects field mentions *query* (a quoted JSON key, so 'cup'
-                    doesn't match 'cupboard').
+                query (str): The words to look for.
                 limit (int): Maximum number of items to return. Defaults to ``10``.
 
             Returns:
-                List[dict]: The files by objects.
+                List[dict]: Files whose detected-objects field mentions *query* (a quoted JSON key,
+                    so 'cup' doesn't match 'cupboard').
             """
             q = (query or "").strip().lower()
             if not q:
@@ -738,13 +745,13 @@ class IrisDB:
 
         # --- Faces and people ---
         def get_unscanned_images(self, limit: int = 100) -> List[dict]:
-            """Return the unscanned images.
+            """Photos that haven't been searched for faces.
 
             Args:
                 limit (int): Maximum number of items to return. Defaults to ``100``.
 
             Returns:
-                List[dict]: The unscanned images.
+                List[dict]: Photos that haven't been searched for faces.
             """
             cur = self._conn.execute(
                 "SELECT id, file_path FROM files WHERE file_type='image' "
@@ -754,7 +761,7 @@ class IrisDB:
             return [dict(row) for row in cur.fetchall()]
 
         def count_unscanned_images(self) -> int:
-            """Count unscanned images.
+            """Count the photos that haven't been searched for faces.
 
             Returns:
                 int: The computed unscanned images.
@@ -766,12 +773,12 @@ class IrisDB:
             return cur.fetchone()[0]
 
         def record_face_scan(self, file_id: int, face_count: int, error: Optional[str] = None) -> None:
-            """Record face scan.
+            """Note that a photo was searched for faces.
 
             Args:
                 file_id (int): Identifier of the file.
-                face_count (int): The face count.
-                error (Optional[str]): The error. Optional.
+                face_count (int): How many faces were found.
+                error (Optional[str]): What went wrong. Optional.
             """
             with self._lock, self._conn:
                 self._conn.execute(
@@ -780,16 +787,16 @@ class IrisDB:
                 )
 
         def add_face(self, file_id: int, box_json: str, score: float, embedding_json: str) -> int:
-            """Add face.
+            """Save a face with its place and vector.
 
             Args:
                 file_id (int): Identifier of the file.
-                box_json (str): The box json.
-                score (float): The score.
-                embedding_json (str): The embedding json.
+                box_json (str): Where the face is in the picture, as JSON.
+                score (float): How sure the model is that it is a face.
+                embedding_json (str): The figures by which the face is recognised, as JSON.
 
             Returns:
-                int: The result of add face.
+                int: The number of the new entry.
             """
             with self._lock, self._conn:
                 cur = self._conn.execute(
@@ -799,13 +806,14 @@ class IrisDB:
                 return cur.lastrowid
 
         def get_faces(self, unassigned_only: bool = False) -> List[dict]:
-            """Return the faces.
+            """All faces, or only those without a person.
 
             Args:
-                unassigned_only (bool): If True, unassigned only. Defaults to ``False``.
+                unassigned_only (bool): Whether only faces without a person count. Defaults to
+                    ``False``.
 
             Returns:
-                List[dict]: The faces.
+                List[dict]: All faces, or only those without a person.
             """
             where = "WHERE person_id IS NULL" if unassigned_only else ""
             cur = self._conn.execute(
@@ -814,10 +822,10 @@ class IrisDB:
             return [dict(row) for row in cur.fetchall()]
 
         def set_face_person(self, face_ids: List[int], person_id: Optional[int]) -> None:
-            """Set face person.
+            """Give faces to a person.
 
             Args:
-                face_ids (List[int]): The face ids.
+                face_ids (List[int]): The numbers of the faces.
                 person_id (Optional[int]): Identifier of the person.
             """
             if not face_ids:
@@ -834,14 +842,14 @@ class IrisDB:
                 name (Optional[str]): Name to use. Optional.
 
             Returns:
-                int: The person.
+                int: The number of the new entry.
             """
             with self._lock, self._conn:
                 cur = self._conn.execute("INSERT INTO people (name) VALUES (?)", (name,))
                 return cur.lastrowid
 
         def rename_person(self, person_id: int, name: Optional[str]) -> None:
-            """Rename person.
+            """Name a person.
 
             Args:
                 person_id (int): Identifier of the person.
@@ -851,10 +859,10 @@ class IrisDB:
                 self._conn.execute("UPDATE people SET name=? WHERE id=?", (name, person_id))
 
         def get_people(self) -> List[dict]:
-            """Return the people.
+            """Everybody who was found, with the number of photos.
 
             Returns:
-                List[dict]: The people.
+                List[dict]: Everybody who was found, with the number of photos.
             """
             cur = self._conn.execute(
                 """
@@ -868,7 +876,7 @@ class IrisDB:
             return [dict(row) for row in cur.fetchall()]
 
         def merge_people(self, from_id: int, into_id: int) -> None:
-            """Merge people.
+            """Join two entries of the same person.
 
             Args:
                 from_id (int): Identifier of the from.
@@ -881,13 +889,13 @@ class IrisDB:
                 self._conn.execute("DELETE FROM people WHERE id=?", (from_id,))
 
         def get_files_for_person(self, person_id: int) -> List[dict]:
-            """Return the files for person.
+            """The photos of a person.
 
             Args:
                 person_id (int): Identifier of the person.
 
             Returns:
-                List[dict]: The files for person.
+                List[dict]: The photos of a person.
             """
             cur = self._conn.execute(
                 """
@@ -904,7 +912,7 @@ class IrisDB:
             """Remove every face, person and scan record. Returns what was removed.
 
             Returns:
-                dict: The result of delete all face data.
+                dict: A dictionary with ``faces``, ``people`` and ``scans``.
             """
             with self._lock, self._conn:
                 counts = {
@@ -918,12 +926,12 @@ class IrisDB:
             return counts
 
         def enqueue(self, file_id: int, task_type: str = 'analyze', priority: int = 0) -> None:
-            """Enqueue the ``IrisDB``.
+            """Note work to do on a picture later.
 
             Args:
                 file_id (int): Identifier of the file.
-                task_type (str): The task type. Defaults to ``'analyze'``.
-                priority (int): The priority. Defaults to ``0``.
+                task_type (str): What should be done. Defaults to ``'analyze'``.
+                priority (int): What is done first; higher comes first. Defaults to ``0``.
             """
             with self._lock, self._conn:
                 self._conn.execute(
@@ -935,10 +943,10 @@ class IrisDB:
                 )
 
         def get_next_queued(self) -> Optional[dict]:
-            """Return the next queued.
+            """The next photo that waits to be described.
 
             Returns:
-                Optional[dict]: The next queued.
+                Optional[dict]: The next photo that waits to be described.
             """
             cur = self._conn.execute(
                 "SELECT * FROM processing_queue WHERE status='pending' ORDER BY priority DESC, created_at ASC LIMIT 1"
@@ -947,7 +955,7 @@ class IrisDB:
             return dict(row) if row else None
 
         def mark_queue_processing(self, queue_id: int) -> None:
-            """Mark queue processing.
+            """Note that a photo is being described.
 
             Args:
                 queue_id (int): Identifier of the queue.
@@ -959,7 +967,7 @@ class IrisDB:
                 )
 
         def mark_queue_done(self, queue_id: int) -> None:
-            """Mark queue done.
+            """Note that a photo is done.
 
             Args:
                 queue_id (int): Identifier of the queue.
@@ -971,11 +979,11 @@ class IrisDB:
                 )
 
         def mark_queue_failed(self, queue_id: int, error: str) -> None:
-            """Mark queue failed.
+            """Note that a photo couldn't be described, and why.
 
             Args:
                 queue_id (int): Identifier of the queue.
-                error (str): The error.
+                error (str): What went wrong.
             """
             with self._lock, self._conn:
                 self._conn.execute(
@@ -984,29 +992,29 @@ class IrisDB:
                 )
 
         def pending_count(self) -> int:
-            """Return the pending count.
+            """Count the photos that wait.
 
             Returns:
-                int: The pending count.
+                int: How many photos that wait.
             """
             cur = self._conn.execute("SELECT COUNT(*) FROM processing_queue WHERE status='pending'")
             return cur.fetchone()[0]
 
         # --- Stats ---
         def file_count(self) -> int:
-            """Return the file count.
+            """Count the known files.
 
             Returns:
-                int: The file count.
+                int: How many known files.
             """
             cur = self._conn.execute("SELECT COUNT(*) FROM files")
             return cur.fetchone()[0]
 
         def processed_count(self) -> int:
-            """Return the processed count.
+            """Count the described files.
 
             Returns:
-                int: The processed count.
+                int: How many described files.
             """
             cur = self._conn.execute("SELECT COUNT(*) FROM files WHERE processed=1")
             return cur.fetchone()[0]

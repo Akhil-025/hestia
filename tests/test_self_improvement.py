@@ -58,7 +58,7 @@ def test_learning_writes_a_label_and_promotes_after_two(tmp_path, monkeypatch):
     r, calls = _rect(tmp_path)
     first = r.learn("zonked out at 11", "chat_smalltalk", "I meant log my sleep")
     assert first.learned and first.correct_intent == "apollo_track_sleep" and not first.promoted
-    labels = [json.loads(l) for l in (tmp_path / "labels.jsonl").read_text().splitlines()]
+    labels = [json.loads(l) for l in (tmp_path / "labels.jsonl").read_text(encoding="utf-8").splitlines()]
     assert labels[0]["intent"] == "apollo_track_sleep" and labels[0]["source"] == "correction"
     assert calls["retrain"] == 1
     second = r.learn("zonked out at 11", "chat_smalltalk", "I meant log my sleep")
@@ -136,7 +136,7 @@ def test_quick_rephrase_marks_previous_answer_doubtful(tmp_path):
     assert not r.observe({"query": "show my spending this week", "intent": "pluto_net_worth", "module": "pluto"})
     t[0] += 20
     assert r.observe({"query": "show my spending for this week", "intent": "pluto_spending_report", "module": "pluto"})
-    fb = [json.loads(l) for l in (tmp_path / "feedback.jsonl").read_text().splitlines()]
+    fb = [json.loads(l) for l in (tmp_path / "feedback.jsonl").read_text(encoding="utf-8").splitlines()]
     assert fb[0]["intent"] == "pluto_net_worth" and fb[0]["implicit"] is True
     # unrelated follow-up or a long pause is not a rephrase
     t[0] += 500
@@ -153,7 +153,7 @@ def test_alias_resolver_loads_learned_shortcuts_but_yours_win(tmp_path):
     learned = tmp_path / "learned.yaml"
     learned.write_text(yaml.safe_dump({"apollo_track_sleep": [{"phrase": "zonked out at eleven", "match": "exact"}],
                                         "no_such_intent": ["not a real thing"],
-                                        "delete_notes": ["wipe it all"]}))
+                                        "delete_notes": ["wipe it all"]}), encoding="utf-8")
     res = IntentAliasResolver(learned_path=learned)
     hit = res.resolve_result("zonked out at eleven")
     assert hit and hit["intent"] == "apollo_track_sleep"
@@ -180,7 +180,7 @@ def test_nlu_reload_picks_up_new_shortcut(tmp_path, monkeypatch):
     nlu._aliases = ia.IntentAliasResolver(valid_intents=nlu.valid_intents)
     nlu._cache = NLUCache(ttl_seconds=60)
     assert nlu._aliases.resolve_result("zonked out at eleven") is None
-    learned.write_text(yaml.safe_dump({"apollo_track_sleep": ["zonked out at eleven"]}))
+    learned.write_text(yaml.safe_dump({"apollo_track_sleep": ["zonked out at eleven"]}), encoding="utf-8")
     nlu.reload_aliases()
     assert nlu._aliases.resolve_result("zonked out at eleven")["intent"] == "apollo_track_sleep"
 
@@ -281,7 +281,7 @@ def test_self_check_fixes_bad_learned_shortcuts(tmp_path):
     rep = self_check.run(rectifier=r, routing=False, report_path=tmp_path / "sc.json")
     assert any(f.fixed and "no longer exists" in f.text for f in rep.findings)
     assert r.learned() == {"zonked out": "apollo_track_sleep"}
-    saved = json.loads((tmp_path / "sc.json").read_text())
+    saved = json.loads((tmp_path / "sc.json").read_text(encoding="utf-8"))
     assert saved["findings"]
 
 
@@ -315,7 +315,7 @@ def test_self_check_retrains_stale_classifier(tmp_path):
         tmp_path: Pytest fixture giving a temporary directory.
     """
     labels = tmp_path / "labels.jsonl"
-    labels.write_text("{}\n")
+    labels.write_text("{}\n", encoding="utf-8")
 
     class Clf:
         """Clf."""

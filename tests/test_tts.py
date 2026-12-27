@@ -166,7 +166,7 @@ class TestEngineSelection:
         """
         monkeypatch.setattr(tts_module.pyttsx3, "init", _make_engine_factory([]))
         model_file = tmp_path / "model.onnx"
-        model_file.write_text("fake")
+        model_file.write_text("fake", encoding="utf-8")
         engine = tts_module.HestiaTTS(engine="piper", piper_model_path=str(model_file))
         assert engine._engine == "piper"
         assert engine._piper_model_path == str(model_file)
@@ -602,7 +602,7 @@ class TestSpeakPiper:
         """
         monkeypatch.setattr(tts_module.pyttsx3, "init", _make_engine_factory([]))
         model_file = tmp_path / "model.onnx"
-        model_file.write_text("fake")
+        model_file.write_text("fake", encoding="utf-8")
         return tts_module.HestiaTTS(engine="piper", piper_model_path=str(model_file))
 
     def test_speak_piper_success_plays_audio_in_chunks(self, monkeypatch, tmp_path):

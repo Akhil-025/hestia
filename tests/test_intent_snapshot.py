@@ -64,11 +64,11 @@ def test_the_update_script_refuses_silent_removal(tmp_path):
         tmp_path: Pytest fixture giving a temporary directory.
     """
     snap = tmp_path / "s.json"
-    snap.write_text(json.dumps({"pluto_gone_intent": "pluto", **{k: v for k, v in list(INTENT_MODULE_MAP.items())[:3]}}))
+    snap.write_text(json.dumps({"pluto_gone_intent": "pluto", **{k: v for k, v in list(INTENT_MODULE_MAP.items())[:3]}}), encoding="utf-8")
     assert U.main(["--snapshot", str(snap)]) == 1                        # removal needs --allow-removal
-    assert "pluto_gone_intent" in json.loads(snap.read_text())           # and nothing was written
+    assert "pluto_gone_intent" in json.loads(snap.read_text(encoding="utf-8"))           # and nothing was written
     assert U.main(["--snapshot", str(snap), "--allow-removal"]) == 0
-    assert "pluto_gone_intent" not in json.loads(snap.read_text())
+    assert "pluto_gone_intent" not in json.loads(snap.read_text(encoding="utf-8"))
     assert U.main(["--snapshot", str(snap), "--check"]) == 0
 
 
@@ -80,9 +80,9 @@ def test_the_update_script_only_adds_by_default(tmp_path):
     """
     snap = tmp_path / "s.json"
     first = dict(list(INTENT_MODULE_MAP.items())[:10])
-    snap.write_text(json.dumps(first))
+    snap.write_text(json.dumps(first), encoding="utf-8")
     assert U.main(["--snapshot", str(snap)]) == 0
-    assert set(json.loads(snap.read_text())) == set(INTENT_MODULE_MAP)
+    assert set(json.loads(snap.read_text(encoding="utf-8"))) == set(INTENT_MODULE_MAP)
 
 
 def test_diff_reports_moves():
@@ -155,6 +155,6 @@ def test_the_update_script_writes_the_version_only_for_the_real_snapshot(tmp_pat
     """
     before = open(U.VERSION_FILE, encoding="utf-8").read()
     snap = tmp_path / "s.json"
-    snap.write_text("{}")
+    snap.write_text("{}", encoding="utf-8")
     U.main(["--snapshot", str(snap)])
     assert open(U.VERSION_FILE, encoding="utf-8").read() == before

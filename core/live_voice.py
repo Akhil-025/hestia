@@ -39,7 +39,7 @@ def decode_audio(raw: bytes) -> "object":
     """Browser audio -> float32 mono samples at 16 kHz (numpy array).
 
     Args:
-        raw (bytes): The raw.
+        raw (bytes): The recorded sound.
 
     Returns:
         'object': The parsed audio.
@@ -87,7 +87,8 @@ def speech_text(text: str) -> str:
         text (str): The text to work on.
 
     Returns:
-        str: The speech text.
+        str: What a reply sounds like read aloud: no markdown, citation numbers, warning notes, URLs
+            or file paths.
     """
     t = text or ""
     t = re.sub(r"```.*?```", " (code shown on screen) ", t, flags=re.S)
@@ -107,13 +108,13 @@ def speech_text(text: str) -> str:
 
 
 def wav_b64(wav: bytes) -> str:
-    """Return the wav b64.
+    """Write sound as text, so that it can travel inside JSON.
 
     Args:
-        wav (bytes): The wav.
+        wav (bytes): The sound as a WAV file.
 
     Returns:
-        str: The wav b64.
+        str: The finished text.
     """
     return base64.b64encode(wav).decode("ascii")
 
@@ -122,29 +123,31 @@ def wav_b64(wav: bytes) -> str:
 class LiveTurn:
     """Runs one conversational turn: text in, events out. *stream_fn* is ``Hestia.process_text_stream``;
     *synthesize* turns a sentence into WAV bytes (``HestiaTTS.synthesize_wav_bytes``) or is None for captions
-    only (text chat, or no TTS installed)."""
+    only (text chat, or no TTS installed).
+    """
 
     def __init__(self, stream_fn: Callable[[str], Iterable[str]], synthesize: Optional[Callable[[str], bytes]] = None,
                  transcribe: Optional[Callable[[object], str]] = None) -> None:
         """Initialise the ``LiveTurn``.
 
         Args:
-            stream_fn (Callable[[str], Iterable[str]]): Callback for stream.
-            synthesize (Optional[Callable[[str], bytes]]): The synthesize. Optional.
-            transcribe (Optional[Callable[[object], str]]): The transcribe. Optional.
+            stream_fn (Callable[[str], Iterable[str]]): Gives an answer piece by piece while it is
+                written.
+            synthesize (Optional[Callable[[str], bytes]]): Turns text into sound. Optional.
+            transcribe (Optional[Callable[[object], str]]): Turns sound into text. Optional.
         """
         self.stream_fn = stream_fn
         self.synthesize = synthesize
         self.transcribe = transcribe
 
     def hear(self, raw_audio: bytes) -> str:
-        """Return the hear.
+        """Turn recorded speech into text.
 
         Args:
-            raw_audio (bytes): The raw audio.
+            raw_audio (bytes): The recorded sound.
 
         Returns:
-            str: The hear.
+            str: The finished text.
 
         Raises:
             RuntimeError: If ``self.transcribe is None``.
@@ -157,12 +160,13 @@ class LiveTurn:
         return (self.transcribe(samples) or "").strip()
 
     def events(self, text: str, cancel: Optional[threading.Event] = None, speak: bool = True) -> Iterator[dict]:
-        """Events.
+        """Answer in a live conversation: text as it is written, and speech for each finished
+        sentence.
 
         Args:
             text (str): The text to work on.
-            cancel (Optional[threading.Event]): The cancel. Optional.
-            speak (bool): If True, speak. Defaults to ``True``.
+            cancel (Optional[threading.Event]): Set to stop speaking. Optional.
+            speak (bool): Whether to add the sound. Defaults to ``True``.
 
         Yields:
             dict: Each item in turn.
@@ -172,7 +176,9 @@ class LiveTurn:
         q: "queue.Queue" = queue.Queue()
 
         def produce():
-            """Produce."""
+            """Read the answer from the language model piece by piece until it ends or you
+            interrupt.
+            """
             gen = None
             try:
                 gen = iter(self.stream_fn(text))
@@ -238,14 +244,15 @@ class LiveTurn:
             cancel.set()                    # the browser went away, or we finished: stop the model either way
 
     def _audio(self, sentence: str, seq: int) -> Optional[dict]:
-        """Return the audio.
+        """Speak one sentence and wrap it as an event.
 
         Args:
-            sentence (str): The sentence.
-            seq (int): The seq.
+            sentence (str): The sentence to speak.
+            seq (int): The number of the sentence.
 
         Returns:
-            Optional[dict]: The audio.
+            Optional[dict]: A dictionary with ``t``, ``seq``, ``text`` and ``wav``. None when there
+                is nothing to give.
         """
         said = speech_text(sentence)
         if not said or not re.search(r"\w", said):
@@ -264,11 +271,11 @@ def ogg_voice_note(wav: bytes, ffmpeg_bin: str = "ffmpeg") -> bytes:
     """WAV -> OGG/Opus, the format Telegram plays as a voice note (needs ffmpeg).
 
     Args:
-        wav (bytes): The wav.
-        ffmpeg_bin (str): The ffmpeg bin. Defaults to ``'ffmpeg'``.
+        wav (bytes): The sound as a WAV file.
+        ffmpeg_bin (str): The program that converts sound. Defaults to ``'ffmpeg'``.
 
     Returns:
-        bytes: The ogg voice note.
+        bytes: WAV -> OGG/Opus, the format Telegram plays as a voice note (needs ffmpeg).
     """
     import subprocess
     proc = subprocess.run([ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-c:a", "libopus",
@@ -281,10 +288,10 @@ def concat_wavs(wavs: list[bytes]) -> bytes:
     """Join WAVs of the same format into one (Telegram voice notes are a single file).
 
     Args:
-        wavs (list[bytes]): The wavs.
+        wavs (list[bytes]): The sounds.
 
     Returns:
-        bytes: The concat wavs.
+        bytes: The data, as bytes.
     """
     wavs = [w for w in wavs if w]
     if not wavs:

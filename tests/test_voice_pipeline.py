@@ -602,7 +602,7 @@ class TestMicCalibration:
             content: Content to work on.
         """
         p = tmp_path / "cal.json"
-        p.write_text(content)
+        p.write_text(content, encoding="utf-8")
         assert mc.load_calibration(str(p)) is None
 
     def test_load_missing_file(self, tmp_path):

@@ -66,6 +66,13 @@ _VERBY_STARTS = re.compile(
 )
 
 
+# "Compare 6061 and 7075" and "check this for units, acronyms and references: ..." are one request each:
+# the "and" joins the things to work on, not two commands.
+_ONE_REQUEST_RE = re.compile(
+    r"^\s*(?:please\s+|can you\s+|could you\s+)?(?:compare|(?:what(?:'s| is) the )?difference between)\b(?!.*\b(?:then|also)\b)|"
+    r"^\s*(?:please\s+)?(?:check|review|proofread|correct|summari[sz]e|rewrite|improve|critique)\s+(?:this|my|the following)\b[^:]{0,80}:", re.I)
+
+
 def candidate_segments(text: str) -> list[str]:
     """Return plausible split points for *text*, longest/most-explicit
     connector first. An empty or single-element result means "don't
@@ -73,13 +80,16 @@ def candidate_segments(text: str) -> list[str]:
     handling.
 
     Args:
-        text (str): Return plausible split points for *text*, longest/most-explicit connector first.
+        text (str): The text.
 
     Returns:
-        list[str]: The candidate segments.
+        list[str]: Plausible split points for *text*, longest/most-explicit connector first.
     """
     stripped = (text or "").strip()
     if not stripped:
+        return []
+
+    if _ONE_REQUEST_RE.search(stripped):
         return []
 
     lowered = stripped.lower()
@@ -114,6 +124,6 @@ def looks_compound(text: str) -> bool:
         text (str): The text to work on.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True for yes, False for no.
     """
     return bool(candidate_segments(text))

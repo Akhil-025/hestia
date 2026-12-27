@@ -34,7 +34,7 @@ def _pypfopt():
     reachable as module attributes (``portfolio.EfficientFrontier``) so tests and callers can patch them.
 
     Returns:
-        The pypfopt.
+        The value of ``tuple((__getattr__(n) for n in _PYPFOPT_NAMES))``.
     """
     return tuple(__getattr__(n) for n in _PYPFOPT_NAMES)
 
@@ -46,7 +46,7 @@ def __getattr__(name):  # PEP 562: lazy module attributes
         name: Name to use.
 
     Returns:
-        The result.
+        An attribute that was not found normally.
 
     Raises:
         AttributeError: If ``name not in _PYPFOPT_NAMES``.
@@ -68,12 +68,12 @@ MIN_PRICE_POINTS = 30  # ~6 weeks of trading days; anything less is too noisy
 
 
 def _ok(response: str, data: Optional[dict] = None, confidence: float = 0.9) -> dict:
-    """Return the ok.
+    """Build a normal answer.
 
     Args:
         response (str): Response to inspect.
         data (Optional[dict]): Input data. Optional.
-        confidence (float): The confidence. Defaults to ``0.9``.
+        confidence (float): How sure the answer is, from 0 to 1. Defaults to ``0.9``.
 
     Returns:
         dict: Response dict with the reply text under ``response``.
@@ -82,7 +82,7 @@ def _ok(response: str, data: Optional[dict] = None, confidence: float = 0.9) -> 
 
 
 def _err(response: str) -> dict:
-    """Return the err.
+    """Build an answer for something that didn't work.
 
     Args:
         response (str): Response to inspect.
@@ -114,7 +114,7 @@ class PortfolioOptimizer:
         silently misalign the covariance matrix.
 
         Returns:
-            dict[str, float]: The distinct holdings.
+            dict[str, float]: {name: total_quantity} for non-crypto, non-zero-quantity holdings.
         """
         totals: dict[str, float] = {}
         for inv in self.db.get_investments():
@@ -128,10 +128,11 @@ class PortfolioOptimizer:
         return totals
 
     def optimize(self, risk_free_rate: float = 0.03) -> dict:
-        """Optimize the ``PortfolioOptimizer``.
+        """Work out how to divide your money for the best return at the risk.
 
         Args:
-            risk_free_rate (float): The risk free rate. Defaults to ``0.03``.
+            risk_free_rate (float): What safe money brings in a year, as a share. Defaults to
+                ``0.03``.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -250,10 +251,10 @@ class PortfolioOptimizer:
         tickers with different listing/history lengths won't naturally align).
 
         Args:
-            price_by_ticker (dict[str, list[float]]): The price by ticker.
+            price_by_ticker (dict[str, list[float]]): The past prices of each share.
 
         Returns:
-            The result of align prices.
+            A pandas DataFrame of aligned closing prices.
         """
         import pandas as pd
 

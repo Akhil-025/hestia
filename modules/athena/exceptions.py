@@ -1,5 +1,7 @@
 """
 modules/athena/exceptions.py
+
+The errors that Athena raises, so that callers can tell them apart.
 """
 
 class AthenaError(Exception):

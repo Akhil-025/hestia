@@ -37,8 +37,8 @@ def current():
 def test_manifests_are_up_to_date():
     """Generated manifest fields and config/ownership.yaml match the code."""
     sys.path.insert(0, str(ROOT / "scripts"))
-    import build_manifests
-    assert build_manifests.main(["--check"]) == 0, "run: python scripts/build_manifests.py"
+    import scripts.build_manifests
+    assert scripts.build_manifests.main(["--check"]) == 0, "run: python scripts/build_manifests.py"
 
 
 def test_every_module_has_a_manifest():

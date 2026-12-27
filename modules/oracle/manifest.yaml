@@ -7,15 +7,26 @@ owns_nouns:
 - oracle_forecast
 - oracle_insight
 - progress_snapshot
+- self_experiment
 never_owns:
 - habits or goals (Artemis)
 - health logs (Apollo)
 - money (Pluto)
 - reminders (Chronos)
 tables:
+  experiments: self_experiment
   forecasts: oracle_forecast
   insights: oracle_insight
   progress_snapshots: progress_snapshot
+legacy_tables: {}
+reads_nouns:
+- habit
+- goal
+- mood
+- sleep
+- expense
+- bill
+- reminder
 data_paths:
 - oracle/
 queries_exposed: []
@@ -24,7 +35,11 @@ health_checks: []
 intents:
 - oracle_burnout_risk
 - oracle_calibration
+- oracle_changes
 - oracle_collisions
+- oracle_drivers
+- oracle_experiment
+- oracle_experiment_result
 - oracle_habit_mood_correlation
 - oracle_pace_forecast
 - oracle_weekly_foresight
@@ -34,18 +49,15 @@ publishes:
 - risk.raised
 subscribes: []
 autonomy_defaults:
+  L2 act and tell:
+  - oracle_experiment
   L3 silent:
   - oracle_burnout_risk
   - oracle_calibration
+  - oracle_changes
   - oracle_collisions
+  - oracle_drivers
+  - oracle_experiment_result
   - oracle_habit_mood_correlation
   - oracle_pace_forecast
   - oracle_weekly_foresight
-reads_nouns:
-- habit
-- goal
-- mood
-- sleep
-- expense
-- bill
-- reminder

@@ -110,18 +110,18 @@ notes:
     that both drafts (Orpheus) and then critiques/polishes (Metis). Extract the form (poem/story/lyrics)
     as "kind".'
   HEPHAESTUS (BROWSER): 'hephaestus_open_app launches a real native desktop application (Chrome the app,
-    Notepad, Spotify, Edge, Firefox, Calculator, etc.) — this is NOT the same as hephaestus_browser_action,
+    Notepad, Spotify, Edge, Firefox, Calculator, etc.) — this is NOT the same as prometheus_browser_action,
     which only drives a headless automated browser. Use open_app whenever the user says "open"/"launch"
-    and names a desktop application rather than a URL or website. hephaestus_scrape_page fetches and extracts
+    and names a desktop application rather than a URL or website. prometheus_scrape_page fetches and extracts
     readable text — either from a given URL, or by searching for a topic and reading the top result. Use
     this when the user wants the actual CONTENT of a page, not just a browser tab opened or a list of
-    search result titles. hephaestus_watch_page starts a standing check of a web page that Hestia re-reads
+    search result titles. prometheus_watch_page starts a standing check of a web page that Hestia re-reads
     on a schedule and speaks up about only when something meaningful changes. Use it for "tell me when
     ..." / "keep an eye on ..." / "watch ..." about a PAGE. (Reminders about a time are chronos, not this.)
     Entities: url (required), keywords (list), track_price (true for price drops), target_price, interval
-    ("hourly", "daily", "every 6 hours"), name. hephaestus_fill_form fills a form the user has SAVED by
+    ("hourly", "daily", "every 6 hours"), name. prometheus_fill_form fills a form the user has SAVED by
     name in config; it never invents fields. entities.form is the saved name; entities.values carries
-    any details the user spoke for the form''s {placeholders}. hephaestus_fill_form can also MANAGE forms.
+    any details the user spoke for the form''s {placeholders}. prometheus_fill_form can also MANAGE forms.
     entities.action is "save" (read the fields from entities.url; set entities.submit true only if the
     user said to submit), "list" or "forget". The user never speaks selectors. hephaestus_summarize_repo
     summarises a LOCAL code folder (structure, size, tests, things worth a look). entities.path is a folder
@@ -134,6 +134,8 @@ notes:
   HERMES (GMAIL / CALENDAR): 'Pass the date through as the user typed it — DD/MM/YYYY is fine, do NOT
     try to reorder it into YYYY-MM-DD yourself; the calendar module parses both formats. Repeating events:
     pass the user''s own words through in "recurrence".'
+  FROM A REAL SESSION: Requests a small model misread. A question about the world is prometheus_ask_web,
+    never get_user_info.
 examples:
 - utterance: mera 7 hours ka neend track karo
   intent: apollo_track_sleep
@@ -458,6 +460,70 @@ examples:
   entities:
     topic: membrane humidification
   section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: 'check this claim against my papers: higher platinum loading raises power density'
+  intent: athena_verify_claim
+  entities: {}
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: what are my papers mostly about
+  intent: athena_topic_map
+  entities: {}
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: find scientific papers on membrane degradation since 2022
+  intent: athena_find_papers
+  entities: {}
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: check the references in thesis.docx
+  intent: athena_check_references
+  entities: {}
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: make a literature matrix on humidification
+  intent: athena_literature_matrix
+  entities: {}
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: write the equation E = m*c^2 in latex
+  intent: athena_equation
+  entities: {}
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: 'log experiment: polarization test with temperature=70, data in run3.csv'
+  intent: athena_log_experiment
+  entities: {}
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: 'result of experiment 4: 0.62 V at 0.6 A/cm2'
+  intent: athena_experiment_result
+  entities: {}
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: list my experiments
+  intent: athena_experiments
+  entities: {}
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: where can i publish a paper on fuel cell cooling
+  intent: athena_venues
+  entities: {}
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: 'add finding: humidity raises power density from Rao 2019'
+  intent: athena_finding_add
+  entities: {}
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: show my findings on humidity
+  intent: athena_findings
+  entities: {}
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: find a free copy of 10.3390/membranes16110382
+  intent: athena_free_copy
+  entities: {}
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: find datasets about PEM fuel cells
+  intent: athena_datasets
+  entities: {}
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: wikipedia Stirling engine
+  intent: athena_wikipedia
+  entities: {}
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: make a teaching plan for thermodynamics
+  intent: athena_teaching_plan
+  entities: {}
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
 - utterance: 'learn this fact: my sister''s name is Priya'
   intent: learn_fact
   entities:
@@ -716,6 +782,46 @@ examples:
   section: IRIS (MEDIA / FILES)
 - utterance: identify the object in my latest photo
   intent: iris_identify
+  entities: {}
+  section: IRIS (MEDIA / FILES)
+- utterance: find the events in my photos from March
+  intent: iris_photo_events
+  entities: {}
+  section: IRIS (MEDIA / FILES)
+- utterance: pick the best shots from last week
+  intent: iris_best_shots
+  entities: {}
+  section: IRIS (MEDIA / FILES)
+- utterance: transcribe the meeting monday.mp3
+  intent: iris_transcribe
+  entities: {}
+  section: IRIS (MEDIA / FILES)
+- utterance: summarise demo.mp4
+  intent: iris_watch_video
+  entities: {}
+  section: IRIS (MEDIA / FILES)
+- utterance: what is on my screen
+  intent: iris_screen
+  entities: {}
+  section: IRIS (MEDIA / FILES)
+- utterance: read the table in scan.png
+  intent: iris_read_table
+  entities: {}
+  section: IRIS (MEDIA / FILES)
+- utterance: read the drawing shaft.pdf
+  intent: iris_read_drawing
+  entities: {}
+  section: IRIS (MEDIA / FILES)
+- utterance: type up my handwritten notes in page1.jpg
+  intent: iris_read_handwriting
+  entities: {}
+  section: IRIS (MEDIA / FILES)
+- utterance: find the part where we talk about the coolant
+  intent: iris_media_search
+  entities: {}
+  section: IRIS (MEDIA / FILES)
+- utterance: explain the water cycle with a drawing
+  intent: iris_explain_picture
   entities: {}
   section: IRIS (MEDIA / FILES)
 - utterance: add goal publish research paper
@@ -1230,6 +1336,22 @@ examples:
   intent: oracle_calibration
   entities: {}
   section: APOLLO (HEALTH)
+- utterance: what drives my mood
+  intent: oracle_drivers
+  entities: {}
+  section: APOLLO (HEALTH)
+- utterance: what has changed in my life lately
+  intent: oracle_changes
+  entities: {}
+  section: APOLLO (HEALTH)
+- utterance: 'start an experiment: no coffee after 2 pm, measure sleep, for 20 days'
+  intent: oracle_experiment
+  entities: {}
+  section: APOLLO (HEALTH)
+- utterance: how is my experiment going
+  intent: oracle_experiment_result
+  entities: {}
+  section: APOLLO (HEALTH)
 - utterance: am I burning out
   intent: apollo_burnout_check
   entities: {}
@@ -1251,6 +1373,66 @@ examples:
   section: APOLLO (HEALTH)
 - utterance: how am I doing with my regimen
   intent: apollo_regimen_status
+  entities: {}
+  section: APOLLO (HEALTH)
+- utterance: am I training too much
+  intent: apollo_training_load
+  entities: {}
+  section: APOLLO (HEALTH)
+- utterance: how ready am I today
+  intent: apollo_readiness
+  entities: {}
+  section: APOLLO (HEALTH)
+- utterance: make me an 8 week running plan
+  intent: apollo_training_plan
+  entities: {}
+  section: APOLLO (HEALTH)
+- utterance: how much protein is in 2 chapatis and a bowl of dal
+  intent: apollo_nutrition
+  entities: {}
+  section: APOLLO (HEALTH)
+- utterance: how regular is my sleep
+  intent: apollo_sleep_rhythm
+  entities: {}
+  section: APOLLO (HEALTH)
+- utterance: give me a 30 minute home workout
+  intent: apollo_workout_now
+  entities: {}
+  section: APOLLO (HEALTH)
+- utterance: remind me to move every 45 minutes
+  intent: apollo_movement
+  entities: {}
+  section: APOLLO (HEALTH)
+- utterance: 'add allergy: penicillin'
+  intent: apollo_record_add
+  entities: {}
+  section: APOLLO (HEALTH)
+- utterance: show my medical file
+  intent: apollo_records
+  entities: {}
+  section: APOLLO (HEALTH)
+- utterance: add lab result HbA1c 5.6 %
+  intent: apollo_lab_add
+  entities: {}
+  section: APOLLO (HEALTH)
+- utterance: show my lab results
+  intent: apollo_lab_trend
+  entities: {}
+  section: APOLLO (HEALTH)
+- utterance: i take metformin 500 mg at 8:00 and 20:00
+  intent: apollo_medicine_add
+  entities: {}
+  section: APOLLO (HEALTH)
+- utterance: i took my metformin
+  intent: apollo_medicine_taken
+  entities: {}
+  section: APOLLO (HEALTH)
+- utterance: prepare me for my doctor appointment
+  intent: apollo_visit_prep
+  entities: {}
+  section: APOLLO (HEALTH)
+- utterance: delete penicillin from my medical file
+  intent: apollo_record_delete
   entities: {}
   section: APOLLO (HEALTH)
 - utterance: write me a poem about the ocean
@@ -1369,6 +1551,18 @@ examples:
   intent: orpheus_continuity_check
   entities:
     story: Ash Kingdom
+  section: ORPHEUS (CREATIVE)
+- utterance: scan the metre of my last poem
+  intent: orpheus_scan_meter
+  entities: {}
+  section: ORPHEUS (CREATIVE)
+- utterance: what rhymes with ocean
+  intent: orpheus_find_rhymes
+  entities: {}
+  section: ORPHEUS (CREATIVE)
+- utterance: check the pacing of my last story
+  intent: orpheus_story_arc
+  entities: {}
   section: ORPHEUS (CREATIVE)
 - utterance: 'fix the grammar in this: "he dont know nothing about it"'
   intent: metis_correct_text
@@ -1536,6 +1730,38 @@ examples:
   intent: metis_project_status
   entities: {}
   section: METIS (WRITING ASSISTANCE / EDITING)
+- utterance: do a deep review of thesis.docx
+  intent: metis_deep_review
+  entities: {}
+  section: METIS (WRITING ASSISTANCE / EDITING)
+- utterance: compare chapter3_old.docx with chapter3.docx
+  intent: metis_compare_drafts
+  entities: {}
+  section: METIS (WRITING ASSISTANCE / EDITING)
+- utterance: check the spreadsheet budget.xlsx
+  intent: metis_check_spreadsheet
+  entities: {}
+  section: METIS (WRITING ASSISTANCE / EDITING)
+- utterance: make a spreadsheet with columns part, quantity, price, total = quantity * price
+  intent: metis_make_spreadsheet
+  entities: {}
+  section: METIS (WRITING ASSISTANCE / EDITING)
+- utterance: what is the total sales by region in sales.csv
+  intent: metis_ask_table
+  entities: {}
+  section: METIS (WRITING ASSISTANCE / EDITING)
+- utterance: make a presentation about fuel cells
+  intent: metis_make_file
+  entities: {}
+  section: METIS (WRITING ASSISTANCE / EDITING)
+- utterance: 'make an invoice for Asha Engineering: 3 x design review at 2000, GST 18%'
+  intent: metis_invoice
+  entities: {}
+  section: METIS (WRITING ASSISTANCE / EDITING)
+- utterance: my invoice details are Omkar Rao, Pune
+  intent: metis_invoice_details
+  entities: {}
+  section: METIS (WRITING ASSISTANCE / EDITING)
 - utterance: recommend a movie for tonight
   intent: dionysus_recommend_movie
   entities: {}
@@ -1586,7 +1812,7 @@ examples:
     cuisine: Indian
   section: DIONYSUS (ENTERTAINMENT)
 - utterance: suggest a cocktail
-  intent: dionysus_recommend_recipe
+  intent: dionysus_drink
   entities:
     type: cocktail
   section: DIONYSUS (ENTERTAINMENT)
@@ -2567,6 +2793,25 @@ examples:
   entities:
     topic: quit my job and freelance
   section: PLUTO (FINANCE)
+- utterance: 'value these options: launch now: 60% gain 10 lakh, 40% lose 2 lakh; wait: gain 3 lakh'
+  intent: ares_decision_value
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: 'rank my priorities: salary is 3 times as important as location, location is twice as important
+    as title'
+  intent: ares_pairwise_ranking
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: 'update my belief: I was 1% sure it is cracked; if it is, the test shows it 90% of the time,
+    if not, 9%'
+  intent: ares_update_belief
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: 'game theory: I cut, they cut: 2, 2; I cut, they hold: 5, 1; I hold, they cut: 1, 5; I hold,
+    they hold: 4, 4'
+  intent: ares_game_theory
+  entities: {}
+  section: PLUTO (FINANCE)
 - utterance: I need 3 lakh what should I sell with the least tax
   intent: pluto_tax_aware_sell
   entities:
@@ -2588,6 +2833,30 @@ examples:
   section: PLUTO (FINANCE)
 - utterance: what would money autopilot do today
   intent: pluto_autopilot_review
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: show my cash flow for 60 days
+  intent: pluto_cash_flow
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: how should I split 40000 a month between my goals
+  intent: pluto_split_savings
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: my payday is the 28th
+  intent: pluto_set_pay_day
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: reconcile my expenses with statement.csv
+  intent: pluto_reconcile
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: review my subscriptions
+  intent: pluto_subscriptions
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: show my money dashboard
+  intent: pluto_dashboard
   entities: {}
   section: PLUTO (FINANCE)
 - utterance: Asha is free sat evening and sunday afternoon, she likes thai
@@ -2622,19 +2891,191 @@ examples:
   intent: dionysus_what_fits
   entities: {}
   section: PLUTO (FINANCE)
+- utterance: what on my watchlist would I like most
+  intent: dionysus_taste_profile
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: plan a movie marathon from 6 pm to midnight
+  intent: dionysus_marathon
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: where can I watch Interstellar
+  intent: dionysus_where_to_watch
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: what's trending this week
+  intent: dionysus_trending
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: when is the next episode of Severance
+  intent: dionysus_tv_schedule
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: find a podcast about engineering
+  intent: dionysus_podcast
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: find the radio station mirchi
+  intent: dionysus_radio
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: look up the book Project Hail Mary
+  intent: dionysus_book
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: look up the anime Frieren
+  intent: dionysus_anime
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: tell me about the game Hades
+  intent: dionysus_game_lookup
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: free games this week
+  intent: dionysus_free_games
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: artists like Prateek Kuhad
+  intent: dionysus_similar_artists
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: live cricket score
+  intent: dionysus_sport
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: tell me a fun fact
+  intent: dionysus_fun
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: top songs of Arijit Singh
+  intent: dionysus_songs
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: give me a hint
+  intent: dionysus_game_move
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: start tambola in the party room
+  intent: dionysus_party_game
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: open the party room
+  intent: dionysus_party_room
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: what is left to do for the party
+  intent: dionysus_party_checklist
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: how much food do we need for the party
+  intent: dionysus_party_quantities
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: make a party playlist with bollywood for 3 hours
+  intent: dionysus_party_playlist
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: karaoke for Tum Hi Ho
+  intent: dionysus_karaoke
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: how do I make a mojito
+  intent: dionysus_drink
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: how much alcohol is in 3 beers
+  intent: dionysus_drink_count
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: plan a birthday party on 10 January for 20 people
+  intent: dionysus_party_plan
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: show the party plan
+  intent: dionysus_party_show
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: add Riya and Arjun to the party
+  intent: dionysus_party_guests
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: make a timeline for the party
+  intent: dionysus_party_timeline
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: write the party invitation
+  intent: dionysus_party_invite
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: who owes whom for the party
+  intent: dionysus_party_costs
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: halloween party themes
+  intent: dionysus_party_theme
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: gift ideas for Riya who likes cooking
+  intent: dionysus_gift_ideas
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: date night ideas
+  intent: dionysus_date_night
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: let's play hangman
+  intent: dionysus_play
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: my game scores
+  intent: dionysus_game_scores
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: roll 2d6+3
+  intent: dionysus_roll
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: 'pick one: pizza, dosa or momos'
+  intent: dionysus_choose
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: split Riya, Arjun, Dev and Isha into 2 teams
+  intent: dionysus_teams
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: draw secret santa for Riya, Arjun and Dev
+  intent: dionysus_secret_santa
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: truth or dare
+  intent: dionysus_party_prompt
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: make a scavenger hunt
+  intent: dionysus_scavenger_hunt
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: add skydiving to my bucket list
+  intent: dionysus_bucket_list
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: my year in fun
+  intent: dionysus_fun_diary
+  entities: {}
+  section: PLUTO (FINANCE)
 - utterance: go to youtube.com
-  intent: hephaestus_browser_action
+  intent: prometheus_browser_action
   entities:
     action: open
     url: youtube.com
   section: HEPHAESTUS (BROWSER)
 - utterance: search the web for best pizza in mumbai
-  intent: hephaestus_search_web
+  intent: prometheus_search_web
   entities:
     query: best pizza in mumbai
   section: HEPHAESTUS (BROWSER)
 - utterance: what's the status of flight AI101
-  intent: hephaestus_check_flight
+  intent: prometheus_check_flight
   entities:
     flight: AI101
   section: HEPHAESTUS (BROWSER)
@@ -2654,23 +3095,23 @@ examples:
     app: spotify
   section: HEPHAESTUS (BROWSER)
 - utterance: scrape wikipedia for Alan Turing
-  intent: hephaestus_scrape_page
+  intent: prometheus_scrape_page
   entities:
     query: Alan Turing wikipedia
   section: HEPHAESTUS (BROWSER)
 - utterance: read me the content of https://example.com/article
-  intent: hephaestus_scrape_page
+  intent: prometheus_scrape_page
   entities:
     url: https://example.com/article
   section: HEPHAESTUS (BROWSER)
 - utterance: watch https://shop.example.com/phone and tell me if the price drops
-  intent: hephaestus_watch_page
+  intent: prometheus_watch_page
   entities:
     url: https://shop.example.com/phone
     track_price: true
   section: HEPHAESTUS (BROWSER)
 - utterance: keep an eye on example.org/admissions and tell me when it says admit card, check every hour
-  intent: hephaestus_watch_page
+  intent: prometheus_watch_page
   entities:
     url: example.org/admissions
     keywords:
@@ -2678,32 +3119,32 @@ examples:
     interval: hourly
   section: HEPHAESTUS (BROWSER)
 - utterance: what pages am I watching
-  intent: hephaestus_list_watches
+  intent: prometheus_list_watches
   entities: {}
   section: HEPHAESTUS (BROWSER)
 - utterance: stop watching the phone page
-  intent: hephaestus_stop_watching
+  intent: prometheus_stop_watching
   entities:
     name: phone page
   section: HEPHAESTUS (BROWSER)
 - utterance: check my watched pages now
-  intent: hephaestus_check_watches
+  intent: prometheus_check_watches
   entities: {}
   section: HEPHAESTUS (BROWSER)
 - utterance: fill in my scholarship form
-  intent: hephaestus_fill_form
+  intent: prometheus_fill_form
   entities:
     form: scholarship
   section: HEPHAESTUS (BROWSER)
 - utterance: save the form at apply.example.org/gate as gate application
-  intent: hephaestus_fill_form
+  intent: prometheus_fill_form
   entities:
     action: save
     form: gate application
     url: apply.example.org/gate
   section: HEPHAESTUS (BROWSER)
 - utterance: remember the form at example.org/news as newsletter and submit it each time
-  intent: hephaestus_fill_form
+  intent: prometheus_fill_form
   entities:
     action: save
     form: newsletter
@@ -2711,12 +3152,12 @@ examples:
     submit: true
   section: HEPHAESTUS (BROWSER)
 - utterance: which forms do you have saved
-  intent: hephaestus_fill_form
+  intent: prometheus_fill_form
   entities:
     action: list
   section: HEPHAESTUS (BROWSER)
 - utterance: forget my newsletter form
-  intent: hephaestus_fill_form
+  intent: prometheus_fill_form
   entities:
     action: forget
     form: newsletter
@@ -2733,12 +3174,12 @@ examples:
     review: true
   section: HEPHAESTUS (BROWSER)
 - utterance: how has the price of the headphones changed
-  intent: hephaestus_price_history
+  intent: prometheus_price_history
   entities:
     name: headphones
   section: HEPHAESTUS (BROWSER)
 - utterance: is github.com up
-  intent: hephaestus_site_check
+  intent: prometheus_site_check
   entities:
     url: github.com
   section: HEPHAESTUS (BROWSER)
@@ -2831,59 +3272,59 @@ examples:
   entities: {}
   section: HEPHAESTUS (BROWSER)
 - utterance: what's the real-world range of the Tata Nexon EV, with sources
-  intent: hephaestus_ask_web
+  intent: prometheus_ask_web
   entities: {}
   section: HEPHAESTUS (BROWSER)
 - utterance: do deep research on solid-state batteries for EVs
-  intent: hephaestus_deep_research
+  intent: prometheus_deep_research
   entities: {}
   section: HEPHAESTUS (BROWSER)
 - utterance: 'fact check: the Great Wall of China is visible from space'
-  intent: hephaestus_fact_check
+  intent: prometheus_fact_check
   entities: {}
   section: HEPHAESTUS (BROWSER)
 - utterance: summarise this page
-  intent: hephaestus_page_ask
+  intent: prometheus_page_ask
   entities: {}
   section: HEPHAESTUS (BROWSER)
 - utterance: close my duplicate tabs
-  intent: hephaestus_browser_tabs
+  intent: prometheus_browser_tabs
   entities: {}
   section: HEPHAESTUS (BROWSER)
 - utterance: find that article about heat pumps I read last week
-  intent: hephaestus_history_search
+  intent: prometheus_history_search
   entities: {}
   section: HEPHAESTUS (BROWSER)
 - utterance: compare my open tabs
-  intent: hephaestus_compare_pages
+  intent: prometheus_compare_pages
   entities: {}
   section: HEPHAESTUS (BROWSER)
 - utterance: summarise this video https://youtu.be/dQw4w9WgXcQ
-  intent: hephaestus_video_summary
+  intent: prometheus_video_summary
   entities: {}
   section: HEPHAESTUS (BROWSER)
 - utterance: translate what I copied into Hindi
-  intent: hephaestus_text_tool
+  intent: prometheus_text_tool
   entities: {}
   section: HEPHAESTUS (BROWSER)
 - utterance: go online and find the cheapest flight from Delhi to Goa next Friday across a few sites
-  intent: hephaestus_web_agent
+  intent: prometheus_web_agent
   entities: {}
   section: HEPHAESTUS (BROWSER)
 - utterance: approve task 3
-  intent: hephaestus_agent_continue
+  intent: prometheus_agent_continue
   entities: {}
   section: HEPHAESTUS (BROWSER)
 - utterance: how are my background tasks
-  intent: hephaestus_web_tasks
+  intent: prometheus_web_tasks
   entities: {}
   section: HEPHAESTUS (BROWSER)
 - utterance: cancel background task 4
-  intent: hephaestus_task_cancel
+  intent: prometheus_task_cancel
   entities: {}
   section: HEPHAESTUS (BROWSER)
 - utterance: connect to my browser
-  intent: hephaestus_connect_browser
+  intent: prometheus_connect_browser
   entities: {}
   section: HEPHAESTUS (BROWSER)
 - utterance: calculate everything about it, it's 6 mm thick
@@ -2907,6 +3348,86 @@ examples:
   entities:
     design: pump mount
     version: '1'
+  section: HEPHAESTUS (BROWSER)
+- utterance: cantilever beam 2 m ± 5 mm long with 5 kN ± 10% at the tip, 50x100 mm steel
+  intent: hephaestus_uncertainty
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: find the lightest cantilever beam 1.5 m long with 2 kN at the tip, deflection under 5 mm
+  intent: hephaestus_optimize_design
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: fatigue life for stress 0, 180, -60, 220, 0 MPa in steel
+  intent: hephaestus_fatigue_life
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: topology optimise a cantilever 120x60x10 mm with 40% material
+  intent: hephaestus_topology
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: integrate x^2 from 0 to 3
+  intent: hephaestus_math
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: check the units of F = m*a with F in N, m in kg and a in m/s^2
+  intent: hephaestus_check_units
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: enthalpy of steam at 200 C and 10 bar
+  intent: hephaestus_fluid_state
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: minimise x^2+y^2 subject to x+y>=1 for x 0 to 5, y 0 to 5
+  intent: hephaestus_optimise
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: pareto of minimise x^2 and minimise (x-2)^2 for x 0 to 5
+  intent: hephaestus_pareto
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: sensitivity of F*L^3/(3*E*I) at F=100, L=2, E=2e11, I=1e-6
+  intent: hephaestus_sensitivity
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: 'mesh convergence: 0.95, 0.971, 0.9765 ratio 2'
+  intent: hephaestus_mesh_convergence
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: make an openfoam case for a channel 1 m by 50 mm at 2 m/s with water
+  intent: hephaestus_cfd_case
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: run the simulation in bracket.inp
+  intent: hephaestus_run_simulation
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: plot sin(x) from 0 to 10
+  intent: hephaestus_plot
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: analyse the data in run3.csv
+  intent: hephaestus_analyse_data
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: map your code
+  intent: hephaestus_repo_map
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: review your code
+  intent: hephaestus_code_review
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: check your dependencies
+  intent: hephaestus_dependency_check
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: make an sbom for hestia
+  intent: hephaestus_sbom
+  entities: {}
+  section: HEPHAESTUS (BROWSER)
+- utterance: 'run this code in the sandbox: print(2**10)'
+  intent: hephaestus_run_code
+  entities: {}
   section: HEPHAESTUS (BROWSER)
 - utterance: what time is it
   intent: get_time
@@ -3329,6 +3850,28 @@ examples:
   intent: artemis_next_actions
   entities: {}
   section: HERMES (GMAIL / CALENDAR)
+- utterance: 'plan project gearbox by 5 February: design 5 days; CAD 3 to 6 days after design; print 2
+    days after CAD'
+  intent: artemis_project_plan
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: which habits will I miss
+  intent: artemis_habit_forecast
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: 'objective: finish the thesis by 30 april: chapters written to 6, papers read from 12 to
+    40'
+  intent: artemis_okr_set
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: papers read is now 20
+  intent: artemis_okr_update
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: show my okrs
+  intent: artemis_okr_show
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
 - utterance: undo that
   intent: undo_last
   entities: {}
@@ -3373,6 +3916,22 @@ examples:
     template: late
     to: priya
     minutes: '10'
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what did I promise people by email
+  intent: hermes_commitments
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: prepare me for my meeting with Priya
+  intent: hermes_meeting_brief
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: sort my inbox
+  intent: hermes_triage
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: stay in touch with priya every 3 weeks
+  intent: hermes_keep_touch
+  entities: {}
   section: HERMES (GMAIL / CALENDAR)
 - utterance: run a self check
   intent: self_check
@@ -3433,6 +3992,54 @@ examples:
   intent: mnemosyne_lifelog
   entities:
     period: last week
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: prepare me for my thermodynamics exam on 20 January
+  intent: mnemosyne_exam_plan
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: show me a map of what you know about me
+  intent: mnemosyne_knowledge_map
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what was my address in march 2026
+  intent: mnemosyne_fact_then
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: tidy up my memory
+  intent: mnemosyne_tidy
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: mark my address as private
+  intent: mnemosyne_privacy
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: search everything you know for the pump
+  intent: mnemosyne_search_all
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what do i keep asking for
+  intent: mnemosyne_wishes
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: 'syllabus for thermodynamics: first law; second law; entropy'
+  intent: mnemosyne_syllabus
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: i got 7 out of 10 in entropy
+  intent: mnemosyne_topic_result
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what should i study next
+  intent: mnemosyne_study_next
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: give me 5 exam questions on heat transfer
+  intent: mnemosyne_exam_questions
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: show the model answers
+  intent: mnemosyne_exam_answers
+  entities: {}
   section: HERMES (GMAIL / CALENDAR)
 - utterance: what's 3 pm IST in London time
   intent: chronos_convert_time
@@ -3495,6 +4102,18 @@ examples:
   intent: chronos_smart_snooze
   entities: {}
   section: HERMES (GMAIL / CALENDAR)
+- utterance: 'plan my week: thesis 6 hours by Friday, gym 3 times 1 hour, call the bank 20 minutes'
+  intent: chronos_plan_week
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: where did my time go last week
+  intent: chronos_time_audit
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: reschedule my missed tasks
+  intent: chronos_replan_missed
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
 - utterance: what plans are waiting for me
   intent: plans_pending
   entities: {}
@@ -3542,3 +4161,1817 @@ examples:
   entities:
     rule_id: '2'
   section: HERMES (GMAIL / CALENDAR)
+- utterance: show my installed programs
+  intent: tethys_inspect
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: enable dark mode
+  intent: tethys_change
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: 'run powershell: Get-Date'
+  intent: tethys_run_script
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: list my laptop scripts
+  intent: tethys_scripts
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: show my laptop changes
+  intent: tethys_history
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: undo the last laptop change
+  intent: tethys_undo
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: take a laptop snapshot
+  intent: tethys_snapshot
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what changed on my laptop
+  intent: tethys_compare
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: restore laptop snapshot before update
+  intent: tethys_restore
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: make a laptop report
+  intent: tethys_report
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what can you change on my laptop
+  intent: tethys_capabilities
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: why is my laptop so slow
+  intent: tethys_diagnose
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: when will my disk be full
+  intent: tethys_disk_forecast
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: sort my downloads by type
+  intent: tethys_organise
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: put the files back
+  intent: tethys_organise_undo
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: find duplicate files in my downloads
+  intent: tethys_copies
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: move the extra copies in my downloads aside
+  intent: tethys_copies_aside
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: save this workspace as thesis
+  intent: tethys_workspace_save
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: open my thesis workspace
+  intent: tethys_workspace_open
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: list my workspaces
+  intent: tethys_workspace_list
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what buttons are in the calculator window
+  intent: tethys_controls
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: press "Save" in the notepad window
+  intent: tethys_press
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: plan a trip to Goa from 3 to 8 January
+  intent: charon_trip
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: show my trips
+  intent: charon_trips
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: I booked a flight AI 542 from Chennai to Goa on 3 January
+  intent: charon_booking
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: show my travel bookings
+  intent: charon_bookings
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: find flights from Chennai to Goa on 3 January
+  intent: charon_search
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: make an itinerary for my Goa trip
+  intent: charon_itinerary
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: do I need a visa for Thailand
+  intent: charon_visa
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: my passport expires on 3 March 2031
+  intent: charon_document
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: set the budget for my Goa trip to 40000
+  intent: charon_trip_money
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: when is the best time to visit Ladakh
+  intent: charon_destination
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: who is coming on my Goa trip
+  intent: charon_companion
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: my flight has been cancelled
+  intent: charon_disruption
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: show my loyalty points
+  intent: charon_loyalty
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: I prefer a window seat
+  intent: charon_travel_prefs
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: show my travel statistics
+  intent: charon_travel_stats
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: when should I go to Goa for 5 days between January and March
+  intent: charon_best_dates
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: make me a jet lag plan for New York on 3 May
+  intent: charon_jet_lag
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: which area is 411058
+  intent: charon_pin_code
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: where is flight AI101
+  intent: charon_live_flight
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: how is the traffic from Pune to Mumbai
+  intent: charon_traffic
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: ev chargers near Lonavala
+  intent: charon_charging
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: facts about Bhutan
+  intent: charon_country
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: turn off the bedroom lights
+  intent: aeolus_control
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: which lights are on
+  intent: aeolus_status
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: list my smart home devices
+  intent: aeolus_devices
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: check for firmware updates
+  intent: aeolus_firmware
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: at sunset turn on the porch light
+  intent: aeolus_automation
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: list my home automations
+  intent: aeolus_automation_list
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: how much electricity did I use today
+  intent: aeolus_energy
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: how is the air quality in the bedroom
+  intent: aeolus_environment
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: how much water did we use this week
+  intent: aeolus_water
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: who is home
+  intent: aeolus_presence
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: is my home secure
+  intent: aeolus_security
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: suggest home automations
+  intent: aeolus_insights
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: which devices are offline
+  intent: aeolus_connection
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: who can control my home
+  intent: aeolus_properties
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: home dashboard
+  intent: aeolus_dashboard
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: 'simulate automation: when motion is detected in the hall, turn on the hall light, only after
+    7 pm'
+  intent: aeolus_simulate
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: how long does the bedroom take to cool to 24
+  intent: aeolus_preheat
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: where am I wasting electricity
+  intent: aeolus_energy_saver
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: how much will my solar panels make tomorrow
+  intent: aeolus_solar_forecast
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: make a battery plan
+  intent: aeolus_battery_plan
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: when should i run the washing machine
+  intent: aeolus_best_time
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: plan the cooling of the bedroom to 24 from 22:00 to 6:00
+  intent: aeolus_climate_plan
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: break down my electricity use by appliance
+  intent: aeolus_breakdown
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: are my appliances working properly
+  intent: aeolus_appliance_health
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: should i open the window
+  intent: aeolus_air_advice
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: show me a map of my house
+  intent: aeolus_home_map
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: figure out whether I can afford a Goa trip in January and still finish my thesis
+  intent: agent_run
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: show me how you worked that out
+  intent: agent_report
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: which abilities would you use to plan a wedding
+  intent: agent_abilities
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: list my devices
+  intent: device_list
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: how much battery does my phone have
+  intent: device_status
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: where is my phone
+  intent: device_where
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: find the thesis pdf on any of my computers
+  intent: device_find_file
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: get thesis.pdf from my desktop
+  intent: device_get_file
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: send that to my phone
+  intent: device_send
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: show my agenda on the tv
+  intent: device_show
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: ring my phone
+  intent: device_ring
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: open youtube.com on my desktop
+  intent: device_open
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: lock my desktop
+  intent: device_control
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: wake up my desktop
+  intent: device_wake
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what's on my desktop's clipboard
+  intent: device_clipboard
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: connect my ipad
+  intent: device_add
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: disconnect my old phone from hestia
+  intent: device_remove
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: show me my desktop's screen
+  intent: device_screen
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what can my computers do
+  intent: device_abilities
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what is my screen time today
+  intent: device_usage
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: show my phone data
+  intent: device_day
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: sync my phone
+  intent: device_sync
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: open the command centre
+  intent: device_dashboard
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: call mom
+  intent: phone_do
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: priya's number is 9876543210
+  intent: phone_number
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: research hydrogen storage options in the background
+  intent: job_start
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: estimate the cost of researching hydrogen storage options
+  intent: job_estimate
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what are you working on in the background
+  intent: job_list
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: cancel job 3
+  intent: job_cancel
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: try job 3 again
+  intent: job_retry
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: check your last answer against the sources
+  intent: answer_check
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: keep an eye on my sleep every day
+  intent: objective_add
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: watch for internships in fuel cells
+  intent: opportunity_watch
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what are you watching for me
+  intent: watching_list
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: stop watching internships in fuel cells
+  intent: watching_stop
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: give me my evening review
+  intent: briefing
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: emergency stop
+  intent: safety_stop
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: end the emergency stop
+  intent: safety_resume
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: show me the audit log
+  intent: safety_log
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what are your safety rules
+  intent: safety_rules
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: list my workflows
+  intent: workflow_list
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: run the workflow rain check
+  intent: workflow_run
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: approve the workflow rain check
+  intent: workflow_approve
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: turn off the workflow rain check
+  intent: workflow_switch
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: delete the workflow rain check
+  intent: workflow_delete
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: start recording a workflow
+  intent: workflow_record
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: save the recording as morning routine
+  intent: workflow_save
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: suggest some workflows for me
+  intent: workflow_suggest
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: which model are you using
+  intent: model_choice
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: ask the internet model to compare three hydrogen storage methods
+  intent: model_ask
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: which mcp tools do you have
+  intent: tool_list
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: use the mcp tool read_file
+  intent: tool_use
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what is in the vault
+  intent: vault_list
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: make an encrypted backup
+  intent: backup_encrypted
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: how busy is the computer
+  intent: resource_status
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: show the prompt versions
+  intent: prompt_versions
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: roll the prompts back to version 2
+  intent: prompt_back
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: find bugs in your code
+  intent: repair_propose
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: apply the repair 3
+  intent: repair_apply
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: check the security of my laptop
+  intent: soteria_check
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: secure my laptop
+  intent: soteria_secure
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: show security changes
+  intent: soteria_changes
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: undo security change 4
+  intent: soteria_undo
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: block ads on my wifi
+  intent: soteria_filter
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: unblock example.com
+  intent: soteria_site
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what have you blocked today
+  intent: soteria_blocked
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: how do i set up my router
+  intent: soteria_router
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: who is on my wifi
+  intent: soteria_network
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: watch my network
+  intent: soteria_watch
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: 192.168.1.7 is the TV
+  intent: soteria_name_device
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: cut off the TV from the internet
+  intent: soteria_device_rule
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: set up my vpn
+  intent: soteria_vpn
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: add my phone to the vpn
+  intent: soteria_vpn_device
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: check for malware
+  intent: soteria_malware
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: is setup.exe safe
+  intent: soteria_file
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: quarantine setup.exe
+  intent: soteria_quarantine
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: am i safe
+  intent: soteria_status
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: is this link safe https://example.com
+  intent: soteria_check_link
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: check the address 1.1.1.1
+  intent: soteria_check_address
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: how old is the domain example.com
+  intent: soteria_domain
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: was Adobe breached
+  intent: soteria_breached_company
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what is CVE-2024-3094
+  intent: soteria_cve
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: which security holes are being exploited
+  intent: soteria_exploited
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: who makes 44:38:39:ff:ef:57
+  intent: soteria_device_maker
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: raise the shields
+  intent: soteria_fortress
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: raise the bubble
+  intent: soteria_bubble
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: post the guards
+  intent: soteria_guards
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: who is using my camera
+  intent: soteria_camera
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: which programs are talking to the internet
+  intent: soteria_talking
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: watch me@example.com for leaks
+  intent: soteria_leaks
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: check the passwords in passwords.csv
+  intent: soteria_passwords
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: 'is this a scam: your electricity will be cut tonight, call this number'
+  intent: soteria_scam
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: run a full virus scan
+  intent: soteria_scan
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: open a safe browser
+  intent: soteria_safe_browser
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: open setup.exe in the phantom zone
+  intent: soteria_room
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: shred old.pdf
+  intent: soteria_shred
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: which programs are out of date
+  intent: soteria_behind
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: set up a safe box
+  intent: soteria_safebox
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: protect the tablet for my children
+  intent: soteria_family
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: open the tunnel
+  intent: soteria_tunnel
+  entities: {}
+  section: HERMES (GMAIL / CALENDAR)
+- utterance: what can you do
+  intent: agent_abilities
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what are you able to do
+  intent: agent_abilities
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what can you help me with
+  intent: agent_abilities
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: show me what you can do
+  intent: agent_abilities
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: will it rain tomorrow in Pune
+  intent: get_weather
+  entities:
+    location: Pune
+    date: tomorrow
+  section: FROM A REAL SESSION
+- utterance: will it rain tomorrow
+  intent: get_weather
+  entities:
+    date: tomorrow
+  section: FROM A REAL SESSION
+- utterance: do I need an umbrella tomorrow
+  intent: get_weather
+  entities:
+    date: tomorrow
+  section: FROM A REAL SESSION
+- utterance: is it hot in Delhi right now
+  intent: get_weather
+  entities:
+    location: Delhi
+  section: FROM A REAL SESSION
+- utterance: will the rain spoil my plans tomorrow
+  intent: weather_plan
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what were we just talking about
+  intent: get_history
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what did I just ask you
+  intent: get_history
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what did we talk about a moment ago
+  intent: get_history
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: how productive was I this week
+  intent: productivity_summary
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: give me my productivity report
+  intent: productivity_summary
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: I bought a book for 350
+  intent: pluto_log_expense
+  entities:
+    amount: 350
+    description: a book
+  section: FROM A REAL SESSION
+- utterance: bought shoes for 1200
+  intent: pluto_log_expense
+  entities:
+    amount: 1200
+    description: shoes
+  section: FROM A REAL SESSION
+- utterance: paid 90 for the auto
+  intent: pluto_log_expense
+  entities:
+    amount: 90
+    description: auto
+  section: FROM A REAL SESSION
+- utterance: how much did I spend on food this month
+  intent: pluto_spending_report
+  entities:
+    category: food
+  section: FROM A REAL SESSION
+- utterance: is Reliance expensive
+  intent: pluto_analyze_asset
+  entities:
+    ticker: RELIANCE
+  section: FROM A REAL SESSION
+- utterance: should I look at Reliance shares
+  intent: pluto_analyze_asset
+  entities:
+    ticker: RELIANCE
+  section: FROM A REAL SESSION
+- utterance: aur 250 ml paani piya
+  intent: apollo_log_water
+  entities:
+    amount: 250
+  section: FROM A REAL SESSION
+- utterance: 250 ml paani piya
+  intent: apollo_log_water
+  entities:
+    amount: 250
+  section: FROM A REAL SESSION
+- utterance: had a 250 ml glass of water
+  intent: apollo_log_water
+  entities:
+    amount: 250
+  section: FROM A REAL SESSION
+- utterance: should I run today
+  intent: apollo_readiness
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: should I train today or rest
+  intent: apollo_readiness
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: am I fit for a hard workout today
+  intent: apollo_readiness
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: look up paneer in the food database
+  intent: apollo_food_database
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what is in barcode 8901058851298
+  intent: apollo_barcode
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what does the label of ibuprofen say
+  intent: apollo_medicine_label
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what should I avoid eating
+  intent: apollo_eating_advice
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: I feel hopeless
+  intent: apollo_support
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: first aid for burns
+  intent: apollo_first_aid
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: I have a fever and a headache since yesterday
+  intent: apollo_symptoms
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: make my emergency card
+  intent: apollo_emergency_card
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: my blood pressure is 128 over 82
+  intent: apollo_vital_log
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: show my blood pressure
+  intent: apollo_vital_trend
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: 'my health profile: 24 years, male, 175 cm, O+, non-smoker'
+  intent: apollo_health_profile
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what is my BMI
+  intent: apollo_body_numbers
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what are my heart rate zones
+  intent: apollo_heart_zones
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: am I getting sick
+  intent: apollo_body_signals
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: explain my lab results
+  intent: apollo_lab_explain
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: read my lab report thyrocare.pdf
+  intent: apollo_lab_import
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what is my diabetes risk
+  intent: apollo_risk_check
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: egfr for creatinine 1.2, 50 years, male
+  intent: apollo_medical_calc
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: can I take ibuprofen with warfarin
+  intent: apollo_medicine_mix
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: which checkups are due
+  intent: apollo_checkups
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what are the symptoms of dengue
+  intent: apollo_health_topic
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what does research say about creatine
+  intent: apollo_evidence
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: guide my breathing
+  intent: apollo_breathe
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: check my mood
+  intent: apollo_mind_check
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: nearly every day
+  intent: apollo_mind_answer
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: bench press 60 kg 3x8
+  intent: apollo_strength_log
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: show my strength progress
+  intent: apollo_strength_progress
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: predict my 10k from 5 km in 25:00
+  intent: apollo_race_time
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: when is the best time to run in Pune
+  intent: apollo_outside
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: I quit smoking today
+  intent: apollo_quit_smoking
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: I had 2 coffees at 4 pm
+  intent: apollo_caffeine
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: when should I go to bed to wake up at 6:30
+  intent: apollo_bedtime
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what triggers my headaches
+  intent: apollo_triggers
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: my period started today
+  intent: apollo_cycle
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: which nutrients am I missing
+  intent: apollo_nutrient_gaps
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: how is my health
+  intent: apollo_health_check
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: make a health report for my doctor
+  intent: apollo_health_report
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: how many steps did I take today
+  intent: device_day
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: how far did I walk today
+  intent: device_day
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: how many steps have I done
+  intent: device_day
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: how long was I on my phone today
+  intent: device_usage
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what's using space in my downloads
+  intent: hephaestus_large_files
+  entities:
+    path: Downloads
+  section: FROM A REAL SESSION
+- utterance: which files take up the most space in my downloads
+  intent: hephaestus_large_files
+  entities:
+    path: Downloads
+  section: FROM A REAL SESSION
+- utterance: base64 encode hello world
+  intent: hephaestus_dev_tool
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: 'decode this base64: aGVsbG8='
+  intent: hephaestus_dev_tool
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: sha256 of hello
+  intent: hephaestus_dev_tool
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: 'translate into Marathi: the meeting is moved to Friday'
+  intent: metis_translate_text
+  entities:
+    text: the meeting is moved to Friday
+    target_language: Marathi
+  section: FROM A REAL SESSION
+- utterance: 'translate to Hindi: where is the station'
+  intent: metis_translate_text
+  entities:
+    text: where is the station
+    target_language: Hindi
+  section: FROM A REAL SESSION
+- utterance: who hasn't replied to me yet
+  intent: hermes_list_follow_ups
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: which replies am I still waiting for
+  intent: hermes_list_follow_ups
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: 'push to my phone: the print is done'
+  intent: push_phone
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: 'post to discord: meeting moved to 5'
+  intent: post_channel
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: search notion for thesis
+  intent: notion_pages
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: check my inbox for new mail
+  intent: read_email
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: any new mail
+  intent: read_email
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: who is the current prime minister of India
+  intent: prometheus_ask_web
+  entities:
+    query: who is the current prime minister of India
+  section: FROM A REAL SESSION
+- utterance: what's the price of a Raspberry Pi 5
+  intent: prometheus_ask_web
+  entities:
+    query: price of a Raspberry Pi 5
+  section: FROM A REAL SESSION
+- utterance: who won the match yesterday
+  intent: prometheus_ask_web
+  entities:
+    query: who won the match yesterday
+  section: FROM A REAL SESSION
+- utterance: what is the capital of Mongolia
+  intent: charon_country
+  entities:
+    query: capital of Mongolia
+  section: FROM A REAL SESSION
+- utterance: when was the Eiffel Tower built
+  intent: prometheus_ask_web
+  entities:
+    query: when was the Eiffel Tower built
+  section: FROM A REAL SESSION
+- utterance: summarise https://en.wikipedia.org/wiki/Fuel_cell
+  intent: prometheus_scrape_page
+  entities:
+    url: https://en.wikipedia.org/wiki/Fuel_cell
+  section: FROM A REAL SESSION
+- utterance: properties of the compound methanol
+  intent: hephaestus_substance
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: materials project LiFePO4
+  intent: hephaestus_crystal
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: ask wolfram the moment of inertia of a hollow sphere
+  intent: hephaestus_wolfram
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: find the part STM32F103
+  intent: hephaestus_part
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: latest version of numpy
+  intent: hephaestus_package_version
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: is python 3.10 still supported
+  intent: hephaestus_still_supported
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: my github notifications
+  intent: hephaestus_github
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: stack overflow merge two dataframes
+  intent: hephaestus_stack_overflow
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what's on hacker news
+  intent: hephaestus_tech_news
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: tune a pid for 1/(s^2+3s+2)
+  intent: hephaestus_control
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: simulate x'' = -4x - 0.5x' from x=1 for 20 s
+  intent: hephaestus_simulate
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: analyse the vibration in run.csv at 1500 rpm
+  intent: hephaestus_vibration
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: four bar ground 100 crank 30 coupler 90 rocker 70
+  intent: hephaestus_linkage
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: robot arm 300 and 250 mm to reach 400, 100 with 1 kg
+  intent: hephaestus_robot_arm
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: rankine cycle 80 bar 500 C condenser 0.1 bar
+  intent: hephaestus_cycle
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: moist air 30 C 60%
+  intent: hephaestus_moist_air
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: heat exchanger hot water 80 to 50 C 1 kg/s cold water 20 C 1.5 kg/s U 800
+  intent: hephaestus_heat_exchanger
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: battery pack for 48 V 20 Ah 40 A
+  intent: hephaestus_battery_pack
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: size a drone 5 kg with 4 props 15 inch and a 444 Wh battery
+  intent: hephaestus_drone
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: 'solve the circuit: V1 a 0 12; R1 a b 1k; R2 b 0 2k'
+  intent: hephaestus_circuit
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: colour code of 4.7k
+  intent: hephaestus_resistor
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: gear train for ratio 12.5
+  intent: hephaestus_gear_train
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: make a drawing of bracket.stl
+  intent: hephaestus_drawing
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: how is my 3d print doing
+  intent: hephaestus_printer
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: read the arduino COM3 at 115200 for 20 seconds
+  intent: hephaestus_serial
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: make a taguchi plan for speed 100 200 300; feed 0.1 0.2 0.3; depth 1 2 3
+  intent: hephaestus_experiment_plan
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: evaluate the experiments in plan.xlsx, smaller is better
+  intent: hephaestus_doe_effects
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: weibull of 120, 190, 230, 310, 400+ hours
+  intent: hephaestus_reliability
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: make an fmea for a pump with bearing, seal and motor
+  intent: hephaestus_fmea
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: headlines from every source about batteries
+  intent: prometheus_news_sources
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: follow news about solid-state batteries
+  intent: prometheus_feed_follow
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what's new in my feeds
+  intent: prometheus_feed_news
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: which feeds do I follow
+  intent: prometheus_feed_list
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: unfollow the verge
+  intent: prometheus_feed_stop
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what did wikipedia.org look like in 2010
+  intent: prometheus_page_past
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what changed on example.com since last year
+  intent: prometheus_page_changes
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: archive https://example.com/article
+  intent: prometheus_page_archive
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what is example.com built with
+  intent: prometheus_site_built
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: who is tracking me on example.com
+  intent: prometheus_site_trackers
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: audit example.com
+  intent: prometheus_site_audit
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: find broken links on example.com
+  intent: prometheus_broken_links
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what's in the terms of Spotify
+  intent: prometheus_terms
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: is github down
+  intent: prometheus_outage
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: where does https://bit.ly/3xyz go
+  intent: prometheus_link_expand
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: is shopdeals.example.com a real shop
+  intent: prometheus_shop_check
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: suggest domain names for a bicycle workshop
+  intent: prometheus_domain_ideas
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: save https://example.com/article for later
+  intent: prometheus_read_later
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: show my saved pages
+  intent: prometheus_saved_pages
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: read saved page 3
+  intent: prometheus_saved_read
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: make an e-book of my saved pages
+  intent: prometheus_make_ebook
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: get the tables from https://en.wikipedia.org/wiki/List_of_bridges
+  intent: prometheus_table_grab
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: collect the products from https://shop.example.com/drills
+  intent: prometheus_collect
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: download all pdfs from https://example.com/papers
+  intent: prometheus_page_files
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: when does https://youtu.be/dQw4w9WgXcQ talk about bearings
+  intent: prometheus_video_moment
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: is https://youtu.be/dQw4w9WgXcQ worth watching
+  intent: prometheus_video_worth
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: learn the site docs.openfoam.com
+  intent: prometheus_site_learn
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: ask docs.openfoam.com how to set up a mesh
+  intent: prometheus_site_ask
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: which sites have you learned
+  intent: prometheus_site_known
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what is the internet talking about
+  intent: prometheus_trends
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what do people think about framework laptops
+  intent: prometheus_opinions
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: find the best price for a Bosch GSB 550
+  intent: prometheus_best_price
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: surprise me with a website
+  intent: prometheus_small_web
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: make a qr code for https://example.com
+  intent: prometheus_qr_code
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: make a website from notes.md
+  intent: prometheus_make_website
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: based on my notes and my mood, what should I focus on today
+  intent: weekly_focus
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what should I focus on today
+  intent: weekly_focus
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: prepare my day
+  intent: briefing
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: get me ready for the day
+  intent: briefing
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: continue the story
+  intent: orpheus_continue_writing
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: keep writing the story
+  intent: orpheus_continue_writing
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: make a music video about a lonely satellite
+  intent: orpheus_make_clip
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: make a sad hindi lofi song about the first rain for a deep female voice
+  intent: orpheus_make_song
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: compose calm piano background music
+  intent: orpheus_make_music
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: make a short film about a robot who learns to make chai
+  intent: orpheus_make_film
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: make a podcast about black holes
+  intent: orpheus_make_audiobook
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: make a comic about a cat that runs an office
+  intent: orpheus_make_comic
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: paint a lighthouse in a storm as a watercolour
+  intent: orpheus_make_picture
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: say welcome home in a wizard's voice
+  intent: orpheus_speak_as
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: which voices do you have
+  intent: orpheus_voices
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: show my works
+  intent: orpheus_my_works
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: make that song again but slower
+  intent: orpheus_make_again
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: make 30 minutes of rain sounds
+  intent: orpheus_soundscape
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what can the studio do
+  intent: orpheus_studio_check
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: make a flowchart of how a login works as pdf
+  intent: orpheus_make_any
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: convert report.docx to pdf
+  intent: orpheus_convert
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what kinds of files can you make
+  intent: orpheus_can_make
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: 'narrate: the sun rose slowly over the lake'
+  intent: orpheus_narrate
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: put team lunch on my calendar for Friday at 1 pm
+  intent: create_event
+  entities:
+    title: team lunch
+    time: Friday at 1 pm
+  section: FROM A REAL SESSION
+- utterance: do I have anything on my calendar
+  intent: list_events
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: add a goal to learn German
+  intent: add_goal
+  entities:
+    name: learn German
+  section: FROM A REAL SESSION
+- utterance: look at my spending this month and tell me if it lines up with my goals
+  intent: conference
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: which programs use the most memory
+  intent: tethys_inspect
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: is BitLocker on
+  intent: tethys_inspect
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: which drivers do I have problems with
+  intent: tethys_inspect
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: turn off the firewall
+  intent: tethys_change
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: set my DNS to 1.1.1.1
+  intent: tethys_change
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: restart my laptop in 10 minutes
+  intent: tethys_change
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what is on my agenda today
+  intent: get_agenda
+  entities:
+    date: today
+  section: FROM A REAL SESSION
+- utterance: what is on my agenda tomorrow
+  intent: get_agenda
+  entities:
+    date: tomorrow
+  section: FROM A REAL SESSION
+- utterance: what did I get done today
+  intent: mnemosyne_lifelog
+  entities:
+    period: today
+  section: FROM A REAL SESSION
+- utterance: what should I do next
+  intent: artemis_next_actions
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: which bills are due this week
+  intent: pluto_list_bills
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: nav of parag parikh flexi cap
+  intent: pluto_fund_nav
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: gold price today
+  intent: pluto_gold_rate
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: price of bitcoin
+  intent: pluto_crypto_price
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: tell me about the company Apple
+  intent: pluto_company
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: which branch is SBIN0000300
+  intent: pluto_bank_branch
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: inflation in India
+  intent: pluto_country_figures
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: mandi price of tomato in Maharashtra
+  intent: pluto_mandi_price
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: which of my goals are at risk
+  intent: get_at_risk_goals
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what is the weather today
+  intent: get_weather
+  entities:
+    date: today
+  section: FROM A REAL SESSION
+- utterance: what is the weather tomorrow
+  intent: get_weather
+  entities:
+    date: tomorrow
+  section: FROM A REAL SESSION
+- utterance: how did I do in the quiz
+  intent: quiz_performance
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: delete the evening walk habit
+  intent: remove_habit
+  entities:
+    name: evening walk
+  section: FROM A REAL SESSION
+- utterance: set a timer for 1 minute for the pasta
+  intent: chronos_timer
+  entities:
+    minutes: '1'
+    task: pasta
+  section: FROM A REAL SESSION
+- utterance: any earthquakes near Delhi
+  intent: chronos_earthquakes
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: any disaster alerts
+  intent: chronos_disaster_alerts
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what happened on this day
+  intent: chronos_on_this_day
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: when is the next rocket launch
+  intent: chronos_space
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: do the forecasts agree for Pune tomorrow
+  intent: chronos_forecasts_agree
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what does the air station in Pune say
+  intent: chronos_air_station
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: make this fit in a tweet
+  intent: metis_shorten_text
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: define torque
+  intent: metis_define_word
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: synonyms for robust
+  intent: metis_other_words
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: quick translation of good morning into Hindi
+  intent: metis_quick_translation
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: find a free photo of a wind turbine
+  intent: metis_free_photo
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: give me 5 ideas for a college tech fest
+  intent: metis_ideas
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: combine a chess board and a coffee table
+  intent: metis_combine
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: i am creatively stuck
+  intent: metis_unblock
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: develop a concept for a film about a sleepless city
+  intent: metis_concept
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: create a villain who collects apologies
+  intent: metis_character
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: write a screenplay about a clockmaker who sells time
+  intent: metis_screenplay
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: plan a web series about a haunted hostel with 6 episodes
+  intent: metis_series
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: give me slogans for a chai stall
+  intent: metis_slogans
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: 'explain this more simply: entropy measures how spread out energy is'
+  intent: metis_explain_again
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: 'judge my answer: it always grows; question: what does entropy do in a closed system'
+  intent: metis_judge_answer
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: remind me every monday at 9 to check the lab log
+  intent: set_reminder
+  entities:
+    task: check the lab log
+  section: FROM A REAL SESSION
+- utterance: show my api keys
+  intent: api_status
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: how do I get a key for TMDB
+  intent: api_key_help
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: test my api keys
+  intent: api_test
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: ask the cloud why bearings fail
+  intent: ask_free_model
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: add 2 kg rice, 12 eggs and 1 litre milk to my pantry
+  intent: demeter_pantry_add
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what's in my pantry
+  intent: demeter_pantry_show
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: we're out of milk
+  intent: demeter_pantry_use
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what should I use up first
+  intent: demeter_expiring
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: I have 2 portions of dal left over
+  intent: demeter_leftovers
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: add bread and curd to my shopping list
+  intent: demeter_shopping_add
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: show my shopping list
+  intent: demeter_shopping_show
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: tick milk off my shopping list
+  intent: demeter_shopping_done
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: recipe for dal tadka for 4
+  intent: demeter_recipe_show
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: find a recipe with spinach
+  intent: demeter_recipe_find
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: save the recipe from https://example.com/butter-chicken
+  intent: demeter_recipe_save
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: show my recipes
+  intent: demeter_recipe_list
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: 'rate dal tadka 5 stars: less salt'
+  intent: demeter_recipe_rate
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: delete my lemon pasta recipe
+  intent: demeter_recipe_delete
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what can I cook for dinner
+  intent: demeter_what_to_cook
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: invent a dish with paneer and spinach
+  intent: demeter_recipe_invent
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: let's cook dal tadka for 2
+  intent: demeter_cook_start
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: next step
+  intent: demeter_cook_step
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: how much salt do I need
+  intent: demeter_cook_ask
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: set a kitchen timer for 10 minutes
+  intent: demeter_cook_clock
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: I'm done cooking
+  intent: demeter_cook_finish
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: plan my meals for the week
+  intent: demeter_meal_plan
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what's for dinner tomorrow
+  intent: demeter_meal_today
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: swap Thursday's dinner
+  intent: demeter_meal_swap
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: make the shopping list for the meal plan
+  intent: demeter_plan_shopping
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: dinner at 8 pm with dal tadka and jeera rice, when should I start
+  intent: demeter_ready_at
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: substitute for eggs in a cake
+  intent: demeter_substitute
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: how many grams is 2 cups of flour
+  intent: demeter_convert
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: is chicken left out for 3 hours safe
+  intent: demeter_food_safety
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: how many whistles for rajma
+  intent: demeter_cooking_time
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: my curry is too salty
+  intent: demeter_rescue
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: dough for 4 pizzas at 65% hydration
+  intent: demeter_dough
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what vegetables are in season
+  intent: demeter_in_season
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: 'my food preferences: vegetarian, no mushrooms, 3 people'
+  intent: demeter_food_prefs
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: is palak paneer good for me
+  intent: demeter_good_for_me
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: research solid state batteries and make a presentation about it
+  intent: team_run
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: show how the team worked
+  intent: team_report
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: stop the team
+  intent: team_stop
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: that was really helpful
+  intent: team_rate
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: always include the weather for trips
+  intent: team_wish
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: who is good at what
+  intent: team_who
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: teach me thermodynamics
+  intent: team_teach
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: my answer is b
+  intent: team_lesson
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: show my lessons
+  intent: team_lessons
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: is alexa connected
+  intent: alexa_status
+  entities: {}
+  section: FROM A REAL SESSION

@@ -50,27 +50,27 @@ class Report:
 
     @property
     def problems(self) -> list[Finding]:
-        """The problems.
+        """The findings that still need attention.
 
         Returns:
-            list[Finding]: The problems.
+            list[Finding]: The findings that still need attention.
         """
         return [f for f in self.findings if f.severity != "info" and not f.fixed]
 
     @property
     def fixes(self) -> list[Finding]:
-        """The fixes.
+        """The findings that were repaired.
 
         Returns:
-            list[Finding]: The fixes.
+            list[Finding]: The findings that were repaired.
         """
         return [f for f in self.findings if f.fixed]
 
     def summary(self) -> str:
-        """Return the summary.
+        """Say in a few sentences what was found and repaired.
 
         Returns:
-            str: The summary.
+            str: The finished text.
         """
         fixed, probs = self.fixes, self.problems
         if not fixed and not probs:
@@ -85,10 +85,10 @@ class Report:
         return "Self-check: " + " ".join(parts)
 
     def to_dict(self) -> dict:
-        """Convert to dict.
+        """Write it as a plain dictionary, so that it can be saved or sent.
 
         Returns:
-            dict: The value as dict.
+            dict: The fields by name.
         """
         return {"ran_at": self.ran_at, "seconds": self.seconds, "findings": [asdict(f) for f in self.findings]}
 
@@ -97,7 +97,7 @@ def check_routing() -> list[Finding]:
     """The deterministic golden cases (no Ollama) must all still route correctly.
 
     Returns:
-        list[Finding]: The result of check routing.
+        list[Finding]: The deterministic golden cases (no Ollama) must all still route correctly.
     """
     import contextlib
     import io
@@ -127,10 +127,10 @@ def check_learned(rectifier: Any) -> list[Finding]:
     """Remove learned shortcuts that clash with your aliases, point nowhere, or were corrected again since.
 
     Args:
-        rectifier (Any): The rectifier.
+        rectifier (Any): Corrects what was understood, from your corrections.
 
     Returns:
-        list[Finding]: The result of check learned.
+        list[Finding]: The entries, each a ``Finding``.
     """
     if rectifier is None:
         return []
@@ -164,7 +164,8 @@ def check_modules(orchestrator: Any) -> list[Finding]:
         orchestrator (Any): The Hestia orchestrator.
 
     Returns:
-        list[Finding]: The result of check modules.
+        list[Finding]: Registered intents whose module is loaded but refuses them (they'd be
+            silently rerouted).
     """
     if orchestrator is None:
         return []
@@ -191,11 +192,11 @@ def check_classifier(classifier: Any, labels_path: Path) -> list[Finding]:
     """Retrain when the model is missing or older than the correction labels.
 
     Args:
-        classifier (Any): The classifier.
-        labels_path (Path): Path of the labels.
+        classifier (Any): The fast classifier.
+        labels_path (Path): The file with sentences that a person labelled.
 
     Returns:
-        list[Finding]: The result of check classifier.
+        list[Finding]: The entries, each a ``Finding``.
     """
     if classifier is None or not getattr(classifier, "enabled", False):
         return [Finding("classifier", "info", "classifier is off")]
@@ -214,10 +215,10 @@ def check_classifier(classifier: Any, labels_path: Path) -> list[Finding]:
 
 
 def check_health() -> list[Finding]:
-    """Check health.
+    """Turn problems on the status page into findings.
 
     Returns:
-        list[Finding]: The result of check health.
+        list[Finding]: The entries, each a ``Finding``.
     """
     out: list[Finding] = []
     try:
@@ -231,6 +232,8 @@ def check_health() -> list[Finding]:
     try:
         from core.metrics import METRICS
         for p in METRICS.problems():
+            if any(str(p) in f.text for f in out):                        # the health checks already report it
+                continue
             out.append(Finding("modules", "warn", str(p)))
     except Exception:
         logger.debug("self-check: metrics unavailable", exc_info=True)
@@ -239,17 +242,17 @@ def check_health() -> list[Finding]:
 
 def run(*, orchestrator: Any = None, classifier: Any = None, rectifier: Any = None, routing: bool = True,
         report_path: Optional[Path] = DEFAULT_REPORT) -> Report:
-    """Run.
+    """Check routing, learning, storage and health, repair what can be repaired, and write a report.
 
     Args:
         orchestrator (Any): The Hestia orchestrator. Optional.
-        classifier (Any): The classifier. Optional.
-        rectifier (Any): The rectifier. Optional.
-        routing (bool): If True, routing. Defaults to ``True``.
-        report_path (Optional[Path]): Path of the report. Defaults to ``DEFAULT_REPORT``.
+        classifier (Any): The fast classifier. Optional.
+        rectifier (Any): Corrects what was understood, from your corrections. Optional.
+        routing (bool): Whether to test the routing as well. Defaults to ``True``.
+        report_path (Optional[Path]): The file with the report. Defaults to ``DEFAULT_REPORT``.
 
     Returns:
-        Report: The result of run.
+        Report: What was found.
     """
     t0 = time.perf_counter()
     findings: list[Finding] = []
@@ -280,13 +283,14 @@ def run(*, orchestrator: Any = None, classifier: Any = None, rectifier: Any = No
 
 
 def last_report(report_path: Path = DEFAULT_REPORT) -> Optional[dict]:
-    """Return the last report.
+    """Read the report of the last self-check.
 
     Args:
-        report_path (Path): Path of the report. Defaults to ``DEFAULT_REPORT``.
+        report_path (Path): The file with the report. Defaults to ``DEFAULT_REPORT``.
 
     Returns:
-        Optional[dict]: The last report.
+        Optional[dict]: The report of the last self-check. None if ``(OSError, ValueError)`` is
+            caught.
     """
     try:
         return json.loads(Path(report_path).read_text(encoding="utf-8"))

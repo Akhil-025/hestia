@@ -41,7 +41,29 @@ from .planning import MAX_AMOUNT
 
 logger = get_logger(__name__)
 
-IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".heif"}
+_EXT = r"\.(?:jpe?g|png|webp|bmp|tiff?|hei[cf])"
+_QUOTED_PATH_RE = re.compile(r"[\"'\u201c](?P<p>[^\"'\u201c\u201d]+" + _EXT + r")[\"'\u201d]", re.I)
+# A path from its drive, slash or ~ (spaces allowed), else a bare file name.
+_ROOTED_PATH_RE = re.compile(r"(?P<p>(?:[A-Za-z]:[\\/]|\\\\|~[\\/]|\.{0,2}/)[^\"<>|?*\n]*?" + _EXT + r")(?!\w)", re.I)
+_BARE_FILE_RE = re.compile(r"(?P<p>[\w./\\-]+" + _EXT + r")(?!\w)", re.I)
+
+
+def path_in_text(raw: str) -> str:
+    """The image path written in a request ("log this receipt C:\\Users\\me\\bill.jpg"), or "".
+
+    Args:
+        raw (str): The user's words.
+
+    Returns:
+        str: The path as written.
+    """
+    for pattern in (_QUOTED_PATH_RE, _ROOTED_PATH_RE, _BARE_FILE_RE):
+        m = pattern.search(raw or "")
+        if m:
+            return m.group("p").strip()
+    return ""
+
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_OCR_CHARS = 20_000
 
@@ -83,22 +105,22 @@ class ParsedReceipt:
 
     @property
     def confident(self) -> bool:
-        """The confident.
+        """Whether the total stood beside a word such as "total".
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if the total stood beside a word such as "total", otherwise False.
         """
         return self.total is not None and self.total_labelled
 
 
 def _to_amount(text: str) -> Optional[float]:
-    """Convert to amount.
+    """Read an amount from a receipt.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        Optional[float]: The value as amount.
+        Optional[float]: The amount. None if ``ValueError`` is caught.
     """
     try:
         value = float(text.replace(",", ""))
@@ -108,13 +130,13 @@ def _to_amount(text: str) -> Optional[float]:
 
 
 def _amounts_in(line: str) -> list[float]:
-    """Return the amounts in.
+    """Find the amounts in a line.
 
     Args:
         line (str): One line of text.
 
     Returns:
-        list[float]: The amounts in.
+        list[float]: The amounts in a line.
     """
     out = []
     for m in _AMOUNT.finditer(line):
@@ -131,7 +153,7 @@ def find_total(lines: list[str]) -> tuple[Optional[float], bool]:
         lines (list[str]): Lines of text.
 
     Returns:
-        tuple[Optional[float], bool]: The total.
+        tuple[Optional[float], bool]: (amount, came_from_a_total_line).
     """
     for label in _TOTAL_LABELS:
         pattern = re.compile(label, re.I)
@@ -161,20 +183,21 @@ def find_date(text: str, today: Optional[date] = None) -> Optional[date]:
         today (Optional[date]): Today's date (injectable for tests). Optional.
 
     Returns:
-        Optional[date]: The date.
+        Optional[date]: First plausible date: day-first numeric (Indian receipts), ISO, or '12 Mar
+            2026'. None when there is nothing to give.
     """
     today = today or date.today()
 
     def ok(y: int, m: int, d: int) -> Optional[date]:
-        """Helper used by ``find_date``: ok.
+        """Make a date; None when it lies ahead or is too old for a receipt.
 
         Args:
-            y (int): The y.
-            m (int): The m.
-            d (int): The d.
+            y (int): The year.
+            m (int): The month.
+            d (int): The day of the month.
 
         Returns:
-            Optional[date]: The ok.
+            Optional[date]: A date.
         """
         if y < 100:
             y += 2000
@@ -208,7 +231,8 @@ def find_merchant(lines: list[str]) -> Optional[str]:
         lines (list[str]): Lines of text.
 
     Returns:
-        Optional[str]: The merchant.
+        Optional[str]: First of the top few lines that looks like a shop name. None when there is
+            nothing to give.
     """
     for line in lines[:6]:
         clean = re.sub(r"[^\w&'.\- ]", " ", line).strip()
@@ -219,7 +243,7 @@ def find_merchant(lines: list[str]) -> Optional[str]:
 
 
 def parse_receipt_text(text: str, today: Optional[date] = None) -> ParsedReceipt:
-    """Parse receipt text.
+    """Read shop, date and total from a receipt's text.
 
     Args:
         text (str): The text to work on.
@@ -251,7 +275,7 @@ def tesseract_ocr(path: Path) -> str:
         path (Path): Filesystem path to work on.
 
     Returns:
-        str: The tesseract ocr.
+        str: The text.
 
     Raises:
         ReceiptError: When the wrapped operation fails.
@@ -259,6 +283,8 @@ def tesseract_ocr(path: Path) -> str:
     try:
         import pytesseract
         from PIL import Image
+        from core.image_formats import enable_heic
+        enable_heic()
     except ImportError as e:
         raise ReceiptError("Reading receipts needs pytesseract and Pillow (pip install pytesseract pillow) "
                            "plus the Tesseract program.") from e
@@ -283,9 +309,10 @@ class ReceiptIngestor:
         Args:
             db (Any): Database handle. Optional.
             currency (str): Currency code. Defaults to ``'₹'``.
-            ocr_fn (Optional[Callable[[Path], str]]): Callback for ocr. Optional.
-            category_fn (Optional[Callable[[str, float], str]]): Callback for category. Optional.
-            sanitize_fn (Optional[Callable[[str], str]]): Callback for sanitize. Optional.
+            ocr_fn (Optional[Callable[[Path], str]]): Reads the text of a picture. Optional.
+            category_fn (Optional[Callable[[str, float], str]]): Finds the category of an expense.
+                Optional.
+            sanitize_fn (Optional[Callable[[str], str]]): Makes a text safe to store. Optional.
         """
         self.db = db
         self.currency = currency
@@ -298,10 +325,10 @@ class ReceiptIngestor:
         """Validate a user-supplied path. Raises ReceiptError.
 
         Args:
-            path_text (str): The path text.
+            path_text (str): Where the file is.
 
         Returns:
-            Path: The result of check image.
+            Path: The ``Path``.
 
         Raises:
             ReceiptError: If ``size == 0 or size > MAX_IMAGE_BYTES``.
@@ -310,7 +337,7 @@ class ReceiptIngestor:
             raise ReceiptError("Which receipt photo? Give me the file path, or upload it in the web UI.")
         path = Path(str(path_text).strip().strip("\"'")).expanduser()
         if path.suffix.lower() not in IMAGE_EXTENSIONS:
-            raise ReceiptError("That doesn't look like an image file (jpg, png, webp, bmp or tiff).")
+            raise ReceiptError("That doesn't look like an image file (jpg, png, webp, bmp, tiff or heic).")
         try:
             if not path.is_file():
                 raise ReceiptError(f"I can't find a file at {path}.")
@@ -322,7 +349,7 @@ class ReceiptIngestor:
         return path
 
     def ingest(self, entities: dict, today: Optional[date] = None) -> dict:
-        """Ingest the ``ReceiptIngestor``.
+        """Read a receipt from a picture and save the expense.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -334,7 +361,8 @@ class ReceiptIngestor:
         if self.db is None:
             return _err("I can't reach the finance database right now.")
         try:
-            path = self.check_image(entities.get("image_path") or entities.get("path") or entities.get("file") or "")
+            path = self.check_image(entities.get("image_path") or entities.get("path") or entities.get("file")
+                                    or path_in_text(str(entities.get("raw_query") or "")))
             text = self.ocr_fn(path)
         except ReceiptError as e:
             return _err(str(e))
@@ -416,14 +444,14 @@ class ReceiptIngestor:
     # ---- helpers --------------------------------------------------------
 
     def _read_back(self, p: ParsedReceipt, merchant: str) -> str:
-        """Read back.
+        """Say what was read from the receipt.
 
         Args:
-            p (ParsedReceipt): The p.
-            merchant (str): The merchant.
+            p (ParsedReceipt): What was read from the receipt.
+            merchant (str): The name of the shop.
 
         Returns:
-            str: The back.
+            str: The finished text.
         """
         bits = [f"shop: {merchant}"]
         if p.total is not None:
@@ -433,16 +461,16 @@ class ReceiptIngestor:
         return "I read " + ", ".join(bits) + ". "
 
     def _duplicate(self, amount: float, description: str, when: Optional[date], today: Optional[date]) -> bool:
-        """Return the duplicate.
+        """Whether this expense is already saved.
 
         Args:
             amount (float): Amount of money.
-            description (str): The description.
+            description (str): What the money was spent on.
             when (Optional[date]): When it should happen.
             today (Optional[date]): Today's date (injectable for tests).
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if this expense is already saved, otherwise False.
         """
         day = when or today or date.today()
         try:
@@ -454,7 +482,7 @@ class ReceiptIngestor:
                    and str(r.get("description", "")).lower() == description.lower() for r in rows)
 
     def _fmt(self, amount: float) -> str:
-        """Format the value as text.
+        """Write an amount in your currency.
 
         Args:
             amount (float): Amount of money.
@@ -466,7 +494,7 @@ class ReceiptIngestor:
 
 
 def _err(response: str) -> dict:
-    """Return the err.
+    """Build an answer for something that didn't work.
 
     Args:
         response (str): Response to inspect.

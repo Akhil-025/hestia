@@ -76,7 +76,7 @@ class OllamaConfig:
             cfg (dict[str, Any]): Configuration mapping.
 
         Returns:
-            'OllamaConfig': The from dict.
+            'OllamaConfig': An instance from dict.
         """
         return cls(
             model=str(cfg.get("model", _DEFAULT_MODEL)),
@@ -153,8 +153,9 @@ bullet points."""
 
 class ArtemisEngine(BaseModule):
     """Artemis engine."""
+    SKILLS = "modules.artemis.skills"
     name = "artemis"
-    QUERIES = {"active_goals": "query_active_goals", "habit_history": "query_habit_history"}
+    QUERIES = {"active_goals": "query_active_goals", "habit_history": "query_habit_history", "focus_sessions": "query_focus_sessions"}
 
     _INTENTS: frozenset[str] = frozenset({
         "add_habit", "complete_habit", "list_habits", "remove_habit",
@@ -198,13 +199,16 @@ class ArtemisEngine(BaseModule):
 
         Args:
             ollama_cfg (Optional[dict[str, Any]]): Ollama settings (``model``, ``host``, ``port``). Optional.
-            tracker (Optional[ArtemisTracker]): The tracker. Optional.
+            tracker (Optional[ArtemisTracker]): Keeps habits and goals; made on its own when left
+                out.
             llm (Optional[Any]): Language-model client. Optional.
-            habit_grace_days (int): The habit grace days. Defaults to ``0``.
-            timezone_name (str): The timezone name. Defaults to ``'UTC'``.
-            nudges (Optional[dict]): The nudges. Optional.
-            habit_links (Optional[dict]): The habit links. Optional.
-            notify (Optional[Any]): The notify. Optional.
+            habit_grace_days (int): How many days may be missed without losing a streak. Defaults to
+                ``0``.
+            timezone_name (str): The name of the time zone, such as ``Asia/Kolkata``. Defaults to
+                ``'UTC'``.
+            nudges (Optional[dict]): When and how often to encourage you. Optional.
+            habit_links (Optional[dict]): Which events count for which habit. Optional.
+            notify (Optional[Any]): Gets the messages. Optional.
         """
         self.tracker = tracker or ArtemisTracker(default_grace_days=habit_grace_days, timezone_name=timezone_name)
         # Smart nudges: config artemis.nudges.{enabled, lateness_minutes}.
@@ -226,7 +230,7 @@ class ArtemisEngine(BaseModule):
             intent (str): Intent name.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if this module handles *intent*, otherwise False.
         """
         return intent in self._INTENTS
 
@@ -263,7 +267,7 @@ class ArtemisEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _handle(self, intent: str, entities: dict, context: dict) -> dict:
-        """Handle the ``handle`` request.
+        """Send a request to the method that answers it.
 
         Args:
             intent (str): Intent name.
@@ -336,7 +340,7 @@ class ArtemisEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _add_habit(self, entities: dict) -> dict:
-        """Add habit.
+        """Answer requests such as "add habit meditate".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -351,7 +355,7 @@ class ArtemisEngine(BaseModule):
         return _ok(f"Added habit '{name}'.")
 
     def _complete_habit(self, entities: dict) -> dict:
-        """Complete habit.
+        """Answer requests such as "mark meditate as done".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -392,7 +396,7 @@ class ArtemisEngine(BaseModule):
         return _ok(response, data=result)
 
     def _remove_habit(self, entities: dict) -> dict:
-        """Remove habit.
+        """Answer requests such as "delete the meditate habit".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -410,7 +414,7 @@ class ArtemisEngine(BaseModule):
         return _ok(f"Removed habit '{name}'.")
 
     def _list_habits(self) -> dict:
-        """List habits.
+        """Answer requests such as "what habits do I have".
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -454,15 +458,15 @@ class ArtemisEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _now(self) -> datetime:
-        """Return the now.
+        """The present time in your time zone.
 
         Returns:
-            datetime: The now.
+            datetime: The present time in your time zone.
         """
         return self.tracker.now()
 
     def _start_focus(self, entities: dict, context: dict) -> dict:
-        """Handle the ``start_focus`` request.
+        """Answer requests such as "start a 25 minute focus session on my thesis".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -501,13 +505,13 @@ class ArtemisEngine(BaseModule):
                    data={"session": session})
 
     def _finish_focus(self, now: datetime) -> Optional[dict]:
-        """Finish focus.
+        """End the focus session, save it and tell the other modules.
 
         Args:
             now (datetime): Current time (injectable for tests).
 
         Returns:
-            Optional[dict]: The result of finish focus.
+            Optional[dict]: A dictionary with the details.
         """
         self._cancel_focus_timer()
         record = self.tracker.stop_focus(now)
@@ -517,7 +521,7 @@ class ArtemisEngine(BaseModule):
         return record
 
     def _stop_focus(self) -> dict:
-        """Stop focus.
+        """Answer requests such as "stop the pomodoro".
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -532,10 +536,10 @@ class ArtemisEngine(BaseModule):
                    data={"session": record})
 
     def _break_advice(self) -> str:
-        """Break advice.
+        """Suggest a short break, or a long one after every fourth session.
 
         Returns:
-            str: The result of break advice.
+            str: A short break.
         """
         n = self.tracker.completed_focus_today(self._now())
         if n and n % 4 == 0:
@@ -543,7 +547,9 @@ class ArtemisEngine(BaseModule):
         return f"Take a {extras.DEFAULT_BREAK_MINUTES}-minute break."
 
     def _focus_stats(self) -> dict:
-        """Return the focus stats.
+        """Say how long you worked with focus.
+
+        Say, for example: "how much have I focused this week".
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -566,10 +572,10 @@ class ArtemisEngine(BaseModule):
         return _ok(" ".join(parts), data=stats)
 
     def _schedule_focus_timer(self, start_iso: str, minutes: int) -> None:
-        """Schedule focus timer.
+        """Set the timer that ends a focus session.
 
         Args:
-            start_iso (str): The start iso.
+            start_iso (str): When it began.
             minutes (int): Duration in minutes.
         """
         self._cancel_focus_timer()
@@ -579,7 +585,7 @@ class ArtemisEngine(BaseModule):
         timer.start()
 
     def _cancel_focus_timer(self) -> None:
-        """Cancel focus timer."""
+        """Stop the timer of a focus session."""
         timer, self._focus_timer = self._focus_timer, None
         if timer is not None:
             timer.cancel()
@@ -588,7 +594,7 @@ class ArtemisEngine(BaseModule):
         """Timer thread: close the session it was set for and announce the break.
 
         Args:
-            start_iso (str): The start iso.
+            start_iso (str): When it began.
         """
         try:
             active = self.tracker.active_focus(self._now())
@@ -612,15 +618,15 @@ class ArtemisEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _pick_goal(self, entities: dict, context: dict, need_milestones: bool = False) -> tuple[Optional[str], Optional[dict]]:
-        """Handle the ``pick_goal`` request.
+        """Find the goal that a request means; ask when several fit.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
             context (dict): Conversation context (recent turns, user details and similar).
-            need_milestones (bool): If True, need milestones. Defaults to ``False``.
+            need_milestones (bool): Whether only goals with steps count. Defaults to ``False``.
 
         Returns:
-            tuple[Optional[str], Optional[dict]]: The result of pick goal.
+            tuple[Optional[str], Optional[dict]]: The goal that a request means.
         """
         goals = {n: g for n, g in self.tracker.get_goals().items() if g.status == "active"}
         if need_milestones:
@@ -640,7 +646,7 @@ class ArtemisEngine(BaseModule):
         return None, _ok("Which goal? You have: " + ", ".join(goals) + ".", confidence=0.5)
 
     def _decompose_goal(self, entities: dict, context: dict) -> dict:
-        """Handle the ``decompose_goal`` request.
+        """Answer requests such as "break down my goal to publish the paper into steps".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -652,6 +658,9 @@ class ArtemisEngine(BaseModule):
         asked = str(entities.get("name") or entities.get("goal") or "").strip()
         raw = str(entities.get("raw_query") or context.get("raw_query") or "")
         goals = self.tracker.get_goals()
+        if raw and not _BREAKDOWN_RE.search(raw):
+            # This writes steps onto a goal, so it needs a request for steps, not just a guess at the intent.
+            return _ok("If you'd like a goal split into steps, say \"break down <goal> into steps\".", confidence=0.4)
         name = _find_habit(goals, asked) or _find_habit(goals, raw) or asked
         if not name:
             return _ok("Which goal should I break down?", confidence=0.5)
@@ -673,7 +682,7 @@ class ArtemisEngine(BaseModule):
                    data={"goal": name, "milestones": steps})
 
     def _complete_milestone(self, entities: dict, context: dict) -> dict:
-        """Handle the ``complete_milestone`` request.
+        """Answer requests such as "I finished step 2 of publish the paper".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -705,7 +714,7 @@ class ArtemisEngine(BaseModule):
         return _ok(msg, data=result)
 
     def _list_goal_templates(self) -> dict:
-        """List goal templates.
+        """Answer requests such as "what goal templates do you have".
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -715,7 +724,7 @@ class ArtemisEngine(BaseModule):
                    data={"templates": list(GOAL_TEMPLATES)})
 
     def _add_goal_from_template(self, entities: dict, context: dict) -> dict:
-        """Handle the ``add_goal_from_template`` request.
+        """Answer requests such as "start the run a 5k template".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -747,7 +756,7 @@ class ArtemisEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _list_badges(self) -> dict:
-        """List badges.
+        """Answer requests such as "show my badges".
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -774,7 +783,7 @@ class ArtemisEngine(BaseModule):
             now (Optional[datetime]): Current time (injectable for tests). Optional.
 
         Returns:
-            Optional[str]: The result of check habit nudges.
+            Optional[str]: The text. None if ``not self._nudges_enabled`` or ``not due``.
         """
         if not self._nudges_enabled:
             return None
@@ -799,7 +808,8 @@ class ArtemisEngine(BaseModule):
             context (dict): Conversation context (recent turns, user details and similar).
 
         Returns:
-            tuple[Optional[str], Optional[dict]]: The result of pick habit.
+            tuple[Optional[str], Optional[dict]]: (habit name, None) or (None, a ready-made reply)
+                when it can't tell which habit.
         """
         habits = self.tracker.get_habits()
         if not habits:
@@ -814,7 +824,7 @@ class ArtemisEngine(BaseModule):
         return None, _ok("Which habit? You have: " + ", ".join(habits) + ".", confidence=0.5)
 
     def _set_habit_grace(self, entities: dict, context: dict) -> dict:
-        """Handle the ``set_habit_grace`` request.
+        """Answer requests such as "give my reading habit a grace period of 2 days".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -844,7 +854,7 @@ class ArtemisEngine(BaseModule):
         )
 
     def _pause_habit(self, entities: dict, context: dict) -> dict:
-        """Handle the ``pause_habit`` request.
+        """Answer requests such as "pause my running habit for two weeks".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -872,6 +882,8 @@ class ArtemisEngine(BaseModule):
 
     def _streak_break_note(self, entities: dict, context: dict) -> dict:
         """With a note, record why a streak broke; without one, list the recent breaks and their notes.
+
+        Say, for example: "note on my reading streak: I was travelling".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -912,7 +924,7 @@ class ArtemisEngine(BaseModule):
                    data=entry)
 
     def _resume_habit(self, entities: dict, context: dict) -> dict:
-        """Handle the ``resume_habit`` request.
+        """Answer requests such as "I'm back, resume meditation".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -930,7 +942,7 @@ class ArtemisEngine(BaseModule):
         return _ok(f"Resumed '{name}'. Its streak is {result['streak']} day{'s' if result['streak'] != 1 else ''}.", data=result)
 
     def _weekly_habit_review(self) -> dict:
-        """Return the weekly habit review.
+        """Answer requests such as "how consistent have I been with my habits this week".
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -966,6 +978,42 @@ class ArtemisEngine(BaseModule):
         ["january", "february", "march", "april", "may", "june", "july", "august",
          "september", "october", "november", "december"], 1)}
 
+    _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+    @classmethod
+    def _relative_due(cls, text: str, today: date) -> Optional[date]:
+        """A deadline given relative to today: "due next friday", "by tomorrow", "in 2 weeks", "by month end".
+
+        Args:
+            text (str): The request, lower-cased.
+            today (date): Today's date.
+
+        Returns:
+            Optional[date]: The day, or None when there is no such wording.
+        """
+        import calendar
+        lead = r"\b(?:by|due|before|until|till|on)\s+(?:on\s+|by\s+)?"
+        m = re.search(lead + r"(?:the\s+|this\s+|coming\s+|next\s+)*(" + "|".join(cls._WEEKDAYS) + r")\b", text)
+        if m:
+            return today + timedelta(days=(cls._WEEKDAYS.index(m.group(1)) - today.weekday()) % 7 or 7)
+        if re.search(lead + r"(?:today|tonight)\b", text):
+            return today
+        if re.search(lead + r"tomorrow\b", text):
+            return today + timedelta(days=1)
+        m = re.search(r"\b(?:due\s+)?(?:in|within)\s+(?:the\s+next\s+)?(\d{1,3}|a|an|one|two|three|four|six)\s+(day|week|month)s?\b", text)
+        if m and re.search(r"\bgoal\b|\bdue\b|\bwithin\b|\bfinish\b|\bcomplete\b", text):
+            n = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "six": 6}.get(m.group(1)) or int(m.group(1))
+            if m.group(2) != "month":
+                return today + timedelta(days=n * (7 if m.group(2) == "week" else 1))
+            y, mo = divmod(today.month - 1 + n, 12)
+            y, mo = today.year + y, mo + 1
+            return date(y, mo, min(today.day, calendar.monthrange(y, mo)[1]))
+        if re.search(lead + r"(?:the\s+)?(?:end of (?:the\s+|this\s+)?month|month[- ]end)\b", text):
+            return today.replace(day=calendar.monthrange(today.year, today.month)[1])
+        if re.search(lead + r"(?:the\s+)?(?:end of (?:the\s+|this\s+)?year|year[- ]end)\b", text):
+            return date(today.year, 12, 31)
+        return None
+
     def _resolve_due_date(self, raw: str, hinted: Optional[str]) -> tuple[Optional[str], Optional[str]]:
         """Pick a due date in code, never trusting the model's guess at the year.
 
@@ -974,29 +1022,47 @@ class ArtemisEngine(BaseModule):
         that is in the past is discarded.
 
         Args:
-            raw (str): The raw.
-            hinted (Optional[str]): The hinted.
+            raw (str): Your own words.
+            hinted (Optional[str]): The date that was read already.
 
         Returns:
-            tuple[Optional[str], Optional[str]]: The result of resolve due date.
+            tuple[Optional[str], Optional[str]]: A due date in code.
         """
         import calendar
         import re as _re
         today = self._now().date()
         text = (raw or "").lower()
-        m = _re.search(r"\b(" + "|".join(self._MONTHS) + r")(?:\s+(\d{1,2}))?(?:,?\s+(20\d{2}))?\b", text)
-        if m:
-            month = self._MONTHS[m.group(1)]
-            year = int(m.group(3)) if m.group(3) else today.year
-            day = int(m.group(2)) if m.group(2) and 1 <= int(m.group(2)) <= 31 else None
+        names = "|".join(self._MONTHS) + "|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec"
+        # "August 20th 2027", "20 August", "20th of August"; else a month on its own.
+        day_after = _re.search(rf"\b({names})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?(?:,?\s+(20\d{{2}}))?\b", text)
+        day_before = _re.search(rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?({names})\b\.?(?:,?\s+(20\d{{2}}))?", text)
+        month_only = _re.search(rf"\b({names})\.?\s+(20\d{{2}})\b", text) \
+            or _re.search(rf"\b(?:by|in|before|due|until|till|this|next|(?:end|middle|start) of)\s+(?:the\s+end\s+of\s+)?({names})\b", text) \
+            or _re.search(r"\b(" + "|".join(n for n in self._MONTHS if n not in ("may", "march")) + r")\b", text)
+        picked = None
+        if day_after:
+            picked = (day_after.group(1), day_after.group(2), day_after.group(3))
+        elif day_before:
+            picked = (day_before.group(2), day_before.group(1), day_before.group(3))
+        elif month_only:                       # a bare "may" or "march" is usually a verb, not a deadline
+            picked = (month_only.group(1), None, month_only.group(2) if month_only.lastindex and month_only.lastindex > 1 else None)
+        if picked and picked[1] and not 1 <= int(picked[1]) <= 31:
+            picked = (picked[0], None, picked[2])
+        if picked:
+            month = next(i for n, i in self._MONTHS.items() if n.startswith(picked[0][:3]))
+            year = int(picked[2]) if picked[2] else today.year
+            day = int(picked[1]) if picked[1] else None
             day = min(day, calendar.monthrange(year, month)[1]) if day else calendar.monthrange(year, month)[1]
             d = today.replace(year=year, month=month, day=day)
-            if d < today and not m.group(3):
+            if d < today and not picked[2]:
                 year += 1
                 d = d.replace(year=year, day=min(day, calendar.monthrange(year, month)[1]))
             if d < today:
                 return None, f"{d.isoformat()} is already in the past, so I left the due date empty."
             return d.isoformat(), None
+        relative = self._relative_due(text, today)
+        if relative is not None:
+            return relative.isoformat(), None
         if hinted:
             try:
                 d = datetime.strptime(str(hinted)[:10], "%Y-%m-%d").date()
@@ -1008,7 +1074,7 @@ class ArtemisEngine(BaseModule):
         return None, None
 
     def _add_goal(self, entities: dict) -> dict:
-        """Add goal.
+        """Answer requests such as "add goal publish research paper".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1034,7 +1100,7 @@ class ArtemisEngine(BaseModule):
         return _ok(f"Goal '{name}' added{suffix}." + (f" {due_note}" if due_note else ""))
 
     def _update_goal(self, entities: dict) -> dict:
-        """Update goal.
+        """Answer requests such as "update goal publish research paper to 50 percent".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1046,11 +1112,15 @@ class ArtemisEngine(BaseModule):
         progress = entities.get("progress")
         due_date = entities.get("due_date")
         priority = entities.get("priority")
+        due_note = None
+        if due_date is not None:
+            # The model can't do dates ("next friday" came back as a day in the past): read your words.
+            due_date, due_note = self._resolve_due_date(str(entities.get("raw_query") or ""), str(due_date))
 
         if not name:
             return _ok("Please specify a goal name and progress.")
         if progress is None and due_date is None and priority is None:
-            return _ok("Please specify a goal name and progress.")
+            return _ok(due_note or "Please specify a goal name and progress.")
 
         updates: list[str] = []
 
@@ -1089,10 +1159,10 @@ class ArtemisEngine(BaseModule):
             if priority:
                 updates.append(f"{priority} priority")
 
-        return _ok(f"Goal '{name}' updated: " + ", ".join(updates) + ".")
+        return _ok(f"Goal '{name}' updated: " + ", ".join(updates) + "." + (f" {due_note}" if due_note else ""))
 
     def _list_goals(self) -> dict:
-        """List goals.
+        """Answer requests such as "what are my goals".
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -1108,7 +1178,7 @@ class ArtemisEngine(BaseModule):
         return _ok(response, data=data)
 
     def _remove_goal(self, entities: dict) -> dict:
-        """Remove goal.
+        """Answer requests such as "delete my goal to finish CFD project".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1126,7 +1196,10 @@ class ArtemisEngine(BaseModule):
         return _ok(f"Removed goal '{name}'.")
 
     def _abandon_goal(self, entities: dict) -> dict:
-        """Return the abandon goal.
+        """Give a goal up, but keep it in the records.
+
+        Say, for example: "give up on the goal publish research paper" or "I'm abandoning my goal to
+        learn guitar".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1144,7 +1217,7 @@ class ArtemisEngine(BaseModule):
         return _ok(f"Marked goal '{name}' as abandoned.")
 
     def _at_risk_goals(self) -> dict:
-        """Return the at risk goals.
+        """Answer requests such as "which of my goals are at risk of missing their deadline".
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -1172,7 +1245,10 @@ class ArtemisEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _productivity_summary(self) -> dict:
-        """Return the productivity summary.
+        """Say how your habits and goals are doing.
+
+        Say, for example: "give me a productivity summary" or "how am I doing with my habits and
+        goals".
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -1261,6 +1337,9 @@ class ArtemisEngine(BaseModule):
         remote service is unreachable — see core/free_apis.py). New
         intent: `suggest_activity`.
 
+        Say, for example: "I'm bored, suggest something to do" or "give me an idea for a relaxing
+        activity".
+
         Args:
             entities (dict): Entities the NLU extracted for this request.
 
@@ -1277,7 +1356,9 @@ class ArtemisEngine(BaseModule):
         return _ok(response, data={"suggestion": suggestion}, confidence=0.75)
 
     def _motivation(self) -> dict:
-        """Return the motivation.
+        """Write some encouragement that fits your habits and goals.
+
+        Say, for example: "give me some motivation" or "I need a pep talk about my habits".
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -1327,7 +1408,7 @@ class ArtemisEngine(BaseModule):
             prompt (str): Prompt sent to the language model.
 
         Returns:
-            str: The llm.
+            str: The text.
 
         Raises:
             LLMError: If the LLM returns an empty string.
@@ -1355,11 +1436,11 @@ class ArtemisEngine(BaseModule):
         book). Paused habits and habits already done today are left out.
 
         Args:
-            topic (str): The topic.
+            topic (str): The subject.
             payload (dict): Request or event payload.
 
         Returns:
-            list[str]: The linked habits.
+            list[str]: Habits an event from another module completes.
         """
         if self._habit_links is False:
             return []
@@ -1383,6 +1464,8 @@ class ArtemisEngine(BaseModule):
     def _goal_drift(self) -> dict:
         """Which goals are off track and why: close to the deadline, behind pace, or stalled.
 
+        Say, for example: "which of my goals are off track".
+
         Returns:
             dict: Response dict with the reply text under ``response``.
         """
@@ -1402,6 +1485,8 @@ class ArtemisEngine(BaseModule):
         """The next step on each active goal, most pressing first; "send it to Todoist" adds the top one there.
 
         Todoist is reached through Hermes (the gateway), as a plan step that asks first.
+
+        Say, for example: "what are the next steps on my goals" or "what should I do next".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1484,7 +1569,7 @@ class ArtemisEngine(BaseModule):
         so once. Never raises into the bus beyond what the event wiring records.
 
         Args:
-            envelope (dict): The envelope.
+            envelope (dict): The message with its number, sender and content.
         """
         topic = str(envelope.get("topic") or "")
         payload = envelope.get("payload") or {}
@@ -1515,7 +1600,7 @@ class ArtemisEngine(BaseModule):
         """Habits done today out of the habits that count today (paused ones don't).
 
         Returns:
-            list[dict]: The daily score parts.
+            list[dict]: Habits done today out of the habits that count today (paused ones don't).
         """
         today = self.tracker.now().date()
         habits = [h for h in self.tracker.get_habits().values() if not h.paused_on(today)]
@@ -1529,7 +1614,7 @@ class ArtemisEngine(BaseModule):
         """Habits whose streak ends unless they are done today. Read-only.
 
         Returns:
-            list[dict]: The inbox items.
+            list[dict]: Habits whose streak ends unless they are done today.
         """
         today = self.tracker.now().date()
         out = []
@@ -1550,6 +1635,19 @@ class ArtemisEngine(BaseModule):
             dict: ``{name: {"dates": [iso], "since": iso, "streak": int, "last_done": iso}}``.
         """
         return self.tracker.habit_history()
+
+    def query_focus_sessions(self, params: dict) -> list[dict]:
+        """Focus sessions by day, for other modules through the Query Port (Chronos and the Oracle).
+
+        Args:
+            params (dict): What to ask for.
+
+        Returns:
+            list[dict]: ``day``, ``minutes`` and ``task`` of each session, oldest first.
+        """
+        since = (self.tracker.today() - timedelta(days=max(1, min(730, int(params.get("days") or 30))) - 1)).isoformat()
+        rows = self.tracker._peek_state().get("focus", {}).get("sessions", [])
+        return [{"day": str(s.get("start", ""))[:10], "minutes": int(s.get("minutes") or 0), "task": s.get("task") or ""} for s in rows if str(s.get("start", ""))[:10] >= since]
 
     def query_active_goals(self, params: dict) -> list[dict]:
         """Active goals, for other modules through the Query Port.
@@ -1574,7 +1672,8 @@ class ArtemisEngine(BaseModule):
         """Expose current habit/goal state for Hecate and secondary enrichment.
 
         Returns:
-            dict: The context.
+            dict: A dictionary with ``habit_count``, ``active_goals``, ``avg_streak`` and
+                ``at_risk_goal_count``.
         """
         try:
             habits = self.tracker.get_habits()
@@ -1592,10 +1691,10 @@ class ArtemisEngine(BaseModule):
             return {}
 
     def analyze(self):
-        """Analyze the ``ArtemisEngine``.
+        """Work out which habits and goals do well and which need attention.
 
         Returns:
-            The result of analyze.
+            A dictionary with ``weak_habits``, ``strong_habits`` and ``avg_streak``.
         """
         habits = self.tracker.get_habits()
         goals = self.tracker.get_goals()
@@ -1624,10 +1723,10 @@ class ArtemisEngine(BaseModule):
         return insights
 
     def suggest_next_action(self):
-        """Suggest next action.
+        """Suggest the one thing that would help most now.
 
         Returns:
-            The result of suggest next action.
+            The one thing that would help most now.
         """
         insights = self.analyze()
 
@@ -1678,7 +1777,7 @@ def _parse_steps(text: str) -> list[str]:
 
 
 def _fmt_minutes(minutes: float) -> str:
-    """Format minutes as text.
+    """Write a length of time as hours and minutes.
 
     Args:
         minutes (float): Duration in minutes.
@@ -1694,13 +1793,13 @@ def _fmt_minutes(minutes: float) -> str:
 
 
 def _badge_text(ids: list[str]) -> str:
-    """Return the badge text.
+    """Congratulate on new badges.
 
     Args:
-        ids (list[str]): The ids.
+        ids (list[str]): The marks of the entries.
 
     Returns:
-        str: The badge text.
+        str: The text.
     """
     names = ", ".join(f"{BADGES[b][0]} ({BADGES[b][1]})" for b in ids if b in BADGES)
     return f"\U0001F3C5 New badge{'s' if len(ids) != 1 else ''}: {names}!"
@@ -1710,15 +1809,21 @@ _WORD_NUMBERS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "fi
                  "seven": 7, "eight": 8, "nine": 9, "ten": 10, "fortnight": 14}
 
 
+_BREAKDOWN_RE = re.compile(
+    r"\bbreak(?:ing)?\b.*\b(?:down|into|up)\b|\b(?:steps?|milestones?|plan|planning|roadmap|decompose|split|divide|chunks?|tasks?|"
+    r"how (?:do|should|can|could|would) i|help me (?:with|achieve|reach|finish|start)|map out|outline)\b", re.I)
+
+
 def _find_habit(habits: dict, text: str) -> Optional[str]:
     """The habit *text* refers to: its name inside the text (longest wins), else one shared word.
 
     Args:
         habits (dict): The habits.
-        text (str): The habit *text* refers to: its name inside the text (longest wins), else one shared word.
+        text (str): The text.
 
     Returns:
-        Optional[str]: The habit.
+        Optional[str]: The habit *text* refers to: its name inside the text (longest wins), else one
+            shared word. None if ``not low``.
     """
     low = (text or "").lower().strip()
     if not low:
@@ -1727,9 +1832,16 @@ def _find_habit(habits: dict, text: str) -> Optional[str]:
         if name.lower() in low:
             return name
     skip = {"habit", "habits", "pause", "resume", "unpause", "grace", "period", "days", "week", "weeks",
-            "give", "turn", "back", "this", "that", "with", "from", "have"}
+            "give", "turn", "back", "this", "that", "with", "from", "have",
+            # Joining words and command words say nothing about WHICH one is meant: "the pune decision"
+            # used to match "finish the hestia project" on "the" alone.
+            "the", "and", "for", "into", "onto", "its", "are", "was", "has", "had", "not", "but", "you", "your", "our",
+            "goal", "goals", "step", "steps", "break", "down", "plan", "milestone", "milestones", "next", "what",
+            "how", "please", "can", "could", "would", "should", "about", "well", "out", "worked", "went", "went"}
     words = {_stem(w) for w in re.findall(r"[a-z]{3,}", low) if w not in skip}
-    hits = [n for n in habits if words & {_stem(w) for w in re.findall(r"[a-z]{3,}", n.lower())}]
+    shared = {n: len(words & {_stem(w) for w in re.findall(r"[a-z]{3,}", n.lower()) if w not in skip}) for n in habits}
+    best = max(shared.values(), default=0)
+    hits = [n for n, k in shared.items() if best and k == best]
     return hits[0] if len(hits) == 1 else None
 
 
@@ -1740,7 +1852,7 @@ def _stem(word: str) -> str:
         word (str): The word to work on.
 
     Returns:
-        str: The stem.
+        str: The text.
     """
     for suffix in ("ation", "ing", "ed", "es", "s", "e"):
         if word.endswith(suffix) and len(word) - len(suffix) >= 3:
@@ -1754,9 +1866,9 @@ def _parse_count(value: Any, raw: str, unit: str, allow_weeks: bool = False) -> 
 
     Args:
         value (Any): The value to work on.
-        raw (str): The raw.
+        raw (str): The number as you said it.
         unit (str): The unit.
-        allow_weeks (bool): If True, allow weeks. Defaults to ``False``.
+        allow_weeks (bool): Whether "2 weeks" counts, as 14 days. Defaults to ``False``.
 
     Returns:
         Optional[int]: The parsed count.
@@ -1796,12 +1908,12 @@ _FINISH_WORDS = {
 
 
 def _ok(response: str, data: Optional[dict[str, Any]] = None, confidence: float = 0.9) -> dict[str, Any]:
-    """Return the ok.
+    """Build a normal answer.
 
     Args:
         response (str): Response to inspect.
         data (Optional[dict[str, Any]]): Input data. Optional.
-        confidence (float): The confidence. Defaults to ``0.9``.
+        confidence (float): How sure the answer is, from 0 to 1. Defaults to ``0.9``.
 
     Returns:
         dict[str, Any]: Response dict with the reply text under ``response``.
@@ -1816,11 +1928,11 @@ def _milestone_callout(streak: int, is_new_best: bool) -> str:
     habit trivially sets a "best" of 1.
 
     Args:
-        streak (int): The streak.
-        is_new_best (bool): If True, is new best.
+        streak (int): How many days in a row.
+        is_new_best (bool): Whether it is your longest streak so far.
 
     Returns:
-        str: The milestone callout.
+        str: A short callout string for complete_habit — a milestone-day marker.
     """
     parts = []
     if streak in _MILESTONE_DAYS:
@@ -1831,7 +1943,7 @@ def _milestone_callout(streak: int, is_new_best: bool) -> str:
 
 
 def _format_habits(habits: dict[str, Habit], today: date) -> str:
-    """Format habits as text.
+    """Write habits as a list.
 
     Args:
         habits (dict[str, Habit]): The habits.
@@ -1850,7 +1962,7 @@ def _format_habits(habits: dict[str, Habit], today: date) -> str:
 
 
 def _format_goals(goals: dict[str, Goal]) -> str:
-    """Format goals as text.
+    """Write goals as a list.
 
     Args:
         goals (dict[str, Goal]): The goals.
@@ -1873,10 +1985,10 @@ def _format_goals(goals: dict[str, Goal]) -> str:
 
 
 def _format_at_risk(at_risk: dict[str, Goal], today: date) -> str:
-    """Format at risk as text.
+    """Write the goals that are behind as a list.
 
     Args:
-        at_risk (dict[str, Goal]): The at risk.
+        at_risk (dict[str, Goal]): The goals that are behind.
         today (date): Today's date (injectable for tests).
 
     Returns:
@@ -1896,11 +2008,11 @@ def _static_coaching(insights: dict, at_risk: dict[str, Goal]) -> str:
     """Deterministic fallback for the AI coaching paragraph when the LLM is unavailable.
 
     Args:
-        insights (dict): The insights.
-        at_risk (dict[str, Goal]): The at risk.
+        insights (dict): What is known about your progress.
+        at_risk (dict[str, Goal]): The goals that are behind.
 
     Returns:
-        str: The static coaching.
+        str: Deterministic fallback for the AI coaching paragraph when the LLM is unavailable.
     """
     bits = [f"Avg streak is {insights['avg_streak']} days."]
     if insights["strong_habits"]:

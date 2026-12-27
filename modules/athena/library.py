@@ -24,15 +24,15 @@ logger = logging.getLogger(__name__)
 
 
 def _src(text: str, md: dict, score: float = 0.0) -> SourceDocument:
-    """Return the src.
+    """Wrap a stored passage as a source.
 
     Args:
         text (str): The text to work on.
-        md (dict): The md.
-        score (float): The score. Defaults to ``0.0``.
+        md (dict): What is known about the passage.
+        score (float): How well it fits. Defaults to ``0.0``.
 
     Returns:
-        SourceDocument: The src.
+        SourceDocument: The ``SourceDocument``.
     """
     return SourceDocument(text=text or "", file_name=md.get("file_name", "unknown"), file_path=md.get("file_path", ""),
                           page_number=int(md.get("page_number") or md.get("page") or 0), subject=md.get("subject"),
@@ -42,11 +42,11 @@ def _src(text: str, md: dict, score: float = 0.0) -> SourceDocument:
 
 
 def documents(rag, filter_text: str = "") -> list[dict]:
-    """Return the documents.
+    """List the documents, perhaps only those that fit some words.
 
     Args:
         rag: Retrieval index.
-        filter_text (str): The filter text. Defaults to ``''``.
+        filter_text (str): Words that the document's name or title must hold. Defaults to ``''``.
 
     Returns:
         list[dict]: The documents.
@@ -66,13 +66,13 @@ def documents(rag, filter_text: str = "") -> list[dict]:
     words = {stem(t) for t in terms(filter_text)} - {"document", "doc", "paper", "pdf", "file", "librari", "about", "have", "indexed", "athena"}
     if words:
         def hay(d):
-            """Helper used by ``documents``: hay.
+            """The words by which a document is found.
 
             Args:
-                d: The d.
+                d: The document.
 
             Returns:
-                The hay.
+                The words by which a document is found.
             """
             return {stem(t) for t in terms(re.sub(r"[_\-.]", " ", f"{d['file_name']} {d.get('subject', '')} {d.get('module', '')}"))}
         docs = [d for d in docs if words & hay(d)]
@@ -88,7 +88,7 @@ def resolve(rag, text: str, docs: Optional[list[dict]] = None) -> tuple[Optional
         docs (Optional[list[dict]]): Documents to work on. Optional.
 
     Returns:
-        tuple[Optional[dict], list[dict]]: The result of resolve.
+        tuple[Optional[dict], list[dict]]: (best document, alternatives).
     """
     docs = docs if docs is not None else documents(rag)
     if not docs:
@@ -123,7 +123,7 @@ def resolve(rag, text: str, docs: Optional[list[dict]] = None) -> tuple[Optional
 
 
 def chunks_of(rag, doc: dict, limit: int = 2000) -> list[SourceDocument]:
-    """Return the chunks of.
+    """Read all passages of a document, in order.
 
     Args:
         rag: Retrieval index.
@@ -131,7 +131,7 @@ def chunks_of(rag, doc: dict, limit: int = 2000) -> list[SourceDocument]:
         limit (int): Maximum number of items to return. Defaults to ``2000``.
 
     Returns:
-        list[SourceDocument]: The chunks of.
+        list[SourceDocument]: All passages of a document.
     """
     where = {"file_name": doc["file_name"]}
     if doc.get("subject"):
@@ -150,7 +150,7 @@ def chunks_of(rag, doc: dict, limit: int = 2000) -> list[SourceDocument]:
 
 
 def search_in(rag, query: str, doc: dict, n: int = 8) -> list[SourceDocument]:
-    """Search in.
+    """Search within one document.
 
     Args:
         rag: Retrieval index.
@@ -159,7 +159,7 @@ def search_in(rag, query: str, doc: dict, n: int = 8) -> list[SourceDocument]:
         n (int): How many items to return. Defaults to ``8``.
 
     Returns:
-        list[SourceDocument]: The in.
+        list[SourceDocument]: The entries, each a ``SourceDocument``.
     """
     chunks = chunks_of(rag, doc)
     if not chunks:
@@ -189,20 +189,21 @@ def summary_passages(chunks: list[SourceDocument], budget: int = 10000) -> list[
 
     Args:
         chunks (list[SourceDocument]): Text chunks.
-        budget (int): The budget. Defaults to ``10000``.
+        budget (int): How many characters may be used. Defaults to ``10000``.
 
     Returns:
-        list[SourceDocument]: The summary passages.
+        list[SourceDocument]: The opening, the conclusions/results/methods sections, then an even
+            spread of the rest.
     """
     if not chunks:
         return []
     picked, used = [], 0
 
     def take(c):
-        """Take.
+        """Take a passage, if it still fits.
 
         Args:
-            c: The c.
+            c: The passage.
         """
         nonlocal used
         if c in picked or used + len(c.text) > budget:
@@ -224,10 +225,10 @@ def summary_passages(chunks: list[SourceDocument], budget: int = 10000) -> list[
 
 
 def summarise(answerer, doc: dict, chunks: list[SourceDocument]):
-    """Summarise.
+    """Summarise a document from its most telling passages.
 
     Args:
-        answerer: The answerer.
+        answerer: Asks the language model to write from the passages.
         doc (dict): The document to work on.
         chunks (list[SourceDocument]): Text chunks.
 
@@ -272,7 +273,7 @@ def extract_values(chunks: list[SourceDocument], query: str, limit: int = 40,
 
 
 def _extract(chunks: list[SourceDocument], query: str) -> list[dict]:
-    """Extract.
+    """Find values with units near the words of a question.
 
     Args:
         chunks (list[SourceDocument]): Text chunks.
@@ -306,14 +307,14 @@ def _extract(chunks: list[SourceDocument], query: str) -> list[dict]:
 
 
 def _finish(rows: list[dict], limit: int) -> tuple[list[dict], dict]:
-    """Finish.
+    """Sort the values, drop repeats and work out their range and median.
 
     Args:
         rows (list[dict]): Database rows.
         limit (int): Maximum number of items to return.
 
     Returns:
-        tuple[list[dict], dict]: The result of finish.
+        tuple[list[dict], dict]: In this order: ``uniq`` and ``stats``.
     """
     rows.sort(key=lambda r: (-r["hits"], r["file"], r["page"]))
     seen, uniq = set(), []
@@ -335,14 +336,14 @@ def _finish(rows: list[dict], limit: int) -> tuple[list[dict], dict]:
 
 
 def remove(rag, doc: dict) -> int:
-    """Remove.
+    """Remove a document from the library.
 
     Args:
         rag: Retrieval index.
         doc (dict): The document to work on.
 
     Returns:
-        int: The result of remove.
+        int: The number.
     """
     n = rag._delete_file_chunks({"file_name": doc["file_name"], "subject": doc.get("subject") or "unknown"})
     try:

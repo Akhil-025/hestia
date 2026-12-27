@@ -18,6 +18,7 @@ import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Optional
+from core.safe_sqlite import SafeConnection
 
 KINDS = ("character", "place", "rule", "event", "note")
 
@@ -61,7 +62,7 @@ def guess_kind(subject: str, fact: str) -> str:
 
     Args:
         subject (str): What it's about.
-        fact (str): The fact.
+        fact (str): The fact about the story.
 
     Returns:
         str: One of ``KINDS``.
@@ -90,7 +91,7 @@ class StoryBible:
         path = str(db_path)
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(path, check_same_thread=False)
+        self._conn = sqlite3.connect(path, check_same_thread=False, factory=SafeConnection)
         self._conn.row_factory = sqlite3.Row
         self._lock = threading.Lock()
         with self._lock, self._conn:
@@ -100,7 +101,7 @@ class StoryBible:
         """Add a fact to a story's bible.
 
         Args:
-            story (str): The story.
+            story (str): The name of the story.
             subject (str): Who or what it's about ("Mira").
             fact (str): The fact ("captain of the Gull, green eyes").
             kind (Optional[str]): One of ``KINDS``. Optional; guessed.
@@ -121,10 +122,10 @@ class StoryBible:
         """Return a story's bible, grouped by kind then subject.
 
         Args:
-            story (str): The story.
+            story (str): The name of the story.
 
         Returns:
-            list[dict]: Entries.
+            list[dict]: A story's bible.
         """
         with self._lock:
             rows = self._conn.execute("SELECT * FROM bible WHERE story_key=? ORDER BY kind, subject, id",
@@ -183,7 +184,7 @@ def check_continuity(story: str, facts: list[dict], draft: str, llm_json: Callab
     """Find where a draft contradicts the bible.
 
     Args:
-        story (str): The story.
+        story (str): The name of the story.
         facts (list[dict]): Bible entries.
         draft (str): The draft text.
         llm_json (Callable[[str], Any]): Sends a prompt and returns parsed JSON.

@@ -88,7 +88,7 @@ class AthenaConfig:
 
 # ── Paths helper (used by llm_cache.py) ──────────────────────────────────────
 class _Paths:
-    """Paths."""
+    """The folders that Athena uses."""
     def __init__(self, cfg: AthenaConfig) -> None:
         """Initialise the ``_Paths``.
 
@@ -99,10 +99,10 @@ class _Paths:
 
     @property
     def CACHE_DIR(self) -> Path:
-        """The CACHE DIR.
+        """The folder for remembered answers.
 
         Returns:
-            Path: The CACHE DIR.
+            Path: The folder for remembered answers.
         """
         return Path(get_config().cache_dir)
 
@@ -115,7 +115,7 @@ def get_config() -> AthenaConfig:
     """Return the module-level AthenaConfig singleton.
 
     Returns:
-        AthenaConfig: The config.
+        AthenaConfig: The module-level AthenaConfig singleton.
     """
     global _config
     if _config is None:

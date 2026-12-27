@@ -47,7 +47,7 @@ def parse_currency(raw: Any) -> Optional[str]:
     """ISO code for '$', 'dollars', 'usd', 'EUR' ...; None when not recognised.
 
     Args:
-        raw (Any): The raw.
+        raw (Any): The value as you said it.
 
     Returns:
         Optional[str]: The parsed currency.
@@ -66,25 +66,25 @@ def parse_currency(raw: Any) -> Optional[str]:
 
 
 def base_code(symbol: str) -> str:
-    """Return the base code.
+    """The currency of a symbol; rupees when it is unknown.
 
     Args:
         symbol (str): Ticker symbol.
 
     Returns:
-        str: The base code.
+        str: The currency of a symbol; rupees when it is unknown.
     """
     return _SYMBOLS.get(symbol, "INR")
 
 
 def _key(name: str) -> str:
-    """Return the key.
+    """Write a name so that spellings can be compared.
 
     Args:
         name (str): Name to use.
 
     Returns:
-        str: The key.
+        str: A name so that spellings can be compared.
     """
     return re.sub(r"\s+", " ", str(name).strip().lower())
 
@@ -96,7 +96,7 @@ def aggregate_lots(investments: list[dict]) -> dict:
         investments (list[dict]): The investments.
 
     Returns:
-        dict: The result of aggregate lots.
+        dict: A dictionary with the details.
     """
     out: dict = {}
     for row in investments:
@@ -121,10 +121,11 @@ class NetWorth:
 
         Args:
             db (Any): Database handle.
-            base_currency (str): The base currency. Defaults to ``'INR'``.
+            base_currency (str): Your currency, such as ``INR``. Defaults to ``'INR'``.
             symbol (str): Ticker symbol. Defaults to ``'₹'``.
-            price_fn (Optional[Callable[[str, str], Optional[float]]]): Callback for price. Optional.
-            fx_fn (Optional[Callable[[str, str], float]]): Callback for fx. Optional.
+            price_fn (Optional[Callable[[str, str], Optional[float]]]): Fetches a price. Optional.
+            fx_fn (Optional[Callable[[str, str], float]]): Fetches the rate between two currencies.
+                Optional.
         """
         self.db = db
         self.base = base_currency
@@ -135,10 +136,10 @@ class NetWorth:
     # -- stored currency map ---------------------------------------------------
 
     def _load(self) -> dict:
-        """Load the ``NetWorth``.
+        """Read in which currency each holding is priced.
 
         Returns:
-            dict: The requested value.
+            dict: What was read.
         """
         try:
             data = json.loads(self.db.get_setting(SETTING_KEY) or "{}")
@@ -147,10 +148,10 @@ class NetWorth:
             return {}
 
     def _save(self, mapping: dict) -> None:
-        """Save the ``NetWorth``.
+        """Save in which currency each holding is priced.
 
         Args:
-            mapping (dict): The mapping.
+            mapping (dict): Which holding has which value.
         """
         self.db.set_setting(SETTING_KEY, json.dumps(mapping, sort_keys=True))
 
@@ -159,10 +160,10 @@ class NetWorth:
 
         Args:
             name (str): Name to use.
-            mapping (dict): The mapping.
+            mapping (dict): Which holding has which value.
 
         Returns:
-            tuple[str, bool]: The currency of.
+            tuple[str, bool]: (ISO code, was_assumed).
         """
         k = _key(name)
         if k in mapping:
@@ -172,7 +173,7 @@ class NetWorth:
         return self.base, True
 
     def set_currency(self, entities: dict) -> dict:
-        """Set currency.
+        """Set in which currency a holding is priced.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -204,7 +205,7 @@ class NetWorth:
     # -- the aggregate ---------------------------------------------------------
 
     def net_worth(self, entities: Optional[dict] = None) -> dict:
-        """Return the net worth.
+        """Work out what you own at today's prices, in your currency.
 
         Args:
             entities (Optional[dict]): Entities the NLU extracted for this request. Optional.
@@ -220,13 +221,13 @@ class NetWorth:
         rates: dict = {}
 
         def rate(src: str) -> Optional[float]:
-            """Rate.
+            """The rate from a currency to yours, fetched once.
 
             Args:
                 src (str): Source path or text.
 
             Returns:
-                Optional[float]: The result of rate.
+                Optional[float]: The rate from a currency to yours, fetched once.
             """
             if src == self.base:
                 return 1.0
@@ -289,11 +290,11 @@ class NetWorth:
 
 
 def _reply(text: str, confidence: float = 0.9, data: Optional[dict] = None) -> dict:
-    """Reply.
+    """Build an answer.
 
     Args:
         text (str): The text to work on.
-        confidence (float): The confidence. Defaults to ``0.9``.
+        confidence (float): How sure the answer is, from 0 to 1. Defaults to ``0.9``.
         data (Optional[dict]): Input data. Optional.
 
     Returns:

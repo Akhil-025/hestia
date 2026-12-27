@@ -1,3 +1,8 @@
+"""One door to the language model on this computer.
+
+Modules call ``HestiaLLM.generate`` and don't need to know which model runs or where.
+"""
+
 # core/llm.py
 
 from core.ollama_client import generate, generate_stream
@@ -31,7 +36,7 @@ class HestiaLLM:
 
         Args:
             prompt (str): Prompt sent to the language model.
-            fmt (str): The fmt. Optional.
+            fmt (str): The form of the answer, such as ``json``. Optional.
             options (dict): Settings. Optional.
 
         Returns:

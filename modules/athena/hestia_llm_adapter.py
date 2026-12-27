@@ -25,7 +25,7 @@ class HestiaLLMAdapter:
         """Initialise the ``HestiaLLMAdapter``.
 
         Args:
-            hestia_llm: The hestia llm.
+            hestia_llm: Hestia's language model.
         """
         self.llm = hestia_llm
 
@@ -94,7 +94,8 @@ class HestiaLLMAdapter:
         Args:
             question (str): The user's question.
             sources (List[SourceDocument]): The sources.
-            use_cloud (bool): If True, use cloud. Defaults to ``False``.
+            use_cloud (bool): Whether a language model on the internet may be asked. Defaults to
+                ``False``.
 
         Returns:
             str: The generated answer.
@@ -116,6 +117,6 @@ class HestiaLLMAdapter:
         """Athena checks this before trying a cloud fallback.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         return False

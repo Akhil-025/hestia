@@ -63,11 +63,11 @@ def slugify(value: str, fallback: str = "export") -> str:
     that is only dots (``.``/``..``).
 
     Args:
-        value (str): Reduce *value* to a filesystem-safe lowercase slug.
-        fallback (str): The fallback. Defaults to ``'export'``.
+        value (str): The value.
+        fallback (str): The name to use when nothing is left. Defaults to ``'export'``.
 
     Returns:
-        str: The result of slugify.
+        str: The name; never empty and never only dots.
     """
     text = unicodedata.normalize("NFKD", str(value or ""))
     text = text.encode("ascii", "ignore").decode("ascii").lower()
@@ -85,10 +85,10 @@ def safe_stem(filename: str, fallback: str) -> str:
 
     Args:
         filename (str): Name of the file.
-        fallback (str): The fallback.
+        fallback (str): The name to use when nothing is left.
 
     Returns:
-        str: The safe stem.
+        str: The finished text.
     """
     base = re.split(r"[\\/]", str(filename or "").strip())[-1]
     base = re.sub(r"\.(md|markdown|txt)$", "", base, flags=re.IGNORECASE)
@@ -99,12 +99,12 @@ def unique_path(directory: Path, stem: str, ext: str) -> Path:
     """Return a path in *directory* that does not exist yet.
 
     Args:
-        directory (Path): Return a path in *directory* that does not exist yet.
-        stem (str): The stem.
-        ext (str): The ext.
+        directory (Path): The folder.
+        stem (str): The name without its ending.
+        ext (str): The ending of the file, such as ``.pdf``.
 
     Returns:
-        Path: The unique path.
+        Path: A path in *directory* that does not exist yet.
 
     Raises:
         FileExistsError: If ``n > _MAX_UNIQUE_ATTEMPTS``.
@@ -138,10 +138,10 @@ def render_document(
             or a creation's version history).
         preserve_lines: Keep single line breaks in Markdown (poems, lyrics). Implemented as a trailing
             double-space "hard break" so the file still reads naturally as plain text.
-        fmt (str): The fmt. Defaults to ``DEFAULT_FORMAT``.
+        fmt (str): The kind of file. Defaults to ``DEFAULT_FORMAT``.
 
     Returns:
-        str: The document.
+        str: A titled document as Markdown or plain text.
     """
     fmt = normalise_format(fmt)
     meta_pairs = [(k, v) for k, v in (meta or []) if str(v or "").strip()]
@@ -176,7 +176,7 @@ def _hard_breaks(text: str) -> str:
         text (str): The text to work on.
 
     Returns:
-        str: The hard breaks.
+        str: The finished text.
     """
     lines = text.split("\n")
     out: list[str] = []
@@ -201,13 +201,13 @@ def write_export(
     callers are expected to turn that into a friendly ``_err`` response.
 
     Args:
-        directory (Path | str | None): Write *text* to a new file in *directory* and return its path.
-        stem (str): The stem.
-        fmt (str): The fmt.
-        text (str): Write *text* to a new file in *directory* and return its path.
+        directory (Path | str | None): The folder.
+        stem (str): The name without its ending.
+        fmt (str): The kind of file.
+        text (str): The text.
 
     Returns:
-        Path: The result of write export.
+        Path: The ``Path``.
     """
     ext = normalise_format(fmt)
     out_dir = Path(directory) if directory else DEFAULT_EXPORT_DIR

@@ -47,6 +47,7 @@ from core.text_export import (
     slugify,
     write_export,
 )
+from core import creative
 from modules.base import BaseModule
 from .db import OrpheusDB
 
@@ -322,7 +323,7 @@ class OllamaConfig:
             cfg (dict[str, Any]): Configuration mapping.
 
         Returns:
-            'OllamaConfig': The from dict.
+            'OllamaConfig': An instance from dict.
         """
         return cls(
             model=str(cfg.get("model", _DEFAULT_MODEL)),
@@ -347,6 +348,28 @@ class LLMResponseError(OrpheusError):
 # Engine
 # ---------------------------------------------------------------------------
 
+#: New works, whose prompts hold only the wish. The others work on text of yours, which stays on this computer.
+_NEW = frozenset({"write_poem", "brainstorm", "creative_prompt", "generate_lyrics", "write_story", "generate_names"})
+
+
+def _from_cloud(prompt: str) -> str:
+    """Let a free model on the internet write something new, which keeps the laptop free.
+
+    Args:
+        prompt (str): The task.
+
+    Returns:
+        str: The text; "" when it should be written here, or none answered.
+    """
+    if creative.local is None or not creative.cloud_first():      # without main (in tests) nothing goes out
+        return ""
+    try:
+        return creative.cloud(prompt)[0]
+    except ValueError as exc:
+        logger.info("No free model wrote it (%s); the one here does.", exc)
+        return ""
+
+
 class OrpheusEngine(BaseModule):
     """
     Creative writing module: poems, lyrics, brainstorming, and prompt
@@ -370,6 +393,7 @@ class OrpheusEngine(BaseModule):
         Needs Metis attached via :meth:`attach_metis`; without it the pass
         is skipped and the draft is returned as written.
     """
+    SKILLS = "modules.orpheus.skills"
 
     name = "orpheus"
     QUERIES = {"creation_versions": "query_creation_versions"}
@@ -414,9 +438,9 @@ class OrpheusEngine(BaseModule):
 
         Args:
             ollama_cfg (Optional[dict[str, Any]]): Dict with optional keys ``model``, ``host``, ``port``.
-            memory (Any): Optional Mnemosyne memory engine for persisting notable creations.
+            memory (Any): Mnemosyne, to remember works. Optional.
             db_path (Optional[Path]): Override the default SQLite database path (useful in tests).
-            llm (Optional[Any]): Optional pre-built HestiaLLM instance.
+            llm (Optional[Any]): The language model. Optional.
             export_dir (Optional[Path | str]): Directory ``export_creation`` writes into (default
                 ``data/exports``).
             polish_default (bool): When True, every new poem/story/lyrics goes through one Metis
@@ -435,6 +459,9 @@ class OrpheusEngine(BaseModule):
         self.bible = StoryBible(resolved.with_name("bible.db"))
         from .craft import WritingLog
         self.writing_log = WritingLog(self.db._conn, self.db._lock)
+        from .studio import Studio
+        self.studio = Studio()
+        self.studio.script = lambda name: self.queries.ask("metis", "film_script", {"name": name}, default=None)
         logger.info(
             "OrpheusEngine ready (model=%s, db=%s).", self._cfg.model, resolved
         )
@@ -450,7 +477,7 @@ class OrpheusEngine(BaseModule):
             intent (str): Intent name.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if this module handles *intent*, otherwise False.
         """
         return intent in self._INTENTS
 
@@ -479,7 +506,7 @@ class OrpheusEngine(BaseModule):
         """Return a lightweight context snapshot for NLU enrichment.
 
         Returns:
-            dict: The context.
+            dict: A dictionary with ``orpheus_recent_types`` and ``orpheus_total_creations``.
         """
         try:
             recent = self.db.get_all(limit=3)
@@ -526,16 +553,16 @@ class OrpheusEngine(BaseModule):
         """Turn the automatic polish pass on or off at runtime.
 
         Args:
-            enabled (bool): If True, enabled.
+            enabled (bool): Whether this is switched on.
         """
         self._polish_default = bool(enabled)
 
     @property
     def polish_default(self) -> bool:
-        """The polish default.
+        """Whether drafts are polished without being asked.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if drafts are polished without being asked, otherwise False.
         """
         return self._polish_default
 
@@ -545,6 +572,19 @@ class OrpheusEngine(BaseModule):
 
     def _dispatch(self, intent: str, entities: dict) -> dict:
         """Route *intent* to the handler that answers it.
+
+        Args:
+            intent (str): Intent name.
+            entities (dict): Entities the NLU extracted for this request.
+
+        Returns:
+            dict: Response dict with the reply text under ``response``.
+        """
+        with creative.own_text(intent not in _NEW):
+            return self._route(intent, entities)
+
+    def _route(self, intent: str, entities: dict) -> dict:
+        """Call the handler of *intent*.
 
         Args:
             intent (str): Intent name.
@@ -599,6 +639,8 @@ class OrpheusEngine(BaseModule):
         """Syllables per line, rhyme scheme and the form it fits (or nearly fits). Without text, checks the most
         recent poem or lyrics Hestia wrote.
 
+        Say, for example: "is this a proper haiku".
+
         Args:
             entities (dict): Entities the NLU extracted for this request.
 
@@ -624,7 +666,7 @@ class OrpheusEngine(BaseModule):
                                 "syllables": report.syllables, "problems": report.problems}, confidence=0.95)
 
     def _log_words(self, entities: dict) -> dict:
-        """Log words.
+        """Answer requests such as "i wrote 500 words today".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -653,7 +695,9 @@ class OrpheusEngine(BaseModule):
         return _ok(text, data={"today": total, "goal": goal, "streak": streak}, confidence=0.95)
 
     def _writing_progress(self, entities: dict) -> dict:
-        """Return the writing progress.
+        """Say how much you wrote and whether you reach your goal.
+
+        Say, for example: "how is my writing going".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -694,6 +738,9 @@ class OrpheusEngine(BaseModule):
 
     def _bible(self, intent: str, entities: dict) -> dict:
         """Add to a story bible, show one, or check a draft's continuity against it.
+
+        Say, for example: "add to the bible for Ash Kingdom: Mira is the captain and has green eyes"
+        or "show the story bible for Ash Kingdom".
 
         Args:
             intent (str): ``bible_add``, ``bible_show`` or ``continuity_check``.
@@ -750,11 +797,14 @@ class OrpheusEngine(BaseModule):
             prompt (str): Prompt sent to the language model.
 
         Returns:
-            str: The llm text.
+            str: The text.
 
         Raises:
             LLMResponseError: If the LLM returns an empty string.
         """
+        fresh = _from_cloud(prompt)
+        if fresh:
+            return fresh
         if self._llm_instance is not None:
             result = self._llm_instance.generate(prompt)
         else:
@@ -775,7 +825,7 @@ class OrpheusEngine(BaseModule):
             prompt (str): Prompt sent to the language model.
 
         Returns:
-            dict[str, Any]: The llm json.
+            dict[str, Any]: What was collected, with ``str`` keys.
 
         Raises:
             LLMResponseError: If the LLM returns an empty string or invalid JSON.
@@ -821,13 +871,13 @@ class OrpheusEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _wants_polish(self, entities: dict) -> bool:
-        """Return whether it wants polish.
+        """Whether a draft should be polished: as you asked, or else as it is set.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if a draft should be polished, otherwise False.
         """
         for key in ("polish", "polish_pass"):
             if key in entities and entities.get(key) not in (None, ""):
@@ -846,14 +896,15 @@ class OrpheusEngine(BaseModule):
         ``{"requested": False}`` when no pass was wanted.
 
         Args:
-            type_ (str): The type.
-            draft (str): Save *draft* as version 1 and, if asked, run one Metis polish pass.
+            type_ (str): Which kind it is.
+            draft (str): The text before it was polished.
             title (str): Title text.
-            metadata (dict): The metadata.
+            metadata (dict): More about the work.
             entities (dict): Entities the NLU extracted for this request.
 
         Returns:
-            tuple[str, Optional[int], dict]: The result of finalize creation.
+            tuple[str, Optional[int], dict]: In this order: ``polished``, ``creation_id`` and
+                ``info``.
         """
         creation_id = _safe_db(
             self.db.save, type_, draft,
@@ -904,6 +955,9 @@ class OrpheusEngine(BaseModule):
     def _write_poem(self, entities: dict) -> dict:
         """Generate a poem and persist it to DB and memory.
 
+        Say, for example: "write me a poem about the ocean" or "write me a poem about autumn and
+        polish it".
+
         Args:
             entities (dict): Entities the NLU extracted for this request.
 
@@ -951,6 +1005,8 @@ class OrpheusEngine(BaseModule):
     def _brainstorm(self, entities: dict) -> dict:
         """Generate a structured brainstorm and format it for display.
 
+        Say, for example: "brainstorm ideas for my project".
+
         Args:
             entities (dict): Entities the NLU extracted for this request.
 
@@ -985,6 +1041,9 @@ class OrpheusEngine(BaseModule):
 
     def _creative_prompt(self, entities: dict) -> dict:
         """Generate a set of creative prompts for a given medium and theme.
+
+        Say, for example: "give me a creative writing prompt" or "give me 3 art prompts about the
+        ocean".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1036,6 +1095,8 @@ class OrpheusEngine(BaseModule):
 
     def _generate_lyrics(self, entities: dict) -> dict:
         """Generate song lyrics and persist them to DB and memory.
+
+        Say, for example: "generate lyrics about missing home".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1091,6 +1152,8 @@ class OrpheusEngine(BaseModule):
     def _write_story(self, entities: dict) -> dict:
         """Generate a short story and persist it to DB and memory.
 
+        Say, for example: "write me a short sci-fi story about a lighthouse keeper".
+
         Args:
             entities (dict): Entities the NLU extracted for this request.
 
@@ -1138,6 +1201,9 @@ class OrpheusEngine(BaseModule):
     def _continue_writing(self, entities: dict) -> dict:
         """Continue an existing piece of text in its own voice and style.
 
+        Say, for example: "can you continue this story from where I left off" or "continue the
+        story".
+
         Args:
             entities (dict): Entities the NLU extracted for this request.
 
@@ -1145,6 +1211,10 @@ class OrpheusEngine(BaseModule):
             dict: Response dict with the reply text under ``response``.
         """
         text = _extract(entities, "text", "content", "raw_query")[:_MAX_INPUT_TEXT_LEN]
+        if len(text) < 60 and re.fullmatch(r"(?:please )?(?:continue|go on|keep going|carry on|write more|more|it|this|that)(?: (?:it|this|that|(?:the|my) (?:story|poem|song|piece|text)|with (?:it|this|that|the story)))?[.!? ]*", text.strip(), re.I):
+            # "Continue it" means the last piece. Given to the model as the text, it wrote about something else.
+            rows = [r for r in self.db.get_all(12) if r.get("type") in ("story", "poem", "lyrics", "continuation", "rewrite", "scene")]
+            text = str(rows[0].get("content") or "")[-_MAX_INPUT_TEXT_LEN:] if rows else ""
         direction = _extract(entities, "direction", "instruction")
         length = _normalise(entities.get("length", ""), _VALID_LENGTHS, _DEFAULT_CONTINUE_LENGTH)
 
@@ -1181,6 +1251,8 @@ class OrpheusEngine(BaseModule):
 
     def _critique_writing(self, entities: dict) -> dict:
         """Give structured creative feedback on a piece of text.
+
+        Say, for example: "give me feedback on this poem I wrote".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1222,6 +1294,8 @@ class OrpheusEngine(BaseModule):
 
     def _rewrite_style(self, entities: dict) -> dict:
         """Rewrite existing text in a different tone/style, same meaning.
+
+        Say, for example: "rewrite this poem to sound more melancholic".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1267,6 +1341,8 @@ class OrpheusEngine(BaseModule):
 
     def _generate_names(self, entities: dict) -> dict:
         """Generate a set of creative name options and persist them.
+
+        Say, for example: "give me 5 fantasy character names".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1318,6 +1394,8 @@ class OrpheusEngine(BaseModule):
     def _get_creations(self, entities: dict) -> dict:
         """Recall past creations from Orpheus's own DB, optionally filtered.
 
+        Say, for example: "show me poems I've written before".
+
         Args:
             entities (dict): Entities the NLU extracted for this request.
 
@@ -1366,7 +1444,7 @@ class OrpheusEngine(BaseModule):
             entities (dict): Entities the NLU extracted for this request.
 
         Returns:
-            tuple[Optional[dict], Optional[dict]]: The result of resolve creation.
+            tuple[Optional[dict], Optional[dict]]: The creation an intent refers to.
         """
         raw_id = entities.get("creation_id")
         if raw_id in (None, ""):
@@ -1408,6 +1486,8 @@ class OrpheusEngine(BaseModule):
 
     def _revise_creation(self, entities: dict) -> dict:
         """Revise a saved creation as a NEW version; the original is kept.
+
+        Say, for example: "revise my last poem to make the ending more hopeful".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1459,6 +1539,8 @@ class OrpheusEngine(BaseModule):
     def _get_versions(self, entities: dict) -> dict:
         """List a creation's versions, or show the full text of one.
 
+        Say, for example: "show me the version history of my last story".
+
         Args:
             entities (dict): Entities the NLU extracted for this request.
 
@@ -1504,6 +1586,8 @@ class OrpheusEngine(BaseModule):
     def _restore_version(self, entities: dict) -> dict:
         """Make an earlier version current again — by appending a copy, so
         the history stays complete and nothing is lost.
+
+        Say, for example: "go back to version 1 of creation 12".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1552,6 +1636,8 @@ class OrpheusEngine(BaseModule):
 
     def _export_creation(self, entities: dict) -> dict:
         """Write a creation to a .md or .txt file inside the export directory.
+
+        Say, for example: "export my last poem as markdown".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1624,11 +1710,11 @@ def _int_from(value: Any, raw: str = "") -> Optional[int]:
 
     Args:
         value (Any): The value to work on.
-        raw (str): A whole number from an entity ("500", 500) or, failing that, the first number in *raw*
-            ("1,200 words", "2k"). Defaults to ``''``.
+        raw (str): Your own words. Defaults to ``''``.
 
     Returns:
-        Optional[int]: The int from.
+        Optional[int]: A whole number from an entity ("500", 500) or, failing that, the first number
+            in *raw* ("1,200 words", "2k"). None when there is nothing to give.
     """
     for text in (str(value) if value not in (None, "") else "", str(raw or "")):
         m = re.search(r"(\d[\d,]*(?:\.\d+)?)(\s*k\b)?", text, re.I)
@@ -1643,7 +1729,7 @@ def _extract(entities: dict, *keys: str) -> str:
 
     Args:
         entities (dict): Entities the NLU extracted for this request.
-        *keys (str): Return the first non-empty value found under any of *keys*.
+        *keys (str): The names of the details to try, in this order.
 
     Returns:
         str: The parsed value.
@@ -1661,9 +1747,9 @@ def _normalise(value: str, valid: frozenset[str], default: str) -> str:
     An empty *value* returns *default* without a warning.
 
     Args:
-        value (str): Return *value* if it is in *valid* (case-insensitive), else *default*.
-        valid (frozenset[str]): Return *value* if it is in *valid* (case-insensitive), else *default*.
-        default (str): Return *value* if it is in *valid* (case-insensitive), else *default*.
+        value (str): The value.
+        valid (frozenset[str]): The allowed words.
+        default (str): What to give when nothing fits.
 
     Returns:
         str: The cleaned value.
@@ -1718,7 +1804,7 @@ def _truthy(value: Any, default: bool = False) -> bool:
         default (bool): Unrecognised values fall back to *default* rather than guessing.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True for yes, False for no.
     """
     if isinstance(value, bool):
         return value
@@ -1739,7 +1825,7 @@ def _to_int(value: Any) -> Optional[int]:
         value (Any): The value to work on.
 
     Returns:
-        Optional[int]: The value as int.
+        Optional[int]: What was understood; see above.
     """
     if isinstance(value, bool):
         return None
@@ -1754,10 +1840,10 @@ def _polish_note(polish: dict) -> str:
     """One-line footer describing what the optional polish pass did.
 
     Args:
-        polish (dict): The polish.
+        polish (dict): What was changed while polishing.
 
     Returns:
-        str: The polish note.
+        str: One-line footer describing what the optional polish pass did.
     """
     if not polish or not polish.get("requested"):
         return ""
@@ -1771,13 +1857,13 @@ def _polish_note(polish: dict) -> str:
 
 
 def _version_label(v: dict) -> str:
-    """Return the version label.
+    """Name a version with its note.
 
     Args:
-        v (dict): The v.
+        v (dict): The version.
 
     Returns:
-        str: The version label.
+        str: A version with its note.
     """
     label = f"version {v.get('version')}"
     note = (v.get("note") or "").strip()
@@ -1785,7 +1871,7 @@ def _version_label(v: dict) -> str:
 
 
 def _format_history_lines(versions: list[dict]) -> str:
-    """Format history lines as text.
+    """Write the versions of a work as lines.
 
     Args:
         versions (list[dict]): The versions.
@@ -1807,7 +1893,7 @@ def _format_history_lines(versions: list[dict]) -> str:
 
 
 def _format_versions(title: str, creation_id: int, versions: list[dict]) -> str:
-    """Format versions as text.
+    """Write the versions of a work, with how to go back.
 
     Args:
         title (str): Title text.
@@ -1838,19 +1924,19 @@ def _collect_missing(*checks: tuple[str, str, str]) -> list[str]:
     Each *check* is a ``(field_name, current_value, question)`` triple.
 
     Args:
-        *checks (tuple[str, str, str]): Extra positional arguments, passed through.
+        *checks (tuple[str, str, str]): What is needed: the detail, its question and its value.
 
     Returns:
-        list[str]: The missing.
+        list[str]: Clarification questions for any field whose value is empty.
     """
     return [question for _, value, question in checks if not value]
 
 
 def _clarify(questions: list[str]) -> dict:
-    """Return the clarify.
+    """Build a question back to you.
 
     Args:
-        questions (list[str]): The questions.
+        questions (list[str]): The questions to ask you.
 
     Returns:
         dict: Response dict with the reply text under ``response``.
@@ -1874,10 +1960,10 @@ def _validate_brainstorm(data: Any) -> bool:
     of the specific "malformed" message).
 
     Args:
-        data (Any): Return True if *data* has the minimum expected brainstorm structure.
+        data (Any): The data to use.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if *data* has the minimum expected brainstorm structure, otherwise False.
     """
     if not isinstance(data, dict):
         return False
@@ -1891,7 +1977,7 @@ def _format_brainstorm(topic: str, result: dict) -> str:
     """Render a brainstorm result dict as a readable tree.
 
     Args:
-        topic (str): The topic.
+        topic (str): The subject.
         result (dict): Result to inspect.
 
     Returns:
@@ -1938,9 +2024,9 @@ def _format_creative_prompts(
     """Render a list of creative prompt dicts as a numbered display.
 
     Args:
-        medium (str): The medium.
-        theme (str): The theme.
-        prompts (list[dict]): The prompts.
+        medium (str): What it is for, such as a poem or a picture.
+        theme (str): The subject.
+        prompts (list[dict]): The ideas.
 
     Returns:
         str: The formatted creative prompts.
@@ -1962,11 +2048,10 @@ def _validate_critique(data: Any) -> bool:
     against a local LLM returning the wrong shape.
 
     Args:
-        data (Any): Return True if *data* has the minimum expected critique structure: a dict with at least
-            one non-empty feedback list (strengths and/or areas_to_improve).
+        data (Any): The data to use.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if *data* has the minimum expected critique structure, otherwise False.
     """
     if not isinstance(data, dict):
         return False
@@ -2019,7 +2104,7 @@ def _format_names(category: str, theme: str, names: list[dict]) -> str:
 
     Args:
         category (str): Category name.
-        theme (str): The theme.
+        theme (str): The subject.
         names (list[dict]): The names.
 
     Returns:
@@ -2068,7 +2153,7 @@ def _safe_db(fn: Any, *args: Any, **kwargs: Any) -> Any:
         **kwargs (Any): Extra keyword arguments, passed through.
 
     Returns:
-        Any: The safe db.
+        Any: The function's result . None if ``Exception`` is caught.
     """
     try:
         return fn(*args, **kwargs)
@@ -2082,12 +2167,12 @@ def _ok(
     data: Optional[dict[str, Any]] = None,
     confidence: float = 0.9,
 ) -> dict[str, Any]:
-    """Return the ok.
+    """Build a normal answer.
 
     Args:
         response (str): Response to inspect.
         data (Optional[dict[str, Any]]): Input data. Optional.
-        confidence (float): The confidence. Defaults to ``0.9``.
+        confidence (float): How sure the answer is, from 0 to 1. Defaults to ``0.9``.
 
     Returns:
         dict[str, Any]: Response dict with the reply text under ``response``.
@@ -2096,7 +2181,7 @@ def _ok(
 
 
 def _err(response: str) -> dict[str, Any]:
-    """Return the err.
+    """Build an answer for something that didn't work.
 
     Args:
         response (str): Response to inspect.

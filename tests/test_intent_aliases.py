@@ -330,7 +330,7 @@ def test_shipped_alias_file_has_no_duplicate_phrases_across_intents():
         ("what's my name?", "get_user_info"),
         ("what notes do I have?", "get_notes"),
         ("what's on my calendar today?", "list_events"),
-        ("search the web for latest iPhone price", "hephaestus_search_web"),
+        ("search the web for latest iPhone price", "prometheus_search_web"),
         ("search my documents for taxes", "athena_search"),
         ("search my photos for pictures of my dog", "iris_search"),
         ("write me a short poem about the ocean", "orpheus_write_poem"),

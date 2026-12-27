@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from core.browser_agent import HestiaBrowserAgent, form_fields_from_raw
 from modules.apollo.engine import ApolloEngine, _parse_steps_file
 from modules.hephaestus.engine import HephaestusEngine
+from modules.prometheus.engine import PrometheusEngine
 from modules.hephaestus.repo_summary import build_review_prompt, format_summary, summarize_repo
 from modules.iris.iris_engine import IrisEngine, parse_circuit_reply
 
@@ -282,7 +283,7 @@ def _eng(tmp_path=None, found=FOUND, forms=None):
         The eng.
     """
     path = str(tmp_path / "forms.json") if tmp_path else None
-    return HephaestusEngine(_FormBrowser(found), forms=forms, forms_store_path=path)
+    return PrometheusEngine(_FormBrowser(found), forms=forms, forms_store_path=path)
 
 
 def _save(e, **ents):
@@ -389,8 +390,8 @@ class TestSaveFormByVoice:
         for i in range(20):
             assert _save(e, form=f"f{i}")["confidence"] > 0
         assert "only keep" in _save(e, form="one-too-many")["response"]
-        bad = HephaestusEngine(_FormBrowser(FOUND), forms_store_path=str(tmp_path / "f.json" / "x" / "y"))
-        (tmp_path / "f.json").write_text("not a dir")
+        bad = PrometheusEngine(_FormBrowser(FOUND), forms_store_path=str(tmp_path / "f.json" / "x" / "y"))
+        (tmp_path / "f.json").write_text("not a dir", encoding="utf-8")
         r = _save(bad)
         assert r["data"]["persisted"] is False and "forgotten when I restart" in r["response"]
 
@@ -400,7 +401,7 @@ class TestSaveFormByVoice:
         Args:
             tmp_path: Pytest fixture giving a temporary directory.
         """
-        (tmp_path / "forms.json").write_text("{nope")
+        (tmp_path / "forms.json").write_text("{nope", encoding="utf-8")
         assert _eng(tmp_path)._forms == {}
 
 
@@ -548,10 +549,10 @@ class TestRepoReview:
         """
         repo = str(self._repo(tmp_path))
         llm = _LLM()
-        e = HephaestusEngine(MagicMock(), llm=llm)
+        e = HephaestusEngine(llm=llm)
         r = e.handle("summarize_repo", {"path": repo, "review": True}, {})
         assert "turned off" in r["response"] and not llm.prompts
-        e = HephaestusEngine(MagicMock(), llm=llm, repo_review={"enabled": True})
+        e = HephaestusEngine(llm=llm, repo_review={"enabled": True})
         assert not llm.prompts or e.handle("summarize_repo", {"path": repo}, {}) and not llm.prompts
 
     def test_enabled_review_returns_model_text_labelled_as_a_suggestion(self, tmp_path):
@@ -562,7 +563,7 @@ class TestRepoReview:
         """
         repo = str(self._repo(tmp_path))
         llm = _LLM()
-        e = HephaestusEngine(MagicMock(), llm=llm, repo_review={"enabled": True})
+        e = HephaestusEngine(llm=llm, repo_review={"enabled": True})
         r = e.handle("summarize_repo", {"path": repo, "review": True}, {})
         assert "Split main()" in r["response"] and "not a measurement" in r["response"]
         assert "sk-123" not in llm.prompts[0]
@@ -577,7 +578,7 @@ class TestRepoReview:
             llm: Language-model client.
             expect: The expect.
         """
-        e = HephaestusEngine(MagicMock(), llm=llm, repo_review={"enabled": True})
+        e = HephaestusEngine(llm=llm, repo_review={"enabled": True})
         r = e.handle("summarize_repo", {"path": str(self._repo(tmp_path)), "review": True}, {})
         assert expect in r["response"] and "code files" in r["response"] and r["confidence"] > 0
 
@@ -680,7 +681,7 @@ class TestStepExports:
             tmp_path: Pytest fixture giving a temporary directory.
         """
         f = tmp_path / "Daily activity metrics.csv"
-        f.write_text("Date,Move Minutes count,Step count\n2026-09-01,30,8123\n2026-09-02,10,\n2026-09-03,5,4000\n")
+        f.write_text("Date,Move Minutes count,Step count\n2026-09-01,30,8123\n2026-09-02,10,\n2026-09-03,5,4000\n", encoding="utf-8")
         assert _parse_steps_file(f) == ({"2026-09-01": 8123, "2026-09-03": 4000}, 0)
 
     def test_google_fit_per_day_file_takes_its_day_from_the_name(self, tmp_path):
@@ -691,7 +692,7 @@ class TestStepExports:
         """
         f = tmp_path / "2026-09-01.csv"
         f.write_text("Start time,End time,Step count\n06:00:00.000+05:30,06:15:00.000+05:30,100\n"
-                     "07:00:00.000+05:30,07:15:00.000+05:30,250\n")
+                     "07:00:00.000+05:30,07:15:00.000+05:30,250\n", encoding="utf-8")
         assert _parse_steps_file(f)[0] == {"2026-09-01": 350}
 
     def test_google_fit_json_datapoints_use_the_local_day(self, tmp_path):
@@ -705,7 +706,7 @@ class TestStepExports:
         f = tmp_path / "all.json"
         f.write_text(json.dumps({"Data Points": [
             {"dataTypeName": "com.google.step_count.delta", "startTimeNanos": str(ns), "value": [{"intVal": 500}]},
-            {"dataTypeName": "com.google.heart_rate.bpm", "startTimeNanos": str(ns), "value": [{"fpVal": 70}]}]}))
+            {"dataTypeName": "com.google.heart_rate.bpm", "startTimeNanos": str(ns), "value": [{"fpVal": 70}]}]}), encoding="utf-8")
         assert _parse_steps_file(f, ZoneInfo("Asia/Kolkata"))[0] == {"2026-09-02": 500}
         assert _parse_steps_file(f)[0] == {"2026-09-01": 500}
 

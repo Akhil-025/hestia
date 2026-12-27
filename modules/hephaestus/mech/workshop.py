@@ -32,12 +32,12 @@ _KINDS = {"mesh": (".stl", ".obj", ".3mf"), "step": (".step", ".stp", ".iges", "
 
 
 def _ok(text: str, data: Optional[dict] = None, confidence: float = 0.9) -> dict:
-    """Return the ok.
+    """Build a normal answer.
 
     Args:
         text (str): The text to work on.
         data (Optional[dict]): Input data. Optional.
-        confidence (float): The confidence. Defaults to ``0.9``.
+        confidence (float): How sure the answer is, from 0 to 1. Defaults to ``0.9``.
 
     Returns:
         dict: Response dict with the reply text under ``response``.
@@ -46,7 +46,7 @@ def _ok(text: str, data: Optional[dict] = None, confidence: float = 0.9) -> dict
 
 
 def _ask(text: str, data: Optional[dict] = None) -> dict:
-    """Ask.
+    """Build a question back to you.
 
     Args:
         text (str): The text to work on.
@@ -61,13 +61,13 @@ def _ask(text: str, data: Optional[dict] = None) -> dict:
 
 
 def _jsonable(x):
-    """Return the jsonable.
+    """Turn arrays and the like into values that JSON can hold.
 
     Args:
-        x: The x.
+        x: The value.
 
     Returns:
-        The jsonable.
+        The simple value.
     """
     if isinstance(x, dict):
         return {k: _jsonable(v) for k, v in x.items()}
@@ -81,13 +81,13 @@ def _jsonable(x):
 
 
 class Workshop:
-    """Workshop."""
+    """The engineering workshop: calculations, models, meshes, simulations and prints."""
     def __init__(self, config: Optional[dict] = None, repo_roots: Optional[list[str]] = None):
         """Initialise the ``Workshop``.
 
         Args:
             config (Optional[dict]): Configuration mapping. Optional.
-            repo_roots (Optional[list[str]]): The repo roots. Optional.
+            repo_roots (Optional[list[str]]): The folders with your designs. Optional.
         """
         cfg = config or {}
         self.cfg = cfg
@@ -111,13 +111,13 @@ class Workshop:
     # ------------------------------------------------------------------ files
 
     def _allowed(self, p: Path) -> bool:
-        """Return the allowed.
+        """Whether a file lies in a folder that may be read.
 
         Args:
-            p (Path): The p.
+            p (Path): The file.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if a file lies in a folder that may be read, otherwise False.
         """
         if not self.roots:
             return True
@@ -126,15 +126,15 @@ class Workshop:
         return any(rp == r or r in rp.parents for r in self.roots + [out])
 
     def find_file(self, entities: dict, raw: str, kinds: tuple) -> tuple[Optional[Path], Optional[str]]:
-        """Find file.
+        """Find the file that a request means, or the last one used.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
-            raw (str): The raw.
-            kinds (tuple): The kinds.
+            raw (str): Your own words.
+            kinds (tuple): Which kinds to include.
 
         Returns:
-            tuple[Optional[Path], Optional[str]]: The file.
+            tuple[Optional[Path], Optional[str]]: The file that a request means.
         """
         cands = []
         for k in ("path", "file", "filename", "model", "part"):
@@ -173,14 +173,14 @@ class Workshop:
         return None, None
 
     def _out_path(self, near: Optional[Path], name: str) -> Path:
-        """Return the out path.
+        """Choose a free place for a new file, next to the original where possible.
 
         Args:
-            near (Optional[Path]): The near.
+            near (Optional[Path]): A file beside which the new one goes.
             name (str): Name to use.
 
         Returns:
-            Path: The out path.
+            Path: A free place for a new file.
         """
         base = near.parent if near is not None and os.access(near.parent, os.W_OK) else self.output_dir
         base.mkdir(parents=True, exist_ok=True)
@@ -193,14 +193,21 @@ class Workshop:
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
-            raw (str): The raw.
-            domain (Optional[str]): The domain. Optional.
+            raw (str): Your own words.
+            domain (Optional[str]): The field, such as ``fluids``; None looks in all.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
         """
         text = self._text(entities, raw)
+        again = self._changed(text)
+        if again:
+            entities, domain, text = {}, None, again[0]
         out = core.solve(text, entities, domain, pending=self.pending)
+        if again and out is not None:
+            out.text = f"With {again[1]}: {out.text}"
+        if out is not None and not out.clarify:
+            self.last_text = text
         if out is None:
             conv = self._convert(text)
             if conv:
@@ -215,21 +222,56 @@ class Workshop:
             return _ask(out.text, data)
         return _ok(out.text, data, 0.9)
 
+    last_text = ""
+
+    def _changed(self, text: str) -> Optional[tuple[str, str]]:
+        """The last calculation with one value changed, for "what if it is 60 mm wide".
+
+        Args:
+            text (str): The request.
+
+        Returns:
+            Optional[tuple[str, str]]: The new request and what changed in words; None when this isn't such a question.
+        """
+        m = re.match(r"(?:and |but )*(?:what (?:if|about)|how about|now with|same (?:but )?with|with)\s+(?P<c>.+?)[?.! ]*$", text or "", re.I)
+        if not m or not self.last_text:
+            return None
+        said, old = re.sub(r"^(?:it(?:'s| is| were| was)|the \w+(?: \w+)? (?:is|was|were)|i use|we use|you use|made of|in)\s+", "", m["c"], flags=re.I), self.last_text
+        num, new = r"\d+(?:\.\d+)?", old
+        section = rf"({num})(\s*[x\u00d7]\s*)({num})(\s*mm)"
+        if (v := re.search(rf"({num})\s*mm\s*(?:wide|in width)|width (?:is |of )?({num})", m["c"], re.I)):
+            new = re.sub(section, lambda x: f"{v[1] or v[2]}{x[2]}{x[3]}{x[4]}", old, count=1)
+        elif (v := re.search(rf"({num})\s*mm\s*(?:high|tall|deep|thick|in height)|(?:height|depth) (?:is |of )?({num})", m["c"], re.I)):
+            new = re.sub(section, lambda x: f"{x[1]}{x[2]}{v[1] or v[2]}{x[4]}", old, count=1)
+        elif (v := re.search(section, m["c"], re.I)):
+            new = re.sub(section, lambda x: v[0], old, count=1)
+        else:
+            swaps = 0
+            for q in re.finditer(rf"{num}\s*(?P<u>[kM]?N/m\b|[kM]?N\b|[MG]Pa\b|[km]?W\b|rpm\b|m/s\b|bar\b|m\b|mm\b|V\b|A/cm2)", said):
+                old_q = re.search(rf"(?<![\w.x\u00d7]){num}\s*{re.escape(q['u'])}(?!/)\b(?!\s*[x\u00d7])", new)
+                if old_q:
+                    new, swaps = new[:old_q.start()] + q[0] + new[old_q.end():], swaps + 1
+            mat = mats.find(said) if not swaps else None
+            if mat is not None:
+                was = r"\b(?:\d{4}(?:-T\d+)?\s+)?(?:(?:stainless|mild|structural|carbon)\s+)?(?:steel|alumini?um|titanium|copper|brass|bronze|cast iron|iron|abs|pla|nylon)\b(?:\s+[A-Z]?\d{3,4}(?:-T\d+)?)?"
+                new = re.sub(was, said, old, count=1, flags=re.I) if re.search(was, old, re.I) else f"{old}, {said}"
+        return (new, said) if new != old else None
+
     def _text(self, entities: dict, raw: str) -> str:
-        """Return the text.
+        """Take your own words, as they are more complete than what was read out of them.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
-            raw (str): The raw.
+            raw (str): Your own words.
 
         Returns:
-            str: The text.
+            str: Your own words.
         """
         t = str(entities.get("text") or entities.get("query") or "")
         return raw if raw and (not t or len(raw) >= len(t)) else (t or raw or "")
 
     def _convert(self, text: str) -> Optional[dict]:
-        """Convert the ``Workshop``.
+        """Convert a quantity; None when the text names none.
 
         Args:
             text (str): The text to work on.
@@ -244,11 +286,11 @@ class Workshop:
         return _ok(res, {"conversion": res}) if res else None
 
     def convert(self, entities: dict, raw: str) -> dict:
-        """Convert the ``Workshop``.
+        """Convert a quantity into another unit.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
-            raw (str): The raw.
+            raw (str): Your own words.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -260,11 +302,11 @@ class Workshop:
         return _ask("What should I convert? For example \"50 psi to MPa\", \"3/8 in to mm\", \"120 ft-lb to N·m\".")
 
     def material(self, entities: dict, raw: str) -> dict:
-        """Return the material.
+        """Answer requests about materials, also comparing two.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
-            raw (str): The raw.
+            raw (str): Your own words.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -295,14 +337,14 @@ class Workshop:
             return _ok(mats.describe(found[0]), {"material": found[0].key})
         a, b = found[:2]
         def ratio(x, y):
-            """Helper used by ``material``: ratio.
+            """How many times larger one value is than another.
 
             Args:
-                x: The x.
-                y: The y.
+                x: The first material's value.
+                y: The second material's value.
 
             Returns:
-                The ratio.
+                How many times larger one value is than another.
             """
             return f"{x / y:.2f}×" if y else "n/a"
         text_out = (f"{a.name} vs {b.name}: density {a.density:,.0f} vs {b.density:,.0f} kg/m³ ({ratio(a.density, b.density)}), "
@@ -316,23 +358,33 @@ class Workshop:
     # ------------------------------------------------------------------ FEM
 
     def fem(self, entities: dict, raw: str) -> dict:
-        """Return the fem.
+        """Solve a truss or frame that is described in words.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
-            raw (str): The raw.
+            raw (str): Your own words.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
         """
-        text = self._text(entities, raw)
+        # "nodes A 0 0, B 4 0; members A-B" is as clear as with colons.
+        text = re.sub(r"\b(nodes|joints|members|elements|supports|loads?)\s+(?=[A-Za-z0-9])", lambda m: ("loads" if m[1].lower().startswith("load") else m[1]) + ": ", self._text(entities, raw), flags=re.I)
         if not re.search(r"nodes?\s*[:=]|joints?\s*[:=]", text, re.I):
             return _ask("Describe the structure like this (metres and kN unless you say mm/N):\n"
                         "truss | frame\nnodes: A 0 0, B 4 0, C 2 3\nmembers: A-B, B-C, A-C\nsupports: A pin, B roller\n"
                         "loads: C 10 kN down  (or 'C 0 -10 kN', 'moment B 2 kN·m', 'udl A-B -5 kN/m' on frames)\n"
                         "steel, area 500 mm2  (frames also need I or a section such as 100x200 mm)")
         try:
-            out, data = fem.run(text)
+            try:
+                out, data = fem.run(text)
+            except fem.ModelError as exc:
+                n, b = (len(re.findall(r"[A-Za-z]\w*\s+-?\d", (re.search(r"(?:nodes|joints)\s*[:=]([^;\n]*)", text, re.I) or [""] * 2)[1])), len(re.findall(r"\w+\s?-\s?\w+", (re.search(r"(?:members|elements)\s*[:=]([^;\n]*)", text, re.I) or [""] * 2)[1])))
+                r = 2 * len(re.findall(r"\bpin", text, re.I)) + len(re.findall(r"\broller", text, re.I))
+                if "member area" not in str(exc) or re.search(r"\bframe\b|udl|moment", text, re.I) or b + r != 2 * n:
+                    raise
+                # Statically determinate: the forces follow from the geometry alone, so a missing section only hides the displacements.
+                out, data = fem.run(text + "\nsteel, area 1000 mm2")
+                out += "\nYou named no section, so I took 1000 mm\u00b2 of steel. The support and member forces don't depend on that; stresses and displacements do."
         except fem.ModelError as exc:
             return _ask(f"I can't solve that model yet: {exc}.")
         return _ok(out, _jsonable(data), 0.9)
@@ -340,11 +392,11 @@ class Workshop:
     # ------------------------------------------------------------------ CAD
 
     def cad_inspect(self, entities: dict, raw: str) -> dict:
-        """Return the cad inspect.
+        """Check a CAD file.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
-            raw (str): The raw.
+            raw (str): Your own words.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -364,13 +416,13 @@ class Workshop:
         return self._mesh_report(path, tris, text)
 
     def _mesh_report(self, path: Path, tris: np.ndarray, text: str, origin: str = "") -> dict:
-        """Return the mesh report.
+        """Say how large, heavy and sound a model is.
 
         Args:
             path (Path): Filesystem path to work on.
-            tris (np.ndarray): The tris.
+            tris (np.ndarray): The triangles of the shape.
             text (str): The text to work on.
-            origin (str): The origin. Defaults to ``''``.
+            origin (str): Where the shape came from. Defaults to ``''``.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -426,7 +478,7 @@ class Workshop:
         return _ok(text_out, _jsonable(data))
 
     def _step(self, path: Path, text: str) -> dict:
-        """Step the ``Workshop``.
+        """Say what is in a STEP file.
 
         Args:
             path (Path): Filesystem path to work on.
@@ -465,11 +517,11 @@ class Workshop:
         return _ok(text_out, _jsonable({"file": str(path), "step": info}))
 
     def cad_generate(self, entities: dict, raw: str) -> dict:
-        """Return the cad generate.
+        """Make a simple part from words and save it.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
-            raw (str): The raw.
+            raw (str): Your own words.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -710,11 +762,11 @@ class Workshop:
     # ------------------------------------------------------------------ meshing & CFD
 
     def mesh(self, entities: dict, raw: str) -> dict:
-        """Return the mesh.
+        """Mesh a part, estimate the elements, or judge the convergence of several meshes.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
-            raw (str): The raw.
+            raw (str): Your own words.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -768,13 +820,13 @@ class Workshop:
         return _ok(text_out, data)
 
     def _gmsh(self, path: Path, size: float, text: str, _unused) -> dict:
-        """Return the gmsh.
+        """Mesh a part with Gmsh.
 
         Args:
             path (Path): Filesystem path to work on.
-            size (float): The size.
+            size (float): How large it is.
             text (str): The text to work on.
-            _unused: The unused.
+            _unused: Not used; there because every tool is called in the same way.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -800,7 +852,7 @@ class Workshop:
         return _ok(f"gmsh failed: {log.strip()[-300:]}", data, 0.6)
 
     def _gci(self, text: str) -> dict:
-        """Return the gci.
+        """Judge from results on three meshes how exact they are.
 
         Args:
             text (str): The text to work on.
@@ -832,11 +884,11 @@ class Workshop:
         return _ok(text_out, _jsonable(r))
 
     def cfd_check(self, entities: dict, raw: str) -> dict:
-        """Return the cfd check.
+        """Read the log of a CFD run.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
-            raw (str): The raw.
+            raw (str): Your own words.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -869,11 +921,11 @@ class Workshop:
     # ------------------------------------------------------------------ printing
 
     def print_part(self, entities: dict, raw: str) -> dict:
-        """Print part.
+        """Estimate or slice a print.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
-            raw (str): The raw.
+            raw (str): Your own words.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -947,11 +999,11 @@ class Workshop:
         return _ok(" ".join(notes + [resp]) if notes else resp, _jsonable(e))
 
     def gcode(self, entities: dict, raw: str) -> dict:
-        """Return the gcode.
+        """Check a G-code file.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
-            raw (str): The raw.
+            raw (str): Your own words.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -971,11 +1023,11 @@ class Workshop:
     # ------------------------------------------------------------------ tools
 
     def tools(self, entities: dict, raw: str) -> dict:
-        """Return the tools.
+        """Say which engineering programs are there and what they allow.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
-            raw (str): The raw.
+            raw (str): Your own words.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -997,14 +1049,14 @@ class Workshop:
 
 
 def _gcode_text(g: dict, base: pr.PrintSettings) -> str:
-    """Return the gcode text.
+    """Say what a G-code file will do.
 
     Args:
-        g (dict): The g.
-        base (pr.PrintSettings): The base.
+        g (dict): What the print file holds.
+        base (pr.PrintSettings): What to start from.
 
     Returns:
-        str: The gcode text.
+        str: The finished text.
     """
     text = (f"{pr.fmt_time(g['time_s'])} ({g['time_from']}), {g['filament_m']:.2f} m of filament"
             + (f" ({g['filament_g']:.0f} g)" if g.get("filament_g") else "") + f", {g['layers']} layers")
@@ -1025,17 +1077,17 @@ def _gcode_text(g: dict, base: pr.PrintSettings) -> str:
 
 
 def _scad_gear(m: float, z: int, width: float, bore: float, pa: float) -> str:
-    """Return the scad gear.
+    """Write a gear as an OpenSCAD script.
 
     Args:
-        m (float): The m.
-        z (int): The z.
-        width (float): Width in pixels.
-        bore (float): The bore.
-        pa (float): The pa.
+        m (float): The size of the teeth (the module) in millimetres.
+        z (int): How many teeth.
+        width (float): The width of the gear in millimetres.
+        bore (float): The width of the hole in millimetres.
+        pa (float): The angle of the teeth in degrees.
 
     Returns:
-        str: The scad gear.
+        str: A gear as an OpenSCAD script.
     """
     pts = geo.gear_profile(m, z, pa)
     poly = ",".join(f"[{x:.4f},{y:.4f}]" for x, y in pts)

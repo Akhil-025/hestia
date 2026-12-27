@@ -59,13 +59,13 @@ class Model:
 
 
 def _segments(text: str) -> dict:
-    """Return the segments.
+    """Cut the description of a truss into nodes, members, supports and loads.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        dict: The segments.
+        dict: A dictionary with the details.
     """
     marks = []
     for key, rx in _KW.items():
@@ -80,21 +80,21 @@ def _segments(text: str) -> dict:
 
 
 def _force(value: float, unit: Optional[str]) -> float:
-    """Force.
+    """Convert a force into newtons.
 
     Args:
         value (float): The value to work on.
         unit (Optional[str]): The unit.
 
     Returns:
-        float: The result of force.
+        float: The converted value.
     """
     unit = (unit or "kN").lower()
     return value * {"kn": 1e3, "n": 1.0, "lbf": 4.4482216, "kip": 4448.2216, "kips": 4448.2216, "mn": 1e6}.get(unit, 1e3)
 
 
 def parse(text: str) -> Model:
-    """Parse.
+    """Read a truss or frame from words.
 
     Args:
         text (str): The text to work on.
@@ -216,13 +216,13 @@ def parse(text: str) -> Model:
 
 
 def solve(model: Model) -> dict:
-    """Solve.
+    """Solve a truss or frame: displacements, reactions and forces in the members.
 
     Args:
         model (Model): Name of the model to use.
 
     Returns:
-        dict: The result of solve.
+        dict: A dictionary with ``kind``, ``displacements``, ``reactions`` and ``members``.
 
     Raises:
         ModelError: If ``np.linalg.matrix_rank(Kff, tol=1e-09 * np.abs(Kff).max()) < len(free)``.
@@ -323,13 +323,13 @@ def solve(model: Model) -> dict:
 
 
 def run(text: str) -> tuple[str, dict]:
-    """Run.
+    """Read, solve and explain a truss or frame.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        tuple[str, dict]: The result of run.
+        tuple[str, dict]: The text to say, and the data behind it.
     """
     model = parse(text)
     res = solve(model)

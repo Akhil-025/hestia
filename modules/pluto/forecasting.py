@@ -63,12 +63,12 @@ HORIZON_WIDENING = 0.10        # +10% of the one-day width per day ahead
 
 
 def _ok(response: str, data: Optional[dict] = None, confidence: float = 0.85) -> dict:
-    """Return the ok.
+    """Build a normal answer.
 
     Args:
         response (str): Response to inspect.
         data (Optional[dict]): Input data. Optional.
-        confidence (float): The confidence. Defaults to ``0.85``.
+        confidence (float): How sure the answer is, from 0 to 1. Defaults to ``0.85``.
 
     Returns:
         dict: Response dict with the reply text under ``response``.
@@ -77,7 +77,7 @@ def _ok(response: str, data: Optional[dict] = None, confidence: float = 0.85) ->
 
 
 def _err(response: str) -> dict:
-    """Return the err.
+    """Build an answer for something that didn't work.
 
     Args:
         response (str): Response to inspect.
@@ -107,7 +107,7 @@ class SpendForecaster:
         spend that day" signal rather than a hole in the index.
 
         Returns:
-            dict[date, float]: The daily totals.
+            dict[date, float]: Bucket every logged expense into its calendar day and sum.
         """
         totals: dict[date, float] = defaultdict(float)
         for row in self.db.get_expenses(limit=100_000):
@@ -124,13 +124,13 @@ class SpendForecaster:
 
     @staticmethod
     def _dense_series(totals: dict[date, float]) -> tuple[list[date], list[float]]:
-        """Return the dense series.
+        """Fill the days without spending with zero.
 
         Args:
-            totals (dict[date, float]): The totals.
+            totals (dict[date, float]): The sums.
 
         Returns:
-            tuple[list[date], list[float]]: The dense series.
+            tuple[list[date], list[float]]: In this order: ``days`` and ``values``.
         """
         if not totals:
             return [], []
@@ -156,7 +156,7 @@ class SpendForecaster:
             values (list[float]): The values.
 
         Returns:
-            tuple[list[list[float]], list[float]]: The features.
+            tuple[list[list[float]], list[float]]: In this order: ``X`` and ``y``.
         """
         X: list[list[float]] = []
         y: list[float] = []
@@ -179,11 +179,12 @@ class SpendForecaster:
         model that never saw that day. Returns [] when there is too little data.
 
         Args:
-            X (list[list[float]]): The x.
-            y (list[float]): The y.
+            X (list[list[float]]): What is known about each day.
+            y (list[float]): What was spent on each day.
 
         Returns:
-            list[float]: The result of walk forward residuals.
+            list[float]: Actual minus predicted for the most recent days, each predicted by a model
+                that never saw that day.
         """
         n = len(X)
         first = max(MIN_TRAIN_ROWS, n - MAX_BACKTEST_POINTS)
@@ -203,11 +204,11 @@ class SpendForecaster:
         """(typical one-day error, where it came from).
 
         Args:
-            residuals (list[float]): The residuals.
+            residuals (list[float]): How far past forecasts were off.
             values (list[float]): The values.
 
         Returns:
-            tuple[float, str]: The interval sigma.
+            tuple[float, str]: (typical one-day error, where it came from).
         """
         if len(residuals) >= MIN_RESIDUALS:
             return math.sqrt(sum(r * r for r in residuals) / len(residuals)), "walk-forward backtest"
@@ -221,11 +222,12 @@ class SpendForecaster:
         """80% range per day and for the total, from the one-day error ``sigma``.
 
         Args:
-            predictions (list[float]): The predictions.
-            sigma (float): 80% range per day and for the total, from the one-day error ``sigma``.
+            predictions (list[float]): The expected values.
+            sigma (float): How much the values go up and down.
 
         Returns:
-            dict: The interval.
+            dict: A dictionary with ``daily_lower``, ``daily_upper``, ``total_lower`` and
+                ``total_upper``.
         """
         lower: list[float] = []
         upper: list[float] = []
@@ -245,10 +247,10 @@ class SpendForecaster:
         }
 
     def forecast(self, horizon_days: int = FORECAST_HORIZON_DAYS) -> dict:
-        """Forecast the ``SpendForecaster``.
+        """Forecast what you will spend.
 
         Args:
-            horizon_days (int): The horizon days. Defaults to ``FORECAST_HORIZON_DAYS``.
+            horizon_days (int): How many days ahead. Defaults to ``FORECAST_HORIZON_DAYS``.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -361,14 +363,14 @@ class SpendForecaster:
 
     @staticmethod
     def _fit_model(X: list[list[float]], y: list[float]):
-        """Fit model.
+        """Train a small model on your spending.
 
         Args:
-            X (list[list[float]]): The x.
-            y (list[float]): The y.
+            X (list[list[float]]): What is known about each day.
+            y (list[float]): What was spent on each day.
 
         Returns:
-            The result of fit model.
+            The trained model.
         """
         import lightgbm as lgb
 
@@ -388,7 +390,7 @@ class SpendForecaster:
         return model
 
     def _fmt(self, amount: float) -> str:
-        """Format the value as text.
+        """Write an amount in your currency.
 
         Args:
             amount (float): Amount of money.

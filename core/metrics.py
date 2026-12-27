@@ -47,7 +47,7 @@ SLOW_P95_MS = 5000.0
 
 
 def _clean_name(value: Any) -> str:
-    """Clean name.
+    """Shorten a name so that it fits in the statistics.
 
     Args:
         value (Any): The value to work on.
@@ -60,7 +60,7 @@ def _clean_name(value: Any) -> str:
 
 
 def _clean_ms(value: Any) -> Optional[float]:
-    """Clean ms.
+    """Read a duration, and refuse nonsense such as a negative one.
 
     Args:
         value (Any): The value to work on.
@@ -81,11 +81,11 @@ def _percentile(sorted_values: list, q: float) -> float:
     """Nearest-rank percentile of an already sorted list (0 for an empty one).
 
     Args:
-        sorted_values (list): The sorted values.
+        sorted_values (list): The values, the smallest first.
         q (float): The search query.
 
     Returns:
-        float: The percentile.
+        float: The number.
     """
     if not sorted_values:
         return 0.0
@@ -94,7 +94,7 @@ def _percentile(sorted_values: list, q: float) -> float:
 
 
 class _Stat:
-    """Stat."""
+    """Running figures for one intent: calls, errors, and times."""
     __slots__ = ("calls", "errors", "rejected", "total_ms", "timed", "max_ms", "samples", "last_error_intent", "last_error_at")
 
     def __init__(self, max_samples: int) -> None:
@@ -114,11 +114,11 @@ class _Stat:
         self.last_error_at: Optional[float] = None
 
     def add(self, ok: bool, ms: Optional[float], intent: str, now: float) -> None:
-        """Add the ``_Stat``.
+        """Count one answer, with its time and whether it failed.
 
         Args:
-            ok (bool): If True, ok.
-            ms (Optional[float]): The ms.
+            ok (bool): Whether it went well.
+            ms (Optional[float]): How long it took, in milliseconds.
             intent (str): Intent name.
             now (float): Current time (injectable for tests).
         """
@@ -134,10 +134,12 @@ class _Stat:
             self.samples.append(ms)
 
     def view(self) -> dict:
-        """View the ``_Stat``.
+        """The figures for one module or intent.
 
         Returns:
-            dict: The result of view.
+            dict: A dictionary with ``calls``, ``errors``, ``rejected``, ``error_rate``,
+                ``mean_ms``, ``p50_ms``, ``p95_ms``, ``max_ms``, ``last_error_intent`` and
+                ``last_error_at``.
         """
         s = sorted(self.samples)
         return {
@@ -184,13 +186,12 @@ class ModuleMetrics:
         its exceptions are logged and swallowed.
 
         Args:
-            notify (Optional[Callable[[str], Any]]): The notify.
-            threshold (int): Call *notify(text)* when one module fails *threshold* times within
-                *window_seconds*, at most once per *cooldown_seconds* per module. Defaults to ``3``.
-            window_seconds (float): Call *notify(text)* when one module fails *threshold* times within
-                *window_seconds*, at most once per *cooldown_seconds* per module. Defaults to ``600.0``.
-            cooldown_seconds (float): Call *notify(text)* when one module fails *threshold* times within
-                *window_seconds*, at most once per *cooldown_seconds* per module. Defaults to ``3600.0``.
+            notify (Optional[Callable[[str], Any]]): Gets the messages.
+            threshold (int): How many failures lead to a message. Defaults to ``3``.
+            window_seconds (float): In how many seconds the failures are counted. Defaults to
+                ``600.0``.
+            cooldown_seconds (float): How many seconds to wait before the next try or message.
+                Defaults to ``3600.0``.
         """
         with self._lock:
             self._notify = notify
@@ -207,7 +208,7 @@ class ModuleMetrics:
             now (float): Current time (injectable for tests).
 
         Returns:
-            Optional[str]: The error burst.
+            Optional[str]: The text. None when there is nothing to give.
         """
         if self._notify is None:
             return None
@@ -227,14 +228,14 @@ class ModuleMetrics:
     # ------------------------------------------------------------ recording
 
     def _intent_key(self, module: str, intent: str) -> str:
-        """Return the intent key.
+        """Name an intent in the statistics; beyond a limit all others share one name.
 
         Args:
             module (str): The module to work with.
             intent (str): Intent name.
 
         Returns:
-            str: The intent key.
+            str: An intent in the statistics.
         """
         key = f"{module}.{intent}"
         if key in self._intents or len(self._intents) < MAX_INTENT_KEYS:
@@ -247,8 +248,8 @@ class ModuleMetrics:
         Args:
             module (Any): The module to work with.
             intent (Any): Intent name.
-            ok (bool): If True, ok.
-            ms (Any): The ms.
+            ok (bool): Whether it went well.
+            ms (Any): How long it took, in milliseconds.
         """
         try:
             m, i, lat = _clean_name(module), _clean_name(intent), _clean_ms(ms)
@@ -291,7 +292,7 @@ class ModuleMetrics:
             logger.debug("metrics: could not record a rejected call", exc_info=True)
 
     def reset(self) -> None:
-        """Reset the ``ModuleMetrics``."""
+        """Set all figures back to zero."""
         with self._lock:
             self._modules.clear()
             self._intents.clear()
@@ -305,7 +306,8 @@ class ModuleMetrics:
         """A deep copy of every counter: {"modules": {...}, "intents": {...}, "total_calls", "total_errors", ...}.
 
         Returns:
-            dict: The result of snapshot.
+            dict: A dictionary with ``since``, ``modules``, ``intents``, ``total_calls``,
+                ``total_errors`` and ``total_rejected``.
         """
         with self._lock:
             modules = {k: v.view() for k, v in self._modules.items()}
@@ -328,20 +330,21 @@ class ModuleMetrics:
             min_calls (int): Minimum calls. Defaults to ``3``.
 
         Returns:
-            list[tuple[str, dict]]: The slowest.
+            list[tuple[str, dict]]: The module.intent rows with the highest p95 latency, ignoring
+                rows with too few calls to judge.
         """
         rows = [(k, v) for k, v in self.snapshot()["intents"].items() if v["calls"] >= min_calls]
         rows.sort(key=lambda kv: (-kv[1]["p95_ms"], -kv[1]["mean_ms"], kv[0]))
         return rows[:n]
 
     def most_errors(self, n: int = 5) -> list[tuple[str, dict]]:
-        """Return the most errors.
+        """List the intents that fail most often.
 
         Args:
             n (int): How many items to return. Defaults to ``5``.
 
         Returns:
-            list[tuple[str, dict]]: The most errors.
+            list[tuple[str, dict]]: The intents that fail most often.
         """
         rows = [(k, v) for k, v in self.snapshot()["intents"].items() if v["errors"]]
         rows.sort(key=lambda kv: (-kv[1]["errors"], -kv[1]["error_rate"], kv[0]))
@@ -351,7 +354,8 @@ class ModuleMetrics:
         """Plain sentences about modules that fail often, are slow, or keep being skipped by their breaker.
 
         Returns:
-            list[str]: The problems.
+            list[str]: Plain sentences about modules that fail often, are slow, or keep being
+                skipped by their breaker.
         """
         out: list[str] = []
         for name, v in self.snapshot()["modules"].items():
@@ -364,10 +368,10 @@ class ModuleMetrics:
         return out
 
     def summary(self) -> str:
-        """Return the summary.
+        """Say in a sentence how many calls there were, how fast and with how many errors.
 
         Returns:
-            str: The summary.
+            str: The finished text.
         """
         s = self.snapshot()
         if not s["total_calls"] and not s["total_rejected"]:
@@ -394,11 +398,11 @@ class ModuleMetrics:
         Args:
             directory (Path): Directory to work in.
             now (Optional[datetime]): Current time (injectable for tests). Optional.
-            keep_days (int): Append one line (the per-module counters) to <directory>/metrics-YYYY-MM-DD.jsonl
-                and delete day files older than *keep_days*. Defaults to ``30``.
+            keep_days (int): How many days to keep. Defaults to ``30``.
 
         Returns:
-            Optional[Path]: The result of persist.
+            Optional[Path]: The file written, or None. None if ``not snap['total_calls'] and (not
+                snap['total_rejected'])`` or ``Exception`` is caught.
         """
         try:
             now = now or datetime.now()
@@ -436,7 +440,7 @@ def load_history(directory: Path, days: int = 7, now: Optional[datetime] = None)
         now (Optional[datetime]): Current time (injectable for tests). Optional.
 
     Returns:
-        dict[str, dict]: The history.
+        dict[str, dict]: What was collected, with ``str`` keys.
     """
     now = now or datetime.now()
     first = (now - timedelta(days=days - 1)).strftime("%Y-%m-%d")
@@ -459,7 +463,7 @@ def load_history(directory: Path, days: int = 7, now: Optional[datetime] = None)
 
 
 def history_report(directory: Path, days: int = 7, now: Optional[datetime] = None) -> str:
-    """Return the history report.
+    """Show the saved daily figures as a table.
 
     Args:
         directory (Path): Directory to work in.
@@ -467,7 +471,7 @@ def history_report(directory: Path, days: int = 7, now: Optional[datetime] = Non
         now (Optional[datetime]): Current time (injectable for tests). Optional.
 
     Returns:
-        str: The history report.
+        str: The saved daily figures as a table.
     """
     hist = load_history(directory, days, now)
     if not hist:
@@ -485,13 +489,13 @@ def history_report(directory: Path, days: int = 7, now: Optional[datetime] = Non
 
 
 def main(argv: Optional[list] = None) -> int:
-    """Return the main.
+    """Show the present or saved figures from the command line.
 
     Args:
         argv (Optional[list]): Command-line arguments (defaults to ``sys.argv``).
 
     Returns:
-        int: The main.
+        int: The present or saved figures from the command line.
     """
     import argparse
     ap = argparse.ArgumentParser(prog="python -m core.metrics", description="Per-module call history written by the heartbeat.")
@@ -512,14 +516,14 @@ if __name__ == "__main__":
 # ---------------------------------------------------------------------------
 
 def _breaker_row(orch: Any, module: str) -> dict:
-    """Return the breaker row.
+    """Read a module's circuit breaker figures.
 
     Args:
         orch (Any): The Hestia orchestrator.
         module (str): The module to work with.
 
     Returns:
-        dict: The breaker row.
+        dict: A module's circuit breaker figures.
     """
     try:
         status = getattr(orch, "circuit_breaker_status", None)
@@ -538,20 +542,20 @@ def _is_open(row: dict) -> bool:
         row (dict): Database row.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if open, otherwise False.
     """
     state = str(row.get("state", "")).lower()
     return state.endswith("open") and "half" not in state
 
 
 def _failures(row: dict) -> Optional[int]:
-    """Return the failures.
+    """Read how often a module's breaker has counted a failure.
 
     Args:
         row (dict): Database row.
 
     Returns:
-        Optional[int]: The failures.
+        Optional[int]: How often a module's breaker has counted a failure.
     """
     v = row.get("total_failures")
     return v if isinstance(v, int) else None
@@ -562,7 +566,7 @@ def instrument_orchestrator_class(cls: type) -> type:
     method is missing. The wrapper never changes what the dispatch returns or raises.
 
     Returns:
-        type: The instrument orchestrator class.
+        type: The same class.
     """
     original = getattr(cls, "_dispatch_primary", None)
     if original is None or getattr(original, "_hestia_metrics", False):
@@ -573,14 +577,14 @@ def instrument_orchestrator_class(cls: type) -> type:
         sig = None
 
     def _names(self, args, kwargs):
-        """Helper used by ``instrument_orchestrator_class``: names.
+        """Find the module and intent in the arguments of a call.
 
         Args:
             args: Parsed command-line arguments.
-            kwargs: The kwargs.
+            kwargs: The details by name.
 
         Returns:
-            The names.
+            In this order: ``module`` and ``intent``.
         """
         module = intent = None
         if sig is not None:
@@ -598,14 +602,14 @@ def instrument_orchestrator_class(cls: type) -> type:
 
     @functools.wraps(original)
     def _dispatch_primary(self, *args, **kwargs):
-        """Dispatch primary.
+        """Time a module's answer and note whether it failed.
 
         Args:
             *args: Extra positional arguments, passed through.
             **kwargs: Extra keyword arguments, passed through.
 
         Returns:
-            The result of dispatch primary.
+            The module's answer.
         """
         module, intent = _names(self, args, kwargs)
         before = _breaker_row(self, module)

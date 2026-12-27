@@ -14,19 +14,19 @@ _ENG_DIMS = {"L", "A", "V", "L4", "F", "Fl", "P", "E", "W", "Vel", "D", "Q", "mu
 
 
 def classify(text: str) -> Optional[str]:
-    """Classify.
+    """Recognise an engineering request by its words, files and units.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        Optional[str]: The result of classify.
+        Optional[str]: An engineering request by its words. None when there is nothing to give.
     """
     t = (text or "").strip()
     if len(t) < 6:
         return None
     low = t.lower()
-    if re.search(r"\b(?:nodes?|joints?)\s*[:=]", low) and re.search(r"\b(?:members?|elements?|bars?)\s*[:=]", low):
+    if re.search(r"\b(?:nodes?|joints?)\s*(?:[:=]|\s[a-z]\d? -?\d)", low) and re.search(r"\b(?:members?|elements?|bars?)\s*(?:[:=]|\s[a-z]\d?\s?-\s?[a-z])", low):
         return "hephaestus_fem_solve"
     m = _FILE.search(t)
     if m:

@@ -26,14 +26,13 @@ import os
 import re
 import shutil
 import socket
-import ssl
 import subprocess
 import time
 import urllib.parse
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -48,13 +47,13 @@ except Exception:  # pragma: no cover - depends on the machine
 # ---------------------------------------------------------------------------------------------------------------------
 
 def human_bytes(n: float) -> str:
-    """Return the human bytes.
+    """Write a size with a fitting unit.
 
     Args:
-        n (float): How many items to return.
+        n (float): The size in bytes.
 
     Returns:
-        str: The human bytes.
+        str: A size with a fitting unit.
     """
     n = float(n)
     for unit in ("B", "KB", "MB", "GB", "TB", "PB"):
@@ -65,13 +64,13 @@ def human_bytes(n: float) -> str:
 
 
 def human_duration(seconds: float) -> str:
-    """Return the human duration.
+    """Write a length of time in its two largest units.
 
     Args:
         seconds (float): Duration in seconds.
 
     Returns:
-        str: The human duration.
+        str: A length of time in its two largest units.
     """
     s = int(max(0, seconds))
     d, s = divmod(s, 86400)
@@ -86,14 +85,14 @@ def human_duration(seconds: float) -> str:
 # ---------------------------------------------------------------------------------------------------------------------
 
 def _meminfo() -> dict[str, int]:
-    """Return the meminfo.
+    """Read how much memory there is and how much is free.
 
     Returns:
-        dict[str, int]: The meminfo.
+        dict[str, int]: How much memory there is and how much is free.
     """
     out: dict[str, int] = {}
     try:
-        for line in Path("/proc/meminfo").read_text().splitlines():
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
             k, v = line.split(":", 1)
             out[k] = int(v.split()[0]) * 1024
     except (OSError, ValueError):
@@ -102,10 +101,10 @@ def _meminfo() -> dict[str, int]:
 
 
 def _uptime() -> Optional[float]:
-    """Return the uptime.
+    """Read for how long the computer has been running.
 
     Returns:
-        Optional[float]: The uptime.
+        Optional[float]: The number. None if ``(OSError, ValueError, IndexError)`` is caught.
     """
     if psutil is not None:
         try:
@@ -113,16 +112,17 @@ def _uptime() -> Optional[float]:
         except Exception:
             logger.debug("techkit: optional probe failed", exc_info=True)
     try:
-        return float(Path("/proc/uptime").read_text().split()[0])
+        return float(Path("/proc/uptime").read_text(encoding="utf-8").split()[0])
     except (OSError, ValueError, IndexError):
         return None
 
 
 def _battery() -> Optional[dict]:
-    """Return the battery.
+    """Read the battery's charge.
 
     Returns:
-        Optional[dict]: The battery.
+        Optional[dict]: A dictionary with ``percent``, ``plugged`` and ``secs_left``. None when
+            there is nothing to give.
     """
     if psutil is not None:
         try:
@@ -134,8 +134,8 @@ def _battery() -> Optional[dict]:
             logger.debug("techkit: optional probe failed", exc_info=True)
     for d in Path("/sys/class/power_supply").glob("BAT*") if Path("/sys/class/power_supply").exists() else []:
         try:
-            pct = int((d / "capacity").read_text().strip())
-            status = (d / "status").read_text().strip().lower()
+            pct = int((d / "capacity").read_text(encoding="utf-8").strip())
+            status = (d / "status").read_text(encoding="utf-8").strip().lower()
             return {"percent": pct, "plugged": status in ("charging", "full", "not charging"), "secs_left": None}
         except (OSError, ValueError):
             continue
@@ -146,11 +146,11 @@ def system_status(top: int = 5, disk_path: str = os.path.expanduser("~")) -> dic
     """A snapshot of this machine. Never raises; missing pieces are None.
 
     Args:
-        top (int): The top. Defaults to ``5``.
-        disk_path (str): Path of the disk. Defaults to ``os.path.expanduser('~')``.
+        top (int): How many to name. Defaults to ``5``.
+        disk_path (str): The drive to look at. Defaults to ``os.path.expanduser('~')``.
 
     Returns:
-        dict: The system status.
+        dict: A dictionary with ``host`` and ``cpu_count``.
     """
     info: dict[str, Any] = {"host": socket.gethostname(), "cpu_count": os.cpu_count()}
     # CPU
@@ -204,8 +204,8 @@ def system_status(top: int = 5, disk_path: str = os.path.expanduser("~")) -> dic
     else:
         for d in Path("/proc").glob("[0-9]*") if Path("/proc").exists() else []:
             try:
-                name = (d / "comm").read_text().strip()
-                rss_pages = int((d / "statm").read_text().split()[1])
+                name = (d / "comm").read_text(encoding="utf-8").strip()
+                rss_pages = int((d / "statm").read_text(encoding="utf-8").split()[1])
                 procs.append({"pid": int(d.name), "name": name, "rss": rss_pages * os.sysconf("SC_PAGE_SIZE"),
                               "cpu": None})
             except (OSError, ValueError, IndexError):
@@ -216,13 +216,13 @@ def system_status(top: int = 5, disk_path: str = os.path.expanduser("~")) -> dic
 
 
 def status_warnings(info: dict) -> list[str]:
-    """Return the status warnings.
+    """Name what is worrying: a full disk, little memory, a hot processor.
 
     Args:
-        info (dict): The info.
+        info (dict): The figures that were read.
 
     Returns:
-        list[str]: The status warnings.
+        list[str]: What is worrying.
     """
     w = []
     disk, mem, bat, cpu = info.get("disk"), info.get("mem"), info.get("battery"), info.get("cpu_percent")
@@ -238,10 +238,10 @@ def status_warnings(info: dict) -> list[str]:
 
 
 def format_status(info: dict) -> str:
-    """Format status as text.
+    """Write how the computer is doing.
 
     Args:
-        info (dict): The info.
+        info (dict): The figures that were read.
 
     Returns:
         str: The formatted status.
@@ -273,119 +273,8 @@ def format_status(info: dict) -> str:
 # Network: sites and ports
 # ---------------------------------------------------------------------------------------------------------------------
 
-def normalise_url(raw: str) -> str:
-    """Normalise url.
-
-    Args:
-        raw (str): The raw.
-
-    Returns:
-        str: The cleaned url.
-    """
-    raw = (raw or "").strip().strip("\"'<>")
-    if not raw:
-        return ""
-    if not re.match(r"^[a-z][a-z0-9+.-]*://", raw, re.I):
-        raw = "https://" + raw
-    return raw
-
-
-def tls_expiry(host: str, port: int = 443, timeout: float = 5.0) -> Optional[datetime]:
-    """When the certificate served by host expires (UTC), or None if it can't be read.
-
-    Args:
-        host (str): Host name or address.
-        port (int): TCP port. Defaults to ``443``.
-        timeout (float): Timeout in seconds. Defaults to ``5.0``.
-
-    Returns:
-        Optional[datetime]: The tls expiry.
-    """
-    ctx = ssl.create_default_context()
-    try:
-        with socket.create_connection((host, port), timeout=timeout) as sock:
-            with ctx.wrap_socket(sock, server_hostname=host) as tls:
-                cert = tls.getpeercert()
-        return datetime.fromtimestamp(ssl.cert_time_to_seconds(cert["notAfter"]), tz=timezone.utc)
-    except Exception:
-        logger.debug("tls_expiry(%s) failed", host, exc_info=True)
-        return None
-
-
-def site_check(url: str, *, get: Optional[Callable] = None, cert: Optional[Callable] = None,
-               timeout: float = 10.0) -> dict:
-    """Fetch a URL once. *get* defaults to requests.get; *cert* to tls_expiry (both injectable for tests).
-
-    Args:
-        url (str): URL to fetch or open.
-        get (Optional[Callable]): *get* defaults to requests.get; *cert* to tls_expiry (both injectable for
-            tests).
-        cert (Optional[Callable]): *get* defaults to requests.get; *cert* to tls_expiry (both injectable for
-            tests).
-        timeout (float): Timeout in seconds. Defaults to ``10.0``.
-
-    Returns:
-        dict: The site check.
-    """
-    url = normalise_url(url)
-    if not url:
-        return {"ok": False, "error": "no address"}
-    host = urllib.parse.urlparse(url).hostname or ""
-    if get is None:
-        import requests
-        get = requests.get
-    t0 = time.perf_counter()
-    try:
-        resp = get(url, timeout=timeout, allow_redirects=True, headers={"User-Agent": "Hestia-Hephaestus/1.0"})
-    except Exception as exc:
-        kind = type(exc).__name__
-        reason = ("the name doesn't resolve" if "NameResolution" in str(exc) or "getaddrinfo" in str(exc)
-                  else "it timed out" if "Timeout" in kind
-                  else "the connection was refused" if "refused" in str(exc).lower()
-                  else "the TLS certificate is invalid" if "SSL" in kind or "certificate" in str(exc).lower()
-                  else kind)
-        return {"ok": False, "url": url, "host": host, "error": reason}
-    ms = round((time.perf_counter() - t0) * 1000)
-    out = {"ok": 200 <= resp.status_code < 400, "url": url, "host": host, "status": resp.status_code,
-           "ms": ms, "final_url": getattr(resp, "url", url),
-           "redirects": len(getattr(resp, "history", []) or [])}
-    if url.startswith("https://") and host:
-        exp = (cert or tls_expiry)(host)
-        if exp is not None:
-            out["tls_expires"] = exp.isoformat()
-            out["tls_days_left"] = (exp - datetime.now(timezone.utc)).days
-    return out
-
-
-def format_site(r: dict) -> str:
-    """Format site as text.
-
-    Args:
-        r (dict): The r.
-
-    Returns:
-        str: The formatted site.
-    """
-    if not r.get("url"):
-        return "Which site should I check?"
-    if "status" not in r:
-        return f"{r['host'] or r['url']} looks down: {r.get('error', 'no response')}."
-    state = "is up" if r["ok"] else "answered with an error"
-    text = f"{r['host']} {state}: HTTP {r['status']} {HTTP_STATUS.get(r['status'], ('', ''))[0]}".rstrip() + \
-           f" in {r['ms']} ms"
-    if r.get("redirects"):
-        text += f" after {r['redirects']} redirect{'s' if r['redirects'] > 1 else ''} to {r['final_url']}"
-    text += "."
-    if "tls_days_left" in r:
-        d = r["tls_days_left"]
-        text += (f" Its certificate EXPIRED {-d} days ago." if d < 0 else
-                 f" Its certificate expires in {d} days - renew soon." if d <= 14 else
-                 f" Certificate valid for {d} more days.")
-    return text
-
-
 def port_check(host: str, port: int, timeout: float = 2.0) -> dict:
-    """Return the port check.
+    """Find out whether a port is open, and which program uses it.
 
     Args:
         host (str): Host name or address.
@@ -393,7 +282,7 @@ def port_check(host: str, port: int, timeout: float = 2.0) -> dict:
         timeout (float): Timeout in seconds. Defaults to ``2.0``.
 
     Returns:
-        dict: The port check.
+        dict: A dictionary with ``host`` and ``port``.
     """
     host = (host or "localhost").strip()
     out: dict[str, Any] = {"host": host, "port": int(port)}
@@ -418,10 +307,10 @@ def port_check(host: str, port: int, timeout: float = 2.0) -> dict:
 
 
 def format_port(r: dict) -> str:
-    """Format port as text.
+    """Write whether a port is open and what uses it.
 
     Args:
-        r (dict): The r.
+        r (dict): The result.
 
     Returns:
         str: The formatted port.
@@ -454,7 +343,7 @@ _MARKER = re.compile(r"\b(TODO|FIXME|HACK|XXX)\b")
 
 
 def _git(path: str, *args: str, timeout: float = 10.0) -> Optional[str]:
-    """Return the git.
+    """Ask Git something; None when it fails.
 
     Args:
         path (str): Filesystem path to work on.
@@ -462,24 +351,24 @@ def _git(path: str, *args: str, timeout: float = 10.0) -> Optional[str]:
         timeout (float): Timeout in seconds. Defaults to ``10.0``.
 
     Returns:
-        Optional[str]: The git.
+        Optional[str]: The finished text.
     """
     try:
-        r = subprocess.run(["git", "-C", path, *args], capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(["git", "-C", path, *args], capture_output=True, text=True, timeout=timeout, encoding="utf-8", errors="replace")
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout.strip() if r.returncode == 0 else None
 
 
 def repo_health(path: str, max_files: int = 5000) -> dict:
-    """Return the repo health.
+    """Say how a repository is: unsaved work, branches, large files.
 
     Args:
         path (str): Filesystem path to work on.
         max_files (int): Maximum files. Defaults to ``5000``.
 
     Returns:
-        dict: The repo health.
+        dict: A dictionary with ``path`` and ``git``.
     """
     out: dict[str, Any] = {"path": path, "git": False}
     top = _git(path, "rev-parse", "--show-toplevel")
@@ -531,10 +420,10 @@ def repo_health(path: str, max_files: int = 5000) -> dict:
 
 
 def format_repo(r: dict) -> str:
-    """Format repo as text.
+    """Write how a repository is.
 
     Args:
-        r (dict): The r.
+        r (dict): The result.
 
     Returns:
         str: The formatted repo.
@@ -580,12 +469,12 @@ def large_files(path: str, top: int = 10, max_entries: int = 200_000) -> dict:
     """Biggest files and the biggest immediate subfolders under *path*.
 
     Args:
-        path (str): Biggest files and the biggest immediate subfolders under *path*.
-        top (int): The top. Defaults to ``10``.
+        path (str): The folder to look in.
+        top (int): How many to name. Defaults to ``10``.
         max_entries (int): Maximum entries. Defaults to ``200000``.
 
     Returns:
-        dict: The large files.
+        dict: A dictionary with ``path``, ``total``, ``truncated``, ``files`` and ``folders``.
     """
     files: list[tuple[int, str]] = []
     folders: dict[str, int] = {}
@@ -617,10 +506,10 @@ def large_files(path: str, top: int = 10, max_entries: int = 200_000) -> dict:
 
 
 def format_large(r: dict) -> str:
-    """Format large as text.
+    """Write which files take the most space.
 
     Args:
-        r (dict): The r.
+        r (dict): The result.
 
     Returns:
         str: The formatted large.
@@ -669,10 +558,10 @@ _MON = ["", "January", "February", "March", "April", "May", "June", "July", "Aug
 
 
 def explain_cron(expr: str) -> str:
-    """Explain cron.
+    """Say in words when a cron line runs.
 
     Args:
-        expr (str): The expr.
+        expr (str): The rule in cron form, such as ``0 9 * * 1``.
 
     Returns:
         str: The text.
@@ -691,14 +580,14 @@ def explain_cron(expr: str) -> str:
         raise ValueError("a cron expression has 5 fields: minute hour day-of-month month day-of-week")
 
     def field(val: str, i: int) -> str:
-        """Helper used by ``explain_cron``: field.
+        """Say one field of a cron line in words.
 
         Args:
-            val (str): The val.
-            i (int): The i.
+            val (str): The value.
+            i (int): Which of the five parts.
 
         Returns:
-            str: The field.
+            str: The finished text.
         """
         names = _DOW if i == 4 else _MON if i == 3 else None
         if val == "*":
@@ -739,7 +628,7 @@ def explain_cron(expr: str) -> str:
 
 
 def explain_chmod(mode: str) -> str:
-    """Explain chmod.
+    """Say in words what file rights such as ``755`` allow.
 
     Args:
         mode (str): Mode to run in.
@@ -748,7 +637,7 @@ def explain_chmod(mode: str) -> str:
         str: The text.
 
     Raises:
-        ValueError: When this point is reached.
+        ValueError: With the message "give a mode like 755 or rwxr-xr-x".
     """
     mode = mode.strip()
     who = ("owner", "group", "others")
@@ -770,13 +659,13 @@ def explain_chmod(mode: str) -> str:
 
 
 def _b64decode(s: str) -> bytes:
-    """Return the b64decode.
+    """Decode Base64, also when the end marks are missing.
 
     Args:
-        s (str): The s.
+        s (str): The text.
 
     Returns:
-        bytes: The b64decode.
+        bytes: The data, as bytes.
     """
     s = s.strip()
     s += "=" * (-len(s) % 4)
@@ -787,10 +676,10 @@ def _b64decode(s: str) -> bytes:
 
 
 def decode_jwt(token: str) -> dict:
-    """Decode jwt.
+    """Show what a JWT says. Its signature isn't checked.
 
     Args:
-        token (str): The token.
+        token (str): The word.
 
     Returns:
         dict: The parsed jwt.
@@ -814,10 +703,10 @@ def decode_jwt(token: str) -> dict:
 
 
 def _strip_quotes(s: str) -> str:
-    """Strip quotes.
+    """Remove quotes around a text.
 
     Args:
-        s (str): The s.
+        s (str): The text.
 
     Returns:
         str: The cleaned quotes.
@@ -855,13 +744,13 @@ _UNITS = {"b": 1, "kb": 1000, "mb": 1000 ** 2, "gb": 1000 ** 3, "tb": 1000 ** 4,
 
 
 def detect_op(text: str) -> Optional[tuple[str, tuple]]:
-    """Detect op.
+    """Recognise which small tool is wanted.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        Optional[tuple[str, tuple]]: The result of detect op.
+        Optional[tuple[str, tuple]]: Which small tool is wanted. None when there is nothing to give.
     """
     for name, rx in _OPS:
         m = rx.search(text or "")
@@ -880,14 +769,14 @@ def dev_tool(text: str, op: Optional[str] = None, value: Optional[str] = None) -
 
     Args:
         text (str): The text to work on.
-        op (Optional[str]): The op. Optional.
+        op (Optional[str]): What should be done. Optional.
         value (Optional[str]): The value to work on. Optional.
 
     Returns:
-        dict: The dev tool.
+        dict: A dictionary with ``op``, ``result`` and ``text``.
 
     Raises:
-        LookupError: When this point is reached.
+        LookupError: If ``not found``.
         ValueError: When the wrapped operation fails.
     """
     if op is None:
@@ -1107,7 +996,7 @@ _EXC_LINE = re.compile(r"^(?:[\w.]+\.)?([A-Z]\w*(?:Error|Exception|Exit|Interrup
 
 
 def explain_error(text: str) -> dict:
-    """Explain error.
+    """Explain an error message and what helps.
 
     Args:
         text (str): The text to work on.
@@ -1153,10 +1042,10 @@ def explain_error(text: str) -> dict:
 
 
 def format_error(r: dict) -> str:
-    """Format error as text.
+    """Write what an error message means and where to begin.
 
     Args:
-        r (dict): The r.
+        r (dict): The result.
 
     Returns:
         str: The formatted error.

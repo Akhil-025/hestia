@@ -70,13 +70,13 @@ _WS = re.compile(r"\s+")
 
 
 def _norm(text: str) -> str:
-    """Return the norm.
+    """Write a text without capitals and double spaces, for comparing.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        str: The norm.
+        str: A text without capitals and double spaces.
     """
     return _WS.sub(" ", (text or "").lower()).strip()
 
@@ -85,12 +85,13 @@ def compare_replies(a: str, b: str, similarity: float = DEFAULT_SIMILARITY) -> d
     """Compare two reply strings. ``agree`` is identical-or-similar.
 
     Args:
-        a (str): The a.
-        b (str): The b.
-        similarity (float): The similarity. Defaults to ``DEFAULT_SIMILARITY``.
+        a (str): The first answer.
+        b (str): The second answer.
+        similarity (float): From which likeness two answers count as equal. Defaults to
+            ``DEFAULT_SIMILARITY``.
 
     Returns:
-        dict: The result of compare replies.
+        dict: A dictionary with ``identical``, ``similarity`` and ``agree``.
     """
     na, nb = _norm(a), _norm(b)
     if na == nb:
@@ -121,7 +122,7 @@ class ShadowRules:
 
         Args:
             rules (Optional[list]): Rules to apply. Optional.
-            enabled (bool): If True, enabled. Defaults to ``True``.
+            enabled (bool): Whether this is switched on. Defaults to ``True``.
         """
         self.enabled = enabled
         self._by_intent: dict[str, ShadowRule] = {}
@@ -137,16 +138,16 @@ class ShadowRules:
             cfg (Optional[dict]): Configuration mapping.
 
         Returns:
-            'ShadowRules': The from config.
+            'ShadowRules': An instance from config.
         """
         cfg = cfg or {}
         return cls(cfg.get("rules") or [], enabled=bool(cfg.get("enabled", False)))
 
     def _add(self, raw: Any) -> None:
-        """Add the ``ShadowRules``.
+        """Add a rule, and keep the reason when it can't be used.
 
         Args:
-            raw (Any): The raw.
+            raw (Any): The rule from the settings.
         """
         if not isinstance(raw, dict):
             self.rejected.append(f"not a mapping: {raw!r}")
@@ -178,13 +179,14 @@ class ShadowRules:
         self._by_intent[rule.intent] = rule
 
     def rule_for(self, intent: str) -> Optional[ShadowRule]:
-        """Return the rule for.
+        """Find the comparison that is set up for an intent.
 
         Args:
             intent (str): Intent name.
 
         Returns:
-            Optional[ShadowRule]: The rule for.
+            Optional[ShadowRule]: The comparison that is set up for an intent. None if ``not
+                self.enabled``.
         """
         if not self.enabled:
             return None
@@ -192,10 +194,10 @@ class ShadowRules:
 
     @property
     def rules(self) -> list[ShadowRule]:
-        """The rules.
+        """All comparisons that are set up.
 
         Returns:
-            list[ShadowRule]: The rules.
+            list[ShadowRule]: All comparisons that are set up.
         """
         return list(self._by_intent.values())
 
@@ -209,9 +211,10 @@ class ShadowRecorder:
 
         Args:
             rules (ShadowRules): Rules to apply.
-            log_path ('str | Path'): Path of the log. Defaults to ``'logs/shadow.jsonl'``.
-            runner (Optional[Callable]): The runner. Optional.
-            synchronous (bool): If True, synchronous. Defaults to ``False``.
+            log_path ('str | Path'): The file to write to. Defaults to ``'logs/shadow.jsonl'``.
+            runner (Optional[Callable]): Runs the second method. Optional.
+            synchronous (bool): Whether to compare at once instead of in the background; for tests.
+                Defaults to ``False``.
         """
         self.rules = rules
         self.log_path = Path(log_path)
@@ -222,7 +225,7 @@ class ShadowRecorder:
         self._open_log()
 
     def _open_log(self) -> None:
-        """Open log."""
+        """Open the log of comparisons when the first one is written."""
         try:
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
             handler = logging.handlers.RotatingFileHandler(
@@ -237,10 +240,10 @@ class ShadowRecorder:
             logger.debug("Shadow log unavailable: %s", exc)
 
     def set_runner(self, runner: Callable) -> None:
-        """Set runner.
+        """Set how a module is asked for its second answer.
 
         Args:
-            runner (Callable): The runner.
+            runner (Callable): Runs the second method.
         """
         self._runner = runner
 
@@ -256,14 +259,14 @@ class ShadowRecorder:
             query (str): The user's query.
             entities (dict): Entities the NLU extracted for this request.
             context (dict): Conversation context (recent turns, user details and similar).
-            served_by (str): The served by.
-            served_target (tuple): The served target.
-            served_text (str): The served text.
-            served_ms (float): The served ms.
-            other_target (tuple): Run *other_target* off-path and record how it compares to what was served.
+            served_by (str): What gave the answer.
+            served_target (tuple): Where the request was sent.
+            served_text (str): What was answered.
+            served_ms (float): How long that took, in milliseconds.
+            other_target (tuple): Where the second method would have sent it.
         """
         def _work() -> None:
-            """Helper used by ``observe``: work."""
+            """Get the second answer in the background and write down how it compares."""
             t0 = time.perf_counter()
             text, error = "", None
             try:
@@ -296,7 +299,7 @@ class ShadowRecorder:
             threading.Thread(target=_work, daemon=True, name="ShadowCompare").start()
 
     def _write(self, record: dict) -> None:
-        """Write the ``ShadowRecorder``.
+        """Write one comparison to the log; a failure never stops Hestia.
 
         Args:
             record (dict): The record to work on.
@@ -312,10 +315,10 @@ class ShadowRecorder:
     # -- reporting --------------------------------------------------------
 
     def records(self) -> list[dict]:
-        """Return the records.
+        """Read all comparisons that were made.
 
         Returns:
-            list[dict]: The records.
+            list[dict]: All comparisons that were made.
         """
         out = []
         try:
@@ -333,7 +336,7 @@ class ShadowRecorder:
         """Per-rule statistics from the log.
 
         Returns:
-            dict[str, dict]: The result of report.
+            dict[str, dict]: What was collected, with ``str`` keys.
         """
         by_rule: dict[str, list[dict]] = {}
         for rec in self.records():
@@ -361,24 +364,24 @@ class ShadowRecorder:
         return out
 
     def disagreements(self, rule: Optional[str] = None, limit: int = 10) -> list[dict]:
-        """Return the disagreements.
+        """List the latest cases in which the two answers differed.
 
         Args:
             rule (Optional[str]): The rule to apply. Optional.
             limit (int): Maximum number of items to return. Defaults to ``10``.
 
         Returns:
-            list[dict]: The disagreements.
+            list[dict]: The latest cases in which the two answers differed.
         """
         rows = [r for r in self.records()
                 if not r.get("agree") and (rule is None or r.get("rule") == rule)]
         return rows[-limit:]
 
     def summary(self) -> str:
-        """Return the summary.
+        """Report each comparison: how often the answers agree and which was faster.
 
         Returns:
-            str: The summary.
+            str: The text.
         """
         rep = self.report()
         if not self.rules.rules and not rep and not self.rules.rejected:

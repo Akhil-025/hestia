@@ -16,7 +16,7 @@ def parse_ts(ts: Any) -> Optional[datetime]:
     """Parse a stored timestamp (SQLite ``YYYY-MM-DD HH:MM:SS`` = UTC).
 
     Args:
-        ts (Any): The ts.
+        ts (Any): The time.
 
     Returns:
         Optional[datetime]: The parsed ts.
@@ -40,11 +40,11 @@ def local_date(ts: Any, tz: tzinfo) -> Optional[date]:
     """The calendar date of *ts* as seen in *tz*.
 
     Args:
-        ts (Any): The calendar date of *ts* as seen in *tz*.
-        tz (tzinfo): The calendar date of *ts* as seen in *tz*.
+        ts (Any): The time.
+        tz (tzinfo): The time zone.
 
     Returns:
-        Optional[date]: The local date.
+        Optional[date]: The calendar date of *ts* as seen in *tz*.
     """
     dt = parse_ts(ts)
     return dt.astimezone(tz).date() if dt else None
@@ -64,16 +64,17 @@ def habit_rate_by_mood(
     recorded) count; earlier days are unknown, not "missed".
 
     Args:
-        habit_days (set[date]): The habit days.
+        habit_days (set[date]): The days on which the habit was kept.
         since (Optional[date]): Only days on/after *since* (when completion dates started being recorded)
             count; earlier days are unknown, not "missed".
-        mood_by_day (dict[date, float]): The mood by day.
+        mood_by_day (dict[date, float]): Your mood on each day.
         today (date): Today's date (injectable for tests).
-        high (float): The high. Defaults to ``0.5``.
-        low (float): The low. Defaults to ``-0.5``.
+        high (float): From which value a day counts as good. Defaults to ``0.5``.
+        low (float): Up to which value a day counts as bad. Defaults to ``-0.5``.
 
     Returns:
-        dict[str, Any]: The habit rate by mood.
+        dict[str, Any]: A dictionary with ``n_high``, ``kept_high``, ``n_low``, ``kept_low``,
+            ``rate_high`` and ``rate_low``.
     """
     kept_hi = n_hi = kept_lo = n_lo = 0
     for d, m in mood_by_day.items():
@@ -106,11 +107,13 @@ def weekly_spend_spike(
         expenses (list[dict]): The expenses.
         today (date): Today's date (injectable for tests).
         tz (tzinfo): Time zone to use.
-        ratio_threshold (float): The ratio threshold. Defaults to ``1.5``.
+        ratio_threshold (float): How many times the usual week counts as a jump. Defaults to
+            ``1.5``.
         min_baseline_weeks (int): Minimum baseline weeks. Defaults to ``3``.
 
     Returns:
-        Optional[dict[str, Any]]: The weekly spend spike.
+        Optional[dict[str, Any]]: A dictionary with ``recent``, ``baseline``, ``ratio`` and
+            ``spike``. None if ``len(baseline_weeks) < min_baseline_weeks`` or ``baseline <= 0``.
     """
     weeks: dict[int, float] = defaultdict(float)
     for e in expenses:

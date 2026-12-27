@@ -9,7 +9,7 @@ and are described in their own module docstrings.
 
 | Say | Intent | What happens |
 |---|---|---|
-| "log 500 for groceries" | `pluto_log_expense` | Saves it. Accepts "₹1,500", "5k", "2 lakh". Rejects zero, negatives, nan, absurd values. |
+| "log 500 for groceries" | `pluto_log_expense` | Saves it. Accepts "₹1,500", "5k", "2 lakh", "four hundred fifty rupees". Rejects zero, negatives, nan, absurd values. |
 | "give me my budget summary" | `pluto_get_budget_summary` | Totals by category (where the money went). |
 | "set a food budget of 8000" | `pluto_set_budget` | A monthly limit for one category. "Remove my food budget" deletes it. |
 | "am I over budget?" | `pluto_budget_status` | Spending this month against each limit. |
@@ -25,7 +25,9 @@ and are described in their own module docstrings.
 | "explain my Infosys holding" | `pluto_explain_holding` | Your position, price behaviour, headlines, fundamentals. |
 | "why is the quant score for TCS what it is" | `pluto_explain_quant_score` | The parts that make up the score. |
 | "try different moving average windows on Reliance" | `pluto_backtest_sweep` | Grid of fast/slow windows with equity curves (also in the Portfolio tab). |
-| "log this receipt /path/photo.jpg" | `pluto_log_receipt` | Reads the photo and logs the total. |
+| "log this receipt /path/photo.jpg" | `pluto_log_receipt` | Reads the photo at the path you type (HEIC too) and logs the total. |
+| "bought 10 TCS at 3800" / "track bitcoin's price" | `pluto_track_investment` | Saves the holding: name, quantity and price come from your words. |
+| "analyse TCS stock" | `pluto_analyze_asset` | A 0-1 score from the price history, the BUY / HOLD / SELL it supports, and an explanation. |
 | "is the market data being rate limited?" | `pluto_data_source_status` | Requests, 429s, cooldowns and retry settings per source. |
 | "how big should my emergency fund be" | `pluto_emergency_fund` | 6 to 12 months of expenses; with your savings, months covered and the gap. |
 | "my savings are 3 lakh and my EMIs are 20000 a month" | `pluto_set_profile` | Remembers liquid savings, monthly EMIs, age and retirement age for the calculators and the health score. |
@@ -117,6 +119,10 @@ Ignores tax, brokerage and lot sizes.
 subtotal, tax, discount and change lines never count. Without one it shows what it read and asks. The same
 amount and shop on the same day is reported as a likely duplicate. Needs `pytesseract`, `pillow` and the
 Tesseract program.
+
+**Stock analysis.** The score decides the call: above 0.6 BUY, below 0.4 SELL, otherwise HOLD. The language model only explains
+it, and is given nothing but figures worked out from the price history and recent headlines; when there are no headlines it says
+so. With no trained model configured, the score is a technical-indicator heuristic and the reply says that too.
 
 **Throttling.** An HTTP 429 from Yahoo or CoinGecko is not retried. It starts a cooldown (the server's
 Retry-After, up to 15 minutes, else 60 seconds); during it Yahoo history calls fail at once without a request.
@@ -276,8 +282,8 @@ every tax answer ends with a note that the figures may be out of date. To update
 
 ## Known limits
 
-* Dates are stored in UTC (SQLite `CURRENT_TIMESTAMP`), so an expense logged just after midnight in
-  India can land on the previous day, and in rare cases the previous month.
+* Expense and investment dates are stored in UTC (SQLite `CURRENT_TIMESTAMP`), so one logged just after midnight in
+  India can land on the previous day, and in rare cases the previous month. IOUs and savings goals use the local date.
 * Budgets and recurring detection depend on categories the keyword matcher and the model assign.
 * The score and scenarios are illustrations from simple formulas.
 * Not tested against the live services: Yahoo news and quote-summary, SEC EDGAR, real Tesseract OCR.
@@ -292,7 +298,7 @@ every tax answer ends with a note that the figures may be out of date. To update
 
 ## Code map
 
-* `planning.py` the six features above; pure functions plus `PlanningManager`.
+* `planning.py` budgets, recurring charges, safe-to-spend, health score, scenarios and tax export; pure functions plus `PlanningManager`.
 * `fpwm.py` the FPWM course calculators; pure functions plus `FPWMManager`.
 * `everyday.py` bills, IOUs, splits, affordability, FD/CTC/gratuity/EPF/advance tax, data-driven helpers; pure functions plus `EverydayManager`.
 * `wealth.py` growth, drawdown, debt, tax, schemes, property, goals, review; pure functions plus `WealthManager`.
@@ -300,5 +306,9 @@ every tax answer ends with a note that the figures may be out of date. To update
 * `throttle.py`, `rebalance.py`, `receipts.py`, `holding_explainer.py`, `explain.py` the #139-#145 features;
   `forecasting.py` and `backtest.py` gained ranges and the sweep.
 * `db.py` `PlutoDB` (SQLite: expenses, investments, budgets, settings, alerts_sent).
+* `market_intelligence.py`, `agents.py`, `market_data.py` price history, the 0-1 score and its explanation.
+* `portfolio.py` the max-Sharpe optimiser; `advisor_agent.py` the open-ended finance chat; `networth.py` net worth across currencies; `health.py` checks that Pluto's own services are reachable.
+* `risk.py`, `fixed_income.py`, `fundamentals.py`, `quant.py`, `lifeplan.py` risk, bonds, company analysis, forecasting and life planning.
+* `rules.py` dated tax figures; `autopilot.py` proposals; `brokers.py` broker sync; `alerts.py` price alerts.
 * `engine.py` routing; `check_budget_alerts()` is the heartbeat hook.
-* Tests: `tests/test_pluto_wealth.py` (566), `tests/test_pluto_everyday.py` (703), `tests/test_pluto_fpwm.py` (102), `tests/test_pluto_extras.py` (201), `tests/test_pluto_planning.py`, `tests/test_pluto_planning_property.py`, `tests/test_pluto.py`.
+* Tests: every `tests/test_pluto*.py`, plus the money cases in `tests/test_logged_faults.py`.

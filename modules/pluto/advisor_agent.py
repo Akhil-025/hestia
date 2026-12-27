@@ -83,28 +83,28 @@ class _PlutoOllamaLLM(LLM):
     llm_client: Any
 
     class Config:
-        """Config."""
+        """Lets the language model wrapper hold any kind of object."""
         arbitrary_types_allowed = True
 
     @property
     def _llm_type(self) -> str:
-        """The llm type.
+        """The name by which the wrapper is known.
 
         Returns:
-            str: The llm type.
+            str: The name by which the wrapper is known.
         """
         return "pluto_ollama"
 
     def _call(self, prompt: str, stop: Optional[List[str]] = None, **kwargs: Any) -> str:
-        """Call the ``_PlutoOllamaLLM``.
+        """Ask the language model, and stop where the advisor wants it.
 
         Args:
             prompt (str): Prompt sent to the language model.
-            stop (Optional[List[str]]): The stop. Optional.
+            stop (Optional[List[str]]): Where the model should stop writing. Optional.
             **kwargs (Any): Extra keyword arguments, passed through.
 
         Returns:
-            str: The result of call.
+            str: The finished text.
         """
         text = self.llm_client.generate(prompt, output_format=OutputFormat.TEXT)
         if stop:
@@ -130,8 +130,8 @@ class FinancialAdvisorAgent:
         """Initialise the ``FinancialAdvisorAgent``.
 
         Args:
-            pf_manager: The pf manager.
-            llm_client (Optional[LLMClient]): The llm client. Optional.
+            pf_manager: Keeps your expenses and investments.
+            llm_client (Optional[LLMClient]): The language model. Optional.
         """
         self.pf_manager = pf_manager
         self._llm_client = llm_client or pf_manager.llm_client
@@ -143,10 +143,10 @@ class FinancialAdvisorAgent:
     # ------------------------------------------------------------------
 
     def _build_tools(self) -> List[Tool]:
-        """Build tools.
+        """List what the advisor may look up.
 
         Returns:
-            List[Tool]: The tools.
+            List[Tool]: What the advisor may look up.
         """
         return [
             Tool(
@@ -184,13 +184,13 @@ class FinancialAdvisorAgent:
         ]
 
     def _safe(self, fn) -> str:
-        """Return the safe.
+        """Run a lookup and give its text; an error becomes a sentence.
 
         Args:
             fn: Function to call.
 
         Returns:
-            str: The safe.
+            str: The text.
         """
         try:
             result = fn()
@@ -200,13 +200,13 @@ class FinancialAdvisorAgent:
             return f"Tool call failed: {e}"
 
     def _tool_convert_currency(self, raw_input: str) -> str:
-        """Return the tool convert currency.
+        """Convert an amount that is written as "100 USD INR".
 
         Args:
-            raw_input (str): The raw input.
+            raw_input (str): What the language model wrote as input.
 
         Returns:
-            str: The tool convert currency.
+            str: The converted value.
         """
         parts = raw_input.replace(",", " ").split()
         if len(parts) < 3:
@@ -219,13 +219,13 @@ class FinancialAdvisorAgent:
         return self._safe(lambda: self.pf_manager.convert_currency(entities))
 
     def _tool_company_lookup(self, raw_input: str) -> str:
-        """Return the tool company lookup.
+        """Look up a company.
 
         Args:
-            raw_input (str): The raw input.
+            raw_input (str): What the language model wrote as input.
 
         Returns:
-            str: The tool company lookup.
+            str: A company.
         """
         entities = {"company": raw_input.strip()}
         return self._safe(lambda: self.pf_manager.company_lookup(entities))
@@ -235,13 +235,13 @@ class FinancialAdvisorAgent:
     # ------------------------------------------------------------------
 
     def _tool_by_name(self, name: str) -> Optional[Tool]:
-        """Return the tool by name.
+        """Find a lookup by its name.
 
         Args:
             name (str): Name to use.
 
         Returns:
-            Optional[Tool]: The tool by name.
+            Optional[Tool]: A lookup by its name. None when there is nothing to give.
         """
         name = name.strip().lower()
         for tool in self.tools:
@@ -250,7 +250,7 @@ class FinancialAdvisorAgent:
         return None
 
     def ask(self, question: str) -> dict:
-        """Ask the ``FinancialAdvisorAgent``.
+        """Answer a question about money, looking up figures where needed.
 
         Args:
             question (str): The user's question.

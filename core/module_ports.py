@@ -1,10 +1,12 @@
 """
 core/module_ports.py
 
-The two ports a module uses to work with other modules, next to ``events``:
+The ports a module uses to work with other modules, next to ``events``:
 
 * ``self.queries.ask(module, name, params)``: a read-only question answered
   through the Query Port (``core/query_port.py``).
+* ``self.team.ask(strength, topic)``: something this module lacks and another one is good at ("the basics of entropy"). Hecate
+  knows who, and asks the next when the first has nothing (``modules/hecate/conductor.py``).
 * ``self.actions.request(intent, entities)``: ask for something to be *done*
   by the intent's owner. Hecate turns it into a one-step plan
   (``core/plans.py``). Inside a request the user made, a step the autonomy
@@ -71,6 +73,54 @@ class NullActions:
             Optional[str]: Always None.
         """
         return None
+
+
+class NullTeam:
+    """Team port used before a module is registered: nobody is there to help."""
+
+    def ask(self, strength: str, topic: str) -> str:
+        """Get nothing; nothing is connected yet.
+
+        Args:
+            strength (str): What is lacking.
+            topic (str): The subject.
+
+        Returns:
+            str: Always empty.
+        """
+        return ""
+
+
+class ModuleTeam:
+    """A module's way to the strengths of the others, through Hecate."""
+
+    def __init__(self, orchestrator: Any, caller: str) -> None:
+        """Bind to the orchestrator for one calling module.
+
+        Args:
+            orchestrator (Any): The orchestrator, which knows Hecate's conductor.
+            caller (str): The module that will be asking.
+        """
+        self._orch, self._caller = orchestrator, caller
+
+    def ask(self, strength: str, topic: str) -> str:
+        """Get what another module is good at. Lookups only; never raises.
+
+        Args:
+            strength (str): Of ``modules/hecate/strengths.py``, such as ``overview`` or ``money``.
+            topic (str): The subject.
+
+        Returns:
+            str: The text, or empty when nobody can help.
+        """
+        head = getattr(self._orch, "conductor", None)
+        if head is None or not topic:
+            return ""
+        try:
+            return str(head.help(self._caller, strength, topic).get("text") or "")
+        except Exception:
+            logger.warning("%s asked the team for %s in vain.", self._caller, strength, exc_info=True)
+            return ""
 
 
 class ModuleQueries:

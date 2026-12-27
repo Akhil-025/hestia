@@ -17,6 +17,7 @@ import re
 import sqlite3
 import threading
 from datetime import datetime, timezone
+from core.safe_sqlite import SafeConnection
 
 # Words that carry no signal when matching "that job decision" to a saved row.
 _STOPWORDS = frozenset({
@@ -27,22 +28,22 @@ _STOPWORDS = frozenset({
 
 
 def _now() -> str:
-    """Return the now.
+    """The present time in UTC, as text.
 
     Returns:
-        str: The now.
+        str: The present time in UTC, as text.
     """
     return datetime.now(timezone.utc).isoformat()
 
 
 def _tokens(text: str) -> set[str]:
-    """Return the tokens.
+    """Take the words that carry meaning out of a text.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        set[str]: The tokens.
+        set[str]: The words, without fillers.
     """
     return {
         w for w in re.findall(r"[a-z0-9]+", (text or "").lower())
@@ -59,7 +60,7 @@ class AresDB:
             db_path (str): Path of the SQLite database file. Defaults to ``':memory:'``.
         """
         self._lock = threading.Lock()
-        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        self._conn = sqlite3.connect(db_path, check_same_thread=False, factory=SafeConnection)
         self._conn.row_factory = sqlite3.Row
         if db_path != ":memory:":
             with self._conn:
@@ -67,7 +68,7 @@ class AresDB:
         self._init_schema()
 
     def _init_schema(self) -> None:
-        """Initialise schema."""
+        """Create the tables that don't exist yet."""
         with self._conn:
             self._conn.executescript("""
 CREATE TABLE IF NOT EXISTS decisions (
@@ -108,17 +109,17 @@ CREATE TABLE IF NOT EXISTS playbooks (
         options: list | None = None,
         predicted_confidence: float | None = None,
     ) -> int:
-        """Add decision.
+        """Save a decision with the options and how sure you were.
 
         Args:
             kind (str): Kind of item.
-            topic (str): The topic.
-            summary (str): The summary. Defaults to ``''``.
+            topic (str): The subject.
+            summary (str): The decision in short. Defaults to ``''``.
             options (list | None): Settings. Optional.
-            predicted_confidence (float | None): The predicted confidence. Optional.
+            predicted_confidence (float | None): How sure the advice was. Optional.
 
         Returns:
-            int: The result of add decision.
+            int: The number of the new entry.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -133,13 +134,13 @@ CREATE TABLE IF NOT EXISTS playbooks (
             return cur.lastrowid
 
     def get_decision(self, decision_id: int) -> dict | None:
-        """Return the decision.
+        """Read one decision.
 
         Args:
             decision_id (int): Identifier of the decision.
 
         Returns:
-            dict | None: The decision.
+            dict | None: One decision.
         """
         with self._lock:
             row = self._conn.execute(
@@ -153,12 +154,11 @@ CREATE TABLE IF NOT EXISTS playbooks (
         newest row. None when nothing overlaps.
 
         Args:
-            topic (str): Best match for *topic* among the 200 most recent rows: most shared meaningful words
-                wins, newest wins ties.
-            open_only (bool): If True, open only. Defaults to ``False``.
+            topic (str): The subject.
+            open_only (bool): Whether only decisions without a result count. Defaults to ``False``.
 
         Returns:
-            dict | None: The decision.
+            dict | None: The newest row. None if ``not rows``.
         """
         where = "WHERE outcome IS NULL" if open_only else ""
         with self._lock:
@@ -178,11 +178,11 @@ CREATE TABLE IF NOT EXISTS playbooks (
         return dict(best) if best is not None else None
 
     def set_review(self, decision_id: int, review_at: str) -> None:
-        """Set review.
+        """Set when a decision should be looked at again.
 
         Args:
             decision_id (int): Identifier of the decision.
-            review_at (str): The review at.
+            review_at (str): When to look back at it.
         """
         with self._lock, self._conn:
             self._conn.execute(
@@ -191,11 +191,11 @@ CREATE TABLE IF NOT EXISTS playbooks (
             )
 
     def record_outcome(self, decision_id: int, outcome: str, note: str = "") -> None:
-        """Record outcome.
+        """Save how a decision turned out.
 
         Args:
             decision_id (int): Identifier of the decision.
-            outcome (str): The outcome.
+            outcome (str): How it turned out.
             note (str): Note text. Defaults to ``''``.
         """
         with self._lock, self._conn:
@@ -206,10 +206,11 @@ CREATE TABLE IF NOT EXISTS playbooks (
             )
 
     def resolved_with_confidence(self) -> list[dict]:
-        """Return the resolved with confidence.
+        """The decisions with both a forecast and an outcome, for measuring how sure you should be.
 
         Returns:
-            list[dict]: The resolved with confidence.
+            list[dict]: The decisions with both a forecast and an outcome, for measuring how sure
+                you should be.
         """
         with self._lock:
             rows = self._conn.execute(
@@ -219,13 +220,13 @@ CREATE TABLE IF NOT EXISTS playbooks (
         return [dict(r) for r in rows]
 
     def recent(self, limit: int = 5) -> list[dict]:
-        """Return the recent.
+        """The latest decisions.
 
         Args:
             limit (int): Maximum number of items to return. Defaults to ``5``.
 
         Returns:
-            list[dict]: The recent.
+            list[dict]: The latest decisions.
         """
         with self._lock:
             rows = self._conn.execute(
@@ -234,10 +235,10 @@ CREATE TABLE IF NOT EXISTS playbooks (
         return [dict(r) for r in rows]
 
     def outcome_counts(self) -> dict:
-        """Return the outcome counts.
+        """Count the decisions by outcome.
 
         Returns:
-            dict: The outcome counts.
+            dict: A dictionary with the details.
         """
         with self._lock:
             rows = self._conn.execute(
@@ -250,10 +251,10 @@ CREATE TABLE IF NOT EXISTS playbooks (
         """Unresolved decisions whose review date has passed.
 
         Args:
-            now_iso (str): The now iso.
+            now_iso (str): The present time as text.
 
         Returns:
-            list[dict]: The due reviews.
+            list[dict]: Unresolved decisions whose review date has passed.
         """
         with self._lock:
             rows = self._conn.execute(
@@ -268,13 +269,13 @@ CREATE TABLE IF NOT EXISTS playbooks (
 
     @staticmethod
     def _key(name: str) -> str:
-        """Return the key.
+        """Write a playbook's name so that spellings can be compared.
 
         Args:
             name (str): Name to use.
 
         Returns:
-            str: The key.
+            str: A playbook's name so that spellings can be compared.
         """
         return re.sub(r"\s+", " ", (name or "").strip().lower())
 
@@ -290,13 +291,13 @@ CREATE TABLE IF NOT EXISTS playbooks (
 
         Args:
             name (str): Name to use.
-            analysis (str): The analysis.
-            criteria (str): The criteria. Defaults to ``''``.
-            topic (str): The topic. Defaults to ``''``.
+            analysis (str): What the advisor said at the time.
+            criteria (str): What counts for this kind of decision. Defaults to ``''``.
+            topic (str): The subject. Defaults to ``''``.
             options (str): Settings. Defaults to ``''``.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         key = self._key(name)
         with self._lock, self._conn:
@@ -314,13 +315,13 @@ CREATE TABLE IF NOT EXISTS playbooks (
         return existed
 
     def get_playbook(self, name: str) -> dict | None:
-        """Return the playbook.
+        """Read a playbook by name.
 
         Args:
             name (str): Name to use.
 
         Returns:
-            dict | None: The playbook.
+            dict | None: A playbook by name.
         """
         with self._lock:
             row = self._conn.execute(
@@ -329,10 +330,10 @@ CREATE TABLE IF NOT EXISTS playbooks (
         return dict(row) if row else None
 
     def list_playbooks(self) -> list[dict]:
-        """List playbooks.
+        """All playbooks.
 
         Returns:
-            list[dict]: The playbooks.
+            list[dict]: All playbooks.
         """
         with self._lock:
             rows = self._conn.execute(
@@ -344,10 +345,10 @@ CREATE TABLE IF NOT EXISTS playbooks (
         """Longest saved playbook name that appears in *text*, if any.
 
         Args:
-            text (str): Longest saved playbook name that appears in *text*, if any.
+            text (str): The text.
 
         Returns:
-            dict | None: The playbook in text.
+            dict | None: Longest saved playbook name that appears in *text*, if any.
         """
         hay = " " + re.sub(r"\s+", " ", (text or "").lower()) + " "
         best = None
@@ -358,7 +359,7 @@ CREATE TABLE IF NOT EXISTS playbooks (
         return best
 
     def touch_playbook(self, name: str) -> None:
-        """Touch playbook.
+        """Note that a playbook was used.
 
         Args:
             name (str): Name to use.
@@ -370,13 +371,13 @@ CREATE TABLE IF NOT EXISTS playbooks (
             )
 
     def delete_playbook(self, name: str) -> bool:
-        """Delete playbook.
+        """Delete a playbook.
 
         Args:
             name (str): Name to use.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if there was something to change, otherwise False.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(

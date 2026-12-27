@@ -1187,7 +1187,7 @@
   category: typo
   layer: llm
 - utterance: scrape wikipedia for Alan Turing
-  intent: hephaestus_scrape_page
+  intent: prometheus_scrape_page
   category: conversational
   layer: llm
   entities:
@@ -1298,7 +1298,7 @@
   layer: llm
   entities: {}
 - utterance: what pages am I watching
-  intent: hephaestus_list_watches
+  intent: prometheus_list_watches
   category: conversational
   layer: llm
   entities: {}
@@ -1527,7 +1527,7 @@
     minutes: '25'
     task: my thesis
 - utterance: what's the status of flight AI101
-  intent: hephaestus_check_flight
+  intent: prometheus_check_flight
   category: conversational
   layer: llm
   entities:
@@ -1658,7 +1658,7 @@
   entities:
     topic: startup
 - utterance: watch https://shop.example.com/phone and tell me if the price drops
-  intent: hephaestus_watch_page
+  intent: prometheus_watch_page
   category: conversational
   layer: llm
   entities:
@@ -1844,7 +1844,7 @@
   layer: llm
   entities: {}
 - utterance: save the form at apply.example.org/gate as gate application
-  intent: hephaestus_fill_form
+  intent: prometheus_fill_form
   category: conversational
   layer: llm
   entities:
@@ -1859,7 +1859,7 @@
     type: poem
     format: md
 - utterance: search the web for best pizza in mumbai
-  intent: hephaestus_search_web
+  intent: prometheus_search_web
   category: conversational
   layer: llm
   entities:
@@ -2147,7 +2147,7 @@
   entities:
     date: 12 March
 - utterance: check my watched pages now
-  intent: hephaestus_check_watches
+  intent: prometheus_check_watches
   category: conversational
   layer: llm
   entities: {}

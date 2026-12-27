@@ -41,11 +41,15 @@ intents:
 - draft_email
 - email_digest
 - find_meeting_slot
+- hermes_commitments
 - hermes_follow_up
+- hermes_keep_touch
 - hermes_list_follow_ups
 - hermes_list_templates
+- hermes_meeting_brief
 - hermes_meeting_load
 - hermes_save_template
+- hermes_triage
 - hermes_use_template
 - inbox_zero
 - list_events
@@ -72,6 +76,7 @@ autonomy_defaults:
   - draft_email
   - email_digest
   - hermes_follow_up
+  - hermes_keep_touch
   - hermes_meeting_load
   - hermes_save_template
   - hermes_use_template
@@ -81,8 +86,11 @@ autonomy_defaults:
   L3 silent:
   - check_schedule_gaps
   - find_meeting_slot
+  - hermes_commitments
   - hermes_list_follow_ups
   - hermes_list_templates
+  - hermes_meeting_brief
+  - hermes_triage
   - list_events
   - read_email
   - search_email

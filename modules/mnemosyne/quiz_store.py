@@ -6,9 +6,9 @@ SQLite storage for quiz questions and attempt history.
 Kept separate from Mnemosyne's main database deliberately: quiz questions and
 attempts are a genuinely different data shape (multiple-choice options,
 correct-index, per-subject scoring) from Mnemosyne's key/value facts, and
-Mnemosyne's schema/db.py file is already large. A separate, small,
+Mnemosyne's schema.py and db.py are already large. A separate, small,
 single-purpose store — mirroring MnemosyneDB's own conventions (stdlib
-sqlite3, threading.Lock, row_factory=Row) so it reads as consistent with
+sqlite3, SafeConnection, row_factory=Row) so it reads as consistent with
 the rest of the codebase rather than inventing a new pattern.
 """
 from __future__ import annotations
@@ -18,6 +18,7 @@ import sqlite3
 import threading
 from pathlib import Path
 from typing import Optional
+from core.safe_sqlite import SafeConnection
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS quiz_questions (
@@ -54,7 +55,7 @@ class QuizStore:
         """
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
-        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        self._conn = sqlite3.connect(db_path, check_same_thread=False, factory=SafeConnection)
         self._conn.row_factory = sqlite3.Row
         if str(db_path) != ":memory:":
             try:
@@ -71,17 +72,17 @@ class QuizStore:
         self, subject: str, question: str, choices: list[str],
         correct_index: int, source_snippet: str = "",
     ) -> int:
-        """Add question.
+        """Save a question.
 
         Args:
             subject (str): Subject line.
             question (str): The user's question.
-            choices (list[str]): The choices.
-            correct_index (int): The correct index.
-            source_snippet (str): The source snippet. Defaults to ``''``.
+            choices (list[str]): The possible answers.
+            correct_index (int): The number of the right answer.
+            source_snippet (str): The words it is based on. Defaults to ``''``.
 
         Returns:
-            int: The result of add question.
+            int: The number of the new entry.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -94,13 +95,13 @@ class QuizStore:
             return cur.lastrowid
 
     def get_question(self, question_id: int) -> Optional[dict]:
-        """Return the question.
+        """Read one question.
 
         Args:
             question_id (int): Identifier of the question.
 
         Returns:
-            Optional[dict]: The question.
+            Optional[dict]: One question. None if ``row is None``.
         """
         cur = self._conn.execute(
             "SELECT * FROM quiz_questions WHERE id = ?", (question_id,)
@@ -113,14 +114,14 @@ class QuizStore:
         return d
 
     def get_questions_by_subject(self, subject: str, limit: int = 20) -> list[dict]:
-        """Return the questions by subject.
+        """The questions on a subject.
 
         Args:
             subject (str): Subject line.
             limit (int): Maximum number of items to return. Defaults to ``20``.
 
         Returns:
-            list[dict]: The questions by subject.
+            list[dict]: The questions on a subject.
         """
         cur = self._conn.execute(
             "SELECT * FROM quiz_questions WHERE subject = ? ORDER BY created_at DESC LIMIT ?",
@@ -138,16 +139,16 @@ class QuizStore:
     def record_attempt(
         self, question_id: int, subject: str, correct: bool, chosen_index: int
     ) -> int:
-        """Record attempt.
+        """Save how a question was answered.
 
         Args:
             question_id (int): Identifier of the question.
             subject (str): Subject line.
-            correct (bool): If True, correct.
-            chosen_index (int): The chosen index.
+            correct (bool): Whether the answer was right.
+            chosen_index (int): The number of the chosen answer.
 
         Returns:
-            int: The result of record attempt.
+            int: The number of the new entry.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -165,7 +166,7 @@ class QuizStore:
         """Per-subject attempt counts and accuracy, every subject ever attempted.
 
         Returns:
-            list[dict]: The subject stats.
+            list[dict]: The entries, each a ``dict``.
         """
         cur = self._conn.execute(
             """
@@ -197,7 +198,8 @@ class QuizStore:
             subject (str): Subject line.
 
         Returns:
-            list[dict]: The subject stats over time.
+            list[dict]: Attempts for one subject in chronological order — the raw series a "how am I
+                trending" view or a future chart would consume.
         """
         cur = self._conn.execute(
             """

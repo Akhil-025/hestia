@@ -143,7 +143,7 @@ _FACTS_MIGRATION_COLUMNS: tuple[tuple[str, str], ...] = (
 
 
 def _migrate_facts_columns(conn: sqlite3.Connection) -> None:
-    """Migrate facts columns.
+    """Add newer columns to an older table of facts.
 
     Args:
         conn (sqlite3.Connection): Open database connection.
@@ -187,7 +187,7 @@ _REMINDERS_MIGRATION_COLUMNS: tuple[tuple[str, str], ...] = (
 
 
 def _migrate_reminders_columns(conn: sqlite3.Connection) -> None:
-    """Migrate reminders columns.
+    """Add newer columns to an older table of reminders.
 
     Args:
         conn (sqlite3.Connection): Open database connection.

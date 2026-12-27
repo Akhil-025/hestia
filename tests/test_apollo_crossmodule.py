@@ -124,13 +124,13 @@ class TestArtemisHistory:
         path = tmp_path / "artemis_state.json"
         path.write_text(json.dumps({"habits": {"read": {
             "streak": 4, "last_done": "2026-08-30", "best_streak": 9,
-            "total_completions": 40, "created_at": "2026-01-01T00:00:00+00:00"}}}))
+            "total_completions": 40, "created_at": "2026-01-01T00:00:00+00:00"}}}), encoding="utf-8")
         t = self._tracker(tmp_path)
         assert t.get_habit("read").streak == 4
         info = t.habit_history()["read"]
         assert info["dates"] == [] and info["since"] == ""
         # until something is completed, the serialised shape is exactly the old one
-        assert set(Habit.from_dict("read", json.loads(path.read_text())["habits"]["read"]).to_dict()) == {
+        assert set(Habit.from_dict("read", json.loads(path.read_text(encoding="utf-8"))["habits"]["read"]).to_dict()) == {
             "streak", "last_done", "best_streak", "total_completions", "created_at"}
 
     def test_history_is_capped(self):
@@ -155,7 +155,7 @@ class TestArtemisHistory:
         today = date(2026, 9, 1)
         path.write_text(json.dumps({"habits": {"read": {
             "streak": 1, "last_done": today.isoformat(), "best_streak": 1,
-            "total_completions": 1, "created_at": "2026-08-01T00:00:00+00:00"}}}))
+            "total_completions": 1, "created_at": "2026-08-01T00:00:00+00:00"}}}), encoding="utf-8")
         t = self._tracker(tmp_path)
         t.complete_habit("read", today=today)
         assert t.habit_history()["read"]["dates"] == ["2026-09-01"]
@@ -642,9 +642,9 @@ class TestDBMaintenance:
             tmp_path: Pytest fixture giving a temporary directory.
         """
         fake = tmp_path / "data" / "notes.db"
-        fake.write_text("this is not a database")
+        fake.write_text("this is not a database", encoding="utf-8")
         assert self._m(tmp_path).run()[0]["status"] == "not_sqlite"
-        assert fake.read_text() == "this is not a database"
+        assert fake.read_text(encoding="utf-8") == "this is not a database"
 
     def test_discovers_nested_databases_and_extra_paths(self, tmp_path):
         """Check that discovers nested databases and extra paths.
@@ -671,7 +671,7 @@ class TestDBMaintenance:
         sqlite3.connect(tmp_path / "data" / "a.db").close()
         m.run()
         assert m.state_path.exists()
-        m.state_path.write_text("{corrupt")
+        m.state_path.write_text("{corrupt", encoding="utf-8")
         assert isinstance(m.run(), list)                          # tolerated, no crash
 
     def test_missing_file(self, tmp_path):
@@ -912,5 +912,5 @@ class TestIndexHtml:
         for i, block in enumerate(re.findall(r"<script>(.*?)</script>", self._html(), flags=re.S)):
             f = tmp_path / f"b{i}.js"
             f.write_text(block, encoding="utf-8")
-            r = subprocess.run([node, "--check", str(f)], capture_output=True, text=True)
+            r = subprocess.run([node, "--check", str(f)], capture_output=True, text=True, encoding="utf-8", errors="replace")
             assert r.returncode == 0, r.stderr

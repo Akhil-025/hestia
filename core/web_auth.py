@@ -56,9 +56,10 @@ class PasswordAuth:
 
         Args:
             password (Optional[str]): The password. Optional.
-            password_hash (Optional[str]): The password hash. Optional.
+            password_hash (Optional[str]): The password's hash. Optional.
             max_failures (int): Maximum failures. Defaults to ``5``.
-            lockout_seconds (float): The lockout seconds. Defaults to ``60.0``.
+            lockout_seconds (float): How long nobody can sign in after too many wrong passwords.
+                Defaults to ``60.0``.
             clock: Clock function returning the current time. Defaults to ``time.monotonic``.
         """
         self._password = password or None
@@ -72,10 +73,10 @@ class PasswordAuth:
 
     @property
     def enabled(self) -> bool:
-        """The enabled.
+        """Whether a password is set.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if a password is set, otherwise False.
         """
         return bool(self._password or self._hash)
 
@@ -85,10 +86,10 @@ class PasswordAuth:
         """True if *candidate* is the password. Constant-time for plain text.
 
         Args:
-            candidate (str): True if *candidate* is the password.
+            candidate (str): The password that was entered.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if *candidate* is the password, otherwise False.
         """
         if not self.enabled or not isinstance(candidate, str) or not candidate:
             return False
@@ -111,10 +112,10 @@ class PasswordAuth:
         """Seconds left on *ip*'s lockout (0 = not locked).
 
         Args:
-            ip (str): Seconds left on *ip*'s lockout (0 = not locked).
+            ip (str): The address of the device that asks.
 
         Returns:
-            int: The locked for.
+            int: Seconds left on *ip*'s lockout (0 = not locked).
         """
         with self._lock:
             rec = self._fails.get(ip)
@@ -132,10 +133,10 @@ class PasswordAuth:
         """Count a wrong password. Returns lockout seconds (0 = none yet).
 
         Args:
-            ip (str): The ip.
+            ip (str): The address of the device that asks.
 
         Returns:
-            int: The result of record failure.
+            int: How many a wrong password.
         """
         with self._lock:
             now = self._clock()
@@ -151,10 +152,10 @@ class PasswordAuth:
             return 0
 
     def record_success(self, ip: str) -> None:
-        """Record success.
+        """Forget the failed attempts of an address after a right password.
 
         Args:
-            ip (str): The ip.
+            ip (str): The address of the device that asks.
         """
         with self._lock:
             self._fails.pop(ip, None)
@@ -169,11 +170,11 @@ def resolve_secret_key(configured: Optional[str], key_file: Optional[str]) -> st
     written. A throwaway key only means logging in again after a restart.
 
     Args:
-        configured (Optional[str]): The configured.
+        configured (Optional[str]): The key from the settings, if one is set.
         key_file (Optional[str]): Path of the key.
 
     Returns:
-        str: The result of resolve secret key.
+        str: The key that signs session cookies.
     """
     if configured and len(configured) >= MIN_SECRET_LEN:
         return configured
@@ -218,7 +219,7 @@ def safe_next(target: Optional[str], default: str = "/") -> str:
             backslash as a slash) fall back to *default*.
 
     Returns:
-        str: The safe next.
+        str: A post-login redirect target that stays on this site.
     """
     if not target or not isinstance(target, str):
         return default

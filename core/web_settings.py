@@ -100,14 +100,14 @@ class SettingsError(ValueError):
 # --------------------------------------------------------------------------
 
 def _lookup(cfg: Any, dotted: str) -> tuple[bool, Any]:
-    """Lookup.
+    """Read a setting by its dotted name, and whether it is set at all.
 
     Args:
         cfg (Any): Configuration mapping.
-        dotted (str): The dotted.
+        dotted (str): The setting's place, such as ``voice.wake_word``.
 
     Returns:
-        tuple[bool, Any]: The requested value.
+        tuple[bool, Any]: A setting by its dotted name.
     """
     cur = cfg
     for part in dotted.split("."):
@@ -121,10 +121,10 @@ def read_settings(config_path: str | os.PathLike) -> list[dict]:
     """Every whitelisted setting with its current value, ready for the UI.
 
     Args:
-        config_path (str | os.PathLike): Path of the config.
+        config_path (str | os.PathLike): The settings file.
 
     Returns:
-        list[dict]: The settings.
+        list[dict]: Every whitelisted setting with its current value, ready for the UI.
     """
     import yaml
     text = Path(config_path).read_text(encoding="utf-8")
@@ -150,14 +150,15 @@ def coerce(setting: Setting, value: Any) -> Any:
     """Return *value* if it is acceptable for *setting*; else SettingsError.
 
     Args:
-        setting (Setting): Return *value* if it is acceptable for *setting*; else SettingsError.
-        value (Any): Return *value* if it is acceptable for *setting*; else SettingsError.
+        setting (Setting): The setting.
+        value (Any): The value.
 
     Returns:
         Any: The cleaned value.
 
     Raises:
-        SettingsError: When this point is reached.
+        SettingsError: If ``setting.kind == 'bool'`` or ``setting.min is not None and value <
+            setting.min`` or ``setting.max is not None and value > setting.max``.
     """
     if setting.kind == "bool":
         if isinstance(value, bool):
@@ -187,14 +188,14 @@ def coerce(setting: Setting, value: Any) -> Any:
 
 
 def _render(setting: Setting, value: Any) -> str:
-    """Render.
+    """Write a value the way it stands in the config file.
 
     Args:
         setting (Setting): The setting.
         value (Any): The value to work on.
 
     Returns:
-        str: The result.
+        str: A value the way it stands in the config file.
     """
     if setting.kind == "bool":
         return "true" if value else "false"
@@ -217,10 +218,10 @@ def _scalar_span(rest: str) -> tuple[int, int]:
     """(start, end) of the value in *rest*, excluding any trailing comment.
 
     Args:
-        rest (str): (start, end) of the value in *rest*, excluding any trailing comment.
+        rest (str): The rest of the line.
 
     Returns:
-        tuple[int, int]: The scalar span.
+        tuple[int, int]: (start, end) of the value in *rest*, excluding any trailing comment.
     """
     if not rest or rest.startswith("#"):
         return 0, 0
@@ -249,7 +250,7 @@ def _index_lines(lines: list[str]) -> list[tuple[int, tuple[str, ...], re.Match,
         lines (list[str]): Lines of text.
 
     Returns:
-        list[tuple[int, tuple[str, ...], re.Match, bool]]: The result of index lines.
+        list[tuple[int, tuple[str, ...], re.Match, bool]]: The entries, each a ``tuple``.
     """
     stack: list[tuple[int, str]] = []
     out = []
@@ -279,12 +280,12 @@ def set_value_text(text: str, dotted: str, rendered: str) -> str:
     created at the end of the file if need be).
 
     Args:
-        text (str): Return *text* with the value at *dotted* replaced by *rendered*.
-        dotted (str): Return *text* with the value at *dotted* replaced by *rendered*.
-        rendered (str): Return *text* with the value at *dotted* replaced by *rendered*.
+        text (str): The text.
+        dotted (str): The setting's place, such as ``voice.wake_word``.
+        rendered (str): The value as it stands in the file.
 
     Returns:
-        str: The result of set value text.
+        str: *text* with the value at *dotted* replaced by *rendered*.
 
     Raises:
         SettingsError: If ``any((p[:len(target)] == target and len(p) > len(target) for _, p, _...``.
@@ -352,10 +353,10 @@ def _without(cfg: Any, dotted: str) -> Any:
 
     Args:
         cfg (Any): Configuration mapping.
-        dotted (str): The dotted.
+        dotted (str): The setting's place, such as ``voice.wake_word``.
 
     Returns:
-        Any: The without.
+        Any: The settings without that part.
     """
     out = copy.deepcopy(cfg) if isinstance(cfg, dict) else {}
     chain = [out]
@@ -379,11 +380,11 @@ def apply_changes(text: str, changes: dict[str, Any]) -> tuple[str, list[dict]]:
     edit would alter anything but the requested keys.
 
     Args:
-        text (str): Apply validated *changes* to YAML *text*; returns (new_text, summary).
-        changes (dict[str, Any]): Apply validated *changes* to YAML *text*; returns (new_text, summary).
+        text (str): The text.
+        changes (dict[str, Any]): The settings to change, with their new values.
 
     Returns:
-        tuple[str, list[dict]]: The result of apply changes.
+        tuple[str, list[dict]]: In this order: ``new_text`` and ``summary``.
 
     Raises:
         SettingsError: If ``set(validate_config(after).errors) - set(validate_config(before).er...``.
@@ -433,11 +434,11 @@ def save_settings(config_path: str | os.PathLike, changes: dict[str, Any]) -> li
     """Validate, edit, back up and atomically replace the config file.
 
     Args:
-        config_path (str | os.PathLike): Path of the config.
-        changes (dict[str, Any]): The changes.
+        config_path (str | os.PathLike): The settings file.
+        changes (dict[str, Any]): The settings to change, with their new values.
 
     Returns:
-        list[dict]: The result of save settings.
+        list[dict]: The entries, each a ``dict``.
     """
     path = Path(config_path)
     with open(path, "r", encoding="utf-8", newline="") as fh:   # keep CRLF as-is

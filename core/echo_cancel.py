@@ -49,7 +49,7 @@ class EchoReference:
         """Initialise the ``EchoReference``.
 
         Args:
-            samplerate (int): The samplerate. Defaults to ``MIC_RATE``.
+            samplerate (int): How many samples a second. Defaults to ``MIC_RATE``.
             max_seconds (float): Maximum seconds. Defaults to ``2.0``.
         """
         self.samplerate = samplerate
@@ -62,9 +62,8 @@ class EchoReference:
         """Append int16 PCM (raw bytes or an array) played at *source_rate*.
 
         Args:
-            pcm (Union[bytes, np.ndarray]): The pcm.
-            source_rate (int): Append int16 PCM (raw bytes or an array) played at *source_rate*. Defaults to
-                ``22050``.
+            pcm (Union[bytes, np.ndarray]): The sound that is played.
+            source_rate (int): How many samples a second the sound has. Defaults to ``22050``.
         """
         if isinstance(pcm, (bytes, bytearray)):
             samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float64)
@@ -88,10 +87,10 @@ class EchoReference:
         """The newest *n* samples, zero-padded on the left if fewer exist.
 
         Args:
-            n (int): The newest *n* samples, zero-padded on the left if fewer exist.
+            n (int): How many samples to give.
 
         Returns:
-            np.ndarray: The tail.
+            np.ndarray: The newest *n* samples, zero-padded on the left if fewer exist.
         """
         with self._lock:
             buf = self._buf
@@ -108,17 +107,18 @@ class EchoReference:
         canceller passes the mic through untouched.
 
         Args:
-            stale_after (float): True if audio was pushed within the last *stale_after* seconds — i.e.
-                Defaults to ``1.0``.
+            stale_after (float): After how many seconds the sound no longer counts. Defaults to
+                ``1.0``.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if audio was pushed within the last *stale_after* seconds — i.e, otherwise
+                False.
         """
         with self._lock:
             return self._last_push > 0 and (time.monotonic() - self._last_push) <= stale_after
 
     def clear(self) -> None:
-        """Clear the ``EchoReference``."""
+        """Forget what the speaker played."""
         with self._lock:
             self._buf = np.zeros(0, dtype=np.float64)
             self._last_push = 0.0
@@ -126,7 +126,8 @@ class EchoReference:
 
 class NLMSEchoCanceller:
     """Block-NLMS echo canceller. ``process()`` takes one int16 mic frame
-    and returns the echo-reduced int16 frame of the same length."""
+    and returns the echo-reduced int16 frame of the same length.
+    """
 
     def __init__(
         self,
@@ -141,13 +142,16 @@ class NLMSEchoCanceller:
         """Initialise the ``NLMSEchoCanceller``.
 
         Args:
-            reference (EchoReference): The reference.
-            filter_len (int): The filter len. Defaults to ``1024``.
-            mu (float): The mu. Defaults to ``0.4``.
-            delay_ms (float): The delay ms. Defaults to ``0.0``.
-            double_talk_ratio (float): The double talk ratio. Defaults to ``1.0``.
-            stale_after (float): The stale after. Defaults to ``1.0``.
-            eps (float): The eps. Defaults to ``1.0``.
+            reference (EchoReference): What the speaker plays.
+            filter_len (int): How much of the past the filter looks at, in samples. Defaults to
+                ``1024``.
+            mu (float): How fast the filter adapts. Defaults to ``0.4``.
+            delay_ms (float): How late the echo arrives, in milliseconds. Defaults to ``0.0``.
+            double_talk_ratio (float): How loud you must be against the echo to count as speaking.
+                Defaults to ``1.0``.
+            stale_after (float): After how many seconds the sound no longer counts. Defaults to
+                ``1.0``.
+            eps (float): A tiny amount that keeps a division from failing. Defaults to ``1.0``.
         """
         self.reference = reference
         self.filter_len = max(8, int(filter_len))
@@ -159,17 +163,17 @@ class NLMSEchoCanceller:
         self.w = np.zeros(self.filter_len, dtype=np.float64)
 
     def reset(self) -> None:
-        """Reset the ``NLMSEchoCanceller``."""
+        """Forget what the filter learned."""
         self.w[:] = 0.0
 
     def process(self, frame: np.ndarray) -> np.ndarray:
-        """Process the ``NLMSEchoCanceller``.
+        """Take the echo of Hestia's own voice out of a piece of sound.
 
         Args:
             frame (np.ndarray): One frame of image or audio data.
 
         Returns:
-            np.ndarray: The result of process.
+            np.ndarray: The echo of Hestia's own voice out of a piece of sound.
         """
         d = np.asarray(frame).reshape(-1)
         n = d.size
@@ -202,11 +206,11 @@ def echo_return_loss_db(mic: np.ndarray, cleaned: np.ndarray) -> float:
     Positive = echo reduced. Handy for tests and for tuning delay_ms.
 
     Args:
-        mic (np.ndarray): ERLE-style figure: how many dB quieter *cleaned* is than *mic*.
-        cleaned (np.ndarray): ERLE-style figure: how many dB quieter *cleaned* is than *mic*.
+        mic (np.ndarray): The sound from the microphone.
+        cleaned (np.ndarray): The sound after the echo was removed.
 
     Returns:
-        float: The result of echo return loss db.
+        float: The number.
     """
     m = float(np.mean(np.asarray(mic, dtype=np.float64) ** 2))
     c = float(np.mean(np.asarray(cleaned, dtype=np.float64) ** 2))

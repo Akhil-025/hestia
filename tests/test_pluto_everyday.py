@@ -643,8 +643,9 @@ class TestBills:
         Args:
             eng: The eng.
         """
-        at(eng, date(2026, 9, 20))
+        at(eng, date(2026, 9, 1))
         assert "Saved Rent" in ask(eng, "add_bill", name="Rent", amount="25000", due_day="1")["response"]
+        at(eng, date(2026, 9, 20))
         ask(eng, "add_bill", name="Electricity", amount="1800", due_day="22")
         ask(eng, "add_bill", name="Netflix", amount="649", due_day="28")
         r = ask(eng, "list_bills")
@@ -657,6 +658,17 @@ class TestBills:
         assert "paid; next 01 Oct" in after and "₹2,449 still to pay" in after
         assert "Removed Netflix" in ask(eng, "remove_bill", name="NETFLIX")["response"]
         assert "don't have a bill" in ask(eng, "remove_bill", name="Netflix")["response"]
+
+    def test_a_bill_added_after_its_day_starts_next_month(self, eng):
+        """A bill saved on the 26th for the 1st isn't 25 days overdue.
+
+        Args:
+            eng: The eng.
+        """
+        at(eng, date(2026, 12, 26))
+        assert "I count from 01 January" in ask(eng, "add_bill", name="Rent", amount="25000", due_day="1")["response"]
+        text = ask(eng, "list_bills")["response"]
+        assert "overdue" not in text and "01 Jan" in text and "₹0 still to pay" in text
 
     def test_readding_updates(self, eng):
         """Check that readding updates.
@@ -737,6 +749,7 @@ class TestBillAlerts:
         Args:
             eng: The eng.
         """
+        at(eng, date(2026, 9, 1))
         ask(eng, "add_bill", name="Rent", amount="25000", due_day="1")
         ask(eng, "add_bill", name="Electricity", amount="1800", due_day="22")
 
@@ -799,6 +812,7 @@ class TestBillAlerts:
         Args:
             eng: The eng.
         """
+        at(eng, date(2026, 9, 1))
         ask(eng, "add_bill", name="Rent", amount="25000", due_day="1")
         at(eng, date(2026, 9, 20))
         assert "overdue" in eng.check_bill_alerts()

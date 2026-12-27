@@ -1,3 +1,5 @@
+"""Look at pictures and videos: describe them, read their text and find similar ones."""
+
 # modules/iris/analyser.py
 
 import base64
@@ -10,6 +12,8 @@ import io
 import re
 import tempfile
 from datetime import datetime
+
+from core.image_formats import HEIC_EXTENSIONS, enable_heic
 
 from . import video as video_mod
 
@@ -69,11 +73,12 @@ def _gps_to_decimal(coord, ref) -> "float | None":
     than guessing.
 
     Args:
-        coord: The coord.
-        ref: The ref.
+        coord: The coordinate as degrees, minutes and seconds.
+        ref: The direction, such as ``N`` or ``W``.
 
     Returns:
-        'float | None': The gps to decimal.
+        'float | None': The converted value. None if ``not coord or not ref`` or ``(TypeError,
+            ValueError, ZeroDivisionError)`` is caught.
     """
     if not coord or not ref:
         return None
@@ -96,10 +101,10 @@ def _load_image_base64(file_path: Path, extract_exif: bool = False) -> tuple:
 
     Args:
         file_path (Path): Path of the file to work on.
-        extract_exif (bool): If True, extract exif. Defaults to ``False``.
+        extract_exif (bool): Whether to read time, place and camera too. Defaults to ``False``.
 
     Returns:
-        tuple: The image base64.
+        tuple: The values, in a fixed order.
     """
     with Image.open(file_path) as img:
         exif_data = _extract_exif(img) if extract_exif else {}
@@ -143,12 +148,13 @@ class IrisAnalyser:
 
         Args:
             db: Database handle.
-            ollama_host (str): The ollama host.
-            ollama_port (int): The ollama port.
-            ollama_model (str): The ollama model. Defaults to ``'llava:7b'``.
-            embedder: The embedder. Optional.
-            vector_index: The vector index. Optional.
-            video_frames (int): The video frames. Defaults to ``video_mod.DEFAULT_FRAMES``.
+            ollama_host (str): The computer that runs Ollama.
+            ollama_port (int): The port of Ollama.
+            ollama_model (str): The model that looks at pictures. Defaults to ``'llava:7b'``.
+            embedder: Turns text into numbers that carry its meaning; loaded when left out.
+            vector_index: The search by meaning. Optional.
+            video_frames (int): How many pictures of a video are looked at. Defaults to
+                ``video_mod.DEFAULT_FRAMES``.
             work_dir: Path of the work folder. Optional.
         """
         self.db = db
@@ -162,13 +168,13 @@ class IrisAnalyser:
         self.logger = logging.getLogger(__name__)
 
     def analyse_file(self, file_id: int) -> bool:
-        """Analyse file.
+        """Describe one photo and save the description.
 
         Args:
             file_id (int): Identifier of the file.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
 
         Raises:
             RuntimeError: If ``not response``.
@@ -190,6 +196,8 @@ class IrisAnalyser:
   
             UNSUPPORTED_EXTS = {'.heic', '.heif', '.raw', '.nef', '.cr2',
                                 '.arw', '.dng', '.orf', '.sr2'}
+            if enable_heic():
+                UNSUPPORTED_EXTS -= HEIC_EXTENSIONS
             if file_path.suffix.lower() in UNSUPPORTED_EXTS:
                 self.logger.info(f"Skipping unsupported format: {file_path.name}")
                 return True
@@ -281,7 +289,7 @@ class IrisAnalyser:
             file_path (Path): Path of the file to work on.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
 
         Raises:
             RuntimeError: If ``not results``.
@@ -350,13 +358,11 @@ class IrisAnalyser:
         """Ask the vision model *prompt* about the image at *path* (used for OCR fallback and photo questions).
 
         Args:
-            path (str): Ask the vision model *prompt* about the image at *path* (used for OCR fallback and
-                photo questions).
-            prompt (str): Ask the vision model *prompt* about the image at *path* (used for OCR fallback and
-                photo questions).
+            path (str): Where the picture is.
+            prompt (str): What the language model is asked.
 
         Returns:
-            str: The vision prompt.
+            str: The finished text.
         """
         b64 = _load_image_base64(Path(path))[0]
         if not b64:
@@ -373,11 +379,11 @@ class IrisAnalyser:
         the model could make between them).
 
         Args:
-            images ('str | list'): The images.
+            images ('str | list'): The picture or pictures, as text.
             prompt (str): Prompt sent to the language model.
 
         Returns:
-            str: The result of send to ollama.
+            str: The text.
         """
         image_list = images if isinstance(images, list) else [images]
         url = f"http://{self.ollama_host}:{self.ollama_port}/api/generate"
@@ -397,13 +403,13 @@ class IrisAnalyser:
             return ""
 
     def run_batch(self, limit: int = 10) -> dict:
-        """Run batch.
+        """Describe the photos that are waiting.
 
         Args:
             limit (int): Maximum number of items to return. Defaults to ``10``.
 
         Returns:
-            dict: The result of run batch.
+            dict: A dictionary with ``analysed`` and ``errors``.
         """
         analysed = 0
         errors = 0
@@ -435,7 +441,7 @@ class IrisAnalyser:
         return {"analysed": analysed, "errors": errors}
 
     def _parse_response(self, response: str):
-        """Parse response.
+        """Take caption, tags and mood out of the vision model's answer.
 
         Args:
             response (str): Response to inspect.

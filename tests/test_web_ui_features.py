@@ -282,7 +282,7 @@ def test_session_key_is_generated_once_and_reused(tmp):
     """
     path = tmp / "sub" / "web.key"
     first = web_auth.resolve_secret_key(None, str(path))
-    assert len(first) >= 32 and path.read_text().strip() == first
+    assert len(first) >= 32 and path.read_text(encoding="utf-8").strip() == first
     assert web_auth.resolve_secret_key(None, str(path)) == first
     assert web_auth.resolve_secret_key("x" * 40, str(path)) == "x" * 40
     assert web_auth.resolve_secret_key("short", str(tmp / "other")) != "short"
@@ -947,7 +947,7 @@ def test_a_missing_key_is_added_under_its_section(memory, cfg):
     assert "  volume: 0.5\r\n" in cfg.read_bytes().decode()
     assert c.post("/api/settings", json={"changes": {"whatif.enabled": False}}).status_code == 200
     import yaml
-    assert yaml.safe_load(cfg.read_text())["whatif"] == {"enabled": False}
+    assert yaml.safe_load(cfg.read_text(encoding="utf-8"))["whatif"] == {"enabled": False}
 
 
 def test_only_whitelisted_valid_values_are_accepted(memory, cfg):

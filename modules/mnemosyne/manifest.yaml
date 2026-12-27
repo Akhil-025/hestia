@@ -58,11 +58,17 @@ data_paths:
 - hestia.db
 - chroma/
 queries_exposed:
+- name: allergies
+  description: Facts that mention an allergy or intolerance, for whoever suggests food.
+  version: 1
 - name: context_facts
   description: The most useful facts about the user, as text for a prompt.
   version: 1
 - name: device_location
   description: Where the device was last reported to be.
+  version: 1
+- name: diet
+  description: Facts about you that name a way of eating, for whoever plans food (Demeter).
   version: 1
 - name: location_label
   description: A readable name for the device's current position.
@@ -94,13 +100,25 @@ intents:
 - graph_connections
 - learn_fact
 - mnemosyne_contradictions
+- mnemosyne_exam_answers
+- mnemosyne_exam_plan
+- mnemosyne_exam_questions
 - mnemosyne_fact_provenance
+- mnemosyne_fact_then
+- mnemosyne_knowledge_map
 - mnemosyne_lifelog
 - mnemosyne_memory_web
 - mnemosyne_people_list
 - mnemosyne_person_info
 - mnemosyne_person_note
+- mnemosyne_privacy
 - mnemosyne_resolve_contradiction
+- mnemosyne_search_all
+- mnemosyne_study_next
+- mnemosyne_syllabus
+- mnemosyne_tidy
+- mnemosyne_topic_result
+- mnemosyne_wishes
 - obsidian_sync
 - quiz_performance
 - recall_episode
@@ -130,9 +148,15 @@ autonomy_defaults:
   - export_memory
   - graph_connections
   - learn_fact
+  - mnemosyne_exam_questions
   - mnemosyne_memory_web
   - mnemosyne_person_note
+  - mnemosyne_privacy
   - mnemosyne_resolve_contradiction
+  - mnemosyne_syllabus
+  - mnemosyne_tidy
+  - mnemosyne_topic_result
+  - mnemosyne_wishes
   - quiz_performance
   - save_name
   - set_fact_importance
@@ -143,10 +167,16 @@ autonomy_defaults:
   - get_memory_stats
   - get_notes
   - mnemosyne_contradictions
+  - mnemosyne_exam_answers
+  - mnemosyne_exam_plan
   - mnemosyne_fact_provenance
+  - mnemosyne_fact_then
+  - mnemosyne_knowledge_map
   - mnemosyne_lifelog
   - mnemosyne_people_list
   - mnemosyne_person_info
+  - mnemosyne_search_all
+  - mnemosyne_study_next
   - recall_episode
   - recall_on_date
   - review_stale_facts

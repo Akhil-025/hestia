@@ -38,10 +38,10 @@ class Packed:
 
     @property
     def page_label(self) -> str:
-        """The page label.
+        """Write the pages of a source.
 
         Returns:
-            str: The page label.
+            str: The pages of a source.
         """
         ps = sorted({p for p in self.pages if p})
         if not ps:
@@ -49,10 +49,10 @@ class Packed:
         return f"p.{ps[0]}" if len(ps) == 1 else f"pp.{ps[0]}-{ps[-1]}"
 
     def label(self) -> str:
-        """Label the ``Packed``.
+        """Name a passage by its file and page.
 
         Returns:
-            str: The result of label.
+            str: A passage by its file and page.
         """
         return f"{self.file_name}" + (f", {self.page_label}" if self.page_label else "")
 
@@ -61,11 +61,11 @@ def _merge_text(a: str, b: str) -> str:
     """Join two chunks, dropping the overlap the chunker repeats at the boundary.
 
     Args:
-        a (str): The a.
-        b (str): The b.
+        a (str): The first passage.
+        b (str): The second passage.
 
     Returns:
-        str: The result of merge text.
+        str: Two chunks.
     """
     a, b = a.rstrip(), b.lstrip()
     for k in range(min(len(a), len(b), 400), 20, -1):
@@ -75,15 +75,15 @@ def _merge_text(a: str, b: str) -> str:
 
 
 def pack(sources: list, max_chars: int = 9000, max_sources: int = 8) -> list[Packed]:
-    """Pack.
+    """Join passages of the same page, number them and keep as many as fit into the prompt.
 
     Args:
         sources (list): The sources.
-        max_chars (int): Maximum chars. Defaults to ``9000``.
+        max_chars (int): How many characters at most. Defaults to ``9000``.
         max_sources (int): Maximum sources. Defaults to ``8``.
 
     Returns:
-        list[Packed]: The result of pack.
+        list[Packed]: The entries, each a ``Packed``.
     """
     groups: dict[tuple, dict] = {}
     order = []
@@ -145,7 +145,7 @@ def pack(sources: list, max_chars: int = 9000, max_sources: int = 8) -> list[Pac
 
 
 def _call(llm: Any, prompt: str, num_ctx: int) -> Optional[str]:
-    """Call.
+    """Ask the language model; None when it doesn't answer.
 
     Args:
         llm (Any): Language-model client.
@@ -153,7 +153,7 @@ def _call(llm: Any, prompt: str, num_ctx: int) -> Optional[str]:
         num_ctx (int): Number of ctx.
 
     Returns:
-        Optional[str]: The result of call.
+        Optional[str]: The finished text.
     """
     if llm is None:
         return None
@@ -185,21 +185,21 @@ class Grounded:
     covered: bool = True
 
     def sources_block(self, limit: int = 8) -> str:
-        """Return the sources block.
+        """List the sources with their numbers.
 
         Args:
             limit (int): Maximum number of items to return. Defaults to ``8``.
 
         Returns:
-            str: The sources block.
+            str: The sources with their numbers.
         """
         return "\n".join(f"[{p.n}] {p.label()}" for p in self.packed[:limit])
 
     def full(self) -> str:
-        """Return the full.
+        """The answer with its sources, and a warning when parts of it aren't backed.
 
         Returns:
-            str: The full.
+            str: The answer with its sources, and a warning when parts of it aren't backed.
         """
         out = self.text
         if self.packed:
@@ -216,7 +216,7 @@ class GroundedAnswerer:
 
         Args:
             llm (Any): Language-model client. Optional.
-            max_chars (int): Maximum chars. Defaults to ``9000``.
+            max_chars (int): How many characters at most. Defaults to ``9000``.
             max_sources (int): Maximum sources. Defaults to ``8``.
             num_ctx (int): Number of ctx. Defaults to ``8192``.
             words (int): Words to work on. Defaults to ``250``.
@@ -228,15 +228,15 @@ class GroundedAnswerer:
         self.words = words
 
     def prompt(self, question: str, packed: list[Packed], task: str = "") -> str:
-        """Prompt the ``GroundedAnswerer``.
+        """Write the request to the language model, with the passages and the question.
 
         Args:
             question (str): The user's question.
-            packed (list[Packed]): The packed.
+            packed (list[Packed]): The passages that were chosen.
             task (str): The task. Defaults to ``''``.
 
         Returns:
-            str: The result of prompt.
+            str: The request to the language model.
         """
         ctx = "\n\n".join(f"[{p.n}] {p.label()}\n{p.text}" for p in packed)
         return (
@@ -250,14 +250,14 @@ class GroundedAnswerer:
             f"PASSAGES:\n{ctx}\n\nQUESTION: {question}\n\nANSWER:")
 
     def covered(self, question: str, packed: list[Packed]) -> bool:
-        """Return the covered.
+        """Whether the passages hold at least half of the question's words.
 
         Args:
             question (str): The user's question.
-            packed (list[Packed]): The packed.
+            packed (list[Packed]): The passages that were chosen.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if the passages hold at least half of the question's words, otherwise False.
         """
         q = {stem(t) for t in terms(question)}
         if not q or not packed:
@@ -266,15 +266,15 @@ class GroundedAnswerer:
         return len(q & hay) / len(q) >= 0.5
 
     def extractive(self, question: str, packed: list[Packed], k: int = 4) -> str:
-        """Return the extractive.
+        """Answer with direct quotes when no language model is there.
 
         Args:
             question (str): The user's question.
-            packed (list[Packed]): The packed.
+            packed (list[Packed]): The passages that were chosen.
             k (int): How many items to return. Defaults to ``4``.
 
         Returns:
-            str: The extractive.
+            str: The finished text.
         """
         cands = [(p.n, s) for p in packed for s in sentences(p.text) if 30 <= len(s) <= 450]
         if not cands:
@@ -293,16 +293,16 @@ class GroundedAnswerer:
         return "From your documents (the language model isn't responding, so these are direct quotes):\n" + "\n".join(picked)
 
     def answer(self, question: str, sources: list, task: str = "", packed: Optional[list[Packed]] = None) -> Grounded:
-        """Answer the ``GroundedAnswerer``.
+        """Answer a question from passages, and check the answer against them.
 
         Args:
             question (str): The user's question.
             sources (list): The sources.
             task (str): The task. Defaults to ``''``.
-            packed (Optional[list[Packed]]): The packed. Optional.
+            packed (Optional[list[Packed]]): The passages that were chosen. Optional.
 
         Returns:
-            Grounded: The result of answer.
+            Grounded: The ``Grounded``.
         """
         packed = packed if packed is not None else pack(sources, self.max_chars, self.max_sources)
         if not packed:

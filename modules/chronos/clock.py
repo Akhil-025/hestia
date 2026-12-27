@@ -55,11 +55,11 @@ def find_places(text: str) -> list[Place]:
     """Places and zones named in *text*, in order: cities ("Tokyo"), abbreviations ("PST", "IST"), IANA names.
 
     Args:
-        text (str): Places and zones named in *text*, in order: cities ("Tokyo"), abbreviations ("PST",
-            "IST"), IANA names.
+        text (str): The text.
 
     Returns:
-        list[Place]: The places.
+        list[Place]: Places and zones named in *text*, in order: cities ("Tokyo"), abbreviations
+            ("PST", "IST"), IANA names.
     """
     t = text or ""
     low = t.lower()
@@ -67,14 +67,14 @@ def find_places(text: str) -> list[Place]:
     taken: list[tuple[int, int]] = []
 
     def free(a, b):
-        """Helper used by ``find_places``: free.
+        """Whether a part of the sentence isn't used by another place yet.
 
         Args:
-            a: The a.
-            b: The b.
+            a: The start of the time.
+            b: The end of the time.
 
         Returns:
-            The free.
+            The value of ``all((b <= s or a >= e for s, e in taken))``.
         """
         return all(b <= s or a >= e for s, e in taken)
 
@@ -105,13 +105,13 @@ def find_places(text: str) -> list[Place]:
 
 
 def _offset(dt: datetime) -> str:
-    """Return the offset.
+    """Write how far a zone is from UTC.
 
     Args:
-        dt (datetime): The dt.
+        dt (datetime): The time.
 
     Returns:
-        str: The offset.
+        str: How far a zone is from UTC.
     """
     off = dt.utcoffset() or timedelta()
     mins = int(off.total_seconds() // 60)
@@ -121,26 +121,26 @@ def _offset(dt: datetime) -> str:
 
 
 def _clock(dt: datetime) -> str:
-    """Return the clock.
+    """Write a time as people say it.
 
     Args:
-        dt (datetime): The dt.
+        dt (datetime): The time.
 
     Returns:
-        str: The clock.
+        str: A time as people say it.
     """
     return dt.strftime("%I:%M %p").lstrip("0")
 
 
 def _day_word(dt: datetime, ref: datetime) -> str:
-    """Return the day word.
+    """Say how a day lies to today: tomorrow, yesterday or its date.
 
     Args:
-        dt (datetime): The dt.
-        ref (datetime): The ref.
+        dt (datetime): The time.
+        ref (datetime): The day to count from.
 
     Returns:
-        str: The day word.
+        str: The finished text.
     """
     d = (dt.date() - ref.date()).days
     return {0: "", 1: " tomorrow", -1: " yesterday"}.get(d, f" on {dt:%a %d %b}")
@@ -150,11 +150,11 @@ def difference(a: datetime, b: datetime) -> str:
     """'4 hours 30 minutes ahead' of b, from a's offset minus b's.
 
     Args:
-        a (datetime): The a.
-        b (datetime): The b.
+        a (datetime): The first time.
+        b (datetime): The second time.
 
     Returns:
-        str: The difference.
+        str: The text.
     """
     diff = ((a.utcoffset() or timedelta()) - (b.utcoffset() or timedelta())).total_seconds() / 60
     if diff == 0:
@@ -165,16 +165,16 @@ def difference(a: datetime, b: datetime) -> str:
 
 
 def world_time(places: list[Place], now_utc: datetime, home: ZoneInfo, home_label: str = "you") -> str:
-    """Return the world time.
+    """Say what time it is in some places and how far that is from home.
 
     Args:
         places (list[Place]): The places.
-        now_utc (datetime): The now utc.
-        home (ZoneInfo): The home.
-        home_label (str): The home label. Defaults to ``'you'``.
+        now_utc (datetime): The present time in UTC.
+        home (ZoneInfo): Your time zone.
+        home_label (str): What to call the place where you are. Defaults to ``'you'``.
 
     Returns:
-        str: The world time.
+        str: The finished text.
     """
     here = now_utc.astimezone(home)
     out = []
@@ -194,11 +194,12 @@ def convert(text: str, now_utc: datetime, home: ZoneInfo) -> Optional[dict]:
 
     Args:
         text (str): The text to work on.
-        now_utc (datetime): The now utc.
-        home (ZoneInfo): The home.
+        now_utc (datetime): The present time in UTC.
+        home (ZoneInfo): Your time zone.
 
     Returns:
-        Optional[dict]: The result of convert.
+        Optional[dict]: A dictionary with ``src``, ``dst``, ``from``, ``to`` and ``text``. None if
+            ``tod is None`` or ``not places``.
     """
     tod = parse_time_of_day(text or "")
     if tod is None:
@@ -245,25 +246,24 @@ def meeting_slots(zones: list[tuple[str, str]], day: date, work: tuple[int, int]
 
     Args:
         zones (list[tuple[str, str]]): *zones*: [(label, iana)], the first is the user's.
-        day (date): Hours on *day* that are inside working hours everywhere (else inside 'acceptable' hours,
-            else the least bad hour).
-        work (tuple[int, int]): The work. Defaults to ``(9, 18)``.
-        ok (tuple[int, int]): The ok. Defaults to ``(8, 21)``.
+        day (date): The day it is about.
+        work (tuple[int, int]): The working hours. Defaults to ``(9, 18)``.
+        ok (tuple[int, int]): The hours that suit everyone. Defaults to ``(8, 21)``.
 
     Returns:
-        dict: The meeting slots.
+        dict: A dictionary with ``level``, ``windows`` and ``utc``.
     """
     first = ZoneInfo(zones[0][1])
     start = datetime.combine(day, dtime(0), tzinfo=first)
     hours = [start + timedelta(hours=h) for h in range(24)]
 
     def score(t: datetime, lo: int, hi: int) -> int:
-        """Score.
+        """How many people would have to meet outside these hours.
 
         Args:
-            t (datetime): The t.
-            lo (int): The lo.
-            hi (int): The hi.
+            t (datetime): The time to rate.
+            lo (int): The start of the time.
+            hi (int): The end of the time.
 
         Returns:
             int: The computed value.
@@ -271,14 +271,14 @@ def meeting_slots(zones: list[tuple[str, str]], day: date, work: tuple[int, int]
         return sum(1 for _, z in zones if not lo <= t.astimezone(ZoneInfo(z)).hour < hi)
 
     def windows(lo, hi):
-        """Helper used by ``meeting_slots``: windows.
+        """The stretches of time within these hours for everyone.
 
         Args:
-            lo: The lo.
-            hi: The hi.
+            lo: The start of the time.
+            hi: The end of the time.
 
         Returns:
-            The windows.
+            The stretches of time within these hours for everyone.
         """
         good = [t for t in hours if score(t, lo, hi) == 0]
         out, run = [], []
@@ -299,10 +299,10 @@ def meeting_slots(zones: list[tuple[str, str]], day: date, work: tuple[int, int]
         level, wins = "no hour suits everyone; the least bad", [[best]]
 
     def fmt(run):
-        """Format the value as text.
+        """Write a possible time in every person's time zone.
 
         Args:
-            run: The run.
+            run: The days that follow each other.
 
         Returns:
             The formatted text.
@@ -325,9 +325,8 @@ def parse_day(text: str, today: date, prefer: str = "future",
 
     Args:
         text (str): The text to work on.
-        today (date): A date in plain words, relative to *today* ('15 Jan', 'next Friday', '2027-03-01',
-            'Christmas').
-        prefer (str): The prefer. Defaults to ``'future'``.
+        today (date): The day that counts as today.
+        prefer (str): Whether a day without a year lies ahead or behind. Defaults to ``'future'``.
         named (Optional[Callable[[str], Optional[date]]]): *named* maps saved countdown names ('my thesis
             defence') to dates. Optional.
 
@@ -353,9 +352,9 @@ def parse_day(text: str, today: date, prefer: str = "future",
         if prefer == "past" and d > today:
             d = date(today.year - 1, m, dd)
         return d
-    if re.fullmatch(r"(?:the\s+)?end of (?:the\s+)?(?:this\s+)?month", key):
+    if re.fullmatch(r"(?:the\s+)?(?:end of (?:the\s+)?(?:this\s+)?month|month[- ]?end)", key):
         return date(today.year, today.month, calendar.monthrange(today.year, today.month)[1])
-    if re.fullmatch(r"(?:the\s+)?end of (?:the\s+)?(?:this\s+)?year", key):
+    if re.fullmatch(r"(?:the\s+)?(?:end of (?:the\s+)?(?:this\s+)?year|year[- ]?end)", key):
         return date(today.year, 12, 31)
     import dateparser
     base = datetime.combine(today, dtime(12))
@@ -365,13 +364,13 @@ def parse_day(text: str, today: date, prefer: str = "future",
 
 
 def _span(days: int) -> str:
-    """Return the span.
+    """Write a number of days, with weeks or months for longer ones.
 
     Args:
         days (int): Number of days.
 
     Returns:
-        str: The span.
+        str: A number of days.
     """
     d = abs(days)
     if d < 14:
@@ -387,13 +386,12 @@ def working_days(a: date, b: date, holidays: Iterable[date] = ()) -> int:
     """Mon-Fri days after *a* up to and including *b* (a < b), minus *holidays*.
 
     Args:
-        a (date): Mon-Fri days after *a* up to and including *b* (a < b), minus *holidays*.
-        b (date): Mon-Fri days after *a* up to and including *b* (a < b), minus *holidays*.
-        holidays (Iterable[date]): Mon-Fri days after *a* up to and including *b* (a < b), minus *holidays*.
-            Defaults to ``()``.
+        a (date): The first day.
+        b (date): The last day.
+        holidays (Iterable[date]): The days that don't count as working days. Defaults to ``()``.
 
     Returns:
-        int: The working days.
+        int: The number.
     """
     if b <= a:
         return 0
@@ -410,11 +408,11 @@ def age(born: date, on: date) -> tuple[int, int, int]:
     """(years, months, days) from *born* to *on*.
 
     Args:
-        born (date): (years, months, days) from *born* to *on*.
-        on (date): (years, months, days) from *born* to *on*.
+        born (date): The date of birth.
+        on (date): The day for which the age is wanted.
 
     Returns:
-        tuple[int, int, int]: The age.
+        tuple[int, int, int]: In this order: ``y``, ``m`` and ``(on - last).days``.
     """
     months = (on.year - born.year) * 12 + on.month - born.month - (1 if on.day < born.day else 0)
     last = _shift(born, months, "month")
@@ -430,27 +428,27 @@ _NUM_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five"
 
 
 def _n(s: str) -> int:
-    """Return the n.
+    """Read a small number in words or digits.
 
     Args:
-        s (str): The s.
+        s (str): The text.
 
     Returns:
-        int: The n.
+        int: A small number in words or digits.
     """
     return int(s) if s.isdigit() else _NUM_WORDS.get(s.lower(), 0)
 
 
 def _shift(d: date, n: int, unit: str) -> date:
-    """Shift.
+    """Move a date by days, weeks, months or years.
 
     Args:
-        d (date): The d.
-        n (int): How many items to return.
+        d (date): The day.
+        n (int): How many.
         unit (str): The unit.
 
     Returns:
-        date: The result of shift.
+        date: The date.
     """
     unit = unit.lower().rstrip("s")
     if unit == "day":
@@ -472,11 +470,12 @@ def date_answer(text: str, today: date, named: Optional[Callable[[str], Optional
     Args:
         text (str): The text to work on.
         today (date): Today's date (injectable for tests).
-        named (Optional[Callable[[str], Optional[date]]]): The named. Optional.
-        holidays (Iterable[date]): The holidays. Defaults to ``()``.
+        named (Optional[Callable[[str], Optional[date]]]): Finds a day by its name, such as a
+            holiday. Optional.
+        holidays (Iterable[date]): The days that don't count as working days. Defaults to ``()``.
 
     Returns:
-        Optional[dict]: The date answer.
+        Optional[dict]: A dictionary with ``text`` and ``week``. None when there is nothing to give.
     """
     t = (text or "").strip()
     low = t.lower()
@@ -550,7 +549,8 @@ def date_answer(text: str, today: date, named: Optional[Callable[[str], Optional
             return {"text": f"{_span(n)} from {a:%A %d %b %Y} to {b:%A %d %b %Y}.", "days": n}
     # until X
     m = re.search(r"\b(?:until|till|til|to|before|left (?:until|till|for|before))\s+(.+?)(?:[?.!]|$)", low)
-    if m and re.search(r"\bhow (?:many|long|much time)|\bdays? (?:left|to go|remaining)|\bcount", low):
+    if m and re.search(r"\bhow (?:many|long|much time)|\bdays? (?:left|to go|remaining)|\bcount|"
+                       r"^\W*(?:the\s+)?(?:number of\s+)?(?:(?:working|business|week)\s*)?days?\s+(?:until|till|til|to|before)\b", low):
         target = t[m.start(1):m.end(1)]
         d = parse_day(target, today, "future", named)
         if d:
@@ -592,10 +592,10 @@ class Slot:
 
     @property
     def minutes(self) -> int:
-        """The minutes.
+        """The length in minutes.
 
         Returns:
-            int: The minutes.
+            int: The length in minutes.
         """
         return int((self.end - self.start).total_seconds() // 60)
 
@@ -609,19 +609,17 @@ def free_slots(items: Iterable[Any], day: date, tz: Any, now: datetime, *, windo
 
     Args:
         items (Iterable[Any]): Items to work on.
-        day (date): Gaps of at least *min_minutes* between timed agenda items on *day*, inside *window* hours,
-            after *now*.
+        day (date): The day it is about.
         tz (Any): Time zone to use.
-        now (datetime): Gaps of at least *min_minutes* between timed agenda items on *day*, inside *window*
-            hours, after *now*.
-        window (tuple[int, int]): Gaps of at least *min_minutes* between timed agenda items on *day*, inside
-            *window* hours, after *now*. Defaults to ``(9, 21)``.
-        min_minutes (int): Gaps of at least *min_minutes* between timed agenda items on *day*, inside *window*
-            hours, after *now*. Defaults to ``30``.
-        default_minutes (int): The default minutes.
+        now (datetime): The present time.
+        window (tuple[int, int]): The hours of the day to look at. Defaults to ``(9, 21)``.
+        min_minutes (int): How long a free time must be, in minutes. Defaults to ``30``.
+        default_minutes (int): How long a free time must be when you don't say it. Defaults to
+            ``30``.
 
     Returns:
-        list[Slot]: The free slots.
+        list[Slot]: Gaps of at least *min_minutes* between timed agenda items on *day*, inside
+            *window* hours, after *now*.
     """
     lo = datetime.combine(day, dtime(window[0] % 24), tzinfo=tz)
     hi = datetime.combine(day, dtime(min(window[1], 23), 59 if window[1] >= 24 else 0), tzinfo=tz)

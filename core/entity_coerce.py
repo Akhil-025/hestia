@@ -53,8 +53,7 @@ def sanitize_text(value: str, key: str = "") -> str:
     """*value* without control characters (tab, newline and carriage return are kept), cut at MAX_TEXT_CHARS.
 
     Args:
-        value (str): *value* without control characters (tab, newline and carriage return are kept), cut at
-            MAX_TEXT_CHARS.
+        value (str): The value.
         key (str): Lookup key. Defaults to ``''``.
 
     Returns:
@@ -68,7 +67,7 @@ def sanitize_text(value: str, key: str = "") -> str:
 
 
 def _sanitize(value: Any, key: str) -> Any:
-    """Sanitize.
+    """Clean a value of control characters and excess length, also inside lists and dicts.
 
     Args:
         value (Any): The value to work on.
@@ -87,7 +86,8 @@ def _sanitize(value: Any, key: str) -> Any:
 
 
 def coerce_entities(entities: Any) -> Dict[str, Any]:
-    """Coerce entities.
+    """Give the details of a request the types the modules expect; what can't be converted stays as
+    it was.
 
     Args:
         entities (Any): Entities the NLU extracted for this request.

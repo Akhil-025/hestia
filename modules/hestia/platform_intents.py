@@ -33,7 +33,7 @@ def _ok(text: str, data: Optional[dict] = None, confidence: float = 0.9) -> dict
     Args:
         text (str): The reply.
         data (Optional[dict]): Structured data. Optional.
-        confidence (float): Confidence. Defaults to ``0.9``.
+        confidence (float): How sure the answer is, from 0 to 1. Defaults to ``0.9``.
 
     Returns:
         dict: Response dict.
@@ -45,7 +45,7 @@ def _number(entities: dict, raw: str, *keys: str) -> Optional[str]:
     """Find an id or number the user gave ("plan 2", "rule 3", "the abc123 plan").
 
     Args:
-        entities (dict): Entities.
+        entities (dict): The details that were read out of the request.
         raw (str): The user's words.
         *keys (str): Entity names to try first.
 
@@ -58,6 +58,36 @@ def _number(entities: dict, raw: str, *keys: str) -> Optional[str]:
             return str(v).strip()
     m = re.search(r"\b(?:plan|rule|number|#)\s*#?\s*([0-9a-f]{1,12})\b", raw or "", re.I)
     return m.group(1) if m else None
+
+
+# Words that actually hand over permission, as opposed to asking what Hestia can do.
+_GRANT_RE = re.compile(
+    r"\bwithout\s+(?:asking|checking|telling|my\s+(?:permission|approval|ok|okay|say))|\bon\s+your\s+own\b|\bby\s+yourself\b|"
+    r"\b(?:don'?t|do\s+not|no\s+need\s+to|needn'?t|stop|never)\s+(?:\w+\s+)?(?:ask|asking|check|checking|confirm|confirming)\b|"
+    r"\b(?:silently|quietly|automatically|automate)\b|\b(?:permission|allowed?|authori[sz]ed?|trust\s+you|let\s+you|free\s+to)\b",
+    re.I)
+# Verbs and fillers shared by many intents: matching on one of these alone proves nothing.
+_GENERIC_WORDS = frozenset({
+    "log", "set", "add", "get", "list", "show", "make", "create", "track", "control", "change", "update", "manage", "run", "start",
+    "stop", "check", "find", "the", "and", "for", "with", "your", "you", "can", "may", "any", "some", "new", "one", "all", "that",
+    "this", "things", "thing", "smart", "glass", "without", "asking", "please", "into", "from", "when", "need"})
+
+
+def _names_same_thing(action: str, intent: str) -> bool:
+    """Whether an intent the classifier guessed is really what *action* describes: they must share a
+    meaningful word ("logging water" and ``apollo_log_water``). A permission must never rest on a guess.
+
+    Args:
+        action (str): The user's words for the action.
+        intent (str): The guessed intent.
+
+    Returns:
+        bool: True if so.
+    """
+    parts = [p for p in intent.lower().split("_") if len(p) > 2 and p not in _GENERIC_WORDS]
+    words = [w for w in re.findall(r"[a-z]+", (action or "").lower()) if len(w) > 2 and w not in _GENERIC_WORDS]
+    return any(a == b or (min(len(a), len(b)) >= 4 and (a.startswith(b[:-1]) or b.startswith(a[:-1]))) for a in words for b in parts)
+
 
 
 class PlatformIntentsMixin:
@@ -98,7 +128,7 @@ class PlatformIntentsMixin:
         """Return the plan runner, or None.
 
         Returns:
-            Any: The runner.
+            Any: The plan runner.
         """
         fn = getattr(self, "_plans_fn", None)
         try:
@@ -111,7 +141,7 @@ class PlatformIntentsMixin:
         """Find the plan meant: by id, or the newest one in *statuses*.
 
         Args:
-            entities (dict): Entities.
+            entities (dict): The details that were read out of the request.
             raw (str): The user's words.
             statuses (tuple): Statuses to look in when no id is given. Defaults to the open ones.
 
@@ -245,7 +275,8 @@ class PlatformIntentsMixin:
         if action and getattr(self, "_classify", None):
             try:
                 got = (self._classify(action) or {}).get("intent")
-                if got and got in INTENT_MODULE_MAP and got not in ("chat", "clarify_intent"):
+                if got and got in INTENT_MODULE_MAP and got not in ("chat", "clarify_intent") \
+                        and _names_same_thing(action, got):
                     return got
             except Exception:
                 logger.debug("autonomy: could not classify %r", action, exc_info=True)
@@ -257,7 +288,7 @@ class PlatformIntentsMixin:
         """Return the autonomy policy, or None.
 
         Returns:
-            Any: The policy.
+            Any: The autonomy policy.
         """
         runner = self._runner()
         return getattr(runner, "policy", None) if runner is not None else None
@@ -307,6 +338,10 @@ class PlatformIntentsMixin:
         """
         from core.autonomy import Level, PolicyError, ceiling
         policy = self._policy()
+        if raw and not _GRANT_RE.search(raw):
+            # "Can you control my smart lights?" asks about an ability; it gives no permission.
+            return _ok("I haven't changed what I may do on my own. To let me do something without asking, name it, "
+                       "for example: \"you can log water without asking\".", {"changed": False}, 0.5)
         intent = self._resolve_intent(entities, raw)
         if policy is None or intent is None:
             return _ok("Which action do you mean? For example: \"you can log water without asking\".", confidence=0.4)

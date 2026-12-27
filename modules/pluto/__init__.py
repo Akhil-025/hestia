@@ -1,4 +1,4 @@
-# modules/pluto/__init__.py
+"""Pluto, who looks after your money. The parts that other files need are named here."""
 
 from .engine import PlutoEngine
 from .config import PlutoConfig
@@ -18,10 +18,10 @@ def __getattr__(name):
         name: Name to use.
 
     Returns:
-        The result.
+        The wanted class.
 
     Raises:
-        AttributeError: When this point is reached.
+        AttributeError: For any other name.
     """
     if name == "LangGraphOrchestrator":
         from .agents import LangGraphOrchestrator

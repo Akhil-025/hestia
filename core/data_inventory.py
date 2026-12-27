@@ -58,10 +58,10 @@ class StoreInfo:
 
     @property
     def rows(self) -> int:
-        """The rows.
+        """The rows of all tables of this store.
 
         Returns:
-            int: The rows.
+            int: The rows of all tables of this store.
         """
         return sum(t.rows for t in self.tables)
 
@@ -70,10 +70,11 @@ def _owner(rel_parts: tuple[str, ...]) -> str:
     """The module a path under data/ belongs to: its first folder, or the database's name for files in data/.
 
     Args:
-        rel_parts (tuple[str, ...]): The rel parts.
+        rel_parts (tuple[str, ...]): The folders in which the file lies.
 
     Returns:
-        str: The owner.
+        str: The module a path under data/ belongs to: its first folder, or the database's name for
+            files in data/.
     """
     if len(rel_parts) > 1:
         return rel_parts[0]
@@ -82,13 +83,13 @@ def _owner(rel_parts: tuple[str, ...]) -> str:
 
 
 def _size(path: Path) -> int:
-    """Return the size.
+    """Add up the size of a file or a folder.
 
     Args:
         path (Path): Filesystem path to work on.
 
     Returns:
-        int: The size.
+        int: The size of a file or a folder.
     """
     if path.is_file():
         return path.stat().st_size
@@ -103,14 +104,14 @@ def _size(path: Path) -> int:
 
 
 def _date_range(conn: sqlite3.Connection, table: str) -> tuple[Optional[str], Optional[str]]:
-    """Return the date range.
+    """Find the oldest and the newest date in a table.
 
     Args:
         conn (sqlite3.Connection): Open database connection.
-        table (str): The table.
+        table (str): The name of the table.
 
     Returns:
-        tuple[Optional[str], Optional[str]]: The date range.
+        tuple[Optional[str], Optional[str]]: The oldest and the newest date in a table.
     """
     cols = [r[1] for r in conn.execute(f'PRAGMA table_info("{table}")')]
     for want in _DATE_COLUMNS:
@@ -128,7 +129,8 @@ def inspect_database(path: Path) -> list[TableInfo]:
         path (Path): Filesystem path to work on.
 
     Returns:
-        list[TableInfo]: The result of inspect database.
+        list[TableInfo]: Every user table with its row count and, where a date-like column exists,
+            the dates it covers.
     """
     conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
     try:
@@ -153,11 +155,10 @@ def collect(root: Optional[Path] = None, extra: Iterable[Path] = ()) -> list[Sto
 
     Args:
         root (Optional[Path]): Root directory to start from. Optional.
-        extra (Iterable[Path]): Everything under ``<root>/data`` (and any *extra* paths), largest owners
-            first. Defaults to ``()``.
+        extra (Iterable[Path]): More files to look at. Defaults to ``()``.
 
     Returns:
-        list[StoreInfo]: The requested value.
+        list[StoreInfo]: What was collected.
     """
     root = Path(root) if root else PROJECT_ROOT
     data = root / "data"
@@ -170,13 +171,13 @@ def collect(root: Optional[Path] = None, extra: Iterable[Path] = ()) -> list[Sto
     seen: set[Path] = set()
 
     def rel(p: Path) -> str:
-        """Helper used by ``collect``: rel.
+        """Write a path relative to Hestia's folder.
 
         Args:
-            p (Path): The p.
+            p (Path): The file.
 
         Returns:
-            str: The rel.
+            str: A path relative to Hestia's folder.
         """
         try:
             return str(p.relative_to(root))
@@ -230,13 +231,13 @@ def collect(root: Optional[Path] = None, extra: Iterable[Path] = ()) -> list[Sto
 
 
 def _human(n: int) -> str:
-    """Return the human.
+    """Write a size as B, KB, MB or GB.
 
     Args:
-        n (int): How many items to return.
+        n (int): The size in bytes.
 
     Returns:
-        str: The human.
+        str: The size, such as ``1.5 MB``.
     """
     for unit in ("B", "KB", "MB", "GB"):
         if n < 1024 or unit == "GB":
@@ -246,13 +247,13 @@ def _human(n: int) -> str:
 
 
 def by_module(stores: list[StoreInfo]) -> dict[str, dict]:
-    """Return the by module.
+    """Add up stores, rows and sizes for each module.
 
     Args:
-        stores (list[StoreInfo]): The stores.
+        stores (list[StoreInfo]): The stores of data.
 
     Returns:
-        dict[str, dict]: The by module.
+        dict[str, dict]: What was collected, with ``str`` keys.
     """
     out: dict[str, dict] = {}
     for s in stores:
@@ -269,14 +270,14 @@ def by_module(stores: list[StoreInfo]) -> dict[str, dict]:
 
 
 def spoken_summary(stores: list[StoreInfo], top: int = 5) -> str:
-    """Return the spoken summary.
+    """Say in a few sentences how much is stored and where the most is.
 
     Args:
-        stores (list[StoreInfo]): The stores.
-        top (int): The top. Defaults to ``5``.
+        stores (list[StoreInfo]): The stores of data.
+        top (int): How many to name. Defaults to ``5``.
 
     Returns:
-        str: The spoken summary.
+        str: The finished text.
     """
     if not stores:
         return "I don't have any stored data yet."
@@ -297,10 +298,10 @@ def spoken_summary(stores: list[StoreInfo], top: int = 5) -> str:
 
 
 def format_report(stores: list[StoreInfo]) -> str:
-    """Format report as text.
+    """Write which data are stored, by module.
 
     Args:
-        stores (list[StoreInfo]): The stores.
+        stores (list[StoreInfo]): The stores of data.
 
     Returns:
         str: The formatted report.
@@ -326,25 +327,25 @@ def format_report(stores: list[StoreInfo]) -> str:
 
 
 def to_json(stores: list[StoreInfo]) -> dict:
-    """Convert to json.
+    """Write it as JSON.
 
     Args:
-        stores (list[StoreInfo]): The stores.
+        stores (list[StoreInfo]): The stores of data.
 
     Returns:
-        dict: The value as json.
+        dict: The JSON text.
     """
     return {"stores": [dict(asdict(s), rows=s.rows) for s in stores], "modules": by_module(stores)}
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    """Return the main.
+    """List what Hestia stores, from the command line.
 
     Args:
         argv (Optional[list[str]]): Command-line arguments (defaults to ``sys.argv``).
 
     Returns:
-        int: The main.
+        int: What Hestia stores.
     """
     ap = argparse.ArgumentParser(description="List what Hestia stores about you, by module (counts and dates only).")
     ap.add_argument("--root", type=Path, default=None, help="project folder (default: this checkout)")

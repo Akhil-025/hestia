@@ -1327,7 +1327,7 @@ class TestReceiptFiles:
         for bad in ("", "   ", str(tmp_path / "nope.jpg"), str(tmp_path)):
             with pytest.raises(rc.ReceiptError):
                 ing.check_image(bad)
-        (tmp_path / "a.txt").write_text("x")
+        (tmp_path / "a.txt").write_text("x", encoding="utf-8")
         with pytest.raises(rc.ReceiptError):
             ing.check_image(str(tmp_path / "a.txt"))
         (tmp_path / "empty.jpg").write_bytes(b"")
@@ -1946,8 +1946,8 @@ class TestWebRoutes:
             pytest.skip("node not available")
         html = open(os.path.join(os.path.dirname(__file__), "..", "templates", "index.html"), encoding="utf-8").read()
         js = "\n".join(re.findall(r"<script(?![^>]*src)[^>]*>(.*?)</script>", html, re.S))
-        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
+        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
             f.write(js)
-        res = subprocess.run([node, "--check", f.name], capture_output=True, text=True)
+        res = subprocess.run([node, "--check", f.name], capture_output=True, text=True, encoding="utf-8", errors="replace")
         assert res.returncode == 0, res.stderr
         assert "runPlutoSweep" in js and "loadPlutoExtras" in js

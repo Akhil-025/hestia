@@ -1,3 +1,9 @@
+"""Listen for the words that wake Hestia, such as "Hey Hestia".
+
+The small model Vosk listens all the time on this computer; nothing is recorded until it hears the
+words.
+"""
+
 # core/wake_word.py
 
 import logging
@@ -24,10 +30,10 @@ except (ImportError, OSError) as _exc:  # noqa: BLE001
 
 
 def _require_voice_libraries(component: str) -> None:
-    """Require voice libraries.
+    """Stop with an instruction when the packages for sound aren't installed.
 
     Args:
-        component (str): The component.
+        component (str): The part that needs the package, for the message.
 
     Raises:
         RuntimeError: If ``_VOICE_IMPORT_ERRORS``.
@@ -95,8 +101,9 @@ class WakeWordDetector:
         sensitivity: "quiet", "normal" or "noisy" (see SENSITIVITY_PRESETS).
 
         Args:
-            model_path (str): Path of the model. Defaults to ``'models/vosk-model-small-en-us-0.15'``.
-            wake_words (list): The wake words. Optional.
+            model_path (str): Where the model is. Defaults to
+                ``'models/vosk-model-small-en-us-0.15'``.
+            wake_words (list): The words that wake Hestia. Optional.
             sensitivity (str): "quiet", "normal" or "noisy" (see SENSITIVITY_PRESETS). Defaults to
                 ``DEFAULT_SENSITIVITY``.
         """
@@ -146,7 +153,7 @@ class WakeWordDetector:
             level (str): Level to use.
 
         Returns:
-            str: The result of set sensitivity.
+            str: The preset name actually applied.
         """
         self.sensitivity = normalise_sensitivity(level)
         preset = SENSITIVITY_PRESETS[self.sensitivity]
@@ -166,12 +173,12 @@ class WakeWordDetector:
         *text_tokens* that passes this preset's rules, or None.
 
         Args:
-            text_tokens (list): Return the start index of the first wake-word window in *text_tokens* that
-                passes this preset's rules, or None.
-            res (dict): The res.
+            text_tokens (list): The words that were heard.
+            res (dict): The result.
 
         Returns:
-            The result of match window.
+            The start index of the first wake-word window in *text_tokens* that passes this preset's
+                rules.
         """
         if self._max_tokens is not None and len(text_tokens) > self._max_tokens:
             return None
@@ -206,13 +213,13 @@ class WakeWordDetector:
         so the match stands.
 
         Args:
-            res (dict): The res.
+            res (dict): The result.
             start (int): Start of the range.
-            n (int): How many items to return.
-            total (int): The total.
+            n (int): How many words the wake word has.
+            total (int): How many words were compared.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         if self._min_word_conf <= 0:
             return True
@@ -227,10 +234,10 @@ class WakeWordDetector:
         """Callback for sounddevice to push audio bytes into the queue.
 
         Args:
-            indata: The indata.
-            frames: The frames.
-            time_: The time.
-            status: Status value.
+            indata: The sound samples.
+            frames: The pieces of sound.
+            time_: The time of the recording; not used.
+            status: Whether the recording had problems.
         """
         self.q.put(bytes(indata))
 
@@ -249,7 +256,7 @@ class WakeWordDetector:
             timeout (float): Timeout in seconds. Optional.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         self.flush_audio_queue()
         start_time = time.time()

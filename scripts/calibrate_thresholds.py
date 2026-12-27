@@ -21,13 +21,13 @@ import sys
 
 
 def table(rows):
-    """Return the table.
+    """Show for each limit how much would be answered and how much would be right.
 
     Args:
         rows: Database rows.
 
     Returns:
-        The table.
+        One row for each limit.
     """
     steps = [i / 20 for i in range(4, 20)]
     out = []
@@ -43,19 +43,19 @@ def table(rows):
 
 
 def main(argv=None) -> int:
-    """Return the main.
+    """Suggest limits from past results.
 
     Args:
         argv: Command-line arguments (defaults to ``sys.argv``).
 
     Returns:
-        int: The main.
+        int: The exit code: 0 when all went well.
     """
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("results")
     ap.add_argument("--target-acc", type=float, default=0.97)
     a = ap.parse_args(argv)
-    rows = [r for r in json.load(open(a.results))["rows"] if r.get("confidence") is not None]
+    rows = [r for r in json.load(open(a.results, encoding="utf-8"))["rows"] if r.get("confidence") is not None]
     if not rows:
         print("no rows with confidence", file=sys.stderr)
         return 1

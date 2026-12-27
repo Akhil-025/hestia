@@ -43,13 +43,13 @@ _WORD = re.compile(r"[^\W\d_]{5,}", re.UNICODE)      # alphabetic words of 5+ le
 
 
 def _key(text: str) -> str:
-    """Return the key.
+    """Reduce a text to the form in which two spellings of the same request are equal.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        str: The key.
+        str: The text.
     """
     return " ".join(normalise(text).split())
 
@@ -62,7 +62,7 @@ def typo(text: str, rng: random.Random) -> Optional[str]:
         rng (random.Random): Random number generator.
 
     Returns:
-        Optional[str]: The typo.
+        Optional[str]: One slip in one long alphabetic word, or None if there is none.
     """
     words = list(_WORD.finditer(text))
     if not words:
@@ -81,14 +81,14 @@ def typo(text: str, rng: random.Random) -> Optional[str]:
 
 
 def opener(text: str, rng: random.Random) -> Optional[str]:
-    """Return the opener.
+    """Put a greeting such as "hey" before a request, unless it has one.
 
     Args:
         text (str): The text to work on.
         rng (random.Random): Random number generator.
 
     Returns:
-        Optional[str]: The opener.
+        Optional[str]: The finished text. None when there is nothing to give.
     """
     low = text.lower().lstrip()
     if low.startswith(("please", "hey", "hestia", "can you", "could you", "zara")):
@@ -97,14 +97,14 @@ def opener(text: str, rng: random.Random) -> Optional[str]:
 
 
 def tail(text: str, rng: random.Random) -> Optional[str]:
-    """Return the tail.
+    """Put a friendly ending after a request, unless it has one.
 
     Args:
         text (str): The text to work on.
         rng (random.Random): Random number generator.
 
     Returns:
-        Optional[str]: The tail.
+        Optional[str]: The finished text. None when there is nothing to give.
     """
     t = text.rstrip(" .!?")
     if t.lower().endswith(("please", "yaar", "karo", "now", "for me")):
@@ -127,14 +127,15 @@ def augment_examples(
     NOT included in the result (callers concatenate).
 
     Args:
-        examples (Sequence[Example]): The examples.
-        target_per_intent (int): The target per intent. Defaults to ``DEFAULT_TARGET``.
+        examples (Sequence[Example]): Example sentences with the right intent.
+        target_per_intent (int): How many examples each intent should have. Defaults to
+            ``DEFAULT_TARGET``.
         seed (int): Random seed. Defaults to ``0``.
-        weight (float): The weight. Defaults to ``AUGMENT_WEIGHT``.
-        forbidden (Iterable[str]): The forbidden. Defaults to ``()``.
+        weight (float): How much a made-up example counts. Defaults to ``AUGMENT_WEIGHT``.
+        forbidden (Iterable[str]): Sentences that must not appear. Defaults to ``()``.
 
     Returns:
-        list[Example]: The augment examples.
+        list[Example]: Variants for under-represented intents.
     """
     seen = {_key(e.text) for e in examples} | {_key(f) for f in forbidden}
     by_intent: dict[str, list[Example]] = {}

@@ -46,7 +46,7 @@ def expected_progress(goal: Any, today: date) -> Optional[float]:
 
     Args:
         goal (Any): An Artemis Goal (``created_at``, ``due_date``).
-        today (date): Today.
+        today (date): The day that counts as today.
 
     Returns:
         Optional[float]: 0 to 1, or None without both dates.
@@ -62,7 +62,7 @@ def check_goal(goal: Any, today: date) -> Optional[str]:
 
     Args:
         goal (Any): An Artemis Goal.
-        today (date): Today.
+        today (date): The day that counts as today.
 
     Returns:
         Optional[str]: A short reason ("due in 3 days at 20%", "behind pace: 20% done, 60% of the time gone",

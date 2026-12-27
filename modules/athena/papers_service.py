@@ -20,12 +20,12 @@ _PAPERS_RE = re.compile(r"(?:watch|follow|stop watching|unwatch)\s+(?:arxiv\s+)?
 
 
 def _ok(response: str, data: Optional[dict] = None, confidence: float = 0.9) -> dict:
-    """Return the ok.
+    """Build a normal answer.
 
     Args:
         response (str): Response to inspect.
         data (Optional[dict]): Input data. Optional.
-        confidence (float): The confidence. Defaults to ``0.9``.
+        confidence (float): How sure the answer is, from 0 to 1. Defaults to ``0.9``.
 
     Returns:
         dict: Response dict with the reply text under ``response``.
@@ -34,14 +34,14 @@ def _ok(response: str, data: Optional[dict] = None, confidence: float = 0.9) -> 
 
 
 def _text(entities: dict, *names: str) -> str:
-    """Return the text.
+    """Read the first detail that holds text.
 
     Args:
         entities (dict): Entities the NLU extracted for this request.
-        *names (str): Extra positional arguments, passed through.
+        *names (str): The names to try, in this order.
 
     Returns:
-        str: The text.
+        str: The first detail that holds text.
     """
     for n in names:
         v = entities.get(n)
@@ -121,7 +121,7 @@ class PaperDiscovery:
             return {}
 
     def _configure_papers(self) -> None:
-        """Configure papers."""
+        """Prepare the watch for new papers from the settings."""
         pc = self._cfg
         if not pc.get("enabled"):
             self.paper_monitor = None
@@ -148,11 +148,11 @@ class PaperDiscovery:
         unknown source name is ignored with a warning.
 
         Args:
-            pc (dict): The pc.
-            arxiv_cls: The arxiv cls.
+            pc (dict): The settings for papers.
+            arxiv_cls: The class that asks arXiv, passed in for tests.
 
         Returns:
-            list: The paper sources.
+            list: Sources named in ``papers.sources`` (default arXiv only).
         """
         import os
         wanted = pc.get("sources") or ["arxiv"]
@@ -178,7 +178,7 @@ class PaperDiscovery:
         """"arXiv", or "arXiv and IEEE" - how the intent names what it watches.
 
         Returns:
-            str: The paper source label.
+            str: The text.
         """
         names = {"arxiv": "arXiv", "ieee": "IEEE"}
         pm = self.paper_monitor
@@ -186,10 +186,10 @@ class PaperDiscovery:
         return " and ".join(labels)
 
     def _papers_dir(self) -> str:
-        """Return the papers dir.
+        """The folder in which found papers are saved.
 
         Returns:
-            str: The papers dir.
+            str: The folder in which found papers are saved.
         """
         explicit = self._cfg.get("docs_dir")
         if explicit:
@@ -201,11 +201,11 @@ class PaperDiscovery:
             return str(Path(self._db_path).parent / "papers")
 
     def _papers_intent(self, entities: dict, raw: str) -> dict:
-        """Return the papers intent.
+        """Answer requests about watched papers: add, stop, list and look now.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
-            raw (str): The raw.
+            raw (str): Your own words.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -268,7 +268,7 @@ class PaperDiscovery:
         """Fetch new papers, index them into the library and announce them. Never raises.
 
         Returns:
-            dict: The result of check papers.
+            dict: New papers.
         """
         if self.paper_monitor is None:
             return {"new": [], "errors": 0}
@@ -294,13 +294,13 @@ class PaperDiscovery:
         return result
 
     def _papers_due(self, now_ts: float) -> bool:
-        """Return the papers due.
+        """Whether a day has passed since the last look.
 
         Args:
-            now_ts (float): The now ts.
+            now_ts (float): The present time in seconds.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if a day has passed since the last look, otherwise False.
         """
         interests = self.paper_monitor.list_interests()
         if not interests:

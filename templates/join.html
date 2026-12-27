@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f1e6d3">
+<meta name="apple-mobile-web-app-title" content="Hestia">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/img/app-apple.png">
+<link rel="icon" href="/static/img/app-192.png">
+<link rel="stylesheet" href="/static/fonts.css">
+<title>Connect to Hestia</title>
+<script>try{const t=localStorage.getItem('hestia_theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}</script>
+<style>
+:root{--bg:#f1e6d3;--surface:#faf3e6;--border:#d9c49b;--text:#1f3b3d;--muted:#6b5b47;--accent:#a63f28;--on:#2f5f66;--on-text:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#14201f;--surface:#1b2928;--border:#3a4c49;--text:#ecdfc8;--muted:#a59d8d;--accent:#e0805a;--on:#4a8790}}
+:root[data-theme=dark]{--bg:#14201f;--surface:#1b2928;--border:#3a4c49;--text:#ecdfc8;--muted:#a59d8d;--accent:#e0805a;--on:#4a8790}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--text);font:16px/1.5 'DM Sans',system-ui,sans-serif;min-height:100dvh;display:grid;place-items:center;padding:24px 16px}
+main{width:100%;max-width:400px;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:28px 24px}
+h1{font:400 28px/1.2 'DM Serif Display',Georgia,serif;margin-bottom:6px}
+p{color:var(--muted);font-size:15px;margin-bottom:18px}
+label{display:block;font-size:14px;color:var(--muted);margin:14px 0 6px}
+input{width:100%;font:inherit;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text)}
+#code{font:500 26px/1.2 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.12em;text-align:center;text-transform:uppercase}
+button{width:100%;font:inherit;font-weight:500;margin-top:18px;padding:13px;border:0;border-radius:8px;background:var(--on);color:var(--on-text);cursor:pointer;min-height:48px}
+button:disabled{opacity:.6}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+#err{color:var(--accent);margin:12px 0 0;min-height:1.5em}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+<main>
+<h1>Connect to Hestia</h1>
+<p>On a device that is already connected, open Devices and choose Add a device. Then type the code here.</p>
+<form id="f">
+<label for="code">Code</label>
+<input id="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="11" placeholder="K7QP-3MXA" required>
+<label for="name">Name for this device</label>
+<input id="name" maxlength="40" value="{{ name }}">
+<button>Connect</button>
+<p id="err" role="alert"></p>
+</form>
+{% if password %}<p style="margin:0">Or <a href="/login">sign in with your password</a>.</p>{% endif %}
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const ipad = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
+const kind = ipad ? 'tablet' : {{ kind|tojson }};
+if (ipad) $('name').value = 'iPad';
+if (location.hash.length > 4) { $('code').value = decodeURIComponent(location.hash.slice(1)).slice(0, 11); history.replaceState(null, '', '/join'); }
+$('f').addEventListener('submit', async e => {
+  e.preventDefault();
+  const b = e.target.querySelector('button'); b.disabled = true; $('err').textContent = '';
+  try {
+    const r = await fetch('/api/devices/join', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: $('code').value, name: $('name').value, kind, platform: ipad ? 'iPadOS' : {{ system|tojson }} }) });
+    const d = await r.json();
+    if (r.ok && d.key) throw new Error('That code is for the companion program or an automation, not for a browser.');
+    if (!r.ok) throw new Error(d.error || 'That didn\'t work.');
+    location.replace(d.go || '/');
+  } catch (x) { $('err').textContent = x.message === 'Failed to fetch' ? 'Hestia can\'t be reached.' : x.message; b.disabled = false; }
+});
+$('code').value ? $('name').focus() : $('code').focus();
+</script>
+</body>
+</html>

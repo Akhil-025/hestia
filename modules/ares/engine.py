@@ -1,3 +1,9 @@
+"""Ares, who helps you to decide and to plan.
+
+He writes plans, risk analyses, comparisons and premortems, weighs options by numbers, simulates
+uncertain results, and asks later how a decision turned out.
+"""
+
 # modules/ares/engine.py
 
 import json
@@ -355,7 +361,8 @@ def _as_str_list(value) -> list:
         value: The value to work on.
 
     Returns:
-        list: The as str list.
+        list: A list of non-empty strings: a list stays a list (items stringified), a string becomes
+            one item per line or ';' (or a single item), a dict becomes its values.
     """
     if value is None or value == "":
         return []
@@ -380,15 +387,15 @@ def _as_str_list(value) -> list:
 
 
 def _as_records(value, name_key: str, nested: tuple) -> list:
-    """Return the as records.
+    """Turn whatever a language model gave into a list of records.
 
     Args:
         value: The value to work on.
-        name_key (str): The name key.
-        nested (tuple): The nested.
+        name_key (str): The entry that holds the name.
+        nested (tuple): The entries that may hold more details.
 
     Returns:
-        list: The as records.
+        list: The entries, as a list.
     """
     items = value if isinstance(value, list) else ([] if value in (None, "") else
                                                    [value] if isinstance(value, dict) else _as_str_list(value))
@@ -403,25 +410,25 @@ def _as_records(value, name_key: str, nested: tuple) -> list:
 
 
 def _as_days(value, default: int = 3) -> int:
-    """Return the as days.
+    """Read a number of days between 1 and 365.
 
     Args:
         value: The value to work on.
         default (int): Value to fall back to. Defaults to ``3``.
 
     Returns:
-        int: The as days.
+        int: A number of days between 1 and 365.
     """
     m = re.search(r"\d+", str(value if value is not None else ""))
     return max(1, min(365, int(m.group()))) if m else default
 
 
 def _normalise_llm_fields(intent: str, parsed: dict) -> dict:
-    """Normalise llm fields.
+    """Repair the fields of a language model's analysis, so that each has the expected form.
 
     Args:
         intent (str): Intent name.
-        parsed (dict): The parsed.
+        parsed (dict): What the language model gave.
 
     Returns:
         dict: The cleaned llm fields.
@@ -444,6 +451,7 @@ def _normalise_llm_fields(intent: str, parsed: dict) -> dict:
 
 class AresEngine(JournalMixin, BaseModule):
     """Ares engine."""
+    SKILLS = "modules.ares.skills"
     name = "ares"
     _INTENTS = {
         # A weighted decision matrix scored by the user (modules/ares/matrix.py); no LLM.
@@ -499,7 +507,8 @@ class AresEngine(JournalMixin, BaseModule):
             ollama_cfg (dict): Ollama settings (``model``, ``host``, ``port``). Optional.
             llm: Language-model client. Optional.
             db_path (str | None): Path of the SQLite database file. Optional.
-            auto_review_days (int | None): The auto review days. Optional.
+            auto_review_days (int | None): After how many days to ask how a decision went; None
+                never asks.
         """
         self._ollama = ollama_cfg or {}
         self._llm_instance = llm  # HestiaLLM | None — preferred path
@@ -522,12 +531,12 @@ class AresEngine(JournalMixin, BaseModule):
             intent (str): Intent name.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if this module handles *intent*, otherwise False.
         """
         return intent in self._INTENTS
 
     def handle(self, intent: str, entities: dict, context: dict) -> dict:
-        """Handle the ``AresEngine``.
+        """Send a request to the method that answers it.
 
         Args:
             intent (str): Intent name.
@@ -590,7 +599,8 @@ class AresEngine(JournalMixin, BaseModule):
         Read-only.
 
         Returns:
-            list[dict]: The inbox items.
+            list[dict]: Tracked decisions whose review date has passed and that have no recorded
+                outcome yet.
         """
         try:
             rows = self._db.due_reviews(datetime.now(timezone.utc).isoformat())
@@ -604,23 +614,23 @@ class AresEngine(JournalMixin, BaseModule):
                  "priority": 0} for r in rows[:10]]
 
     def get_context(self) -> dict:
-        """Return the context.
+        """Share nothing with other modules in advance; they ask when they need something.
 
         Returns:
-            dict: The context.
+            dict: What other modules may know; empty when there is nothing.
         """
         return {}
 
     # ── helpers ──────────────────────────────────────────────────────────────
 
     def _ollama_call(self, prompt: str) -> str:
-        """Return the ollama call.
+        """Ask the language model for an analysis as JSON.
 
         Args:
             prompt (str): Prompt sent to the language model.
 
         Returns:
-            str: The ollama call.
+            str: The finished text.
         """
         if self._llm_instance is not None:
             return self._llm_instance.generate(prompt, fmt="json", options=self._ANALYSIS_OPTIONS)
@@ -634,10 +644,10 @@ class AresEngine(JournalMixin, BaseModule):
         )
 
     def _parse(self, raw: str, intent: str) -> dict | None:
-        """Parse the ``AresEngine``.
+        """Read what the language model wrote; None when it isn't usable.
 
         Args:
-            raw (str): The raw.
+            raw (str): What the language model wrote.
             intent (str): Intent name.
 
         Returns:
@@ -662,7 +672,7 @@ class AresEngine(JournalMixin, BaseModule):
         return _normalise_llm_fields(intent, parsed)
 
     def _persist(self, key: str, value: str) -> None:
-        """Persist the ``AresEngine``.
+        """Tell the memory about a decision.
 
         Args:
             key (str): Lookup key.
@@ -680,7 +690,7 @@ class AresEngine(JournalMixin, BaseModule):
             value: The value to work on.
 
         Returns:
-            str: The as text.
+            str: The text.
         """
         if value is None:
             return ""
@@ -691,13 +701,13 @@ class AresEngine(JournalMixin, BaseModule):
         return str(value).strip()
 
     def _topic(self, entities: dict) -> str:
-        """Return the topic.
+        """Take the subject out of a request.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
 
         Returns:
-            str: The topic.
+            str: The subject.
         """
         return (
             self._as_text(entities.get("topic"))
@@ -707,13 +717,13 @@ class AresEngine(JournalMixin, BaseModule):
 
     @staticmethod
     def _note_text(row: dict) -> str:
-        """Note text.
+        """The text of a note without its introduction.
 
         Args:
             row (dict): Database row.
 
         Returns:
-            str: The result of note text.
+            str: The text of a note without its introduction.
         """
         resp = (row.get("response") or "").strip()
         if _NOTE_PREFIX_RE.match(resp):
@@ -732,10 +742,10 @@ class AresEngine(JournalMixin, BaseModule):
 
         Args:
             text (str): The text to work on.
-            topic (str): The topic.
+            topic (str): The subject.
 
         Returns:
-            str: The result of keep relevant.
+            str: The text.
         """
         drop_traits = not self._PERSONAL_TOPIC_RE.search(topic or "")
         seen, kept = set(), []
@@ -766,10 +776,10 @@ class AresEngine(JournalMixin, BaseModule):
 
         Args:
             context (dict | None): Conversation context (recent turns, user details and similar). Optional.
-            topic (str | None): The topic. Optional.
+            topic (str | None): The subject. Optional.
 
         Returns:
-            str: The grounding.
+            str: The text.
         """
         # A saved playbook's standing criteria arrive via context so
         # every analysis prompt picks them up through this one block.
@@ -791,6 +801,11 @@ class AresEngine(JournalMixin, BaseModule):
             if lines:
                 parts.append("Active goals:\n" + lines)
 
+        for strength, label in (("money", "The user's money"), ("load", "What already presses in the coming days")):
+            told = self.team.ask(strength, topic or "a decision")
+            if told:
+                parts.append(f"{label}:\n{told[:400]}")
+
         notes = self.queries.ask("mnemosyne", "recent_notes", {"limit": 8}, default=[]) or []
         if notes:
             parts.append("Recent notes:\n" + "\n".join(f"- {n}" for n in notes))
@@ -811,7 +826,7 @@ class AresEngine(JournalMixin, BaseModule):
     # ── strategic_plan ───────────────────────────────────────────────────────
 
     def _strategic_plan(self, entities: dict, context: dict) -> dict:
-        """Handle the ``strategic_plan`` request.
+        """Answer requests such as "help me make a strategic plan for the semester".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -845,10 +860,10 @@ class AresEngine(JournalMixin, BaseModule):
 
     @staticmethod
     def _format_plan(topic: str, plan: dict) -> str:
-        """Format plan as text.
+        """Write a plan as text.
 
         Args:
-            topic (str): The topic.
+            topic (str): The subject.
             plan (dict): The plan.
 
         Returns:
@@ -887,7 +902,7 @@ class AresEngine(JournalMixin, BaseModule):
     # ── analyse_risk ─────────────────────────────────────────────────────────
 
     def _analyse_risk(self, entities: dict, context: dict) -> dict:
-        """Handle the ``analyse_risk`` request.
+        """Answer requests such as "analyse the risks of starting a business".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -911,10 +926,10 @@ class AresEngine(JournalMixin, BaseModule):
 
     @staticmethod
     def _format_risk(topic: str, result: dict) -> str:
-        """Format risk as text.
+        """Write the risks as text.
 
         Args:
-            topic (str): The topic.
+            topic (str): The subject.
             result (dict): Result to inspect.
 
         Returns:
@@ -934,7 +949,7 @@ class AresEngine(JournalMixin, BaseModule):
     # ── swot_analysis ────────────────────────────────────────────────────────
 
     def _swot_analysis(self, entities: dict, context: dict) -> dict:
-        """Handle the ``swot_analysis`` request.
+        """Answer requests such as "do a SWOT analysis for my CFD project".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -960,24 +975,24 @@ class AresEngine(JournalMixin, BaseModule):
 
     @staticmethod
     def _format_swot(topic: str, result: dict) -> str:
-        """Format swot as text.
+        """Write strengths, weaknesses, chances and dangers as a table.
 
         Args:
-            topic (str): The topic.
+            topic (str): The subject.
             result (dict): Result to inspect.
 
         Returns:
             str: The formatted swot.
         """
         def col(items: list, width: int = 36) -> list:
-            """Helper used by ``_format_swot``: col.
+            """Break a column of a SWOT table into lines of equal width.
 
             Args:
                 items (list): Items to work on.
-                width (int): Width in pixels. Defaults to ``36``.
+                width (int): How many characters a line has. Defaults to ``36``.
 
             Returns:
-                list: The col.
+                list: The entries, as a list.
             """
             import textwrap
             out: list = []
@@ -1027,7 +1042,7 @@ class AresEngine(JournalMixin, BaseModule):
     # ── decision_support ─────────────────────────────────────────────────────
 
     def _decision_support(self, entities: dict, context: dict) -> dict:
-        """Handle the ``decision_support`` request.
+        """Answer requests such as "I need help making a decision about switching jobs".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1071,17 +1086,17 @@ class AresEngine(JournalMixin, BaseModule):
         if review_note:
             response += "\n\n" + review_note
 
-        if result.get("next_step"):
-            self._schedule_reminder(result["next_step"], 1)
+        if result.get("next_step") and self._schedule_reminder(result["next_step"], 1):
+            response += "\n\nI'll remind you of the next step tomorrow. Say \"what reminders do I have\" to change that."
 
         return {"response": response, "data": result, "confidence": 0.9}
 
     @staticmethod
     def _format_decision(topic: str, result: dict) -> str:
-        """Format decision as text.
+        """Write a decision with its options as text.
 
         Args:
-            topic (str): The topic.
+            topic (str): The subject.
             result (dict): Result to inspect.
 
         Returns:
@@ -1119,7 +1134,7 @@ class AresEngine(JournalMixin, BaseModule):
     # ── premortem_analysis ───────────────────────────────────────────────────
 
     def _premortem_analysis(self, entities: dict, context: dict) -> dict:
-        """Handle the ``premortem_analysis`` request.
+        """Answer requests such as "imagine my product launch failed, why would that have happened".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1143,6 +1158,8 @@ class AresEngine(JournalMixin, BaseModule):
 
     def _red_team(self, entities: dict, context: dict) -> dict:
         """Argue against a plan or belief: its strongest objection, its shaky assumptions, and cheap tests.
+
+        Say, for example: "red team my plan to quit my job and freelance".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1180,10 +1197,10 @@ class AresEngine(JournalMixin, BaseModule):
 
     @staticmethod
     def _format_premortem(topic: str, result: dict) -> str:
-        """Format premortem as text.
+        """Write as text why a plan could fail.
 
         Args:
-            topic (str): The topic.
+            topic (str): The subject.
             result (dict): Result to inspect.
 
         Returns:
@@ -1215,7 +1232,7 @@ class AresEngine(JournalMixin, BaseModule):
     # ── competitive_analysis ─────────────────────────────────────────────────
 
     def _competitive_analysis(self, entities: dict, context: dict) -> dict:
-        """Handle the ``competitive_analysis`` request.
+        """Answer requests such as "analyse my competitors for my coffee shop".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1268,10 +1285,10 @@ class AresEngine(JournalMixin, BaseModule):
 
     @staticmethod
     def _format_competitive(topic: str, result: dict) -> str:
-        """Format competitive as text.
+        """Write the comparison with others as text.
 
         Args:
-            topic (str): The topic.
+            topic (str): The subject.
             result (dict): Result to inspect.
 
         Returns:
@@ -1307,7 +1324,7 @@ class AresEngine(JournalMixin, BaseModule):
     # ── contingency_plan ─────────────────────────────────────────────────────
 
     def _contingency_plan(self, entities: dict, context: dict) -> dict:
-        """Handle the ``contingency_plan`` request.
+        """Answer requests such as "give me a backup plan in case my funding falls through".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1338,10 +1355,10 @@ class AresEngine(JournalMixin, BaseModule):
 
     @staticmethod
     def _format_contingency(topic: str, result: dict) -> str:
-        """Format contingency as text.
+        """Write as text what to do when something goes wrong.
 
         Args:
-            topic (str): The topic.
+            topic (str): The subject.
             result (dict): Result to inspect.
 
         Returns:
@@ -1383,7 +1400,7 @@ class AresEngine(JournalMixin, BaseModule):
     # page every time the topic comes up again.
 
     def _war_room_briefing(self, entities: dict, context: dict) -> dict:
-        """Handle the ``war_room_briefing`` request.
+        """Answer requests such as "give me a full briefing on the CFD project".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1436,12 +1453,12 @@ class AresEngine(JournalMixin, BaseModule):
 
     @staticmethod
     def _format_war_room(topic: str, result: dict, had_prior_context: bool) -> str:
-        """Format war room as text.
+        """Write a full analysis as text.
 
         Args:
-            topic (str): The topic.
+            topic (str): The subject.
             result (dict): Result to inspect.
-            had_prior_context (bool): If True, had prior context.
+            had_prior_context (bool): Whether something was known before.
 
         Returns:
             str: The formatted war room.
@@ -1481,10 +1498,10 @@ class AresEngine(JournalMixin, BaseModule):
 
     @property
     def _db(self) -> AresDB:
-        """The db.
+        """Open the database of decisions on first use.
 
         Returns:
-            AresDB: The db.
+            AresDB: The database of decisions on first use.
         """
         if self._db_instance is None:
             self._db_instance = AresDB(self._db_path)
@@ -1511,8 +1528,9 @@ class AresEngine(JournalMixin, BaseModule):
         if not options:
             raw_query = entities.get("raw_query", "")
             if raw_query:
-                parts = re.split(r'\bor\b|,', raw_query, flags=re.IGNORECASE)
-                parts = [p.strip() for p in parts if len(p.strip()) > 3]
+                listed_ = raw_query.split(":", 1)[1] if ":" in raw_query else raw_query      # "rank my options: M.Tech, PSU, job"
+                parts = re.split(r'\bor\b|,', listed_, flags=re.IGNORECASE)
+                parts = [p.strip() for p in parts if len(p.strip()) > (1 if ":" in raw_query else 3)]
                 if len(parts) >= 2:
                     options = ", ".join(parts)
         return options
@@ -1522,10 +1540,10 @@ class AresEngine(JournalMixin, BaseModule):
         """Highest numeric 0-10 score among decision_support's options.
 
         Args:
-            options_analysis: The options analysis.
+            options_analysis: What is known about each option.
 
         Returns:
-            float | None: The top score.
+            float | None: Highest numeric 0-10 score among decision_support's options.
         """
         best = None
         for opt in options_analysis or []:
@@ -1569,8 +1587,14 @@ class AresEngine(JournalMixin, BaseModule):
             days (int): Number of days.
 
         Returns:
-            str | None: The result of schedule reminder.
+            str | None: The ISO due time, or None. None if ``key in nudged`` or ``not res or
+                res.get('proposed')``.
         """
+        key = " ".join(text.lower().split())
+        nudged: set[str] = self.__dict__.setdefault("_nudged", set())
+        if key in nudged:                                  # the same advice for a second question: one reminder is enough
+            return None
+        nudged.add(key)
         due = datetime.now(timezone.utc) + timedelta(days=days)
         res = self.actions.request("set_reminder", {"task": text, "due": due.isoformat()},
                                    label=f"remind you: {text[:60]}")
@@ -1581,6 +1605,8 @@ class AresEngine(JournalMixin, BaseModule):
     def _decision_matrix(self, entities: dict) -> dict:
         """Rank options by the user's own weighted scores and say what would change the answer. The decision is
         logged like a plan, so "how did it turn out" can be recorded later.
+
+        Say, for example: "salary: A 8, B 6 (weight 3); growth: A 5, B 9 (weight 2)".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1628,13 +1654,13 @@ class AresEngine(JournalMixin, BaseModule):
 
         Args:
             kind (str): Kind of item.
-            topic (str): The topic.
-            summary (str): The summary.
+            topic (str): The subject.
+            summary (str): The decision in short.
             options: Settings. Optional.
-            predicted_confidence (float | None): The predicted confidence. Optional.
+            predicted_confidence (float | None): How sure the advice was. Optional.
 
         Returns:
-            tuple[int | None, str]: The result of record decision.
+            tuple[int | None, str]: In this order: ``decision_id`` and ``note``.
         """
         try:
             if isinstance(options, str):
@@ -1667,7 +1693,8 @@ class AresEngine(JournalMixin, BaseModule):
         resolved decisions to say anything.
 
         Returns:
-            dict | None: The calibration.
+            dict | None: A dictionary with ``n``, ``mean_predicted``, ``actual_rate``, ``gap`` and
+                ``weight``. None if ``Exception`` is caught or ``n < _MIN_CALIBRATION_SAMPLES``.
         """
         try:
             rows = self._db.resolved_with_confidence()
@@ -1691,14 +1718,14 @@ class AresEngine(JournalMixin, BaseModule):
 
     @staticmethod
     def _calibrated(raw: float, cal: dict) -> float:
-        """Return the calibrated.
+        """Correct how sure you are by how often you were right before.
 
         Args:
-            raw (float): The raw.
-            cal (dict): The cal.
+            raw (float): How sure the advice was before past results were counted.
+            cal (dict): How right you were in the past at each level of certainty.
 
         Returns:
-            float: The calibrated.
+            float: The number.
         """
         adjusted = raw + (cal["actual_rate"] - cal["mean_predicted"]) * cal["weight"]
         return max(0.05, min(0.95, adjusted))
@@ -1709,10 +1736,10 @@ class AresEngine(JournalMixin, BaseModule):
         Args:
             response (str): Response to inspect.
             data (dict): Input data.
-            raw_conf (float | None): The raw conf.
+            raw_conf (float | None): How sure the advice was before past results were counted.
 
         Returns:
-            str: The with track record.
+            str: The text.
         """
         if raw_conf is None:
             return response
@@ -1744,7 +1771,7 @@ class AresEngine(JournalMixin, BaseModule):
         """'salary:5, location, growth:4' (or a list) -> {name: weight 1-5}.
 
         Args:
-            raw: The raw.
+            raw: What the language model wrote.
 
         Returns:
             dict[str, int]: The parsed criteria.
@@ -1770,11 +1797,11 @@ class AresEngine(JournalMixin, BaseModule):
         """Map whatever keys the model used back onto the requested criteria.
 
         Args:
-            raw_scores: The raw scores.
-            criteria (dict[str, int]): The criteria.
+            raw_scores: The scores as they were read.
+            criteria (dict[str, int]): What counts, with its weight.
 
         Returns:
-            dict[str, float]: The result of match scores.
+            dict[str, float]: What was collected, with ``str`` keys.
         """
         if not isinstance(raw_scores, dict):
             return {}
@@ -1800,7 +1827,7 @@ class AresEngine(JournalMixin, BaseModule):
         return out
 
     def _career_ranking(self, entities: dict, context: dict) -> dict:
-        """Handle the ``career_ranking`` request.
+        """Answer requests such as "rank my GATE options: M.Tech, PSU, private job".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1847,13 +1874,13 @@ class AresEngine(JournalMixin, BaseModule):
                     "data": {}, "confidence": 0.3}
 
         def _strs(v) -> list[str]:
-            """Helper used by ``_career_ranking``: strs.
+            """Keep at most three entries, as text.
 
             Args:
-                v: The v.
+                v: The value as it was read.
 
             Returns:
-                list[str]: The strs.
+                list[str]: The entries, each a ``str``.
             """
             return [str(x) for x in v][:3] if isinstance(v, list) else []
 
@@ -1874,6 +1901,8 @@ class AresEngine(JournalMixin, BaseModule):
                 "risks": _strs(o.get("risks")),
             })
         ranked.sort(key=lambda r: r["score"], reverse=True)
+        asked = [o.strip() for o in str(options).split(",") if o.strip()]
+        left_out = [o for o in asked if not any(o.lower() in r["option"].lower() or r["option"].lower() in o.lower() for r in ranked)] if 2 <= len(asked) <= 8 else []
 
         if not ranked:
             return {"response": "I couldn't get usable scores for those options. Try again, or "
@@ -1889,6 +1918,9 @@ class AresEngine(JournalMixin, BaseModule):
             "data_to_verify": _strs(result.get("data_to_verify")),
         }
         response = self._format_career(topic, data)
+        if left_out:
+            data["left_out"] = left_out
+            response += f"\n\nThe language model gave no scores for {' and '.join(left_out)}, so this ranking is incomplete. Ask again to have it scored."
         self._persist(f"career_{topic}", response)
 
         raw_conf = ranked[0]["score"] / 10.0
@@ -1901,17 +1933,17 @@ class AresEngine(JournalMixin, BaseModule):
         if review_note:
             response += "\n\n" + review_note
 
-        if data["next_step"]:
-            self._schedule_reminder(data["next_step"], 1)
+        if data["next_step"] and self._schedule_reminder(data["next_step"], 1):
+            response += "\n\nI'll remind you of the next step tomorrow. Say \"what reminders do I have\" to change that."
 
         return {"response": response, "data": data, "confidence": 0.9}
 
     @staticmethod
     def _format_career(topic: str, data: dict) -> str:
-        """Format career as text.
+        """Write the advice on your career as text.
 
         Args:
-            topic (str): The topic.
+            topic (str): The subject.
             data (dict): Input data.
 
         Returns:
@@ -1949,7 +1981,7 @@ class AresEngine(JournalMixin, BaseModule):
     # ── schedule_review ───────────────────────────────────────────────
 
     def _schedule_review(self, entities: dict, context: dict) -> dict:
-        """Handle the ``schedule_review`` request.
+        """Answer requests such as "remind me to revisit my job decision in 2 weeks".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1998,7 +2030,7 @@ class AresEngine(JournalMixin, BaseModule):
 
     @staticmethod
     def _parse_outcome(text: str) -> str | None:
-        """Parse outcome.
+        """Read an outcome from words: success, failure or mixed; None when unclear.
 
         Args:
             text (str): The text to work on.
@@ -2022,7 +2054,7 @@ class AresEngine(JournalMixin, BaseModule):
         return None
 
     def _record_outcome(self, entities: dict, context: dict) -> dict:
-        """Handle the ``record_outcome`` request.
+        """Answer requests such as "the move to the new team worked out well".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2076,7 +2108,7 @@ class AresEngine(JournalMixin, BaseModule):
         }
 
     def _outcome_stats(self, entities: dict, context: dict) -> dict:
-        """Handle the ``outcome_stats`` request.
+        """Answer requests such as "how have my past decisions turned out".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2144,7 +2176,8 @@ class AresEngine(JournalMixin, BaseModule):
     # ── simulate_outcomes ─────────────────────────────────────────────
 
     def _simulate_outcomes(self, entities: dict, context: dict) -> dict:
-        """Handle the ``simulate_outcomes`` request.
+        """Answer requests such as "simulate this: 60% chance of gaining 10 lakh, 40% chance of
+        losing 2 lakh".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2211,10 +2244,10 @@ class AresEngine(JournalMixin, BaseModule):
         """Internal intent named in *text*, by earliest keyword match.
 
         Args:
-            text (str): Internal intent named in *text*, by earliest keyword match.
+            text (str): The text.
 
         Returns:
-            str | None: The result of detect analysis.
+            str | None: Internal intent named in *text*, by earliest keyword match.
         """
         t = (text or "").lower().replace("_", " ")
         best, best_pos = None, None
@@ -2229,13 +2262,13 @@ class AresEngine(JournalMixin, BaseModule):
 
     @staticmethod
     def _playbook_name_from_text(raw: str) -> str:
-        """Return the playbook name from text.
+        """Take the name out of a request to save a playbook.
 
         Args:
-            raw (str): The raw.
+            raw (str): Your own words.
 
         Returns:
-            str: The playbook name from text.
+            str: The name out of a request to save a playbook.
         """
         m = re.search(
             r"(?:called|named|name it|titled)\s+[\"'“‘]?(.+?)[\"'”’]?"
@@ -2251,7 +2284,8 @@ class AresEngine(JournalMixin, BaseModule):
         return m.group(1).strip() if m else ""
 
     def _save_playbook(self, entities: dict, context: dict) -> dict:
-        """Handle the ``save_playbook`` request.
+        """Answer requests such as "save a playbook called job offer that runs a premortem and
+        always considers salary, growth and commute".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2314,7 +2348,7 @@ class AresEngine(JournalMixin, BaseModule):
         }
 
     def _list_playbooks(self, entities: dict, context: dict) -> dict:
-        """Handle the ``list_playbooks`` request.
+        """Answer requests such as "what playbooks do I have".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2350,7 +2384,7 @@ class AresEngine(JournalMixin, BaseModule):
             entities (dict): Entities the NLU extracted for this request.
 
         Returns:
-            tuple[dict | None, str]: The playbook.
+            tuple[dict | None, str]: (playbook, original_text_searched).
         """
         name = (entities.get("name") or entities.get("playbook") or "").strip()
         raw = entities.get("raw_query") or ""
@@ -2362,7 +2396,7 @@ class AresEngine(JournalMixin, BaseModule):
         return pb, (name or raw)
 
     def _run_playbook(self, entities: dict, context: dict) -> dict:
-        """Handle the ``run_playbook`` request.
+        """Answer requests such as "run my job offer playbook on the Bangalore offer".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -2411,7 +2445,7 @@ class AresEngine(JournalMixin, BaseModule):
         return result
 
     def _delete_playbook(self, entities: dict, context: dict) -> dict:
-        """Handle the ``delete_playbook`` request.
+        """Answer requests such as "delete the job offer playbook".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.

@@ -13,13 +13,35 @@ owns_nouns:
 - system_health
 - event_log
 - execution_plan
+- workflow
+- background_job
+- flashcard_package
+- working_record
 never_owns:
 - any domain data (notes, profile and preferences belong to Mnemosyne)
 tables:
+  book_records: working_record
+  cards: flashcard_package
+  col: flashcard_package
   cursors: event_log
+  device_apps: device
+  device_codes: device
+  device_commands: device
+  device_contacts: device
+  device_days: device
+  device_drops: device
+  device_files: device
+  device_readings: device
+  devices: device
   events: event_log
+  graves: flashcard_package
   inbox_items: inbox_item
+  job_queue: background_job
+  job_steps: background_job
+  notes: flashcard_package
   plans: execution_plan
+  revlog: flashcard_package
+  schema_steps: working_record
 legacy_tables: {}
 reads_nouns: []
 data_paths:
@@ -27,6 +49,11 @@ data_paths:
 - metrics/
 - logs/
 - hecate/plans.db
+- hecate/jobs.db
+- hecate/book.db
+- ledger/
+- vault/
+- devices/
 - hecate/autonomy.json
 queries_exposed: []
 heartbeat_jobs:
@@ -37,6 +64,15 @@ health_checks:
 - every module registered
 - event ledger has no growing dead letters
 intents:
+- agent_abilities
+- agent_report
+- agent_run
+- alexa_status
+- answer_check
+- api_key_help
+- api_status
+- api_test
+- ask_free_model
 - attention_inbox
 - attention_inbox_clear
 - attention_mute
@@ -46,37 +82,111 @@ intents:
 - autonomy_grant
 - autonomy_reset
 - autonomy_status
+- backup_encrypted
+- briefing
 - chat
 - clarify_intent
 - conference
 - daily_score
 - data_inventory
+- device_abilities
+- device_add
+- device_clipboard
+- device_control
+- device_dashboard
+- device_day
+- device_find_file
+- device_get_file
+- device_list
+- device_open
+- device_remove
+- device_ring
+- device_screen
+- device_send
+- device_show
+- device_status
+- device_sync
+- device_usage
+- device_wake
+- device_where
 - explain_routing
 - forget_learned
 - get_history
 - get_system_info
 - get_user_info
+- job_cancel
+- job_estimate
+- job_list
+- job_retry
+- job_start
 - learning_report
+- model_ask
+- model_choice
 - modules_status
+- notion_pages
+- objective_add
+- opportunity_watch
+- phone_do
+- phone_number
 - plan_approve
 - plan_cancel
 - plan_undo
 - plans_pending
+- post_channel
+- prompt_back
+- prompt_versions
+- push_phone
+- repair_apply
+- repair_propose
 - report_mistake
+- resource_status
 - rule_add
 - rule_delete
 - rule_list
+- safety_log
+- safety_resume
+- safety_rules
+- safety_stop
 - self_check
 - shortcut_delete
 - shortcut_list
 - shortcut_save
 - system_health
+- team_lesson
+- team_lessons
+- team_rate
+- team_report
+- team_run
+- team_stop
+- team_teach
+- team_who
+- team_wish
+- tool_list
+- tool_use
 - undo_last
 - undo_list
+- vault_list
+- watching_list
+- watching_stop
 - what_if
+- workflow_approve
+- workflow_delete
+- workflow_list
+- workflow_record
+- workflow_run
+- workflow_save
+- workflow_suggest
+- workflow_switch
 publishes: []
 subscribes: []
 autonomy_defaults:
+  L1 confirm:
+  - device_remove
+  - device_send
+  - model_ask
+  - post_channel
+  - tool_use
+  - workflow_delete
   L2 act and tell:
   - attention_inbox
   - attention_inbox_clear
@@ -84,35 +194,105 @@ autonomy_defaults:
   - attention_unmute
   - autonomy_grant
   - autonomy_reset
+  - backup_encrypted
   - clarify_intent
   - conference
   - daily_score
   - data_inventory
+  - device_add
+  - device_clipboard
+  - device_control
+  - device_get_file
+  - device_open
+  - device_ring
+  - device_screen
+  - device_show
+  - device_sync
+  - device_wake
   - forget_learned
+  - job_cancel
+  - job_retry
+  - job_start
+  - notion_pages
+  - objective_add
+  - opportunity_watch
+  - phone_do
+  - phone_number
   - plan_approve
   - plan_cancel
   - plan_undo
+  - prompt_back
+  - push_phone
+  - repair_apply
   - report_mistake
   - rule_add
   - rule_delete
+  - safety_resume
+  - safety_stop
   - self_check
   - shortcut_delete
   - shortcut_save
   - system_health
+  - team_rate
+  - team_run
+  - team_stop
+  - team_teach
+  - team_wish
   - undo_last
+  - watching_stop
+  - workflow_approve
+  - workflow_record
+  - workflow_run
+  - workflow_save
+  - workflow_switch
   L3 silent:
+  - agent_abilities
+  - agent_report
+  - agent_run
+  - alexa_status
+  - answer_check
+  - api_key_help
+  - api_status
+  - api_test
+  - ask_free_model
   - attention_top
   - audit_routing
   - autonomy_status
+  - briefing
   - chat
+  - device_abilities
+  - device_dashboard
+  - device_day
+  - device_find_file
+  - device_list
+  - device_status
+  - device_usage
+  - device_where
   - explain_routing
   - get_history
   - get_system_info
   - get_user_info
+  - job_estimate
+  - job_list
   - learning_report
+  - model_choice
   - modules_status
   - plans_pending
+  - prompt_versions
+  - repair_propose
+  - resource_status
   - rule_list
+  - safety_log
+  - safety_rules
   - shortcut_list
+  - team_lesson
+  - team_lessons
+  - team_report
+  - team_who
+  - tool_list
   - undo_list
+  - vault_list
+  - watching_list
   - what_if
+  - workflow_list
+  - workflow_suggest

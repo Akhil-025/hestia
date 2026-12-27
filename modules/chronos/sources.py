@@ -74,8 +74,33 @@ class GoalView:
             return None
 
 
+class HabitView:
+    """One habit from Artemis's ``habit_history`` query."""
+
+    def __init__(self, d: dict) -> None:
+        """Wrap a habit dict.
+
+        Args:
+            d (dict): ``streak`` and ``ends_if_skipped_today``.
+        """
+        self.streak = int(d.get("streak") or 0)
+        self._ends = bool(d.get("ends_if_skipped_today"))
+
+    def streak_ends_if_skipped_today(self, today: date, default_grace: int = 0) -> bool:
+        """Whether skipping today breaks the streak (Artemis has already worked it out for today).
+
+        Args:
+            today (date): Unused.
+            default_grace (int): Unused. Defaults to ``0``.
+
+        Returns:
+            bool: True if so.
+        """
+        return self._ends
+
+
 class _GoalTracker:
-    """``tracker``-shaped wrapper over the goals query."""
+    """``tracker``-shaped wrapper over the goals and habits queries."""
 
     def __init__(self, queries: Any) -> None:
         """Bind to a module's query port.
@@ -93,6 +118,15 @@ class _GoalTracker:
         """
         rows = self._queries.ask("artemis", "active_goals", {}, default=[]) or []
         return {g["name"]: GoalView(g) for g in rows if isinstance(g, dict) and g.get("name")}
+
+    def get_habits(self) -> dict:
+        """Return habits by name. The week planner asks for them to warn about a streak that ends today.
+
+        Returns:
+            dict: Habit name to :class:`HabitView`.
+        """
+        rows = self._queries.ask("artemis", "habit_history", {}, default=None)
+        return {n: HabitView(h) for n, h in rows.items() if isinstance(h, dict)} if isinstance(rows, dict) else {}
 
 
 class GoalsSource:

@@ -28,6 +28,7 @@ import threading
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
+from core.safe_sqlite import SafeConnection
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +104,7 @@ class KnowledgeStore:
         path = str(db_path)
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(path, check_same_thread=False)
+        self._conn = sqlite3.connect(path, check_same_thread=False, factory=SafeConnection)
         self._conn.row_factory = sqlite3.Row
         self._lock = threading.Lock()
         with self._lock, self._conn:
@@ -238,7 +239,7 @@ class KnowledgeStore:
         """Return everyone, most recently updated first.
 
         Returns:
-            list[dict]: People.
+            list[dict]: Everyone, most recently updated first.
         """
         with self._lock:
             rows = self._conn.execute("SELECT name FROM people ORDER BY updated DESC").fetchall()
@@ -311,7 +312,7 @@ class _Blank(dict):
             key (str): Field name.
 
         Returns:
-            str: ``''``.
+            str: An empty string for a missing field.
         """
         return ""
 
@@ -321,7 +322,7 @@ def parse_period(text: str, today: date) -> tuple[date, date, str]:
 
     Args:
         text (str): The question ("what did I do yesterday", "last week", "on 2026-03-02").
-        today (date): Today.
+        today (date): The day that counts as today.
 
     Returns:
         tuple[date, date, str]: ``(start, end, label)``; today when no period is named.
@@ -347,7 +348,8 @@ def parse_period(text: str, today: date) -> tuple[date, date, str]:
 
 
 class KnowledgeMixin:
-    """Provenance, contradiction, people and lifelog handlers for MnemosyneEngine (needs ``self.knowledge``)."""
+    """Provenance, contradiction, people and lifelog handlers for MnemosyneEngine (needs ``self.knowledge``).
+    """
 
     def _knowledge_store(self) -> Optional[KnowledgeStore]:
         """Return the store, or None when it couldn't be opened.
@@ -544,9 +546,10 @@ class KnowledgeMixin:
         p = self._knowledge_store().person(name) if name else None
         if p is None:
             return {"response": f"You haven't told me about {name or 'them'} yet.", "data": {}, "confidence": 0.6}
-        text = f"{p['name']}" + (f" is {p['relation']}" if p["relation"] else "") + "."
+        text = f"{p['name']}" + (" is " + re.sub(r"^my\b", "your", p["relation"]) if p["relation"] else "")
         if p["notes"]:
-            text += " " + "; ".join(p["notes"][-5:]) + "."
+            text += (": " if p["relation"] else " ") + "; ".join(p["notes"][-5:])
+        text += "."
         return {"response": text, "data": {"person": p}, "confidence": 0.9}
 
     def _k_people_list(self, entities: dict, raw: str) -> dict:
@@ -562,7 +565,7 @@ class KnowledgeMixin:
         people = self._knowledge_store().people()
         if not people:
             return {"response": "You haven't told me about anyone yet.", "data": {"people": []}, "confidence": 0.8}
-        lines = [f"- {p['name']}" + (f" ({p['relation']})" if p["relation"] else "") for p in people[:20]]
+        lines = [f"- {p['name']}" + (f" ({re.sub(r'^my ', 'your ', p['relation'])})" if p["relation"] else "") for p in people[:20]]
         return {"response": "People you've told me about:\n" + "\n".join(lines), "data": {"people": people},
                 "confidence": 0.9}
 

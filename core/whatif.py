@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 
 # Keep in step with modules/apollo/engine.py's _LOW_SLEEP_THRESHOLD, the
 # average below which the burnout/rest check counts sleep as a rest signal.
-# tests/test_whatif.py asserts the two are equal, so they can't drift.
+# tests/test_decision_engine.py asserts the two are equal, so they can't drift.
 LOW_SLEEP_HOURS = 6.0
 
 _QUIT_WORDS = re.compile(
@@ -84,7 +84,7 @@ def _stem(word: str) -> str:
         word (str): The word to work on.
 
     Returns:
-        str: The stem.
+        str: The text.
     """
     for suf in _SUFFIXES:
         if word.endswith(suf) and len(word) - len(suf) >= 3:
@@ -96,13 +96,13 @@ def _stem(word: str) -> str:
 
 
 def _words(text: str) -> set[str]:
-    """Return the words.
+    """The words of a text that carry meaning.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        set[str]: The words.
+        set[str]: The words of a text that carry meaning.
     """
     return {
         _stem(w) for w in re.findall(r"[a-z]+", (text or "").lower())
@@ -111,14 +111,14 @@ def _words(text: str) -> set[str]:
 
 
 def _money(value: float, fmt: Optional[Callable[[float], str]] = None) -> str:
-    """Return the money.
+    """Write an amount of money.
 
     Args:
         value (float): The value to work on.
-        fmt (Optional[Callable[[float], str]]): The fmt. Optional.
+        fmt (Optional[Callable[[float], str]]): The form that is wanted. Optional.
 
     Returns:
-        str: The money.
+        str: An amount of money.
     """
     if fmt is not None:
         try:
@@ -213,7 +213,17 @@ class WhatIfEngine:
         self.pluto = pluto
         self.artemis = artemis
         self.apollo = apollo
-        self._today = today or (lambda: datetime.now(timezone.utc).date())
+        self._today = today or self._local_today
+
+    def _local_today(self) -> date:
+        """Today's date where you are, as Artemis dates your habits.
+
+        Returns:
+            date: Today's date where you are, as Artemis dates your habits.
+        """
+        ask = getattr(getattr(self.artemis, "tracker", None), "today", None)
+        day = ask() if callable(ask) else None
+        return day if isinstance(day, date) else datetime.now(timezone.utc).date()
 
     # ------------------------------------------------------------------
     # Entry point
@@ -240,14 +250,14 @@ class WhatIfEngine:
             }
 
     def _project(self, query: str, entities: dict) -> dict:
-        """Project the ``WhatIfEngine``.
+        """Work out what a change would lead to.
 
         Args:
             query (str): The user's query.
             entities (dict): Entities the NLU extracted for this request.
 
         Returns:
-            dict: The result of project.
+            dict: What a change would lead to.
         """
         kind = str(entities.get("change") or entities.get("kind") or "").strip().lower()
         order = ([kind] if kind in ("quit_habit", "cut_expense", "change_sleep") else []) + [
@@ -263,10 +273,10 @@ class WhatIfEngine:
     # ------------------------------------------------------------------
 
     def _habits(self) -> dict:
-        """Return the habits.
+        """Your habits.
 
         Returns:
-            dict: The habits.
+            dict: Your habits.
         """
         tracker = getattr(self.artemis, "tracker", None)
         if tracker is None:
@@ -279,14 +289,14 @@ class WhatIfEngine:
 
     @staticmethod
     def _match_habit(query: str, habits: dict) -> Optional[str]:
-        """Match habit.
+        """Find the habit that a question is about.
 
         Args:
             query (str): The user's query.
             habits (dict): The habits.
 
         Returns:
-            Optional[str]: The result of match habit.
+            Optional[str]: The habit that a question is about.
         """
         q = query.lower()
         q_words = _words(query)
@@ -305,7 +315,7 @@ class WhatIfEngine:
         return best
 
     def _quit_habit(self, query: str, entities: dict) -> Optional[dict]:
-        """Return the quit habit.
+        """Work out what stopping a habit would mean for its streak and the goals it serves.
 
         Args:
             query (str): The user's query.
@@ -379,10 +389,11 @@ class WhatIfEngine:
         }
 
     def _workouts_last_week(self) -> Optional[int]:
-        """Return the workouts last week.
+        """How often you trained in the last seven days.
 
         Returns:
-            Optional[int]: The workouts last week.
+            Optional[int]: How often you trained in the last seven days. None if ``Exception`` is
+                caught.
         """
         db = getattr(self.apollo, "db", None)
         try:
@@ -391,13 +402,14 @@ class WhatIfEngine:
             return None
 
     def _related_goal(self, habit_name: str) -> Optional[str]:
-        """Return the related goal.
+        """Find a goal that shares words with a habit.
 
         Args:
-            habit_name (str): The habit name.
+            habit_name (str): The name of the habit.
 
         Returns:
-            Optional[str]: The related goal.
+            Optional[str]: A goal that shares words with a habit. None when there is nothing to
+                give.
         """
         tracker = getattr(self.artemis, "tracker", None)
         if tracker is None:
@@ -418,10 +430,10 @@ class WhatIfEngine:
     # ------------------------------------------------------------------
 
     def _recurring(self) -> list[dict]:
-        """Return the recurring.
+        """The payments that come again and again.
 
         Returns:
-            list[dict]: The recurring.
+            list[dict]: The payments that come again and again.
         """
         if self.pluto is None:
             return []
@@ -435,14 +447,14 @@ class WhatIfEngine:
 
     @staticmethod
     def _match_recurring(query: str, rows: list[dict]) -> Optional[dict]:
-        """Match recurring.
+        """Find the payment that a question is about.
 
         Args:
             query (str): The user's query.
             rows (list[dict]): Database rows.
 
         Returns:
-            Optional[dict]: The result of match recurring.
+            Optional[dict]: The payment that a question is about.
         """
         q_words = _words(query)
         best, best_hits = None, 0
@@ -454,7 +466,7 @@ class WhatIfEngine:
         return best
 
     def _fmt(self) -> Optional[Callable[[float], str]]:
-        """Format the value as text.
+        """Find the function that writes amounts of money.
 
         Returns:
             Optional[Callable[[float], str]]: The formatted text.
@@ -463,7 +475,7 @@ class WhatIfEngine:
         return getattr(planner, "_m", None)
 
     def _cut_expense(self, query: str, entities: dict) -> Optional[dict]:
-        """Cut expense.
+        """Work out what ending a regular payment would free up.
 
         Args:
             query (str): The user's query.
@@ -535,10 +547,11 @@ class WhatIfEngine:
         return {"response": " ".join(parts), "data": data, "confidence": 0.85}
 
     def _safe_to_spend(self) -> Optional[dict]:
-        """Return the safe to spend.
+        """What is left to spend this month.
 
         Returns:
-            Optional[dict]: The safe to spend.
+            Optional[dict]: What is left to spend this month. None if ``self.pluto is None`` or
+                ``Exception`` is caught.
         """
         if self.pluto is None:
             return None
@@ -558,7 +571,7 @@ class WhatIfEngine:
             item (dict): The item to work on.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         try:
             due = date.fromisoformat(str(item.get("next_expected")))
@@ -573,7 +586,7 @@ class WhatIfEngine:
     # ------------------------------------------------------------------
 
     def _change_sleep(self, query: str, entities: dict) -> Optional[dict]:
-        """Change sleep.
+        """Work out what sleeping more or less would do to your average.
 
         Args:
             query (str): The user's query.
@@ -636,7 +649,7 @@ class WhatIfEngine:
 
     @staticmethod
     def _unsupported() -> dict:
-        """Return the unsupported.
+        """Say which "what if" questions can be answered.
 
         Returns:
             dict: Response dict with the reply text under ``response``.

@@ -1,7 +1,11 @@
 """
 
 modules/pluto/agents.py
-LangGraph agents with improved state handling and validation.
+The steps that explain a stock score: news, price figures, risk, then a summary.
+
+The call (BUY, HOLD or SELL) comes from the score alone (``call_for_score``). The
+language model only words the explanation, from the figures and headlines it is
+given; it is never asked to recall news or company results.
 
 """
 
@@ -17,6 +21,22 @@ from .logging_config import get_logger
 logger = get_logger(__name__)
 
 
+_ONLY_THESE = ("Use only what is given here. Do not mention quarterly results, dates, products, ratings or any figure that "
+               "is not listed above; if something is missing, say it wasn't checked.")
+
+
+def call_for_score(score: float) -> str:
+    """The call a 0-1 score supports.
+
+    Args:
+        score (float): The quant score.
+
+    Returns:
+        str: ``BUY`` above 0.6, ``SELL`` below 0.4, else ``HOLD``.
+    """
+    return "BUY" if score > 0.6 else "SELL" if score < 0.4 else "HOLD"
+
+
 class AgentState(TypedDict):
     """Agent state record."""
     ticker: str
@@ -26,6 +46,8 @@ class AgentState(TypedDict):
     risk_assessment: str
     final_recommendation: str
     confidence: Optional[float]
+    facts: str
+    headlines: str
 
 
 class LangGraphOrchestrator:
@@ -34,16 +56,16 @@ class LangGraphOrchestrator:
         """Initializes the LangGraph workflow with an LLM client.
 
         Args:
-            llm_client (LLMClient): The llm client.
+            llm_client (LLMClient): The language model.
         """
         self.llm = llm_client
         self.graph = self._build_graph()
 
     def _build_graph(self):
-        """Build graph.
+        """Set the order in which the analysts work.
 
         Returns:
-            The graph.
+            The value of ``workflow.compile()``.
         """
         workflow = StateGraph(AgentState)
 
@@ -67,11 +89,15 @@ class LangGraphOrchestrator:
             state (AgentState): Current state.
 
         Returns:
-            Dict[str, Any]: The news analyst.
+            Dict[str, Any]: A dictionary with ``news_analysis``.
         """
         ticker = state.get("ticker", "unknown")
+        headlines = state.get("headlines") or ""
+        if not headlines:
+            return {"news_analysis": "No news was available, so sentiment was not assessed."}
         try:
-            prompt = f"Read the latest unstructured news for {ticker} and summarize market sentiment."
+            prompt = (f"Summarize the market sentiment for {ticker} in 2-3 sentences, using ONLY these headlines:\n"
+                      f"{headlines}\n{_ONLY_THESE}")
             analysis = self.llm.generate(prompt, output_format=OutputFormat.TEXT)
             if not analysis:
                 analysis = "News analysis unavailable"
@@ -87,11 +113,12 @@ class LangGraphOrchestrator:
             state (AgentState): Current state.
 
         Returns:
-            Dict[str, Any]: The fundamental analyst.
+            Dict[str, Any]: A dictionary with ``fundamental_analysis``.
         """
         ticker = state.get("ticker", "unknown")
         try:
-            prompt = f"Analyze balance sheets and company reports for {ticker}."
+            prompt = (f"In 2-3 sentences, say what these figures show about {ticker}'s recent price behaviour:\n"
+                      f"{state.get('facts') or 'No figures were available.'}\n{_ONLY_THESE}")
             analysis = self.llm.generate(prompt, output_format=OutputFormat.TEXT)
             if not analysis:
                 analysis = "Fundamental analysis unavailable"
@@ -107,11 +134,12 @@ class LangGraphOrchestrator:
             state (AgentState): Current state.
 
         Returns:
-            Dict[str, Any]: The risk manager.
+            Dict[str, Any]: A dictionary with ``risk_assessment``.
         """
         ticker = state.get("ticker", "unknown")
         try:
-            prompt = f"Evaluate macroeconomic risks and asset volatility for {ticker}."
+            prompt = (f"In 2-3 sentences, assess the volatility and drawdown risk of {ticker} from these figures:\n"
+                      f"{state.get('facts') or 'No figures were available.'}\n{_ONLY_THESE}")
             assessment = self.llm.generate(prompt, output_format=OutputFormat.TEXT)
             if not assessment:
                 assessment = "Risk assessment unavailable"
@@ -127,7 +155,7 @@ class LangGraphOrchestrator:
             state (AgentState): Current state.
 
         Returns:
-            Dict[str, Any]: The investment committee.
+            Dict[str, Any]: A dictionary with ``final_recommendation`` and ``confidence``.
         """
         ticker = state["ticker"]
         quant_score = state["quant_score"]
@@ -135,15 +163,19 @@ class LangGraphOrchestrator:
         fundamentals = state.get("fundamental_analysis", "")
         risk = state.get("risk_assessment", "")
 
+        call = call_for_score(quant_score)
+
         prompt = f"""
         Act as a final Investment Committee. Review the following data and debate the outcome:
         - Ticker: {ticker}
-        - Statistical Quant Score: {quant_score} (Generated by XGBoost, DO NOT predict this)
+        - Statistical Quant Score: {quant_score} (0 to 1; above 0.6 is positive, below 0.4 negative)
         - News Sentiment: {news}
         - Fundamentals: {fundamentals}
         - Risk: {risk}
+        - Figures: {state.get("facts") or "none"}
 
-        Provide a final investment recommendation and explain your reasoning.
+        The call is already fixed by the score: {call}. Explain in 2-4 sentences why the data above fits it.
+        {_ONLY_THESE}
         Return a JSON with keys: "recommendation" (BUY/SELL/HOLD) and "reasoning" (string).
         """
         try:
@@ -152,11 +184,8 @@ class LangGraphOrchestrator:
             logger.error("Investment committee failed for %s: %s", ticker, e)
             response = {}
 
-        # Validate recommendation
-        valid = {"BUY", "SELL", "HOLD"}
-        rec = response.get("recommendation", "HOLD").upper()
-        if rec not in valid:
-            rec = "HOLD"
+        # The call follows the score. The model used to choose it, and once said BUY on a neutral 0.49.
+        rec = call
         reasoning = response.get("reasoning", "No reasoning provided.")
 
         # Determine confidence based on quant score (capped at 0.95)
@@ -177,15 +206,17 @@ class LangGraphOrchestrator:
             "confidence": confidence,
         }
 
-    def run_analysis(self, ticker: str, quant_score: float) -> str:
+    def run_analysis(self, ticker: str, quant_score: float, facts: str = "", headlines: str = "") -> str:
         """Run the full workflow and return the final recommendation string.
 
         Args:
             ticker (str): Ticker symbol.
-            quant_score (float): The quant score.
+            quant_score (float): The score from the indicators.
+            facts (str): Figures worked out from the price history. Defaults to ``''``.
+            headlines (str): Recent headlines, one per line. Defaults to ``''``.
 
         Returns:
-            str: The result of run analysis.
+            str: The text.
         """
         initial_state: AgentState = {
             "ticker": ticker,
@@ -195,6 +226,8 @@ class LangGraphOrchestrator:
             "risk_assessment": "",
             "final_recommendation": "",
             "confidence": None,
+            "facts": facts,
+            "headlines": headlines,
         }
         final_state = self.graph.invoke(initial_state)
         return final_state["final_recommendation"]

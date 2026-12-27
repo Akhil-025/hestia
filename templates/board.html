@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f1e6d3">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/img/app-apple.png">
+<link rel="icon" href="/static/img/app-192.png">
+<link rel="stylesheet" href="/static/fonts.css">
+<title>Board - Hestia</title>
+<script>try{const t=localStorage.getItem('hestia_theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="stylesheet" href="/static/page.css">
+<script src="/static/app.js"></script>
+<script src="/static/board.js"></script>
+<style>
+#items .it{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:start;border-top:1px solid var(--border)}
+#items input[type=checkbox]{width:22px;height:22px;min-height:0;margin:11px;accent-color:var(--on)}
+#items textarea{border:0;background:transparent;min-height:44px;padding:10px 4px;resize:none;overflow:hidden}
+#items .done textarea{text-decoration:line-through;color:var(--muted)}
+#items .x{border:0;padding:0;font-size:20px;color:var(--muted)}
+#items .other{grid-column:2;padding:0 4px 10px}
+form{display:flex;gap:8px;margin-bottom:14px}form input{flex:1;min-width:0}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Board</h1><a href="/">Back to Hestia</a></header>
+<p class="muted" id="state" aria-live="polite" style="margin-bottom:12px">Loading</p>
+<form id="add"><input id="new" placeholder="Such as buy coolant" aria-label="New item" maxlength="2000" autocomplete="off"><button class="main">Add</button></form>
+<div id="items"></div>
+<p class="muted" id="none" hidden>Nothing on the board. What you add here is on all your devices, also when you add it without a connection.</p>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  // IndexedDB keeps the list on this device; without it the page still works while it is open
+  const open = new Promise(ok => { try { const r = indexedDB.open('hestia-board', 1); r.onupgradeneeded = () => r.result.createObjectStore('kept'); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); } catch (e) { ok(null); } });
+  const kept = async (k, v) => { const db = await open; if (!db) return undefined; return new Promise(ok => { const s = db.transaction('kept', v === undefined ? 'readonly' : 'readwrite').objectStore('kept'), r = v === undefined ? s.get(k) : s.put(v, k); r.onsuccess = () => ok(r.result); r.onerror = () => ok(undefined); }); };
+  let board, seen = {}, busy = false, again = false;
+
+  function draw() {
+    const at = document.activeElement, id = at && at.dataset ? at.dataset.id : null, spot = id ? at.selectionStart : 0, rows = board.items(), box = $('items');
+    box.textContent = '';
+    for (const r of [...rows.filter(x => !x.done), ...rows.filter(x => x.done)]) {
+      const d = document.createElement('div'), c = document.createElement('input'), t = document.createElement('textarea'), x = document.createElement('button');
+      d.className = 'it' + (r.done ? ' done' : '');
+      c.type = 'checkbox'; c.checked = !!r.done; c.setAttribute('aria-label', 'Done: ' + r.text); c.onchange = () => change(r.id, 'done', c.checked);
+      t.value = r.text; t.rows = 1; t.maxLength = 2000; t.dataset.id = r.id; t.setAttribute('aria-label', 'Text');
+      t.oninput = () => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; };
+      t.onchange = () => { if (t.value.trim() && t.value !== r.text) change(r.id, 'text', t.value.trim()); else t.value = r.text; };
+      x.className = 'x'; x.textContent = '×'; x.setAttribute('aria-label', 'Delete: ' + r.text); x.onclick = () => change(r.id, 'gone', true);
+      d.append(c, t, x);
+      if (r.other) { const o = document.createElement('div'); o.className = 'other muted'; o.textContent = 'Also written on another device: ' + r.other + ' '; const b = document.createElement('button'); b.textContent = 'Use that'; b.onclick = () => change(r.id, 'text', r.other); o.append(b); d.append(o); }
+      box.append(d); t.oninput();
+      if (r.id === id) { t.focus(); t.setSelectionRange(spot, spot); }
+    }
+    $('none').hidden = rows.length > 0;
+  }
+  async function change(item, field, value) { board.set(item, field, value); draw(); await kept('rows', [...board.fields.values()]); sync(); }
+  async function sync() {
+    if (busy) { again = true; return; }
+    busy = true;
+    try {
+      const mine = board.since(seen), r = await HestiaApp.json('/api/board', 'POST', { rows: mine, seen: board.seen() });
+      const n = board.merge(r.rows); seen = r.seen;
+      if (n) { draw(); kept('rows', [...board.fields.values()]); }
+      kept('seen', seen);
+      $('state').textContent = 'The same on all your devices.';
+    } catch (e) {
+      const n = board.since(seen).length;
+      $('state').textContent = (/fetch|network|load failed/i.test(e.message) ? 'No connection. ' : e.message + ' ') + (n ? 'Your changes are kept here and sent later.' : 'You see the last state.');
+    }
+    busy = false;
+    if (again) { again = false; sync(); }
+  }
+  $('add').onsubmit = async e => { e.preventDefault(); const v = $('new').value.trim(); if (!v) return; $('new').value = ''; const id = Math.random().toString(36).slice(2) + Date.now().toString(36); board.set(id, 'made', Date.now()); await change(id, 'text', v); };
+  (async () => {
+    let me = await kept('me');
+    if (!me) { me = 'd' + Math.random().toString(36).slice(2, 12); await kept('me', me); }
+    board = new Board(me, (await kept('rows')) || []); seen = (await kept('seen')) || {};
+    draw(); sync();
+    setInterval(() => { if (!document.hidden) sync(); }, 5000);
+    addEventListener('online', sync); document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
+  })();
+})();
+</script>
+</body>
+</html>

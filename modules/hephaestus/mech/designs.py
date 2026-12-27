@@ -116,7 +116,7 @@ class DesignBook:
         """Return the design names, most recently changed first.
 
         Returns:
-            list[str]: Names.
+            list[str]: The design names.
         """
         with self._lock:
             return sorted(self._data, key=lambda n: self._data[n][-1]["at"] if self._data[n] else "", reverse=True)
@@ -128,7 +128,7 @@ class DesignBook:
             design (str): Design name.
 
         Returns:
-            list[dict]: Versions.
+            list[dict]: A design's versions.
         """
         with self._lock:
             return list(self._data.get(design, []))

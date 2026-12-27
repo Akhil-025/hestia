@@ -57,7 +57,7 @@ class TestCoverageHistory:
         assert [r["percent"] for r in rows] == ["90.00", "100.00"]
         assert rows[0]["date"] == "2026-01-02 03:04" and rows[0]["commit"] == "abc"
         assert rows[1]["tests_ok"] == "0"
-        assert open(path).read().count("date,commit") == 1
+        assert open(path, encoding="utf-8").read().count("date,commit") == 1
 
     def test_unreadable_history_is_empty(self, tmp_path):
         """Check that unreadable history is empty.
@@ -120,7 +120,7 @@ class TestCoverageHistory:
                     "modules/_stubs/d.py", "main.py", "other/e.py"):
             f = tmp_path / rel
             f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text("x = 1\n")
+            f.write_text("x = 1\n", encoding="utf-8")
         found = {os.path.relpath(p, tmp_path).replace(os.sep, "/") for p in ch.iter_source_files(str(tmp_path))}
         assert found == {"core/a.py", "modules/m/b.py", "main.py"}
 
@@ -194,7 +194,7 @@ class TestCoverageHistory:
         root = tmp_path
         (root / "core").mkdir()
         f = str(root / "core" / "a.py")
-        Path(f).write_text("x=1\n")
+        Path(f).write_text("x=1\n", encoding="utf-8")
         out: list[str] = []
         hist = str(root / "h.csv")
         code = ch.run_with_coverage(
@@ -283,7 +283,7 @@ class TestMutationCheck:
                 The runner.
             """
             ns = {}
-            exec(open(path).read(), ns)
+            exec(open(path, encoding="utf-8").read(), ns)
             return ns["f"](11) is True and ns["f"](10) is False
         r = mc.run_mutants(path, runner)
         assert r.baseline_ok and r.killed == r.tested and r.survivors == []
@@ -346,7 +346,7 @@ class TestMutationCheck:
             return True
         with pytest.raises(KeyboardInterrupt):
             mc.run_mutants(path, runner)
-        assert open(path).read() == body and not os.path.exists(path + mc.BACKUP_SUFFIX)
+        assert open(path, encoding="utf-8").read() == body and not os.path.exists(path + mc.BACKUP_SUFFIX)
 
     def test_leftover_backup_from_a_killed_run_is_restored_first(self, tmp_path):
         """Check that leftover backup from a killed run is restored first.
@@ -355,9 +355,9 @@ class TestMutationCheck:
             tmp_path: Pytest fixture giving a temporary directory.
         """
         path = self._target(tmp_path, "BROKEN MUTANT")
-        Path(path + mc.BACKUP_SUFFIX).write_text("def f():\n    return 1\n")
+        Path(path + mc.BACKUP_SUFFIX).write_text("def f():\n    return 1\n", encoding="utf-8")
         assert mc.recover_backup(path) is True
-        assert open(path).read() == "def f():\n    return 1\n"
+        assert open(path, encoding="utf-8").read() == "def f():\n    return 1\n"
         assert mc.recover_backup(path) is False
 
     def test_max_samples_deterministically(self, tmp_path):
@@ -571,10 +571,10 @@ class TestVoiceLatency:
             tmp_path: Pytest fixture giving a temporary directory.
         """
         p = tmp_path / "b.json"
-        p.write_text(json.dumps({"nlu": 5, "tts": "x", "stt": -1, "round_trip": True, "extra": 2.5}))
+        p.write_text(json.dumps({"nlu": 5, "tts": "x", "stt": -1, "round_trip": True, "extra": 2.5}), encoding="utf-8")
         got = vl.load_json_numbers(p, {"nlu": 1, "tts": 9, "stt": 8, "round_trip": 7})
         assert got == {"nlu": 5.0, "tts": 9, "stt": 8, "round_trip": 7, "extra": 2.5}
-        p.write_text("not json")
+        p.write_text("not json", encoding="utf-8")
         assert vl.load_json_numbers(p, {"a": 1}) == {"a": 1}
         assert vl.load_json_numbers(tmp_path / "missing.json") == {}
 
@@ -586,7 +586,7 @@ class TestVoiceLatency:
         """
         p = tmp_path / "d" / "x.json"
         vl.write_json(p, {"b": 1, "a": 2})
-        assert json.loads(p.read_text()) == {"a": 2, "b": 1} and not list(p.parent.glob("*.tmp"))
+        assert json.loads(p.read_text(encoding="utf-8")) == {"a": 2, "b": 1} and not list(p.parent.glob("*.tmp"))
 
     def test_default_budget_covers_every_stage_and_the_round_trip(self):
         """Check that default budget covers every stage and the round trip."""
@@ -727,7 +727,7 @@ class TestReplay:
             monkeypatch: Pytest fixture for patching attributes and environment variables.
         """
         log, out = tmp_path / "r.jsonl", tmp_path / "c.jsonl"
-        log.write_text(json.dumps({"query": "any mail", "intent": "read_email", "confidence": 0.9}) + "\n")
+        log.write_text(json.dumps({"query": "any mail", "intent": "read_email", "confidence": 0.9}) + "\n", encoding="utf-8")
         rq.write_corpus(out, [rq.Row("any mail", "send_email", True), rq.Row("kept", "read_email", True)])
         assert rq.main(["extract", "--log", str(log), "--out", str(out)]) == 0
         rows = {r.query: r for r in rq.load_corpus(out)}

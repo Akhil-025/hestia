@@ -60,12 +60,15 @@ class JournalMixin:
         """Return today's date (a seam for tests).
 
         Returns:
-            date: Today.
+            date: Today's date (a seam for tests).
         """
         return date.today()
 
     def _log_decision(self, e: dict) -> dict:
         """Log a decision with its reason, what you expect and a review date.
+
+        Say, for example: "log decision bought HDFCBANK because valuation is low expect 15% review
+        in 12 months".
 
         Args:
             e (dict): ``decision`` (or ``what``), ``reason``, ``expected`` and ``review_months`` (default 12).
@@ -94,6 +97,8 @@ class JournalMixin:
 
     def _review_decisions(self, e: Optional[dict] = None) -> dict:
         """Record how a logged decision turned out, or list the journal and what is due for review.
+
+        Say, for example: "review my financial decisions".
 
         Args:
             e (Optional[dict]): ``id`` with ``outcome`` or ``verdict`` to record one. Optional.

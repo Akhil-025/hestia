@@ -5,6 +5,8 @@ is to stop the drift bugs that have already happened here from happening
 again — each rule below exists because something silently broke when it
 wasn't followed.
 
+First time here? Read [docs/START_HERE.md](docs/START_HERE.md); it follows one request through the code and adds a first ability.
+
 ---
 
 ## The one rule: `intent_registry.py` is the source of truth
@@ -64,6 +66,20 @@ simply didn't exist from the user's side.
 6. **Run the tests.** `tests/test_registry_contract.py` fails if the
    prompt and the registry disagree in either direction, and if a module
    doesn't declare an intent the registry assigned to it.
+7. **Regenerate the guide.** `python scripts/build_module_guide.py` rewrites
+   `god_function.md`, and `python scripts/build_reference.py` the code
+   reference and `docs/MODULES.md`; `tests/test_docs.py` fails if you forget.
+
+### Docstrings
+
+Every function has one in Google's style; nested functions too.
+
+- **First line:** what it does or gives, in a sentence that somebody who has never seen the file understands. Not the name again: "Build the result." says nothing.
+- **Args:** what each value means, with its unit or an example. **Returns:** what comes back, and when it is `None`. **Raises:** in which case.
+- An ability also shows what you can say: `Say, for example: "is alexa connected".`
+- Plain words before jargon. Explain a formula's source when it isn't in every textbook.
+
+`tests/test_docstrings.py` refuses missing docstrings, unexplained arguments and phrases that carry no meaning. It can't tell whether a text is true; you have to.
 
 ### What not to do
 
@@ -73,12 +89,104 @@ simply didn't exist from the user's side.
   a model-accuracy workaround, not a routing table.
 - Don't add a phrasing to `config/nlu_prompt.txt` when what you actually
   want is a deterministic mapping. Use `config/intent_aliases.yaml`
-  instead: it resolves before the LLM call, costs nothing, and doesn't
-  grow the prompt. The prompt file is already 40 KB and is sent on every
-  single query.
+  for a fixed phrase, or `core/known_routes.py` when the request also
+  carries details (see "The order a request is understood in"). Both
+  resolve before the LLM call. The prompt file is about 170 KB: with
+  `nlu.prompt_mode: retrieval` only the most similar examples are sent, but
+  in `legacy` mode all of it goes with every query.
 - Don't put an intent name in `config/intent_aliases.yaml` that isn't in
   the registry. It'll be dropped at load time with a warning, and
   `tests/test_intent_aliases.py` will fail.
+
+### Adding a deeper ability (skill)
+
+Write one function in the module's `skills.py`, under `@SKILLS.add("module_name", r"phrase", ...)` (see `core/skills.py`). It gets the
+engine, the words as typed and what the phrase matched, and returns text, or text and data. Raise `ValueError` with a full sentence for
+anything it can't do. A phrase must match the whole request. Then:
+
+1. `python scripts/new_intent.py --module pluto --intent pluto_my_thing --example "..." --response "..."`, and its risk (READ or WRITE) in
+   `_RISK_OVERRIDES` in `modules/hecate/intent_registry.py`
+2. `python scripts/build_manifests.py`, `python scripts/build_module_guide.py` and `python tests/hecate_golden.py --update`
+3. a test with an answer you know beforehand in `tests/test_skills.py`. `tests/test_agent.py` checks that every ability can be reached and takes no
+   other module's phrases.
+
+The agent (`core/agent.py`) finds it by itself through its name and example. An ability that only calculates but is filed as a change
+can be listed in `LOOKS` in `modules/hecate/toolbox.py`; only do that if it writes nothing at all.
+
+Larger groups are in files of their own (`science_skills.py`, `care_skills.py`, ...), taken in at the end of the module's `skills.py`. Such a file may
+import from `skills.py` only inside a function. Records that need no table of their own go into `core.book.book("module")`. Ask before a change with
+`core.skills.confirm`, which gives the answer a mark that can't be made up.
+
+### Adding a service on the internet
+
+1. One entry in `core/api_catalogue.py`: what for, its hosts, where the key goes, the steps, the free limit, what it gets to see, and a small `probe`.
+2. Ask it with `core.api_hub.get("name", url, {...}, ttl=...)`. Never call `requests` yourself: the hub adds the key, checks the host, counts and
+   words the faults. Use `hub.first(...)` when several services can answer.
+3. The ability goes into the module's `api_skills.py`, like any other skill.
+4. The names of its keys go into `.env.example`; then `python scripts/api_keys.py guide`, and an answer of the service into `ANSWERS` in
+   `tests/test_api_services.py`.
+
+### Writing a plugin
+
+`python scripts/new_skill.py coin_flip --say "toss a coin"` writes a file in `skills/` and a test. It is loaded at the next start and needs no
+registration. `python scripts/new_skill.py --check` looks at all of them. The kit has a version (`PLUGIN_API` in `core/module_loader.py`): raise it when
+a plugin written for the old one would break. A plugin has all of Hestia's rights.
+
+### Phrases that depend on what is connected
+
+"Lock my desktop" is for the companion only if a desktop is connected, and for Tethys otherwise. `@SKILLS.add(..., check=fn)` lets a phrase look at its
+named parts before it claims a request; the device phrases (`modules/hestia/device_skills.py`) ask `core/device_words.py`. Test both states.
+
+### Adding something a device can do
+
+1. The errand's name in `ACTIONS` (`core/devices.py`) and in `ALLOWED`, or `OFF` if it can lose work (`companion/hestia_companion.py`), with one branch in `do`.
+   The companion stays one file, standard library only, Python 3.9.
+2. Words never go into a command line or script: pass them as an argument, through standard input, or as `HESTIA_TEXT`.
+3. A new address goes under `/api/device/` or `/api/tv/` only if that key may use it; `gate` in `core/device_web.py` refuses the rest.
+4. A new reading: its range in `READINGS`, and where it belongs in `core/device_links.py`.
+
+### Adding a laptop operation (Tethys)
+
+Add one `op(...)` to a file in `modules/tethys/ops/`: an id, a title, the phrases, the PowerShell, and `before` and
+`undo` if it can be taken back. No new intent is needed. The rules:
+
+- Read values from `$P`; never build a command out of text. What the user typed is data.
+- Set `risk=RISKY` and a `typed` phrase if it can destroy data. Set `admin=True` if it needs administrator rights.
+- `Run` stops on an error code, `Look` ignores it. Write for Windows PowerShell 5.1.
+- `python -m pytest tests/test_tethys.py` checks that each phrase reaches its own operation, takes nothing from other
+  modules, and that every script parses (this last check needs PowerShell on PATH).
+
+### The order a request is understood in
+
+`HestiaNLU.understand` stops at the first step that knows the answer:
+
+| Step | Where | Use it for |
+|---|---|---|
+| Deeper abilities | `core/skills.py`, each `modules/<name>/skills.py` | "prepare me for my exam on 20 January"; the phrase must be the whole request |
+| Laptop requests | `modules/tethys/route.py` | "restart the Print Spooler service"; matched against fixed phrases, never guessed |
+| Security checks | `core/shield.py` (used by the hub and the companion, standard library only), `modules/soteria/` | a new check needs `why`, and either `fix` with `undo` or `how`; `tests/test_soteria.py` applies and undoes every Windows change on a pretended Windows |
+| Travel and house requests | `modules/charon/route.py`, `modules/aeolus/route.py` | "at sunset turn on the porch light"; each must leave every other module's phrases alone, which `tests/test_charon.py` and `tests/test_aeolus.py` check |
+| Fast intents | `_FAST_INTENTS` in `core/nlu.py` | The time, the date, a greeting |
+| Writing requests | `known_route`, `metis_`/`orpheus_` only | "check this for units: the shaft rotates...", which would otherwise look like engineering |
+| Engineering and browsing | `modules/hephaestus/mech/route.py`, `modules/prometheus/nav/route.py` | Calculations, CAD files, tabs |
+| Opening an address | `modules/prometheus/web.py` | `web.load` checks every address and redirect; never fetch what a page or person names with `requests` directly |
+| Slots | `core/slot_extract.py` | Commands with details: notes, expenses (amounts in words too), events, habits |
+| Known routes | `core/known_routes.py` | A request with a fixed shape that the model kept misreading |
+| Cache, then aliases | `core/nlu_cache.py`, `config/intent_aliases.yaml` | A repeated question; a fixed phrase with no details |
+| The model | `config/nlu_prompt.txt` | Everything else |
+
+- **A known route matches the whole request.** Anchor both ends, so a sentence
+  that merely contains the words still reaches the model. Add the logged phrase
+  to `test_logged_misroutes` and a near miss to
+  `test_ordinary_requests_still_reach_the_model` (`tests/test_logged_faults.py`).
+- **Trust the user's words over the model's entities.** The local model invents
+  dates, units and placeholders. Read amounts, dates and names from
+  `raw_query` first, as `_parse_workout_text`, `_spoken_water` and
+  `_resolve_due_date` do, and ask when a detail is missing instead of saving a
+  default.
+- **When the model doesn't answer, say so.** An action request gets "I haven't
+  done that" (`asks_for_action`); it must never fall through to chat, which has
+  no way to act and once described a search it hadn't made.
 
 ---
 
@@ -87,10 +195,23 @@ simply didn't exist from the user's side.
 These are deliberate and load-bearing. Changing any of them is a
 conscious decision, not a refactor.
 
-- **Single process.** No Docker, no microservices. Modules are Python
-  objects in one process, wired in `main.HestiaBuilder`.
+- **Single process by default.** No Docker, no microservices. Modules are Python
+  objects in one process, wired in `main.HestiaBuilder`. `--role supervisor`
+  can split it into core, voice and jobs (`core/process_split.py`); a module
+  must not depend on which one it runs in.
 - **SQLite + ChromaDB.** Structured data in SQLite, vectors in Chroma. No
-  third store.
+  third store that Hestia needs: Pluto can use Postgres, Redis and Qdrant for
+  market data, and carries on without them.
+- **Shared connections are `SafeConnection`s.** Chat, the heartbeat, the web UI
+  and Telegram use the same stores from different threads. Open every
+  connection that has `check_same_thread=False` with
+  `factory=SafeConnection` (`core/safe_sqlite.py`). Without it, two threads
+  running the same SELECT can get each other's rows. A test fails on a bare one.
+  Take the store's own `_lock` first and the connection's lock second.
+- **Days are local days.** Timestamps are stored in UTC, but "today" means the
+  user's date (`chronos.timezone`). Ask `ArtemisTracker.today()` for habits
+  and pass a time zone elsewhere; `datetime.now(timezone.utc).date()` is
+  yesterday until 5:30 AM in India.
 - **No module calls another module.** Cross-module work goes through
   Hecate's routing decision (`secondary` + `synthesize`), events, the Query
   Port or a plan (see "Module boundaries" below). A module importing another
@@ -213,8 +334,8 @@ it finds and normalises the result; a module with neither is reported as
   lifetime, in `SECRETS` in `scripts/rotate_secrets.py` so `status` can warn
   about its age. A test checks the two files agree.
 - **Secret scan.** `python audit_secrets.py --fail-on high` is the gate that
-  pre-commit (`pip install pre-commit && pre-commit install`) and CI
-  (`.github/workflows/ci.yml`) run. Mark a line that is public by design with
+  pre-commit runs (`pip install pre-commit && pre-commit install`); use the
+  same command in CI. Mark a line that is public by design with
   `# audit: ignore`; accept reviewed false positives with `--write-baseline`.
 - **Encryption at rest** (`security.encrypt_at_rest`, `core/crypto_store.py`)
   covers only the columns listed in `PROTECTED_FIELDS`. To protect a new free
@@ -261,6 +382,9 @@ Run everything: `python run_tests.py` (or `python -m pytest tests/`).
 
 ---
 
+`tests/test_fault_injection.py` breaks things on purpose: a full disk, locked and damaged files, no network, dead programs. Add a case when you add
+something that writes files, waits for others or runs in the background.
+
 ## Resilience and extensibility patterns
 
 Added alongside observability; same rationale — make failure visible and
@@ -288,7 +412,7 @@ recoverable instead of silent.
   `BaseModule` with at most `ollama_cfg`/`memory` as dependencies — drop a
   file in `skills/` defining a top-level `Skill` class. It's discovered
   and registered automatically on the next restart. This is NOT where the
-  14 built-in modules live or where a new *full* module should go; it's
+  built-in modules live or where a new *full* module should go; it's
   for the smaller tier below that. A skill whose `name` collides with an
   existing module is skipped with a warning, not silently allowed to
   shadow it.
@@ -305,7 +429,9 @@ recoverable instead of silent.
   level. So the splitter only proposes *candidates*; the real decision
   (commit to the split, or treat it as one query) is made by actually
   classifying both halves and requiring two different, concrete,
-  registered intents. If you're debugging why a compound query didn't
+  registered intents. Some requests are never split: comparisons ("compare 6061 and
+  7075") and "check this for units, acronyms and references: ..."
+  (`_ONE_REQUEST_RE`), and several laptop changes at once, which Tethys treats as one plan with one yes. If you're debugging why a compound query didn't
   split, check the two halves individually with `--dry-run` first — if
   either one alone doesn't resolve to a clean intent, that's why.
 - **Hot reload** (`core/hot_reload.py`). `config/nlu_prompt.txt` reloads
@@ -426,13 +552,16 @@ Some answers span modules. They are built in the orchestrator layer, not in a mo
   "duplicate column", don't try to detect it in advance) and backfill any
   column whose value should default to another existing column's value
   rather than NULL.
-- **The quiz engine (`core/quiz_engine.py`, `core/quiz_store.py`) is
-  intentionally its own schema**, not bolted onto Mnemosyne's facts
+- **The quiz engine (`modules/mnemosyne/quiz_engine.py`, `quiz_store.py`)
+  is intentionally its own schema**, not bolted onto Mnemosyne's facts
   table — multiple-choice questions and per-subject scoring are a
-  different shape from key/value facts. It isn't wired to a user-facing
-  intent; to expose it, follow the standard intent checklist above and feed
-  `generate_quiz` from Athena's search/query results (the "ingested
-  notes/documents" source) rather than Mnemosyne facts.
+  different shape from key/value facts. `start_quiz`, `answer_quiz` and
+  `quiz_performance` use it. The names under `core/` are kept only so older
+  imports keep working.
+- **Notes live in the interaction log.** A note is a logged turn whose intent
+  is `take_note`; `modules/mnemosyne/notes.py` reads and deletes them.
+  Deleting goes by row id after a yes, and a request that names no note
+  must ask which one, never offer to delete them all.
 
 ---
 
@@ -493,6 +622,20 @@ Some answers span modules. They are built in the orchestrator layer, not in a mo
   that name) has to additionally check for a real attribute the stub
   doesn't have — see `test_pdf_extraction_with_a_real_generated_file`'s
   `hasattr(fitz, "Document")` check for the pattern.
+- **The citation graph reads the ORIGINAL files, not the chunk index.**
+  Ingestion runs `clean_text`, which deletes URLs (so every DOI link) and
+  flattens line breaks, so a reference list cannot be recovered from chunks.
+  `CitationGraphService` takes paths from `list_document_sources()` and parses
+  with `modules/athena/bibliography.py`. Don't "simplify" it to read chunks.
+- **A citation link needs evidence (DOI, arXiv id, or the document's own title
+  in the entry).** Never link on author + year, and never turn an ambiguous
+  match into a coin-flip. If you loosen `match_references`, bump
+  `bibliography.PARSER_VERSION` so cached parses are redone.
+- **A document's identity comes from text ABOVE its reference list.** A short
+  paper's own references used to supply its arXiv id; `text_before_references`
+  exists to stop that.
+- **The graph service imports `pymupdf`, not `fitz`,** because
+  `tests/test_athena.py` can put a stub `fitz` first on `sys.path`.
 
 ---
 
@@ -513,6 +656,11 @@ Some answers span modules. They are built in the orchestrator layer, not in a mo
   loop that actually adds the column to old databases. A test against a fresh
   database won't catch this; test the migration against an old-schema
   database too.
+- **Call `enable_heic()` before `Image.open`** (`core/image_formats.py`), or
+  iPhone photos can't be read. It does nothing when `pillow-heif` is missing.
+- **"Latest" means one photo.** `iris_analyse` and `iris_scan_text` work in
+  batches; a request for the latest photo or screenshot goes to
+  `_target_photo` instead.
 - **Album clustering re-runs from scratch, never incrementally.**
   `organize_into_albums` calls `clear_all_events()` before reclustering —
   don't change this to "only cluster new photos" without thinking through
@@ -546,8 +694,8 @@ Some answers span modules. They are built in the orchestrator layer, not in a mo
    than one.
 5. If the intent was right but the module was wrong, it's a Hecate tier
    ordering problem. If the intent itself was wrong, it's the NLU — and if
-   the correct mapping is unambiguous, `config/intent_aliases.yaml` is the
-   cheap fix.
+   the correct mapping is unambiguous, `config/intent_aliases.yaml` or
+   `core/known_routes.py` is the cheap fix.
 6. If Hestia asked you to rephrase instead of doing anything
    (`clarify_intent`), the NLU recognised something but wasn't confident —
    check `logs/routing.jsonl` for that query's actual confidence score.
@@ -555,17 +703,3 @@ Some answers span modules. They are built in the orchestrator layer, not in a mo
    its circuit breaker is open — check `orch.circuit_breaker_status` or
    ask "module status"; it'll self-heal after the cooldown, or check the
    module's own logs for what's actually failing.
-- **The citation graph reads the ORIGINAL files, not the chunk index.**
-  Ingestion runs `clean_text`, which deletes URLs (so every DOI link) and
-  flattens line breaks, so a reference list cannot be recovered from chunks.
-  `CitationGraphService` takes paths from `list_document_sources()` and parses
-  with `modules/athena/bibliography.py`. Don't "simplify" it to read chunks.
-- **A citation link needs evidence (DOI, arXiv id, or the document's own title
-  in the entry).** Never link on author + year, and never turn an ambiguous
-  match into a coin-flip. If you loosen `match_references`, bump
-  `bibliography.PARSER_VERSION` so cached parses are redone.
-- **A document's identity comes from text ABOVE its reference list.** A short
-  paper's own references used to supply its arXiv id; `text_before_references`
-  exists to stop that.
-- **The graph service imports `pymupdf`, not `fitz`,** because
-  `tests/test_athena.py` can put a stub `fitz` first on `sys.path`.

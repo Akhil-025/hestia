@@ -27,10 +27,13 @@ intents:
 - ares_contingency_plan
 - ares_decision_matrix
 - ares_decision_support
+- ares_decision_value
 - ares_delete_playbook
+- ares_game_theory
 - ares_list_playbooks
 - ares_log_decision
 - ares_outcome_stats
+- ares_pairwise_ranking
 - ares_premortem_analysis
 - ares_record_outcome
 - ares_red_team
@@ -41,6 +44,7 @@ intents:
 - ares_simulate_outcomes
 - ares_strategic_plan
 - ares_swot_analysis
+- ares_update_belief
 - ares_war_room_briefing
 publishes:
 - decision.made
@@ -67,7 +71,11 @@ autonomy_defaults:
   - ares_swot_analysis
   - ares_war_room_briefing
   L3 silent:
+  - ares_decision_value
+  - ares_game_theory
   - ares_list_playbooks
   - ares_outcome_stats
+  - ares_pairwise_ranking
   - ares_red_team
   - ares_review_decisions
+  - ares_update_belief

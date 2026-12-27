@@ -20,6 +20,7 @@ from qdrant_client import QdrantClient
 from core import crypto_store as _cs  # Descriptions encrypted at rest when enabled
 from .config import PlutoConfig
 from .logging_config import get_logger
+from core.safe_sqlite import SafeConnection
 
 logger = get_logger(__name__)
 
@@ -44,13 +45,13 @@ class DatabaseManager:
 
     @classmethod
     def get_instance(cls, config: PlutoConfig) -> "DatabaseManager":
-        """Return the instance.
+        """The one connection that is shared.
 
         Args:
             config (PlutoConfig): Configuration mapping.
 
         Returns:
-            'DatabaseManager': The instance.
+            'DatabaseManager': The one connection that is shared.
         """
         if cls._instance is None:
             cls._instance = cls(config)
@@ -116,18 +117,18 @@ class DatabaseManager:
             self._pg_pool.putconn(conn)
 
     def get_redis_client(self) -> redis.Redis:
-        """Return the Redis client.
+        """The connection to Redis, if there is one.
 
         Returns:
-            redis.Redis: The redis client.
+            redis.Redis: The connection to Redis, if there is one.
         """
         return self._redis_client
 
     def get_qdrant_client(self) -> QdrantClient:
-        """Return the Qdrant client.
+        """The connection to Qdrant, if there is one.
 
         Returns:
-            QdrantClient: The qdrant client.
+            QdrantClient: The connection to Qdrant, if there is one.
         """
         return self._qdrant_client
 
@@ -160,6 +161,7 @@ class PlutoDB:
         self._conn = sqlite3.connect(
             db_path,
             check_same_thread=False,
+            factory=SafeConnection,
             isolation_level=None,  # auto-commit
         )
         # Decrypts expense descriptions on read; plain rows pass through unchanged.
@@ -169,7 +171,7 @@ class PlutoDB:
         self._init_schema()
 
     def _init_schema(self) -> None:
-        """Initialise schema."""
+        """Create the tables that don't exist yet."""
         with self._conn:
             self._conn.executescript(
                 """
@@ -289,7 +291,7 @@ class PlutoDB:
         Yields:
             Each item in turn.
         """
-        with self._lock:
+        with self._lock, self._conn.guard:       # readers wait for COMMIT too
             cursor = self._conn.cursor()
             try:
                 cursor.execute("BEGIN IMMEDIATE")
@@ -310,13 +312,12 @@ class PlutoDB:
 
         Args:
             amount (float): Amount of money.
-            description (str): The description.
+            description (str): What the money was spent on.
             category (str): Category name.
-            logged_at (Optional[str]): ``logged_at`` ("YYYY-MM-DD HH:MM:SS", UTC) is for imports and tests;
-                normally the database stamps the time itself. Optional.
+            logged_at (Optional[str]): When it happened; now when left out.
 
         Returns:
-            int: The result of log expense.
+            int: The number of the new entry.
         """
         with self.transaction() as cur:
             if logged_at is None:
@@ -345,7 +346,7 @@ class PlutoDB:
             end (str): End of the range.
 
         Returns:
-            list[dict]: The expenses between.
+            list[dict]: Expenses with ``start <= logged_at < end`` (ISO dates), oldest first.
         """
         cur = self._conn.execute(
             "SELECT * FROM expenses WHERE logged_at >= ? AND logged_at < ? ORDER BY logged_at",
@@ -354,14 +355,14 @@ class PlutoDB:
         return [dict(r) for r in cur.fetchall()]
 
     def get_totals_between(self, start: str, end: str) -> list[dict]:
-        """Return the totals between.
+        """Add up the spending of a period by category.
 
         Args:
             start (str): Start of the range.
             end (str): End of the range.
 
         Returns:
-            list[dict]: The totals between.
+            list[dict]: The spending of a period by category.
         """
         cur = self._conn.execute(
             """
@@ -376,11 +377,11 @@ class PlutoDB:
     # ---- Budgets, settings, alert markers ----
 
     def set_budget(self, category: str, monthly_limit: float) -> None:
-        """Set budget.
+        """Set a monthly budget.
 
         Args:
             category (str): Category name.
-            monthly_limit (float): The monthly limit.
+            monthly_limit (float): What you want to spend each month at most.
         """
         with self.transaction() as cur:
             cur.execute(
@@ -393,7 +394,7 @@ class PlutoDB:
             )
 
     def get_budgets(self) -> dict[str, float]:
-        """Return the budgets.
+        """The budgets.
 
         Returns:
             dict[str, float]: The budgets.
@@ -402,13 +403,13 @@ class PlutoDB:
         return {r["category"]: float(r["monthly_limit"]) for r in cur.fetchall()}
 
     def delete_budget(self, category: str) -> bool:
-        """Delete budget.
+        """Remove a budget.
 
         Args:
             category (str): Category name.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if there was something to change, otherwise False.
         """
         with self.transaction() as cur:
             cur.execute("DELETE FROM budgets WHERE category = ?", (category,))
@@ -417,12 +418,12 @@ class PlutoDB:
     # ---- Bills and IOUs (everyday.py) ----
 
     def upsert_bill(self, name: str, amount: float, due_day: int, category: str = "Bills") -> None:
-        """Upsert bill.
+        """Save a bill, or change it.
 
         Args:
             name (str): Name to use.
             amount (float): Amount of money.
-            due_day (int): The due day.
+            due_day (int): The day of the month on which it is due.
             category (str): Category name. Defaults to ``'Bills'``.
         """
         with self.transaction() as cur:
@@ -436,7 +437,7 @@ class PlutoDB:
             )
 
     def get_bills(self) -> list[dict]:
-        """Return the bills.
+        """The bills.
 
         Returns:
             list[dict]: The bills.
@@ -446,53 +447,53 @@ class PlutoDB:
         return [dict(r) for r in cur.fetchall()]
 
     def delete_bill(self, name: str) -> bool:
-        """Delete bill.
+        """Remove a bill.
 
         Args:
             name (str): Name to use.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if there was something to change, otherwise False.
         """
         with self.transaction() as cur:
             cur.execute("DELETE FROM bills WHERE name = ?", (name,))
             return cur.rowcount > 0
 
     def set_bill_paid(self, name: str, month: str) -> bool:
-        """Set bill paid.
+        """Note that a bill is paid for this month.
 
         Args:
             name (str): Name to use.
-            month (str): The month.
+            month (str): The month as ``YYYY-MM``.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if there was something to change, otherwise False.
         """
         with self.transaction() as cur:
             cur.execute("UPDATE bills SET paid_month = ? WHERE name = ?", (month, name))
             return cur.rowcount > 0
 
     def add_iou(self, person: str, amount: float, note: str = "", created_on: Optional[str] = None) -> None:
-        """Add iou.
+        """Note that somebody owes you, or you them.
 
         Args:
-            person (str): The person.
+            person (str): The person's name.
             amount (float): Amount of money.
             note (str): Note text. Defaults to ``''``.
-            created_on (Optional[str]): The created on. Optional.
+            created_on (Optional[str]): The day it began; today when left out.
         """
         with self.transaction() as cur:
             # Keep one spelling per person: the first one used, whatever case later entries are typed in.
             cur.execute("SELECT person FROM ious WHERE person = ? COLLATE NOCASE ORDER BY id LIMIT 1", (person,))
             row = cur.fetchone()
-            cur.execute("INSERT INTO ious (person, amount, note, created_at) VALUES (?, ?, ?, COALESCE(?, date('now')))",
+            cur.execute("INSERT INTO ious (person, amount, note, created_at) VALUES (?, ?, ?, COALESCE(?, date('now', 'localtime')))",
                         (row["person"] if row else person, amount, note, created_on))
 
     def get_iou_totals(self) -> list[dict]:
         """Net per person, largest first. Positive: they owe you. People who net to zero are left out.
 
         Returns:
-            list[dict]: The iou totals.
+            list[dict]: Net per person, largest first.
         """
         cur = self._conn.execute(
             "SELECT person, ROUND(SUM(amount), 2) AS net, COUNT(*) AS entries FROM ious GROUP BY person COLLATE NOCASE "
@@ -500,7 +501,7 @@ class PlutoDB:
         return [dict(r) for r in cur.fetchall()]
 
     def count_iou_people(self) -> int:
-        """Count iou people.
+        """Count the people with open debts.
 
         Returns:
             int: The computed iou people.
@@ -510,13 +511,13 @@ class PlutoDB:
     # ---- Loans and goals (wealth.py) ----
 
     def upsert_loan(self, name: str, balance: float, annual_rate: float, emi: float) -> None:
-        """Upsert loan.
+        """Save a loan, or change it.
 
         Args:
             name (str): Name to use.
-            balance (float): The balance.
-            annual_rate (float): The annual rate.
-            emi (float): The emi.
+            balance (float): What is still owed.
+            annual_rate (float): The interest per year in percent.
+            emi (float): The monthly payment.
         """
         with self.transaction() as cur:
             cur.execute(
@@ -530,7 +531,7 @@ class PlutoDB:
             )
 
     def get_loans(self) -> list[dict]:
-        """Return the loans.
+        """The loans.
 
         Returns:
             list[dict]: The loans.
@@ -540,23 +541,23 @@ class PlutoDB:
         return [dict(r) for r in cur.fetchall()]
 
     def delete_loan(self, name: str) -> bool:
-        """Delete loan.
+        """Remove a loan.
 
         Args:
             name (str): Name to use.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if there was something to change, otherwise False.
         """
         with self.transaction() as cur:
             cur.execute("DELETE FROM loans WHERE name = ?", (name,))
             return cur.rowcount > 0
 
     def total_loan_emi(self) -> float:
-        """Return the total loan emi.
+        """Add up the monthly payments of all loans.
 
         Returns:
-            float: The total loan emi.
+            float: The monthly payments of all loans.
         """
         row = self._conn.execute("SELECT COALESCE(SUM(emi), 0) AS t FROM loans").fetchone()
         return float(row["t"])
@@ -567,11 +568,11 @@ class PlutoDB:
 
         Args:
             name (str): Name to use.
-            target_today (float): The target today.
-            due_date (str): The due date.
-            inflation (float): The inflation.
-            return_pct (float): The return pct.
-            saved (float): The saved.
+            target_today (float): What the goal would cost today.
+            due_date (str): The day by which it should be done.
+            inflation (float): How much prices rise in a year.
+            return_pct (float): The return in a year, in percent.
+            saved (float): What you have saved.
             created_on (Optional[str]): *created_on* (ISO date) is the day the target is priced in; default
                 today.
         """
@@ -579,7 +580,7 @@ class PlutoDB:
             cur.execute(
                 """
                 INSERT INTO goals (name, target_today, due_date, inflation, return_pct, saved, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, date('now')))
+                VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, date('now', 'localtime')))
                 ON CONFLICT(name) DO UPDATE SET target_today = excluded.target_today,
                     due_date = excluded.due_date, inflation = excluded.inflation,
                     return_pct = excluded.return_pct, saved = excluded.saved,
@@ -589,10 +590,10 @@ class PlutoDB:
             )
 
     def get_goals(self) -> list[dict]:
-        """Return the goals.
+        """The savings goals.
 
         Returns:
-            list[dict]: The goals.
+            list[dict]: The savings goals.
         """
         cur = self._conn.execute(
             "SELECT name, target_today, due_date, inflation, return_pct, saved, created_at FROM goals "
@@ -604,11 +605,10 @@ class PlutoDB:
 
         Args:
             name (str): Name to use.
-            amount (float): Add *amount* to a goal's saved total; the new total, or None if there is no such
-                goal.
+            amount (float): The amount of money.
 
         Returns:
-            Optional[float]: The result of add to goal.
+            Optional[float]: The number.
         """
         with self.transaction() as cur:
             cur.execute("UPDATE goals SET saved = MAX(0, saved + ?) WHERE name = ?", (amount, name))
@@ -618,13 +618,13 @@ class PlutoDB:
             return float(cur.fetchone()["saved"])
 
     def delete_goal(self, name: str) -> bool:
-        """Delete goal.
+        """Remove a savings goal.
 
         Args:
             name (str): Name to use.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if there was something to change, otherwise False.
         """
         with self.transaction() as cur:
             cur.execute("DELETE FROM goals WHERE name = ?", (name,))
@@ -634,17 +634,17 @@ class PlutoDB:
 
     def upsert_bond(self, name: str, face: float, coupon: float, maturity: str, freq: int, price: float,
                     quantity: float, rating: str = "", kind: str = "bond") -> None:
-        """Upsert bond.
+        """Save a bond, or change it.
 
         Args:
             name (str): Name to use.
-            face (float): The face.
-            coupon (float): The coupon.
-            maturity (str): The maturity.
-            freq (int): The freq.
-            price (float): Price.
-            quantity (float): Quantity.
-            rating (str): The rating. Defaults to ``''``.
+            face (float): What the bond pays back at the end.
+            coupon (float): The bond's yearly interest in percent.
+            maturity (str): When the bond ends.
+            freq (int): How often a year the bond pays.
+            price (float): The bond's price.
+            quantity (float): How many pieces.
+            rating (str): How safe the bond is, such as ``AA+``. Defaults to ``''``.
             kind (str): Kind of item. Defaults to ``'bond'``.
         """
         with self.transaction() as cur:
@@ -660,7 +660,7 @@ class PlutoDB:
             )
 
     def get_bonds(self) -> list[dict]:
-        """Return the bonds.
+        """The bonds.
 
         Returns:
             list[dict]: The bonds.
@@ -670,13 +670,13 @@ class PlutoDB:
         return [dict(r) for r in cur.fetchall()]
 
     def delete_bond(self, name: str) -> bool:
-        """Delete bond.
+        """Remove a bond.
 
         Args:
             name (str): Name to use.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if there was something to change, otherwise False.
         """
         with self.transaction() as cur:
             cur.execute("DELETE FROM bonds WHERE name = ?", (name,))
@@ -685,17 +685,17 @@ class PlutoDB:
     # ---- decision journal (modules/pluto/lifeplan.py) ----
 
     def add_decision(self, decided_on: str, decision: str, reason: str, expected: str, review_on: str) -> int:
-        """Add decision.
+        """Save a money decision with its reason.
 
         Args:
-            decided_on (str): The decided on.
-            decision (str): The decision.
-            reason (str): The reason.
-            expected (str): The expected.
-            review_on (str): The review on.
+            decided_on (str): The day of the decision.
+            decision (str): What you decided.
+            reason (str): Why.
+            expected (str): What you expect to happen.
+            review_on (str): When to look back at it.
 
         Returns:
-            int: The result of add decision.
+            int: The number of the new entry.
         """
         with self.transaction() as cur:
             cur.execute("INSERT INTO decisions (decided_on, decision, reason, expected, review_on) VALUES (?, ?, ?, ?, ?)",
@@ -703,31 +703,31 @@ class PlutoDB:
             return cur.lastrowid
 
     def get_decisions(self) -> list[dict]:
-        """Return the decisions.
+        """The money decisions, the latest first.
 
         Returns:
-            list[dict]: The decisions.
+            list[dict]: The money decisions, the latest first.
         """
         cur = self._conn.execute("SELECT * FROM decisions ORDER BY decided_on DESC, id DESC")
         return [dict(r) for r in cur.fetchall()]
 
     def review_decision(self, decision_id: int, outcome: str, verdict: str) -> bool:
-        """Review decision.
+        """Save how a money decision turned out.
 
         Args:
             decision_id (int): Identifier of the decision.
-            outcome (str): The outcome.
-            verdict (str): The verdict.
+            outcome (str): How it turned out.
+            verdict (str): Whether it was good.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if there was something to change, otherwise False.
         """
         with self.transaction() as cur:
             cur.execute("UPDATE decisions SET outcome = ?, verdict = ? WHERE id = ?", (outcome, verdict, decision_id))
             return cur.rowcount > 0
 
     def set_setting(self, key: str, value: str) -> None:
-        """Set setting.
+        """Save a setting.
 
         Args:
             key (str): Lookup key.
@@ -741,13 +741,13 @@ class PlutoDB:
             )
 
     def get_setting(self, key: str) -> Optional[str]:
-        """Return the setting.
+        """Read a setting.
 
         Args:
             key (str): Lookup key.
 
         Returns:
-            Optional[str]: The setting.
+            Optional[str]: A setting.
         """
         row = self._conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
         return row["value"] if row else None
@@ -759,25 +759,25 @@ class PlutoDB:
             key (str): Lookup key.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if there was something to change, otherwise False.
         """
         with self.transaction() as cur:
             cur.execute("DELETE FROM settings WHERE key = ?", (key,))
             return cur.rowcount > 0
 
     def alert_already_sent(self, key: str) -> bool:
-        """Return the alert already sent.
+        """Whether an alert was already sent.
 
         Args:
             key (str): Lookup key.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if an alert was already sent, otherwise False.
         """
         return self._conn.execute("SELECT 1 FROM alerts_sent WHERE key = ?", (key,)).fetchone() is not None
 
     def mark_alert_sent(self, key: str) -> None:
-        """Mark alert sent.
+        """Note that an alert was sent.
 
         Args:
             key (str): Lookup key.
@@ -786,13 +786,13 @@ class PlutoDB:
             cur.execute("INSERT OR IGNORE INTO alerts_sent (key) VALUES (?)", (key,))
 
     def get_expenses(self, limit: int = 100) -> list[dict]:
-        """Return the expenses.
+        """The latest expenses.
 
         Args:
             limit (int): Maximum number of items to return. Defaults to ``100``.
 
         Returns:
-            list[dict]: The expenses.
+            list[dict]: The latest expenses.
         """
         cur = self._conn.execute(
             """
@@ -805,10 +805,10 @@ class PlutoDB:
         return [dict(r) for r in cur.fetchall()]
 
     def get_totals_by_category(self) -> list[dict]:
-        """Return the totals by category.
+        """Add up all spending by category.
 
         Returns:
-            list[dict]: The totals by category.
+            list[dict]: All spending by category.
         """
         cur = self._conn.execute(
             """
@@ -824,10 +824,10 @@ class PlutoDB:
         return [dict(r) for r in cur.fetchall()]
 
     def get_grand_total(self) -> float:
-        """Return the grand total.
+        """Add up all spending.
 
         Returns:
-            float: The grand total.
+            float: All spending.
         """
         cur = self._conn.execute(
             "SELECT COALESCE(SUM(amount), 0) FROM expenses"
@@ -843,16 +843,16 @@ class PlutoDB:
         quantity: float,
         buy_price: float,
     ) -> int:
-        """Log investment.
+        """Save a purchase of an investment.
 
         Args:
             name (str): Name to use.
-            type_ (str): The type.
-            quantity (float): Quantity.
-            buy_price (float): The buy price.
+            type_ (str): Which kind it is.
+            quantity (float): How many pieces.
+            buy_price (float): What was paid for one piece.
 
         Returns:
-            int: The result of log investment.
+            int: The number of the new entry.
         """
         with self.transaction() as cur:
             cur.execute(
@@ -865,7 +865,7 @@ class PlutoDB:
             return cur.lastrowid
 
     def get_investments(self) -> list[dict]:
-        """Return the investments.
+        """The investments.
 
         Returns:
             list[dict]: The investments.
@@ -878,8 +878,21 @@ class PlutoDB:
         )
         return [dict(r) for r in cur.fetchall()]
 
+    def rename_investment(self, row_id: int, name: str, quantity: Optional[float] = None, price: Optional[float] = None) -> None:
+        """Correct a holding's name, and fill in its number and price where they are missing.
+
+        Args:
+            row_id (int): The holding.
+            name (str): Its name.
+            quantity (Optional[float]): How many. Optional.
+            price (Optional[float]): What one cost. Optional.
+        """
+        with self.transaction() as cur:
+            cur.execute("UPDATE investments SET name = ?, quantity = COALESCE(quantity, ?), buy_price = COALESCE(buy_price, ?) WHERE id = ?",
+                        (name, quantity, price, row_id))
+
     def close(self) -> None:
-        """Close the ``PlutoDB``."""
+        """Close the database."""
         self._conn.close()
 
 

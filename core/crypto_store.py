@@ -57,7 +57,7 @@ class CryptoConfigError(RuntimeError):
 
 
 class _State:
-    """State."""
+    """The one shared key of this process, and whether encryption is on."""
     lock = threading.Lock()
     fernet: Optional[MultiFernet] = None   # decrypt capability (all keys)
     primary: Optional[Fernet] = None       # the newest key alone (MultiFernet has no public accessor for it)
@@ -66,10 +66,10 @@ class _State:
 
 
 def _parse_keys(material: str) -> List[bytes]:
-    """Parse keys.
+    """Read one or more encryption keys, separated by commas or lines, and check each.
 
     Args:
-        material (str): The material.
+        material (str): The key or keys as they were given.
 
     Returns:
         List[bytes]: The parsed keys.
@@ -94,11 +94,11 @@ def load_key_material(env: Optional[dict] = None, key_file: Optional[str] = None
     """Key text from HESTIA_DATA_KEY, else the key file, else ''.
 
     Args:
-        env (Optional[dict]): The env. Optional.
+        env (Optional[dict]): The environment variables; the real ones when left out.
         key_file (Optional[str]): Path of the key. Optional.
 
     Returns:
-        str: The key material.
+        str: Key text from HESTIA_DATA_KEY, else the key file, else ''.
 
     Raises:
         CryptoConfigError: When the wrapped operation fails.
@@ -120,8 +120,8 @@ def configure(*, enabled: bool, key_material: str = "") -> None:
     """Set up (or reset) the process-wide state. Raises if enabled with no key.
 
     Args:
-        enabled (bool): If True, enabled.
-        key_material (str): The key material. Defaults to ``''``.
+        enabled (bool): Whether this is switched on.
+        key_material (str): The key for encrypting. Defaults to ``''``.
 
     Raises:
         CryptoConfigError: If ``enabled and (not keys)``.
@@ -147,10 +147,10 @@ def configure_from_config(cfg: Optional[dict], env: Optional[dict] = None) -> bo
 
     Args:
         cfg (Optional[dict]): Configuration mapping.
-        env (Optional[dict]): The env. Optional.
+        env (Optional[dict]): The environment variables; the real ones when left out.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True for yes, False for no.
     """
     sec = (cfg or {}).get("security") or {}
     enabled = bool(sec.get("encrypt_at_rest", False))
@@ -160,7 +160,7 @@ def configure_from_config(cfg: Optional[dict], env: Optional[dict] = None) -> bo
 
 
 def reset() -> None:
-    """Reset."""
+    """Forget the loaded key, so that it is read again; for tests."""
     with _State.lock:
         _State.fernet, _State.enabled, _State.warned = None, False, False
 
@@ -169,7 +169,7 @@ def is_enabled() -> bool:
     """Return whether enabled.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if enabled, otherwise False.
     """
     return _State.enabled
 
@@ -181,7 +181,7 @@ def is_encrypted(value) -> bool:
         value: The value to work on.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if encrypted, otherwise False.
     """
     return isinstance(value, str) and value.startswith(PREFIX)
 
@@ -193,10 +193,10 @@ def encrypt_text(value):
     it twice is harmless.
 
     Args:
-        value: Ciphertext for new writes when enabled; otherwise ``value`` unchanged.
+        value: The value.
 
     Returns:
-        The result of encrypt text.
+        Ciphertext for new writes when enabled; otherwise ``value`` unchanged.
     """
     if not _State.enabled or _State.fernet is None:
         return value
@@ -212,7 +212,7 @@ def decrypt_text(value):
         value: Plain text for ``value``.
 
     Returns:
-        The result of decrypt text.
+        Plain text for ``value``.
     """
     if not is_encrypted(value):
         return value
@@ -228,7 +228,7 @@ def decrypt_text(value):
 
 
 def _warn_once(msg: str) -> None:
-    """Warn once.
+    """Log a warning about encryption, but only the first time.
 
     Args:
         msg (str): Message text.
@@ -243,11 +243,10 @@ def needs_rewrite(value) -> bool:
     or encrypted under a non-primary (older) key that still decrypts.
 
     Args:
-        value: True if ``value`` should be rewritten: plain text while encryption is on, or encrypted under a
-            non-primary (older) key that still decrypts.
+        value: The value.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if ``value`` should be rewritten, otherwise False.
     """
     if not _State.enabled or _State.fernet is None or not isinstance(value, str) or value == "":
         return False
@@ -266,7 +265,7 @@ def _primary_decrypts(value: str) -> bool:
         value (str): The value to work on.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True for yes, False for no.
     """
     primary = _State.primary
     if primary is None:
@@ -287,13 +286,13 @@ class DecryptingRow(sqlite3.Row):
     """
 
     def __getitem__(self, key):
-        """Return the item for *key*.
+        """Read a value by column, decrypted.
 
         Args:
             key: Lookup key.
 
         Returns:
-            The result.
+            A value by column.
         """
         v = super().__getitem__(key)
         if isinstance(key, slice):
@@ -301,10 +300,10 @@ class DecryptingRow(sqlite3.Row):
         return decrypt_text(v)
 
     def __iter__(self):
-        """Iterate over the items.
+        """Go through the values, decrypted.
 
         Returns:
-            The result.
+            The value of ``(decrypt_text(v) for v in super().__iter__())``.
         """
         return (decrypt_text(v) for v in super().__iter__())
 
@@ -320,12 +319,12 @@ def encrypt_existing(conn: sqlite3.Connection, table: str, columns: Sequence[str
 
     Args:
         conn (sqlite3.Connection): Open database connection.
-        table (str): The table.
-        columns (Sequence[str]): The columns.
-        key_column (str): The key column. Defaults to ``'id'``.
+        table (str): The name of the table.
+        columns (Sequence[str]): The columns to encrypt.
+        key_column (str): The column that names each row. Defaults to ``'id'``.
 
     Returns:
-        int: The result of encrypt existing.
+        int: The number of values rewritten.
 
     Raises:
         CryptoConfigError: If ``not _State.enabled``.

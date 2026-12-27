@@ -43,13 +43,13 @@ DEADLINE_HORIZON_DAYS = 14
 # --------------------------------------------------------------------------
 
 def _urgency(days_left: Optional[int]) -> tuple[int, str]:
-    """Return the urgency.
+    """Rate a deadline and say it in words.
 
     Args:
-        days_left (Optional[int]): The days left.
+        days_left (Optional[int]): The days that are left; None when there is no date.
 
     Returns:
-        tuple[int, str]: The urgency.
+        tuple[int, str]: The rating.
     """
     if days_left is None:
         return 0, ""
@@ -135,12 +135,12 @@ def score_reminder(item: dict, now: datetime) -> Optional[dict]:
 
 
 def score_habit(name: str, streak: int, done_today: bool) -> Optional[dict]:
-    """Score habit.
+    """Rate how much a habit needs doing today; only a streak worth keeping counts.
 
     Args:
         name (str): Name to use.
-        streak (int): The streak.
-        done_today (bool): If True, done today.
+        streak (int): How many days in a row.
+        done_today (bool): Whether it was already done today.
 
     Returns:
         Optional[dict]: The computed habit.
@@ -157,10 +157,10 @@ def pick_top(candidates: list[Optional[dict]]) -> Optional[dict]:
     """Highest score; ties go to the earlier candidate (goals list first).
 
     Args:
-        candidates (list[Optional[dict]]): The candidates.
+        candidates (list[Optional[dict]]): The suggestions; None entries are left out.
 
     Returns:
-        Optional[dict]: The result of pick top.
+        Optional[dict]: Highest score; ties go to the earlier candidate (goals list first).
     """
     best: Optional[dict] = None
     for c in candidates:
@@ -174,13 +174,13 @@ def pick_top(candidates: list[Optional[dict]]) -> Optional[dict]:
 # --------------------------------------------------------------------------
 
 def _goals(ui) -> list[dict]:
-    """Return the goals.
+    """The open goals with progress and deadline.
 
     Args:
-        ui: The ui.
+        ui: The web app, which knows all modules.
 
     Returns:
-        list[dict]: The goals.
+        list[dict]: The open goals with progress and deadline.
     """
     out = []
     for name, g in ui.artemis.tracker.get_goals().items():
@@ -192,14 +192,14 @@ def _goals(ui) -> list[dict]:
 
 
 def _habits(ui, today: date) -> dict:
-    """Return the habits.
+    """The habits, first those that are open today.
 
     Args:
-        ui: The ui.
+        ui: The web app, which knows all modules.
         today (date): Today's date (injectable for tests).
 
     Returns:
-        dict: The habits.
+        dict: A dictionary with ``total``, ``done``, ``left`` and ``all``.
     """
     habits = ui.artemis.tracker.get_habits()
     iso = today.isoformat()
@@ -215,27 +215,28 @@ def _habits(ui, today: date) -> dict:
 
 
 def _health(ui, today: date) -> dict:
-    """Return the health.
+    """Today's sleep, water, mood and weight.
 
     Args:
-        ui: The ui.
+        ui: The web app, which knows all modules.
         today (date): Today's date (injectable for tests).
 
     Returns:
-        dict: The health.
+        dict: A dictionary with ``water_ml``, ``water_goal_ml``, ``steps``, ``mood``,
+            ``sleep_hours``, ``sleep_date`` and ``units``.
     """
     data = ui.apollo.dashboard_data(7)
     iso = today.isoformat()
 
     def last(series, key):
-        """Helper used by ``_health``: last.
+        """Today's value in a series.
 
         Args:
-            series: The series.
+            series: The values, the oldest first.
             key: Lookup key.
 
         Returns:
-            The last.
+            Today's value in a series. None when there is nothing to give.
         """
         for row in reversed(series):
             if row.get("date") == iso or row.get("day") == iso:
@@ -256,14 +257,14 @@ def _health(ui, today: date) -> dict:
 
 
 def _finance(ui, today: date) -> dict:
-    """Return the finance.
+    """This month's spending and where most of it went.
 
     Args:
-        ui: The ui.
+        ui: The web app, which knows all modules.
         today (date): Today's date (injectable for tests).
 
     Returns:
-        dict: The finance.
+        dict: A dictionary with ``month``, ``spent`` and ``top_categories``.
     """
     db = ui.pluto.pf_manager.db
     start = today.replace(day=1)
@@ -279,13 +280,13 @@ def _finance(ui, today: date) -> dict:
 
 
 def _study(ui) -> Optional[dict]:
-    """Return the study.
+    """What is due for review.
 
     Args:
-        ui: The ui.
+        ui: The web app, which knows all modules.
 
     Returns:
-        Optional[dict]: The study.
+        Optional[dict]: What is due for review.
     """
     store = getattr(ui.memory, "study_store", None)
     return store.stats() if store is not None else None
@@ -296,11 +297,11 @@ def _deadlines(goals: list[dict], upcoming: list[dict], today: date) -> list[dic
 
     Args:
         goals (list[dict]): The goals.
-        upcoming (list[dict]): The upcoming.
+        upcoming (list[dict]): The bills to come.
         today (date): Today's date (injectable for tests).
 
     Returns:
-        list[dict]: The deadlines.
+        list[dict]: Goals with a due date and reminders over the next fortnight, soonest first.
     """
     rows: list[dict] = []
     for g in goals:
@@ -325,31 +326,97 @@ def _deadlines(goals: list[dict], upcoming: list[dict], today: date) -> list[dic
     return rows[:12]
 
 
+def _protection(ui) -> dict:
+    """How well the devices are protected (Soteria). Nothing is checked here; it shows the last results.
+
+    Args:
+        ui: The web UI.
+
+    Returns:
+        dict: ``scores``, ``filter`` (``on``, ``off`` or ``broken``) and ``blocked`` today.
+    """
+    s = ui.soteria
+    scores = [r for r in ({"name": d["name"], "score": s.report(d["id"])["score"]} for d in s.everyone()) if r["score"] is not None]
+    on = bool(s.filter.where)
+    return {"scores": sorted(scores, key=lambda r: r["score"]), "filter": "on" if on else "broken" if s.setting("filter") else "off", "blocked": s.numbers(1)["blocked"] if on else 0}
+
+
+def _devices(ui) -> list[dict]:
+    """Your connected devices, those in use first.
+
+    Args:
+        ui: The web UI.
+
+    Returns:
+        list[dict]: ``name``, ``online``, ``battery`` and ``charging``.
+    """
+    import time
+    now = time.time()
+    rows = [{"name": d.name, "online": d.online(now), "battery": d.info.get("battery"), "charging": bool(d.info.get("charging")), "seen": d.seen} for d in ui.devices.devices()]
+    return sorted(rows, key=lambda r: (not r["online"], -r["seen"]))
+
+
+def _house(ui) -> Optional[dict]:
+    """The house in short, when Home Assistant is connected. A house that doesn't answer never holds up the page.
+
+    Args:
+        ui: The web UI.
+
+    Returns:
+        Optional[dict]: ``on``, ``kwh`` and ``offline``, or ``error``; None when no house is set up.
+    """
+    if not any(getattr(h, "urls", None) for h in ui.aeolus.hubs.values()):
+        return None
+    import threading
+    box: dict = {}
+    t = threading.Thread(target=lambda: box.update(d=ui.aeolus.dashboard_data()), daemon=True)
+    t.start()
+    t.join(3)
+    d = box.get("d") or {"error": "The house didn't answer."}
+    return {"error": d["error"]} if d.get("error") else {"on": sum(x["on"] for r in d["rooms"].values() for x in r), "kwh": d["energy"]["today"], "offline": len(d["offline"])}
+
+
+def _trip(ui, today: date) -> Optional[dict]:
+    """The trip that is under way or comes next.
+
+    Args:
+        ui: The web UI.
+        today (date): The day that counts as today.
+
+    Returns:
+        Optional[dict]: ``name``, ``days`` until it starts and ``ends``.
+    """
+    rows = sorted((t["starts"], t) for t in ui.charon.store.rows("trips", order="starts") if t["starts"] and (t["ends"] or t["starts"]) >= today.isoformat() and t["status"] in ("planned", "booked", "ongoing"))
+    return {"name": rows[0][1]["name"], "days": (date.fromisoformat(rows[0][0]) - today).days, "ends": rows[0][1]["ends"]} if rows else None
+
+
 # --------------------------------------------------------------------------
 # entry point
 # --------------------------------------------------------------------------
 
 def build_today(ui, now: Optional[datetime] = None) -> dict:
-    """Build today.
+    """Collect everything for the Today page; one part that fails doesn't stop the others.
 
     Args:
-        ui: The ui.
+        ui: The web app, which knows all modules.
         now (Optional[datetime]): Current time (injectable for tests). Optional.
 
     Returns:
-        dict: The today.
+        dict: A dictionary; the first of its keys are ``date``, ``generated_at``, ``holiday``,
+            ``agenda``, ``agenda_notes``, ``top_priority``, ``deadlines``, ``habits``, ``health``
+            and ``finance``.
     """
     errors: dict[str, str] = {}
 
     def section(name: str, fn: Callable[[], Any]) -> Any:
-        """Helper used by ``build_today``: section.
+        """Build one part of the page, and note its error.
 
         Args:
             name (str): Name to use.
             fn (Callable[[], Any]): Function to call.
 
         Returns:
-            Any: The section.
+            Any: One part of the page. None if ``Exception`` is caught.
         """
         try:
             return fn()
@@ -368,6 +435,12 @@ def build_today(ui, now: Optional[datetime] = None) -> dict:
     health = section("health", lambda: _health(ui, today) if ui.apollo is not None else None)
     finance = section("finance", lambda: _finance(ui, today) if ui.pluto is not None else None)
     study = section("study", lambda: _study(ui))
+
+    protection = section("protection", lambda: _protection(ui) if getattr(ui, "soteria", None) is not None else None)
+    devices = section("devices", lambda: _devices(ui) if getattr(ui, "devices", None) is not None else None)
+    house = section("house", lambda: _house(ui) if getattr(ui, "aeolus", None) is not None else None)
+    trip = section("trip", lambda: _trip(ui, today) if getattr(ui, "charon", None) is not None else None)
+    work = section("work", lambda: [{"title": j["title"], "state": j["state"]} for s in ("running", "waiting") for j in ui.platform.jobs.list(s, 4)] if getattr(ui, "platform", None) is not None else None)
 
     candidates: list[Optional[dict]] = []
     for g in goals or []:
@@ -389,6 +462,11 @@ def build_today(ui, now: Optional[datetime] = None) -> dict:
         "health": health,
         "finance": finance,
         "study": study,
+        "protection": protection,
+        "devices": devices,
+        "house": house,
+        "trip": trip,
+        "work": work,
         "modules": {
             "chronos": getattr(ui, "chronos", None) is not None,
             "artemis": ui.artemis is not None,

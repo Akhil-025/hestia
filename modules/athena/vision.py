@@ -1,3 +1,5 @@
+"""Describe pages without text by a model that can see."""
+
 #athena/vision.py
 
 import base64
@@ -20,20 +22,20 @@ class VisionModel:
         self.url = "http://127.0.0.1:11434/api/generate"
 
     def _encode_image(self, image):
-        """Encode image.
+        """Turn a picture into text that can be sent.
 
         Args:
             image: The image to work on.
 
         Returns:
-            The result of encode image.
+            The value of ``base64.b64encode(buffer.getvalue()).decode()``.
         """
         buffer = BytesIO()
         image.save(buffer, format="PNG")
         return base64.b64encode(buffer.getvalue()).decode()
 
     def describe(self, image) -> str:
-        """Describe the ``VisionModel``.
+        """Say what is in a picture; empty when that fails.
 
         Args:
             image: The image to work on.

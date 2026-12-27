@@ -27,13 +27,13 @@ _NAME = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 
 
 def norm(name: str) -> str:
-    """Return the norm.
+    """Write a package's name in the usual form.
 
     Args:
         name (str): Name to use.
 
     Returns:
-        str: The norm.
+        str: A package's name in the usual form.
     """
     return re.sub(r"[-_.]+", "-", name).lower()
 
@@ -62,10 +62,11 @@ def _dep_name(requirement: str) -> Optional[str]:
     """Name of a dependency from a metadata line, or None if it is only needed for an optional extra.
 
     Args:
-        requirement (str): The requirement.
+        requirement (str): The line that names a package.
 
     Returns:
-        Optional[str]: The dep name.
+        Optional[str]: Name of a dependency from a metadata line, or None if it is only needed for
+            an optional extra.
     """
     spec, _, marker = requirement.partition(";")
     if "extra" in marker:
@@ -79,13 +80,13 @@ def closure(names: Iterable[str], get_version: Callable[[str], Optional[str]],
     """Every installed package reachable from *names*, with versions, plus the names that are not installed.
 
     Args:
-        names (Iterable[str]): Every installed package reachable from *names*, with versions, plus the names
-            that are not installed.
-        get_version (Callable[[str], Optional[str]]): The get version.
-        get_requires (Callable[[str], list[str]]): The get requires.
+        names (Iterable[str]): The names.
+        get_version (Callable[[str], Optional[str]]): Says which version is installed; for tests.
+        get_requires (Callable[[str], list[str]]): Says what a package needs; for tests.
 
     Returns:
-        tuple[dict[str, str], list[str]]: The closure.
+        tuple[dict[str, str], list[str]]: Every installed package reachable from *names*, with
+            versions, plus the names that are not installed.
     """
     found: dict[str, str] = {}
     missing: list[str] = []
@@ -109,13 +110,13 @@ def closure(names: Iterable[str], get_version: Callable[[str], Optional[str]],
 
 
 def installed_version(name: str) -> Optional[str]:
-    """Return the installed version.
+    """The version of a package; None when it isn't installed.
 
     Args:
         name (str): Name to use.
 
     Returns:
-        Optional[str]: The installed version.
+        Optional[str]: The version of a package; None when it isn't installed.
     """
     try:
         return metadata.version(name)
@@ -124,13 +125,13 @@ def installed_version(name: str) -> Optional[str]:
 
 
 def installed_requires(name: str) -> list[str]:
-    """Return the installed requires.
+    """What a package needs.
 
     Args:
         name (str): Name to use.
 
     Returns:
-        list[str]: The installed requires.
+        list[str]: What a package needs.
     """
     try:
         return list(metadata.requires(name) or [])
@@ -139,15 +140,15 @@ def installed_requires(name: str) -> list[str]:
 
 
 def render(found: dict[str, str], missing: list[str], today: Optional[date] = None) -> str:
-    """Render.
+    """Write the list of exact versions.
 
     Args:
-        found (dict[str, str]): The found.
-        missing (list[str]): The missing.
+        found (dict[str, str]): The versions that were found.
+        missing (list[str]): The packages that aren't installed.
         today (Optional[date]): Today's date (injectable for tests). Optional.
 
     Returns:
-        str: The result.
+        str: The list of exact versions.
     """
     head = [f"# requirements.lock - generated {today or date.today()} by scripts/freeze_lock.py on Python {sys.version.split()[0]}",
             "# Exact versions from the environment where Hestia was last known to work. Regenerate after a green test run."]
@@ -157,7 +158,7 @@ def render(found: dict[str, str], missing: list[str], today: Optional[date] = No
 
 
 def parse_lock(text: str) -> dict[str, str]:
-    """Parse lock.
+    """Read the list of exact versions.
 
     Args:
         text (str): The text to work on.
@@ -175,14 +176,14 @@ def parse_lock(text: str) -> dict[str, str]:
 
 
 def drift(locked: dict[str, str], current: dict[str, str]) -> dict[str, list]:
-    """Return the drift.
+    """Say what changed since the list was written.
 
     Args:
-        locked (dict[str, str]): The locked.
-        current (dict[str, str]): The current.
+        locked (dict[str, str]): The versions in the list.
+        current (dict[str, str]): The versions that are installed.
 
     Returns:
-        dict[str, list]: The drift.
+        dict[str, list]: A dictionary with ``changed``, ``missing`` and ``new``.
     """
     return {
         "changed": sorted(f"{n}: {locked[n]} -> {current[n]}" for n in set(locked) & set(current) if locked[n] != current[n]),
@@ -192,15 +193,15 @@ def drift(locked: dict[str, str], current: dict[str, str]) -> dict[str, list]:
 
 
 def main(argv=None, get_version=installed_version, get_requires=installed_requires) -> int:
-    """Return the main.
+    """Write or check the list of exact versions.
 
     Args:
         argv: Command-line arguments (defaults to ``sys.argv``).
-        get_version: The get version. Defaults to ``installed_version``.
-        get_requires: The get requires. Defaults to ``installed_requires``.
+        get_version: Says which version is installed; for tests. Defaults to ``installed_version``.
+        get_requires: Says what a package needs; for tests. Defaults to ``installed_requires``.
 
     Returns:
-        int: The main.
+        int: The exit code: 0 when all went well.
     """
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--check", action="store_true")

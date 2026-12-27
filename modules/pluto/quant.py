@@ -36,13 +36,13 @@ logger = get_logger(__name__)
 # =============================================================================
 
 def _ar1(r: np.ndarray) -> tuple[float, float]:
-    """Return the ar1.
+    """How much one day's return carries over to the next.
 
     Args:
-        r (np.ndarray): The r.
+        r (np.ndarray): The daily returns.
 
     Returns:
-        tuple[float, float]: The ar1.
+        tuple[float, float]: In this order: ``c`` and ``phi``.
     """
     x, y = r[:-1], r[1:]
     if x.size < 5 or np.var(x) == 0:
@@ -57,10 +57,11 @@ def _holt(y: np.ndarray) -> tuple[float, float]:
     """Best (alpha, beta) for Holt's linear method on a small grid, by one-step squared error.
 
     Args:
-        y (np.ndarray): The y.
+        y (np.ndarray): The values.
 
     Returns:
-        tuple[float, float]: The holt.
+        tuple[float, float]: Best (alpha, beta) for Holt's linear method on a small grid, by
+            one-step squared error.
     """
     best = (1e18, 0.5, 0.1)
     for a in (0.1, 0.3, 0.5, 0.7, 0.9):
@@ -81,11 +82,11 @@ def _kalman_level(y: np.ndarray, ratio: float) -> float:
     """Filtered level of a local-level model (signal/noise variance ratio *ratio*).
 
     Args:
-        y (np.ndarray): The y.
-        ratio (float): Filtered level of a local-level model (signal/noise variance ratio *ratio*).
+        y (np.ndarray): The values.
+        ratio (float): How fast the level moves against the noise.
 
     Returns:
-        float: The kalman level.
+        float: Filtered level of a local-level model (signal/noise variance ratio *ratio*).
     """
     r = float(np.var(np.diff(y))) or 1e-8
     q, rr = r * ratio / (1 + ratio), r / (1 + ratio)
@@ -102,12 +103,13 @@ def forecast_models(logp: np.ndarray, h: int, holt: Optional[tuple[float, float]
     """h-step-ahead forecasts of the log price from each model (Holt parameters fitted here unless given).
 
     Args:
-        logp (np.ndarray): The logp.
-        h (int): The h.
-        holt (Optional[tuple[float, float]]): The holt. Optional.
+        logp (np.ndarray): The prices as logarithms.
+        h (int): How many days ahead.
+        holt (Optional[tuple[float, float]]): The settings of the trend method; worked out when left
+            out.
 
     Returns:
-        dict[str, float]: The result of forecast models.
+        dict[str, float]: A dictionary with ``random walk`` and ``drift``.
     """
     r = np.diff(logp)
     last = float(logp[-1])
@@ -134,13 +136,12 @@ def walk_forward(logp: np.ndarray, h: int, origins: int = 40) -> dict:
     """Rolling-origin test: from each of the last *origins* dates, forecast h days ahead with data up to that date only.
 
     Args:
-        logp (np.ndarray): The logp.
-        h (int): The h.
-        origins (int): Rolling-origin test: from each of the last *origins* dates, forecast h days ahead with
-            data up to that date only. Defaults to ``40``.
+        logp (np.ndarray): The prices as logarithms.
+        h (int): How many days ahead.
+        origins (int): From how many past days to test the forecast. Defaults to ``40``.
 
     Returns:
-        dict: The result of walk forward.
+        dict: A dictionary with the details.
 
     Raises:
         ValueError: If ``not errs``.
@@ -159,14 +160,16 @@ def walk_forward(logp: np.ndarray, h: int, origins: int = 40) -> dict:
 
 
 def ensemble_forecast(prices: np.ndarray, h: int) -> dict:
-    """Return the ensemble forecast.
+    """Forecast a price with several simple methods, and test them on the past.
 
     Args:
         prices (np.ndarray): Price series.
-        h (int): The h.
+        h (int): How many days ahead.
 
     Returns:
-        dict: The ensemble forecast.
+        dict: A dictionary with ``horizon``, ``last``, ``median``, ``p10``, ``p90``, ``p2_5``,
+            ``p97_5``, ``models``, ``weights``, ``rmse``, ``ensemble_rmse``,
+            ``skill_vs_random_walk`` and ``origins``.
 
     Raises:
         ValueError: If ``p.size < MIN_POINTS * 3``.
@@ -201,10 +204,11 @@ def fit_garch(r: np.ndarray) -> dict:
     """GARCH(1,1) on daily returns by maximum likelihood (Gaussian). Returns omega, alpha, beta and the last variance.
 
     Args:
-        r (np.ndarray): The r.
+        r (np.ndarray): The daily returns.
 
     Returns:
-        dict: The result of fit garch.
+        dict: A dictionary with ``omega``, ``alpha``, ``beta``, ``persistence``, ``next_var``,
+            ``long_run_var`` and ``half_life_days``.
 
     Raises:
         ValueError: If ``x.size < 100``.
@@ -215,13 +219,13 @@ def fit_garch(r: np.ndarray) -> dict:
     v0 = float(np.var(x))
 
     def nll(params: np.ndarray) -> float:
-        """Helper used by ``fit_garch``: nll.
+        """How badly some settings explain the fluctuations.
 
         Args:
-            params (np.ndarray): The params.
+            params (np.ndarray): The details to send along.
 
         Returns:
-            float: The nll.
+            float: How badly some settings explain the fluctuations.
         """
         w, a, b = params
         if w <= 0 or a < 0 or b < 0 or a + b >= 0.9999:
@@ -261,11 +265,11 @@ def garch_forecast(g: dict, days: int) -> float:
     """Average daily variance over the next *days*, then annualised volatility.
 
     Args:
-        g (dict): The g.
-        days (int): Average daily variance over the next *days*, then annualised volatility.
+        g (dict): The model of the fluctuations.
+        days (int): How many days.
 
     Returns:
-        float: The garch forecast.
+        float: Average daily variance over the next *days*, then annualised volatility.
     """
     vl, p, v1 = g["long_run_var"], g["persistence"], g["next_var"]
     path = [vl + p ** k * (v1 - vl) for k in range(days)]
@@ -276,12 +280,13 @@ def fit_hmm(r: np.ndarray, iters: int = 150, seed: int = 3) -> dict:
     """Two-state Gaussian HMM by Baum-Welch (scaled). State 0 = calmer (lower volatility).
 
     Args:
-        r (np.ndarray): The r.
-        iters (int): The iters. Defaults to ``150``.
+        r (np.ndarray): The daily returns.
+        iters (int): How many steps to calculate. Defaults to ``150``.
         seed (int): Random seed. Defaults to ``3``.
 
     Returns:
-        dict: The result of fit hmm.
+        dict: A dictionary with ``mu``, ``sd``, ``A``, ``current``, ``share_of_time``,
+            ``expected_days``, ``loglik`` and ``path``.
 
     Raises:
         ValueError: If ``n < 120``.
@@ -333,11 +338,12 @@ def engle_granger(y: np.ndarray, x: np.ndarray) -> dict:
     """log y = a + b log x + e; ADF (one lag) on e. Cointegrated if the t-stat is below the 5% critical value.
 
     Args:
-        y (np.ndarray): The y.
-        x (np.ndarray): The x.
+        y (np.ndarray): The logarithm of the second price.
+        x (np.ndarray): The logarithm of the first price.
 
     Returns:
-        dict: The engle granger.
+        dict: A dictionary with ``hedge_ratio``, ``t_stat``, ``cointegrated``, ``significance``,
+            ``half_life_days`` and ``spread_z``.
 
     Raises:
         ValueError: If ``n < 60``.
@@ -371,14 +377,14 @@ def engle_granger(y: np.ndarray, x: np.ndarray) -> dict:
 # =============================================================================
 
 def shrink_cov(R: np.ndarray, intensity: float = 0.2) -> np.ndarray:
-    """Shrink cov.
+    """Estimate how holdings move together, held back where the data are thin.
 
     Args:
-        R (np.ndarray): The r.
-        intensity (float): The intensity. Defaults to ``0.2``.
+        R (np.ndarray): The daily returns, one column for each holding.
+        intensity (float): How strongly to correct the figures, from 0 to 1. Defaults to ``0.2``.
 
     Returns:
-        np.ndarray: The result of shrink cov.
+        np.ndarray: How holdings move together.
     """
     S = np.cov(R, rowvar=False, ddof=1) if R.shape[1] > 1 else np.array([[float(np.var(R[:, 0], ddof=1))]])
     return (1 - intensity) * S + intensity * np.diag(np.diag(S))
@@ -389,14 +395,15 @@ def bayes_mean(sample_annual: np.ndarray, vol_annual: np.ndarray, years: float, 
     """Posterior mean of each asset's return: precision-weighted blend of a prior and the sample mean.
 
     Args:
-        sample_annual (np.ndarray): The sample annual.
-        vol_annual (np.ndarray): The vol annual.
+        sample_annual (np.ndarray): The returns in the data.
+        vol_annual (np.ndarray): How much the value goes up and down in a year.
         years (float): Number of years.
-        prior_annual (np.ndarray): The prior annual.
-        prior_sd (float): The prior sd. Defaults to ``0.05``.
+        prior_annual (np.ndarray): The return that was assumed before looking at the data.
+        prior_sd (float): How unsure that assumption is. Defaults to ``0.05``.
 
     Returns:
-        np.ndarray: The bayes mean.
+        np.ndarray: Posterior mean of each asset's return: precision-weighted blend of a prior and
+            the sample mean.
     """
     se2 = (vol_annual ** 2) / max(years, 1e-6)
     w = (1 / prior_sd ** 2) / (1 / prior_sd ** 2 + 1 / np.maximum(se2, 1e-12))
@@ -407,12 +414,12 @@ def project_box_simplex(v: np.ndarray, lo: np.ndarray, hi: np.ndarray) -> np.nda
     """Euclidean projection onto {sum w = 1, lo <= w <= hi} (bisection on the shift).
 
     Args:
-        v (np.ndarray): The v.
-        lo (np.ndarray): The lo.
-        hi (np.ndarray): The hi.
+        v (np.ndarray): The shares that aren't within their limits yet.
+        lo (np.ndarray): The smallest share a holding may have.
+        hi (np.ndarray): The largest share a holding may have.
 
     Returns:
-        np.ndarray: The result of project box simplex.
+        np.ndarray: Euclidean projection onto {sum w = 1, lo <= w <= hi} (bisection on the shift).
     """
     a, b = float(np.min(v - hi)) - 1, float(np.max(v - lo)) + 1
     for _ in range(100):
@@ -425,15 +432,15 @@ def project_box_simplex(v: np.ndarray, lo: np.ndarray, hi: np.ndarray) -> np.nda
 
 
 def _bounds(n: int, lo: float, hi: float) -> tuple[np.ndarray, np.ndarray]:
-    """Return the bounds.
+    """Limits for the share of each holding that can be kept.
 
     Args:
-        n (int): How many items to return.
-        lo (float): The lo.
-        hi (float): The hi.
+        n (int): How many lives or courses to simulate.
+        lo (float): The smallest share a holding may have.
+        hi (float): The largest share a holding may have.
 
     Returns:
-        tuple[np.ndarray, np.ndarray]: The bounds.
+        tuple[np.ndarray, np.ndarray]: Limits for the share of each holding that can be kept.
     """
     hi = max(hi, 1 / n + 1e-9)
     lo = min(lo, 1 / n - 1e-9)
@@ -445,16 +452,17 @@ def _solve(obj: Callable[[np.ndarray], float], grad: Callable[[np.ndarray], np.n
     """Projected gradient descent with backtracking, from equal weights (or w0).
 
     Args:
-        obj (Callable[[np.ndarray], float]): The obj.
-        grad (Callable[[np.ndarray], np.ndarray]): The grad.
-        n (int): How many items to return.
-        lo (float): The lo.
-        hi (float): The hi.
-        w0 (Optional[np.ndarray]): The w0. Optional.
-        iters (int): The iters. Defaults to ``3000``.
+        obj (Callable[[np.ndarray], float]): The function whose value should become small.
+        grad (Callable[[np.ndarray], np.ndarray]): Gives the direction in which the value grows
+            fastest.
+        n (int): How many holdings there are.
+        lo (float): The smallest share a holding may have.
+        hi (float): The largest share a holding may have.
+        w0 (Optional[np.ndarray]): The mix to start from. Optional.
+        iters (int): How many steps to calculate. Defaults to ``3000``.
 
     Returns:
-        np.ndarray: The result of solve.
+        np.ndarray: Projected gradient descent with backtracking, from equal weights (or w0).
     """
     L, H = _bounds(n, lo, hi)
     w = project_box_simplex(np.full(n, 1 / n) if w0 is None else np.asarray(w0, float), L, H)
@@ -476,15 +484,15 @@ def _solve(obj: Callable[[np.ndarray], float], grad: Callable[[np.ndarray], np.n
 
 
 def min_variance(S: np.ndarray, lo: float = 0.0, hi: float = 1.0) -> np.ndarray:
-    """Return the min variance.
+    """The mix with the least fluctuation.
 
     Args:
-        S (np.ndarray): The s.
-        lo (float): The lo. Defaults to ``0.0``.
-        hi (float): The hi. Defaults to ``1.0``.
+        S (np.ndarray): How the holdings move together.
+        lo (float): The smallest share a holding may have. Defaults to ``0.0``.
+        hi (float): The largest share a holding may have. Defaults to ``1.0``.
 
     Returns:
-        np.ndarray: The min variance.
+        np.ndarray: The mix with the least fluctuation.
     """
     return _solve(lambda w: float(w @ S @ w), lambda w: 2 * S @ w, S.shape[0], lo, hi)
 
@@ -494,16 +502,18 @@ def mean_variance(mu: np.ndarray, S: np.ndarray, risk_aversion: float = 3.0, lo:
     """max w'mu - (lambda/2) w'Sw - cost * sum|w - w0|, the cost term smoothed so gradient steps work.
 
     Args:
-        mu (np.ndarray): The mu.
-        S (np.ndarray): The s.
-        risk_aversion (float): The risk aversion. Defaults to ``3.0``.
-        lo (float): The lo. Defaults to ``0.0``.
-        hi (float): The hi. Defaults to ``1.0``.
-        w0 (Optional[np.ndarray]): The w0. Optional.
-        cost (float): The cost. Defaults to ``0.0``.
+        mu (np.ndarray): The return to expect.
+        S (np.ndarray): How the holdings move together.
+        risk_aversion (float): How much you dislike risk; higher is more careful. Defaults to
+            ``3.0``.
+        lo (float): The smallest share a holding may have. Defaults to ``0.0``.
+        hi (float): The largest share a holding may have. Defaults to ``1.0``.
+        w0 (Optional[np.ndarray]): The mix to start from. Optional.
+        cost (float): What trading costs, as a share. Defaults to ``0.0``.
 
     Returns:
-        np.ndarray: The mean variance.
+        np.ndarray: max w'mu - (lambda/2) w'Sw - cost * sum|w - w0|, the cost term smoothed so
+            gradient steps work.
     """
     w_ref = np.zeros_like(mu) if w0 is None else np.asarray(w0, float)
     eps = 1e-4
@@ -517,14 +527,14 @@ def max_sharpe(mu: np.ndarray, S: np.ndarray, rf: float, lo: float = 0.0, hi: fl
     """Search over risk aversion for the mean-variance portfolio with the best Sharpe ratio (robust to bounds).
 
     Args:
-        mu (np.ndarray): The mu.
-        S (np.ndarray): The s.
-        rf (float): The rf.
-        lo (float): The lo. Defaults to ``0.0``.
-        hi (float): The hi. Defaults to ``1.0``.
+        mu (np.ndarray): The return to expect.
+        S (np.ndarray): How the holdings move together.
+        rf (float): What safe money brings in a year, as a share.
+        lo (float): The smallest share a holding may have. Defaults to ``0.0``.
+        hi (float): The largest share a holding may have. Defaults to ``1.0``.
 
     Returns:
-        np.ndarray: The max sharpe.
+        np.ndarray: The values, as an array.
     """
     best = None
     for ra in np.geomspace(0.25, 200, 40):
@@ -540,11 +550,12 @@ def risk_parity(S: np.ndarray, iters: int = 5000) -> np.ndarray:
     """Equal risk contribution (each holding adds the same share of variance), by multiplicative updates.
 
     Args:
-        S (np.ndarray): The s.
-        iters (int): The iters. Defaults to ``5000``.
+        S (np.ndarray): How the holdings move together.
+        iters (int): How many steps to calculate. Defaults to ``5000``.
 
     Returns:
-        np.ndarray: The risk parity.
+        np.ndarray: Equal risk contribution (each holding adds the same share of variance), by
+            multiplicative updates.
     """
     n = S.shape[0]
     w = 1 / np.sqrt(np.maximum(np.diag(S), 1e-18))
@@ -564,10 +575,11 @@ def hrp(R: np.ndarray) -> np.ndarray:
     """Hierarchical risk parity (Lopez de Prado 2016): cluster by correlation, order, split variance recursively.
 
     Args:
-        R (np.ndarray): The r.
+        R (np.ndarray): The daily returns, one column for each holding.
 
     Returns:
-        np.ndarray: The hrp.
+        np.ndarray: Hierarchical risk parity (Lopez de Prado 2016): cluster by correlation, order,
+            split variance recursively.
     """
     n = R.shape[1]
     if n == 1:
@@ -589,13 +601,13 @@ def hrp(R: np.ndarray) -> np.ndarray:
     order = next(iter(clusters.values()))
 
     def cvar(idx: list[int]) -> float:
-        """Helper used by ``hrp``: cvar.
+        """The risk of a group of holdings.
 
         Args:
-            idx (list[int]): The idx.
+            idx (list[int]): Which figures count.
 
         Returns:
-            float: The cvar.
+            float: The risk of a group of holdings.
         """
         sub = S[np.ix_(idx, idx)]
         ivp = 1 / np.diag(sub)
@@ -622,15 +634,16 @@ def black_litterman(S: np.ndarray, w_mkt: np.ndarray, views: dict[int, float], d
     """Posterior expected returns from equilibrium (pi = delta S w_mkt) and absolute views {asset index: return}.
 
     Args:
-        S (np.ndarray): The s.
-        w_mkt (np.ndarray): The w mkt.
-        views (dict[int, float]): The views.
-        delta (float): The delta. Defaults to ``2.5``.
-        tau (float): The tau. Defaults to ``0.05``.
-        confidence (float): The confidence. Defaults to ``0.5``.
+        S (np.ndarray): How the holdings move together.
+        w_mkt (np.ndarray): The mix that the market itself holds.
+        views (dict[int, float]): What you expect of single holdings, as a yearly return.
+        delta (float): How much the market itself is trusted. Defaults to ``2.5``.
+        tau (float): How unsure the market's own view is. Defaults to ``0.05``.
+        confidence (float): How sure the answer is, from 0 to 1. Defaults to ``0.5``.
 
     Returns:
-        np.ndarray: The black litterman.
+        np.ndarray: Posterior expected returns from equilibrium (pi = delta S w_mkt) and absolute
+            views {asset index: return}.
     """
     pi = delta * S @ w_mkt
     if not views:
@@ -648,17 +661,17 @@ def black_litterman(S: np.ndarray, w_mkt: np.ndarray, views: dict[int, float], d
 
 
 def efficient_frontier(mu: np.ndarray, S: np.ndarray, points: int = 12, lo: float = 0.0, hi: float = 1.0) -> list[dict]:
-    """Return the efficient frontier.
+    """The best mixes for each level of risk.
 
     Args:
-        mu (np.ndarray): The mu.
-        S (np.ndarray): The s.
-        points (int): The points. Defaults to ``12``.
-        lo (float): The lo. Defaults to ``0.0``.
-        hi (float): The hi. Defaults to ``1.0``.
+        mu (np.ndarray): The return to expect.
+        S (np.ndarray): How the holdings move together.
+        points (int): How many mixes to work out. Defaults to ``12``.
+        lo (float): The smallest share a holding may have. Defaults to ``0.0``.
+        hi (float): The largest share a holding may have. Defaults to ``1.0``.
 
     Returns:
-        list[dict]: The efficient frontier.
+        list[dict]: The best mixes for each level of risk.
     """
     out = []
     for ra in np.geomspace(0.5, 300, points)[::-1]:
@@ -673,14 +686,14 @@ def efficient_frontier(mu: np.ndarray, S: np.ndarray, points: int = 12, lo: floa
 # =============================================================================
 
 def tail_metrics(r: np.ndarray, bench: Optional[np.ndarray] = None) -> dict:
-    """Return the tail metrics.
+    """Measure how bad the worst days are.
 
     Args:
-        r (np.ndarray): The r.
-        bench (Optional[np.ndarray]): The bench. Optional.
+        r (np.ndarray): The daily returns.
+        bench (Optional[np.ndarray]): The returns of the market. Optional.
 
     Returns:
-        dict: The tail metrics.
+        dict: A dictionary with ``skew`` and ``excess_kurtosis``.
     """
     x = np.asarray(r, float)
     m, s = float(x.mean()), float(x.std(ddof=1))
@@ -721,29 +734,29 @@ class QuantManager:
         """Initialise the ``QuantManager``.
 
         Args:
-            risk (RiskManager): The risk.
+            risk (RiskManager): Your risk manager, who knows the holdings.
         """
         self.risk = risk
 
     def _m(self, v: float) -> str:
-        """Return the m.
+        """Write an amount in Indian style.
 
         Args:
-            v (float): The v.
+            v (float): The amount.
 
         Returns:
-            str: The m.
+            str: An amount in Indian style.
         """
         return self.risk._m(v)
 
     @staticmethod
     def _reply(text: str, data: Optional[dict] = None, confidence: float = 0.84) -> dict:
-        """Reply the ``QuantManager``.
+        """Build an answer.
 
         Args:
             text (str): The text to work on.
             data (Optional[dict]): Input data. Optional.
-            confidence (float): The confidence. Defaults to ``0.84``.
+            confidence (float): How sure the answer is, from 0 to 1. Defaults to ``0.84``.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -751,25 +764,25 @@ class QuantManager:
         return {"response": text, "data": data or {}, "confidence": confidence}
 
     def _series(self, name: str) -> Optional[np.ndarray]:
-        """Return the series.
+        """The prices of a holding.
 
         Args:
             name (str): Name to use.
 
         Returns:
-            Optional[np.ndarray]: The series.
+            Optional[np.ndarray]: The prices of a holding.
         """
         h = self.risk._history(name)
         return None if h is None else h[1]
 
     def _name(self, e: dict) -> Optional[str]:
-        """Name the ``QuantManager``.
+        """Read a name from the request; None when there is none.
 
         Args:
             e (dict): The exception that was raised.
 
         Returns:
-            Optional[str]: The result of name.
+            Optional[str]: A name from the request.
         """
         n = str(e.get("name") or e.get("symbol") or e.get("ticker") or e.get("asset") or "").strip()
         return n or None
@@ -777,7 +790,7 @@ class QuantManager:
     # ------------------------------------------------------------ forecasting
 
     def price_forecast(self, e: dict) -> dict:
-        """Return the price forecast.
+        """Forecast a price as a range.
 
         Args:
             e (dict): The exception that was raised.
@@ -812,7 +825,7 @@ class QuantManager:
         return self._reply(text + " " + DISCLAIMER, f, 0.8)
 
     def volatility_forecast(self, e: dict) -> dict:
-        """Return the volatility forecast.
+        """Forecast how much a price or your portfolio will fluctuate.
 
         Args:
             e (dict): The exception that was raised.
@@ -843,7 +856,7 @@ class QuantManager:
         return self._reply(text, g | {"week": f5, "month": f21, "long_run": lr}, 0.82)
 
     def market_regime(self, e: dict) -> dict:
-        """Return the market regime.
+        """Say whether the market is calm or nervous.
 
         Args:
             e (dict): The exception that was raised.
@@ -870,7 +883,7 @@ class QuantManager:
                            | {"current_regime": lab[cur]}, 0.8)
 
     def cointegration_check(self, e: dict) -> dict:
-        """Return the cointegration check.
+        """Check whether two prices belong together in the long run.
 
         Args:
             e (dict): The exception that was raised.
@@ -901,13 +914,15 @@ class QuantManager:
     # ------------------------------------------------------------ construction
 
     def _universe(self, e: dict) -> Optional[dict]:
-        """Return the universe.
+        """Collect returns and risks of your holdings.
 
         Args:
             e (dict): The exception that was raised.
 
         Returns:
-            Optional[dict]: The universe.
+            Optional[dict]: A dictionary with ``a``, ``names``, ``R``, ``S``, ``mu``, ``w0``,
+                ``invested``, ``rf``, ``prior`` and ``sample``. None if ``not m or len(m['names']) <
+                2``.
         """
         a = self.risk.analyse()
         m = a["market"]
@@ -926,7 +941,7 @@ class QuantManager:
                 "rf": float(self.risk.cfg["risk_free_rate"]) / 100, "prior": prior, "sample": sample}
 
     def optimize_allocation(self, e: dict) -> dict:
-        """Optimize allocation.
+        """Suggest a better mix of what you hold.
 
         Args:
             e (dict): The exception that was raised.
@@ -985,7 +1000,7 @@ class QuantManager:
                                   "expected_return": er, "volatility": vol, "turnover": turnover, "trades": trades}, 0.8)
 
     def efficient_frontier(self, e: dict) -> dict:
-        """Return the efficient frontier.
+        """Show the best possible mixes beside yours.
 
         Args:
             e (dict): The exception that was raised.
@@ -1008,7 +1023,7 @@ class QuantManager:
                                   "names": u["names"], "current": {"return": er0, "vol": vol0}}, 0.8)
 
     def tail_risk(self, e: dict) -> dict:
-        """Return the tail risk.
+        """Say how bad a very bad day would be for you.
 
         Args:
             e (dict): The exception that was raised.

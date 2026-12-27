@@ -31,16 +31,22 @@ _DATASET = os.path.join(
 )
 
 
+needs_dataset = pytest.mark.skipif(
+    not os.path.exists(_DATASET), reason="hestia_test_prompts.md is git-ignored and isn't in this copy")
+
+
 # ---------------------------------------------------------------------------
 # Parsing the real file
 # ---------------------------------------------------------------------------
 
+@needs_dataset
 def test_parses_a_substantial_number_of_cases():
     """Check that it parses a substantial number of cases."""
     cases = parse_golden_dataset(_DATASET)
     assert len(cases) > 80
 
 
+@needs_dataset
 def test_finds_module_level_cases_for_every_module():
     """Check that it finds module level cases for every module."""
     cases = parse_golden_dataset(_DATASET)
@@ -55,12 +61,14 @@ def test_finds_module_level_cases_for_every_module():
     assert expected_modules <= modules_seen
 
 
+@needs_dataset
 def test_hecate_itself_contributes_no_module_cases():
     """Its section explicitly says "No direct prompts" — nothing should be attributed to it."""
     cases = parse_golden_dataset(_DATASET)
     assert not any(c.expected == "hecate" for c in cases if c.kind == "module")
 
 
+@needs_dataset
 def test_finds_the_known_explicit_intent_cases():
     """Check that it finds the known explicit intent cases."""
     cases = parse_golden_dataset(_DATASET)
@@ -70,6 +78,7 @@ def test_finds_the_known_explicit_intent_cases():
     assert by_prompt["Give up on my goal to learn guitar"].expected == "abandon_goal"
 
 
+@needs_dataset
 def test_every_intent_level_expected_value_is_a_real_registered_intent():
     """The single most important invariant this parser has to hold: every ground-truth label it
     produces must be something the NLU can actually emit, or every "failure" the eval reports would
@@ -83,6 +92,7 @@ def test_every_intent_level_expected_value_is_a_real_registered_intent():
     assert not bad, [c.prompt for c in bad]
 
 
+@needs_dataset
 def test_every_module_level_expected_value_is_a_real_registered_module():
     """Check that every module level expected value is a real registered module."""
     from modules.hecate.intent_registry import INTENT_MODULE_MAP
@@ -95,6 +105,7 @@ def test_every_module_level_expected_value_is_a_real_registered_module():
     assert not bad, [c.prompt for c in bad]
 
 
+@needs_dataset
 def test_ambiguous_hedged_lines_are_not_scored_as_ground_truth():
     """A line containing "? Test both readings" (or similar) must land as "manual", never be forced
     into a single pass/fail answer.
@@ -105,6 +116,7 @@ def test_ambiguous_hedged_lines_are_not_scored_as_ground_truth():
     assert all(c.kind == "manual" for c in hedged)
 
 
+@needs_dataset
 def test_manual_cases_still_carry_the_prompt_text():
     """They're not scored, but they should still be runnable/loggable."""
     cases = parse_golden_dataset(_DATASET)

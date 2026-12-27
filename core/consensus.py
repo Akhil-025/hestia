@@ -18,7 +18,7 @@ signals disagree and why. It is deliberately small:
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone, tzinfo
 from typing import Any, Iterable, Optional
 
 logger = logging.getLogger(__name__)
@@ -50,10 +50,12 @@ class ConsensusEngine:
         Args:
             apollo (Optional[Any]): The Apollo health engine. Optional.
             artemis (Optional[Any]): The Artemis habit engine. Optional.
-            intents (Optional[Iterable[str]]): The intents. Optional.
-            enabled (bool): If True, enabled. Defaults to ``True``.
-            rest_threshold (float): The rest threshold. Defaults to ``REST_THRESHOLD``.
-            push_threshold (float): The push threshold. Defaults to ``PUSH_THRESHOLD``.
+            intents (Optional[Iterable[str]]): For which requests this is done. Optional.
+            enabled (bool): Whether this is switched on. Defaults to ``True``.
+            rest_threshold (float): Below which certainty nothing is said. Defaults to
+                ``REST_THRESHOLD``.
+            push_threshold (float): From which certainty Hestia speaks up by herself. Defaults to
+                ``PUSH_THRESHOLD``.
         """
         self.apollo = apollo
         self.artemis = artemis
@@ -67,13 +69,13 @@ class ConsensusEngine:
     # ------------------------------------------------------------------
 
     def rest_signals(self, now: Optional[datetime] = None) -> list[dict[str, Any]]:
-        """Return the rest signals.
+        """Signs from Apollo that you need rest.
 
         Args:
             now (Optional[datetime]): Current time (injectable for tests). Optional.
 
         Returns:
-            list[dict[str, Any]]: The rest signals.
+            list[dict[str, Any]]: Signs from Apollo that you need rest.
         """
         if self.apollo is None or not hasattr(self.apollo, "rest_signals"):
             return []
@@ -84,18 +86,19 @@ class ConsensusEngine:
             return []
 
     def push_signals(self, now: Optional[datetime] = None) -> list[dict[str, Any]]:
-        """Push signals.
+        """Signs from Artemis that something needs doing.
 
         Args:
             now (Optional[datetime]): Current time (injectable for tests). Optional.
 
         Returns:
-            list[dict[str, Any]]: The result of push signals.
+            list[dict[str, Any]]: Signs from Artemis that something needs doing.
         """
         tracker = getattr(self.artemis, "tracker", None)
         if tracker is None:
             return []
-        today = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).date()
+        tz = getattr(tracker, "tz", None)                       # habits are dated where you are
+        today = (now or datetime.now(timezone.utc)).astimezone(tz if isinstance(tz, tzinfo) else timezone.utc).date()
         yesterday = (today - timedelta(days=1)).isoformat()
         out: list[dict[str, Any]] = []
         try:
@@ -130,13 +133,15 @@ class ConsensusEngine:
     # ------------------------------------------------------------------
 
     def evaluate(self, signals: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
-        """Evaluate the ``ConsensusEngine``.
+        """Weigh the signals for rest against those for effort, and say whether they disagree.
 
         Args:
-            signals (list[dict[str, Any]]): The signals.
+            signals (list[dict[str, Any]]): What the modules say.
 
         Returns:
-            Optional[dict[str, Any]]: The result of evaluate.
+            Optional[dict[str, Any]]: A dictionary with ``rest``, ``push``, ``rest_weight`` and
+                ``push_weight``. None if ``rest_w < self.rest_threshold or push_w <
+                self.push_threshold``.
         """
         rest = [s for s in signals if s["direction"] == "rest"]
         push = [s for s in signals if s["direction"] == "push"]
@@ -148,10 +153,10 @@ class ConsensusEngine:
 
     @staticmethod
     def describe(tension: dict[str, Any]) -> str:
-        """Describe the ``ConsensusEngine``.
+        """Say in words what speaks for rest and what for effort.
 
         Args:
-            tension (dict[str, Any]): The tension.
+            tension (dict[str, Any]): Where the modules disagree.
 
         Returns:
             str: The text.
@@ -176,12 +181,12 @@ class ConsensusEngine:
         whitelisted, or no genuine conflict).
 
         Args:
-            intent (str): The disagreement note for *intent*, or None (disabled, not whitelisted, or no
-                genuine conflict).
+            intent (str): What the request is about, such as ``chronos_set_reminder``.
             now (Optional[datetime]): Current time (injectable for tests). Optional.
 
         Returns:
-            Optional[str]: The result of note for.
+            Optional[str]: The disagreement note for *intent*, or None (disabled, not whitelisted,
+                or no genuine conflict).
         """
         if not self.enabled or intent not in self.intents:
             return None
@@ -198,11 +203,11 @@ class ConsensusEngine:
 
         Args:
             intent (str): Intent name.
-            text (str): Append the note to *text* when there is one.
+            text (str): The text.
             now (Optional[datetime]): Current time (injectable for tests). Optional.
 
         Returns:
-            str: The result of annotate.
+            str: The text.
         """
         note = self.note_for(intent, now)
         if not note or note in text:

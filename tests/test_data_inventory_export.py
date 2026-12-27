@@ -54,14 +54,14 @@ def root(tmp_path):
     _db(tmp_path / "data" / "iris" / "chroma_db" / "chroma.sqlite3", rows=4, table="embeddings", dated=False)
     (tmp_path / "data" / "iris" / "chroma_db" / "index.bin").write_bytes(b"\x00" * 64)
     (tmp_path / "data" / "athena").mkdir(parents=True)
-    (tmp_path / "data" / "athena" / "notes.txt").write_text("hello")
+    (tmp_path / "data" / "athena" / "notes.txt").write_text("hello", encoding="utf-8")
     (tmp_path / "data" / "backups").mkdir()
     _db(tmp_path / "data" / "backups" / "old.db", rows=1)
-    (tmp_path / "data" / "token.json").write_text('{"access": "x"}')
+    (tmp_path / "data" / "token.json").write_text('{"access": "x"}', encoding="utf-8")
     (tmp_path / "config").mkdir()
-    (tmp_path / "config" / "laptop_config.yaml").write_text("telegram: {token: abc}\n")
+    (tmp_path / "config" / "laptop_config.yaml").write_text("telegram: {token: abc}\n", encoding="utf-8")
     (tmp_path / "modules" / "hecate").mkdir(parents=True)
-    (tmp_path / "modules" / "hecate" / "intent_registry.py").write_text('REGISTRY_VERSION: str = "9.9.9"\n')
+    (tmp_path / "modules" / "hecate" / "intent_registry.py").write_text('REGISTRY_VERSION: str = "9.9.9"\n', encoding="utf-8")
     return tmp_path
 
 
@@ -308,7 +308,7 @@ class TestRestore:
         conn.execute("DELETE FROM expenses")
         conn.commit()
         conn.close()
-        (root / "data" / "new_junk.txt").write_text("added after the checkpoint")
+        (root / "data" / "new_junk.txt").write_text("added after the checkpoint", encoding="utf-8")
         with pytest.raises(ExportError):
             data_export.restore(cp, root)              # no --yes
         out = data_export.restore(cp, root, yes=True)

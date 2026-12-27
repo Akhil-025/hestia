@@ -16,7 +16,7 @@ correlation_id_var: ContextVar[str] = ContextVar("correlation_id", default="")
 class StructuredJsonFormatter(logging.Formatter):
     """Structured json formatter."""
     def format(self, record: logging.LogRecord) -> str:
-        """Format the value as text.
+        """Write a log line as JSON.
 
         Args:
             record (logging.LogRecord): The record to work on.
@@ -64,7 +64,7 @@ def get_logger(name: str) -> logging.Logger:
         name (str): Name to use.
 
     Returns:
-        logging.Logger: The logger.
+        logging.Logger: A logger with the given name.
     """
     logger = logging.getLogger(name)
     # Ensure at least one handler (if configure_logging not called)

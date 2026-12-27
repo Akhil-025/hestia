@@ -102,10 +102,10 @@ pluto_capital_gains_other, pluto_add_bill, pluto_list_bills, pluto_remove_bill, 
 pluto_split_bill, pluto_add_iou, pluto_list_ious, pluto_settle_iou, pluto_balance_sheet,
 pluto_fi_progress, pluto_can_i_afford, pluto_credit_card_cost, pluto_fd_calc, pluto_ctc_to_inhand,
 pluto_gratuity, pluto_epf_calc, pluto_advance_tax, pluto_suggest_budgets, pluto_unusual_spending,
-hephaestus_browser_action, hephaestus_search_web, hephaestus_check_flight,
-hephaestus_scrape_page, hephaestus_open_app,
-hephaestus_watch_page, hephaestus_list_watches, hephaestus_stop_watching, hephaestus_check_watches,
-hephaestus_fill_form, hephaestus_summarize_repo,
+prometheus_browser_action, prometheus_search_web, prometheus_check_flight,
+prometheus_scrape_page, hephaestus_open_app,
+prometheus_watch_page, prometheus_list_watches, prometheus_stop_watching, prometheus_check_watches,
+prometheus_fill_form, hephaestus_summarize_repo,
 read_email, send_email, list_events, create_event, delete_events,
 email_digest, draft_email, search_email, check_schedule_gaps, find_meeting_slot, inbox_zero,
 book_meeting_slot, todoist_list_tasks, todoist_add_task, todoist_complete_task, todoist_prioritize,
@@ -185,7 +185,7 @@ dionysus_finish_item,
 orpheus_check_form,
 orpheus_log_words,
 orpheus_writing_progress,
-hephaestus_price_history,
+prometheus_price_history,
 hermes_save_template,
 hermes_list_templates,
 hermes_follow_up,
@@ -196,7 +196,7 @@ hermes_use_template,
 self_check,
 learning_report,
 forget_learned,
-hephaestus_site_check,
+prometheus_site_check,
 hephaestus_port_check,
 hephaestus_repo_health,
 hephaestus_large_files,
@@ -216,20 +216,20 @@ hephaestus_cfd_check,
 hephaestus_print_part,
 hephaestus_gcode_check,
 hephaestus_eng_tools,
-hephaestus_ask_web,
-hephaestus_deep_research,
-hephaestus_fact_check,
-hephaestus_page_ask,
-hephaestus_browser_tabs,
-hephaestus_history_search,
-hephaestus_compare_pages,
-hephaestus_video_summary,
-hephaestus_text_tool,
-hephaestus_web_agent,
-hephaestus_agent_continue,
-hephaestus_web_tasks,
-hephaestus_task_cancel,
-hephaestus_connect_browser,
+prometheus_ask_web,
+prometheus_deep_research,
+prometheus_fact_check,
+prometheus_page_ask,
+prometheus_browser_tabs,
+prometheus_history_search,
+prometheus_compare_pages,
+prometheus_video_summary,
+prometheus_text_tool,
+prometheus_web_agent,
+prometheus_agent_continue,
+prometheus_web_tasks,
+prometheus_task_cancel,
+prometheus_connect_browser,
 shortcut_save,
 shortcut_list,
 shortcut_delete,
@@ -314,6 +314,526 @@ metis_project_status,
 orpheus_bible_add,
 orpheus_bible_show,
 orpheus_continuity_check,
+tethys_inspect,
+tethys_change,
+tethys_run_script,
+tethys_scripts,
+tethys_history,
+tethys_undo,
+tethys_snapshot,
+tethys_compare,
+tethys_restore,
+tethys_report,
+tethys_capabilities,
+charon_trip,
+charon_trips,
+charon_booking,
+charon_bookings,
+charon_search,
+charon_itinerary,
+charon_visa,
+charon_document,
+charon_trip_money,
+charon_destination,
+charon_companion,
+charon_disruption,
+charon_loyalty,
+charon_travel_prefs,
+charon_travel_stats,
+aeolus_control,
+aeolus_status,
+aeolus_devices,
+aeolus_firmware,
+aeolus_automation,
+aeolus_automation_list,
+aeolus_energy,
+aeolus_environment,
+aeolus_water,
+aeolus_presence,
+aeolus_security,
+aeolus_insights,
+aeolus_connection,
+aeolus_properties,
+aeolus_dashboard,
+agent_run,
+agent_report,
+agent_abilities,
+mnemosyne_exam_plan,
+mnemosyne_knowledge_map,
+athena_verify_claim,
+athena_topic_map,
+iris_photo_events,
+iris_best_shots,
+hermes_commitments,
+hermes_meeting_brief,
+chronos_plan_week,
+chronos_time_audit,
+hephaestus_uncertainty,
+hephaestus_optimize_design,
+hephaestus_fatigue_life,
+hephaestus_topology,
+pluto_cash_flow,
+pluto_split_savings,
+apollo_training_load,
+apollo_readiness,
+apollo_training_plan,
+artemis_project_plan,
+artemis_habit_forecast,
+dionysus_taste_profile,
+dionysus_marathon,
+ares_decision_value,
+ares_pairwise_ranking,
+ares_update_belief,
+ares_game_theory,
+metis_deep_review,
+metis_compare_drafts,
+orpheus_scan_meter,
+orpheus_find_rhymes,
+orpheus_story_arc,
+oracle_drivers,
+oracle_changes,
+oracle_experiment,
+oracle_experiment_result,
+tethys_diagnose,
+tethys_disk_forecast,
+aeolus_simulate,
+aeolus_preheat,
+aeolus_energy_saver,
+charon_best_dates,
+charon_jet_lag,
+pluto_set_pay_day,
+device_list,
+device_status,
+device_where,
+device_find_file,
+device_get_file,
+device_send,
+device_show,
+device_ring,
+device_open,
+device_control,
+device_wake,
+device_clipboard,
+device_add,
+device_remove,
+phone_do,
+phone_number,
+job_start,
+job_list,
+job_cancel,
+job_retry,
+job_estimate,
+answer_check,
+objective_add,
+opportunity_watch,
+watching_list,
+watching_stop,
+briefing,
+safety_stop,
+safety_resume,
+safety_log,
+safety_rules,
+workflow_list,
+workflow_run,
+workflow_approve,
+workflow_switch,
+workflow_delete,
+workflow_record,
+workflow_save,
+workflow_suggest,
+model_choice,
+tool_list,
+tool_use,
+vault_list,
+backup_encrypted,
+resource_status,
+prompt_versions,
+prompt_back,
+repair_propose,
+repair_apply,
+device_screen,
+device_abilities,
+mnemosyne_fact_then,
+mnemosyne_tidy,
+mnemosyne_privacy,
+mnemosyne_search_all,
+mnemosyne_wishes,
+mnemosyne_syllabus,
+mnemosyne_topic_result,
+mnemosyne_study_next,
+mnemosyne_exam_questions,
+mnemosyne_exam_answers,
+athena_find_papers,
+athena_check_references,
+athena_literature_matrix,
+athena_equation,
+athena_log_experiment,
+athena_experiment_result,
+athena_experiments,
+athena_venues,
+athena_finding_add,
+athena_findings,
+iris_transcribe,
+iris_watch_video,
+iris_screen,
+iris_read_table,
+iris_read_drawing,
+iris_read_handwriting,
+iris_media_search,
+hermes_triage,
+hermes_keep_touch,
+chronos_replan_missed,
+hephaestus_math,
+hephaestus_check_units,
+hephaestus_fluid_state,
+hephaestus_optimise,
+hephaestus_pareto,
+hephaestus_sensitivity,
+hephaestus_mesh_convergence,
+hephaestus_cfd_case,
+hephaestus_run_simulation,
+hephaestus_plot,
+hephaestus_analyse_data,
+hephaestus_repo_map,
+hephaestus_code_review,
+hephaestus_dependency_check,
+hephaestus_sbom,
+hephaestus_run_code,
+pluto_reconcile,
+pluto_subscriptions,
+pluto_dashboard,
+apollo_nutrition,
+apollo_sleep_rhythm,
+apollo_workout_now,
+apollo_movement,
+apollo_record_add,
+apollo_records,
+apollo_lab_add,
+apollo_lab_trend,
+apollo_medicine_add,
+apollo_medicine_taken,
+apollo_visit_prep,
+artemis_okr_set,
+artemis_okr_update,
+artemis_okr_show,
+metis_check_spreadsheet,
+metis_make_spreadsheet,
+metis_ask_table,
+metis_make_file,
+metis_invoice,
+metis_invoice_details,
+tethys_organise,
+tethys_organise_undo,
+tethys_copies,
+tethys_copies_aside,
+tethys_workspace_save,
+tethys_workspace_open,
+tethys_workspace_list,
+tethys_controls,
+tethys_press,
+aeolus_solar_forecast,
+aeolus_battery_plan,
+aeolus_best_time,
+aeolus_climate_plan,
+aeolus_breakdown,
+aeolus_appliance_health,
+aeolus_air_advice,
+aeolus_home_map,
+model_ask,
+apollo_record_delete,
+soteria_check,
+soteria_secure,
+soteria_changes,
+soteria_undo,
+soteria_filter,
+soteria_site,
+soteria_blocked,
+soteria_router,
+soteria_network,
+soteria_watch,
+soteria_name_device,
+soteria_device_rule,
+soteria_vpn,
+soteria_vpn_device,
+soteria_malware,
+soteria_file,
+soteria_quarantine,
+soteria_status,
+device_usage,
+device_day,
+device_sync,
+device_dashboard,
+chronos_earthquakes,
+chronos_disaster_alerts,
+chronos_on_this_day,
+chronos_space,
+chronos_forecasts_agree,
+chronos_air_station,
+pluto_fund_nav,
+pluto_gold_rate,
+pluto_crypto_price,
+pluto_company,
+pluto_bank_branch,
+pluto_country_figures,
+pluto_mandi_price,
+athena_free_copy,
+athena_datasets,
+athena_wikipedia,
+hephaestus_substance,
+hephaestus_crystal,
+hephaestus_wolfram,
+hephaestus_part,
+hephaestus_package_version,
+hephaestus_still_supported,
+hephaestus_github,
+hephaestus_stack_overflow,
+hephaestus_tech_news,
+prometheus_news_sources,
+charon_pin_code,
+charon_live_flight,
+charon_traffic,
+charon_charging,
+charon_country,
+dionysus_where_to_watch,
+dionysus_trending,
+dionysus_tv_schedule,
+dionysus_podcast,
+dionysus_radio,
+dionysus_book,
+dionysus_anime,
+dionysus_game_lookup,
+dionysus_free_games,
+dionysus_similar_artists,
+dionysus_sport,
+dionysus_fun,
+apollo_food_database,
+apollo_barcode,
+apollo_medicine_label,
+metis_define_word,
+metis_other_words,
+metis_quick_translation,
+metis_free_photo,
+soteria_check_link,
+soteria_check_address,
+soteria_domain,
+soteria_breached_company,
+soteria_cve,
+soteria_exploited,
+soteria_device_maker,
+push_phone,
+post_channel,
+notion_pages,
+api_status,
+api_key_help,
+api_test,
+ask_free_model,
+dionysus_songs,
+prometheus_feed_follow,
+prometheus_feed_news,
+prometheus_feed_list,
+prometheus_feed_stop,
+prometheus_page_past,
+prometheus_page_changes,
+prometheus_page_archive,
+prometheus_site_built,
+prometheus_site_trackers,
+prometheus_site_audit,
+prometheus_broken_links,
+prometheus_terms,
+prometheus_outage,
+prometheus_link_expand,
+prometheus_shop_check,
+prometheus_domain_ideas,
+prometheus_read_later,
+prometheus_saved_pages,
+prometheus_saved_read,
+prometheus_make_ebook,
+prometheus_table_grab,
+prometheus_collect,
+prometheus_page_files,
+prometheus_video_moment,
+prometheus_video_worth,
+prometheus_site_learn,
+prometheus_site_ask,
+prometheus_site_known,
+prometheus_trends,
+prometheus_opinions,
+prometheus_best_price,
+prometheus_small_web,
+prometheus_qr_code,
+prometheus_make_website,
+hephaestus_control,
+hephaestus_simulate,
+hephaestus_vibration,
+hephaestus_linkage,
+hephaestus_robot_arm,
+hephaestus_cycle,
+hephaestus_moist_air,
+hephaestus_heat_exchanger,
+hephaestus_battery_pack,
+hephaestus_drone,
+hephaestus_circuit,
+hephaestus_resistor,
+hephaestus_gear_train,
+hephaestus_drawing,
+hephaestus_printer,
+hephaestus_serial,
+hephaestus_experiment_plan,
+hephaestus_doe_effects,
+hephaestus_reliability,
+hephaestus_fmea,
+apollo_eating_advice,
+demeter_pantry_add,
+demeter_pantry_show,
+demeter_pantry_use,
+demeter_expiring,
+demeter_leftovers,
+demeter_shopping_add,
+demeter_shopping_show,
+demeter_shopping_done,
+demeter_recipe_show,
+demeter_recipe_find,
+demeter_recipe_save,
+demeter_recipe_list,
+demeter_recipe_rate,
+demeter_recipe_delete,
+demeter_what_to_cook,
+demeter_recipe_invent,
+demeter_cook_start,
+demeter_cook_step,
+demeter_cook_ask,
+demeter_cook_clock,
+demeter_cook_finish,
+demeter_meal_plan,
+demeter_meal_today,
+demeter_meal_swap,
+demeter_plan_shopping,
+demeter_ready_at,
+demeter_substitute,
+demeter_convert,
+demeter_food_safety,
+demeter_cooking_time,
+demeter_rescue,
+demeter_dough,
+demeter_in_season,
+demeter_food_prefs,
+demeter_good_for_me,
+apollo_support,
+apollo_first_aid,
+apollo_symptoms,
+apollo_emergency_card,
+apollo_vital_log,
+apollo_vital_trend,
+apollo_health_profile,
+apollo_body_numbers,
+apollo_heart_zones,
+apollo_body_signals,
+apollo_lab_explain,
+apollo_lab_import,
+apollo_risk_check,
+apollo_medical_calc,
+apollo_medicine_mix,
+apollo_checkups,
+apollo_health_topic,
+apollo_evidence,
+apollo_breathe,
+apollo_mind_check,
+apollo_mind_answer,
+apollo_strength_log,
+apollo_strength_progress,
+apollo_race_time,
+apollo_outside,
+apollo_quit_smoking,
+apollo_caffeine,
+apollo_bedtime,
+apollo_triggers,
+apollo_cycle,
+apollo_nutrient_gaps,
+apollo_health_check,
+apollo_health_report,
+dionysus_game_move,
+dionysus_party_game,
+dionysus_party_room,
+dionysus_party_checklist,
+dionysus_party_quantities,
+dionysus_party_playlist,
+dionysus_karaoke,
+dionysus_drink,
+dionysus_drink_count,
+dionysus_party_plan,
+dionysus_party_show,
+dionysus_party_guests,
+dionysus_party_timeline,
+dionysus_party_invite,
+dionysus_party_costs,
+dionysus_party_theme,
+dionysus_gift_ideas,
+dionysus_date_night,
+dionysus_play,
+dionysus_game_scores,
+dionysus_roll,
+dionysus_choose,
+dionysus_teams,
+dionysus_secret_santa,
+dionysus_party_prompt,
+dionysus_scavenger_hunt,
+dionysus_bucket_list,
+dionysus_fun_diary,
+orpheus_make_clip,
+orpheus_make_song,
+orpheus_make_music,
+orpheus_make_film,
+orpheus_make_audiobook,
+orpheus_make_comic,
+orpheus_make_picture,
+orpheus_speak_as,
+orpheus_voices,
+orpheus_my_works,
+orpheus_make_again,
+orpheus_soundscape,
+orpheus_studio_check,
+metis_ideas,
+metis_combine,
+metis_unblock,
+metis_concept,
+metis_character,
+metis_screenplay,
+metis_series,
+metis_slogans,
+orpheus_make_any,
+orpheus_convert,
+orpheus_can_make,
+soteria_fortress,
+soteria_bubble,
+soteria_guards,
+soteria_camera,
+soteria_talking,
+soteria_leaks,
+soteria_passwords,
+soteria_scam,
+soteria_scan,
+soteria_safe_browser,
+soteria_room,
+soteria_shred,
+soteria_behind,
+soteria_safebox,
+soteria_family,
+soteria_tunnel,
+team_run,
+team_report,
+team_stop,
+team_rate,
+team_wish,
+team_who,
+team_teach,
+team_lesson,
+team_lessons,
+athena_teaching_plan,
+metis_explain_again,
+metis_judge_answer,
+iris_explain_picture,
+orpheus_narrate,
+alexa_status,
 
 ---
 
@@ -560,6 +1080,54 @@ User: what am I reading right now
 User: do my documents disagree about membrane humidification
 {"intent": "athena_find_disagreements", "entities": {"topic": "membrane humidification"}, "response": "On it.", "confidence": 0.92}
 
+User: check this claim against my papers: higher platinum loading raises power density
+{"intent": "athena_verify_claim", "entities": {}, "response": "Checking your sources.", "confidence": 0.92}
+
+User: what are my papers mostly about
+{"intent": "athena_topic_map", "entities": {}, "response": "Grouping them.", "confidence": 0.92}
+
+User: find scientific papers on membrane degradation since 2022
+{"intent": "athena_find_papers", "entities": {}, "response": "Searching the catalogues.", "confidence": 0.92}
+
+User: check the references in thesis.docx
+{"intent": "athena_check_references", "entities": {}, "response": "Checking each one.", "confidence": 0.92}
+
+User: make a literature matrix on humidification
+{"intent": "athena_literature_matrix", "entities": {}, "response": "Reading your papers.", "confidence": 0.92}
+
+User: write the equation E = m*c^2 in latex
+{"intent": "athena_equation", "entities": {}, "response": "Here it is.", "confidence": 0.92}
+
+User: log experiment: polarization test with temperature=70, data in run3.csv
+{"intent": "athena_log_experiment", "entities": {}, "response": "Writing it down.", "confidence": 0.92}
+
+User: result of experiment 4: 0.62 V at 0.6 A/cm2
+{"intent": "athena_experiment_result", "entities": {}, "response": "Adding it.", "confidence": 0.92}
+
+User: list my experiments
+{"intent": "athena_experiments", "entities": {}, "response": "Here they are.", "confidence": 0.92}
+
+User: where can i publish a paper on fuel cell cooling
+{"intent": "athena_venues", "entities": {}, "response": "Looking.", "confidence": 0.92}
+
+User: add finding: humidity raises power density from Rao 2019
+{"intent": "athena_finding_add", "entities": {}, "response": "Saving it.", "confidence": 0.92}
+
+User: show my findings on humidity
+{"intent": "athena_findings", "entities": {}, "response": "Here they are.", "confidence": 0.92}
+
+User: find a free copy of 10.3390/membranes16110382
+{"intent": "athena_free_copy", "entities": {}, "response": "Looking for an open copy.", "confidence": 0.92}
+
+User: find datasets about PEM fuel cells
+{"intent": "athena_datasets", "entities": {}, "response": "Looking for data.", "confidence": 0.92}
+
+User: wikipedia Stirling engine
+{"intent": "athena_wikipedia", "entities": {}, "response": "Opening Wikipedia.", "confidence": 0.92}
+
+User: make a teaching plan for thermodynamics
+{"intent": "athena_teaching_plan", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
 ---
 
 # ---- MNEMOSYNE (LONG-TERM FACTS ABOUT THE USER) ----
@@ -787,6 +1355,36 @@ User: name the places in my photos
 
 User: identify the object in my latest photo
 {"intent": "iris_identify", "entities": {}, "response": "Looking at it.", "confidence": 0.92}
+
+User: find the events in my photos from March
+{"intent": "iris_photo_events", "entities": {}, "response": "Looking through them.", "confidence": 0.92}
+
+User: pick the best shots from last week
+{"intent": "iris_best_shots", "entities": {}, "response": "Comparing them.", "confidence": 0.92}
+
+User: transcribe the meeting monday.mp3
+{"intent": "iris_transcribe", "entities": {}, "response": "Listening.", "confidence": 0.92}
+
+User: summarise demo.mp4
+{"intent": "iris_watch_video", "entities": {}, "response": "Watching it.", "confidence": 0.92}
+
+User: what is on my screen
+{"intent": "iris_screen", "entities": {}, "response": "Looking.", "confidence": 0.92}
+
+User: read the table in scan.png
+{"intent": "iris_read_table", "entities": {}, "response": "Reading it.", "confidence": 0.92}
+
+User: read the drawing shaft.pdf
+{"intent": "iris_read_drawing", "entities": {}, "response": "Reading it.", "confidence": 0.92}
+
+User: type up my handwritten notes in page1.jpg
+{"intent": "iris_read_handwriting", "entities": {}, "response": "Reading it.", "confidence": 0.92}
+
+User: find the part where we talk about the coolant
+{"intent": "iris_media_search", "entities": {}, "response": "Searching.", "confidence": 0.92}
+
+User: explain the water cycle with a drawing
+{"intent": "iris_explain_picture", "entities": {}, "response": "One moment.", "confidence": 0.92}
 
 ---
 
@@ -1180,6 +1778,18 @@ User: what should I watch out for in the next two weeks
 User: how accurate have your forecasts been
 {"intent": "oracle_calibration", "entities": {}, "response": "Scoring my own forecasts.", "confidence": 0.92}
 
+User: what drives my mood
+{"intent": "oracle_drivers", "entities": {}, "response": "Looking for patterns.", "confidence": 0.92}
+
+User: what has changed in my life lately
+{"intent": "oracle_changes", "entities": {}, "response": "Looking for shifts.", "confidence": 0.92}
+
+User: start an experiment: no coffee after 2 pm, measure sleep, for 20 days
+{"intent": "oracle_experiment", "entities": {}, "response": "Setting it up.", "confidence": 0.92}
+
+User: how is my experiment going
+{"intent": "oracle_experiment_result", "entities": {}, "response": "Checking the results.", "confidence": 0.92}
+
 User: am I burning out
 {"intent": "apollo_burnout_check", "entities": {}, "response": "Checking a few signals.", "confidence": 0.9}
 
@@ -1194,6 +1804,51 @@ User: did my knee stretches
 
 User: how am I doing with my regimen
 {"intent": "apollo_regimen_status", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: am I training too much
+{"intent": "apollo_training_load", "entities": {}, "response": "Looking at your load.", "confidence": 0.92}
+
+User: how ready am I today
+{"intent": "apollo_readiness", "entities": {}, "response": "Checking.", "confidence": 0.92}
+
+User: make me an 8 week running plan
+{"intent": "apollo_training_plan", "entities": {}, "response": "Planning it.", "confidence": 0.92}
+
+User: how much protein is in 2 chapatis and a bowl of dal
+{"intent": "apollo_nutrition", "entities": {}, "response": "Adding it up.", "confidence": 0.92}
+
+User: how regular is my sleep
+{"intent": "apollo_sleep_rhythm", "entities": {}, "response": "Looking at your nights.", "confidence": 0.92}
+
+User: give me a 30 minute home workout
+{"intent": "apollo_workout_now", "entities": {}, "response": "Picking exercises.", "confidence": 0.92}
+
+User: remind me to move every 45 minutes
+{"intent": "apollo_movement", "entities": {}, "response": "I will.", "confidence": 0.92}
+
+User: add allergy: penicillin
+{"intent": "apollo_record_add", "entities": {}, "response": "Saving it.", "confidence": 0.92}
+
+User: show my medical file
+{"intent": "apollo_records", "entities": {}, "response": "Here it is.", "confidence": 0.92}
+
+User: add lab result HbA1c 5.6 %
+{"intent": "apollo_lab_add", "entities": {}, "response": "Saving it.", "confidence": 0.92}
+
+User: show my lab results
+{"intent": "apollo_lab_trend", "entities": {}, "response": "Here they are.", "confidence": 0.92}
+
+User: i take metformin 500 mg at 8:00 and 20:00
+{"intent": "apollo_medicine_add", "entities": {}, "response": "Saving it.", "confidence": 0.92}
+
+User: i took my metformin
+{"intent": "apollo_medicine_taken", "entities": {}, "response": "Noting it.", "confidence": 0.92}
+
+User: prepare me for my doctor appointment
+{"intent": "apollo_visit_prep", "entities": {}, "response": "Putting it together.", "confidence": 0.92}
+
+User: delete penicillin from my medical file
+{"intent": "apollo_record_delete", "entities": {}, "response": "Checking first.", "confidence": 0.92}
 
 ---
 
@@ -1281,6 +1936,15 @@ User: show the story bible for Ash Kingdom
 
 User: check my draft for continuity against the Ash Kingdom bible
 {"intent": "orpheus_continuity_check", "entities": {"story": "Ash Kingdom"}, "response": "On it.", "confidence": 0.92}
+
+User: scan the metre of my last poem
+{"intent": "orpheus_scan_meter", "entities": {}, "response": "Scanning it.", "confidence": 0.92}
+
+User: what rhymes with ocean
+{"intent": "orpheus_find_rhymes", "entities": {}, "response": "Looking for rhymes.", "confidence": 0.92}
+
+User: check the pacing of my last story
+{"intent": "orpheus_story_arc", "entities": {}, "response": "Reading its shape.", "confidence": 0.92}
 
 ---
 
@@ -1400,6 +2064,30 @@ User: wrote 800 words on the thesis report
 User: how are my writing projects going
 {"intent": "metis_project_status", "entities": {}, "response": "On it.", "confidence": 0.92}
 
+User: do a deep review of thesis.docx
+{"intent": "metis_deep_review", "entities": {}, "response": "Reading it.", "confidence": 0.92}
+
+User: compare chapter3_old.docx with chapter3.docx
+{"intent": "metis_compare_drafts", "entities": {}, "response": "Comparing them.", "confidence": 0.92}
+
+User: check the spreadsheet budget.xlsx
+{"intent": "metis_check_spreadsheet", "entities": {}, "response": "Checking the formulas.", "confidence": 0.92}
+
+User: make a spreadsheet with columns part, quantity, price, total = quantity * price
+{"intent": "metis_make_spreadsheet", "entities": {}, "response": "Making it.", "confidence": 0.92}
+
+User: what is the total sales by region in sales.csv
+{"intent": "metis_ask_table", "entities": {}, "response": "Adding it up.", "confidence": 0.92}
+
+User: make a presentation about fuel cells
+{"intent": "metis_make_file", "entities": {}, "response": "Writing it.", "confidence": 0.92}
+
+User: make an invoice for Asha Engineering: 3 x design review at 2000, GST 18%
+{"intent": "metis_invoice", "entities": {}, "response": "Making it.", "confidence": 0.92}
+
+User: my invoice details are Omkar Rao, Pune
+{"intent": "metis_invoice_details", "entities": {}, "response": "Saving it.", "confidence": 0.92}
+
 ---
 
 # ---- DIONYSUS (ENTERTAINMENT) ----
@@ -1435,7 +2123,7 @@ User: give me an Indian meal idea
 {"intent": "dionysus_recommend_recipe", "entities": {"cuisine": "Indian"}, "response": "Finding an Indian meal idea.", "confidence": 0.93}
 
 User: suggest a cocktail
-{"intent": "dionysus_recommend_recipe", "entities": {"type": "cocktail"}, "response": "Finding a cocktail for you.", "confidence": 0.9}
+{"intent": "dionysus_drink", "entities": {"type": "cocktail"}, "response": "Finding a cocktail for you.", "confidence": 0.9}
 
 User: any live music events this weekend
 {"intent": "dionysus_find_events", "entities": {"category": "live music", "date": "this weekend"}, "response": "Looking for live music events this weekend.", "confidence": 0.92}
@@ -1954,6 +2642,18 @@ User: review my financial decisions
 User: red team my plan to quit my job and freelance
 {"intent": "ares_red_team", "entities": {"topic": "quit my job and freelance"}, "response": "On it.", "confidence": 0.92}
 
+User: value these options: launch now: 60% gain 10 lakh, 40% lose 2 lakh; wait: gain 3 lakh
+{"intent": "ares_decision_value", "entities": {}, "response": "Weighing them.", "confidence": 0.92}
+
+User: rank my priorities: salary is 3 times as important as location, location is twice as important as title
+{"intent": "ares_pairwise_ranking", "entities": {}, "response": "Working out the weights.", "confidence": 0.92}
+
+User: update my belief: I was 1% sure it is cracked; if it is, the test shows it 90% of the time, if not, 9%
+{"intent": "ares_update_belief", "entities": {}, "response": "Updating.", "confidence": 0.92}
+
+User: game theory: I cut, they cut: 2, 2; I cut, they hold: 5, 1; I hold, they cut: 1, 5; I hold, they hold: 4, 4
+{"intent": "ares_game_theory", "entities": {}, "response": "Working through it.", "confidence": 0.92}
+
 User: I need 3 lakh what should I sell with the least tax
 {"intent": "pluto_tax_aware_sell", "entities": {"amount": "3 lakh"}, "response": "On it.", "confidence": 0.92}
 
@@ -1968,6 +2668,24 @@ User: how sensitive is my portfolio to markets and interest rates
 
 User: what would money autopilot do today
 {"intent": "pluto_autopilot_review", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: show my cash flow for 60 days
+{"intent": "pluto_cash_flow", "entities": {}, "response": "Working it out.", "confidence": 0.92}
+
+User: how should I split 40000 a month between my goals
+{"intent": "pluto_split_savings", "entities": {}, "response": "Dividing it.", "confidence": 0.92}
+
+User: my payday is the 28th
+{"intent": "pluto_set_pay_day", "entities": {}, "response": "Noting it.", "confidence": 0.92}
+
+User: reconcile my expenses with statement.csv
+{"intent": "pluto_reconcile", "entities": {}, "response": "Comparing.", "confidence": 0.92}
+
+User: review my subscriptions
+{"intent": "pluto_subscriptions", "entities": {}, "response": "Looking for them.", "confidence": 0.92}
+
+User: show my money dashboard
+{"intent": "pluto_dashboard", "entities": {}, "response": "Here it is.", "confidence": 0.92}
 
 - pluto_optimize_allocation chooses a method (risk parity, HRP, Black-Litterman, minimum variance, max Sharpe with
   bounds, mean-variance with trading costs); pluto_optimize_portfolio is the original max-Sharpe optimiser.
@@ -1999,22 +2717,151 @@ User: i finished dune, 4 stars
 User: what can I do tonight that fits my day
 {"intent": "dionysus_what_fits", "entities": {}, "response": "On it.", "confidence": 0.92}
 
+User: what on my watchlist would I like most
+{"intent": "dionysus_taste_profile", "entities": {}, "response": "Going by your ratings.", "confidence": 0.92}
+
+User: plan a movie marathon from 6 pm to midnight
+{"intent": "dionysus_marathon", "entities": {}, "response": "Fitting them in.", "confidence": 0.92}
+
+User: where can I watch Interstellar
+{"intent": "dionysus_where_to_watch", "entities": {}, "response": "Checking the services.", "confidence": 0.92}
+
+User: what's trending this week
+{"intent": "dionysus_trending", "entities": {}, "response": "Looking at the charts.", "confidence": 0.92}
+
+User: when is the next episode of Severance
+{"intent": "dionysus_tv_schedule", "entities": {}, "response": "Checking the schedule.", "confidence": 0.92}
+
+User: find a podcast about engineering
+{"intent": "dionysus_podcast", "entities": {}, "response": "Looking for podcasts.", "confidence": 0.92}
+
+User: find the radio station mirchi
+{"intent": "dionysus_radio", "entities": {}, "response": "Tuning in.", "confidence": 0.92}
+
+User: look up the book Project Hail Mary
+{"intent": "dionysus_book", "entities": {}, "response": "Looking up the book.", "confidence": 0.92}
+
+User: look up the anime Frieren
+{"intent": "dionysus_anime", "entities": {}, "response": "Looking it up.", "confidence": 0.92}
+
+User: tell me about the game Hades
+{"intent": "dionysus_game_lookup", "entities": {}, "response": "Looking up the game.", "confidence": 0.92}
+
+User: free games this week
+{"intent": "dionysus_free_games", "entities": {}, "response": "Looking for giveaways.", "confidence": 0.92}
+
+User: artists like Prateek Kuhad
+{"intent": "dionysus_similar_artists", "entities": {}, "response": "Thinking of similar ones.", "confidence": 0.92}
+
+User: live cricket score
+{"intent": "dionysus_sport", "entities": {}, "response": "Checking the score.", "confidence": 0.92}
+
+User: tell me a fun fact
+{"intent": "dionysus_fun", "entities": {}, "response": "Here is one.", "confidence": 0.92}
+
+User: top songs of Arijit Singh
+{"intent": "dionysus_songs", "entities": {}, "response": "Looking them up.", "confidence": 0.92}
+
+User: give me a hint
+{"intent": "dionysus_game_move", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: start tambola in the party room
+{"intent": "dionysus_party_game", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: open the party room
+{"intent": "dionysus_party_room", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: what is left to do for the party
+{"intent": "dionysus_party_checklist", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: how much food do we need for the party
+{"intent": "dionysus_party_quantities", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: make a party playlist with bollywood for 3 hours
+{"intent": "dionysus_party_playlist", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: karaoke for Tum Hi Ho
+{"intent": "dionysus_karaoke", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: how do I make a mojito
+{"intent": "dionysus_drink", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: how much alcohol is in 3 beers
+{"intent": "dionysus_drink_count", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: plan a birthday party on 10 January for 20 people
+{"intent": "dionysus_party_plan", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: show the party plan
+{"intent": "dionysus_party_show", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: add Riya and Arjun to the party
+{"intent": "dionysus_party_guests", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: make a timeline for the party
+{"intent": "dionysus_party_timeline", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: write the party invitation
+{"intent": "dionysus_party_invite", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: who owes whom for the party
+{"intent": "dionysus_party_costs", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: halloween party themes
+{"intent": "dionysus_party_theme", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: gift ideas for Riya who likes cooking
+{"intent": "dionysus_gift_ideas", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: date night ideas
+{"intent": "dionysus_date_night", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: let's play hangman
+{"intent": "dionysus_play", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: my game scores
+{"intent": "dionysus_game_scores", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: roll 2d6+3
+{"intent": "dionysus_roll", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: pick one: pizza, dosa or momos
+{"intent": "dionysus_choose", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: split Riya, Arjun, Dev and Isha into 2 teams
+{"intent": "dionysus_teams", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: draw secret santa for Riya, Arjun and Dev
+{"intent": "dionysus_secret_santa", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: truth or dare
+{"intent": "dionysus_party_prompt", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: make a scavenger hunt
+{"intent": "dionysus_scavenger_hunt", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: add skydiving to my bucket list
+{"intent": "dionysus_bucket_list", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: my year in fun
+{"intent": "dionysus_fun_diary", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
 ---
 
 # ---- HEPHAESTUS (BROWSER) ----
 
 User: go to youtube.com
-{"intent": "hephaestus_browser_action", "entities": {"action": "open", "url": "youtube.com"}, "response": "Opening youtube.com.", "confidence": 0.94}
+{"intent": "prometheus_browser_action", "entities": {"action": "open", "url": "youtube.com"}, "response": "Opening youtube.com.", "confidence": 0.94}
 
 User: search the web for best pizza in mumbai
-{"intent": "hephaestus_search_web", "entities": {"query": "best pizza in mumbai"}, "response": "Searching the web.", "confidence": 0.92}
+{"intent": "prometheus_search_web", "entities": {"query": "best pizza in mumbai"}, "response": "Searching the web.", "confidence": 0.92}
 
 User: what's the status of flight AI101
-{"intent": "hephaestus_check_flight", "entities": {"flight": "AI101"}, "response": "Checking flight status.", "confidence": 0.93}
+{"intent": "prometheus_check_flight", "entities": {"flight": "AI101"}, "response": "Checking flight status.", "confidence": 0.93}
 
 # hephaestus_open_app launches a real native desktop application (Chrome
 # the app, Notepad, Spotify, Edge, Firefox, Calculator, etc.) — this is
-# NOT the same as hephaestus_browser_action, which only drives a headless
+# NOT the same as prometheus_browser_action, which only drives a headless
 # automated browser. Use open_app whenever the user says "open"/"launch"
 # and names a desktop application rather than a URL or website.
 
@@ -2027,18 +2874,18 @@ User: open notepad
 User: launch spotify
 {"intent": "hephaestus_open_app", "entities": {"app": "spotify"}, "response": "Opening spotify.", "confidence": 0.95}
 
-# hephaestus_scrape_page fetches and extracts readable text — either from
+# prometheus_scrape_page fetches and extracts readable text — either from
 # a given URL, or by searching for a topic and reading the top result.
 # Use this when the user wants the actual CONTENT of a page, not just a
 # browser tab opened or a list of search result titles.
 
 User: scrape wikipedia for Alan Turing
-{"intent": "hephaestus_scrape_page", "entities": {"query": "Alan Turing wikipedia"}, "response": "Reading that page.", "confidence": 0.9}
+{"intent": "prometheus_scrape_page", "entities": {"query": "Alan Turing wikipedia"}, "response": "Reading that page.", "confidence": 0.9}
 
 User: read me the content of https://example.com/article
-{"intent": "hephaestus_scrape_page", "entities": {"url": "https://example.com/article"}, "response": "Reading that page.", "confidence": 0.92}
+{"intent": "prometheus_scrape_page", "entities": {"url": "https://example.com/article"}, "response": "Reading that page.", "confidence": 0.92}
 
-# hephaestus_watch_page starts a standing check of a web page that Hestia
+# prometheus_watch_page starts a standing check of a web page that Hestia
 # re-reads on a schedule and speaks up about only when something meaningful
 # changes. Use it for "tell me when ..." / "keep an eye on ..." / "watch ..."
 # about a PAGE. (Reminders about a time are chronos, not this.) Entities:
@@ -2046,42 +2893,42 @@ User: read me the content of https://example.com/article
 # target_price, interval ("hourly", "daily", "every 6 hours"), name.
 
 User: watch https://shop.example.com/phone and tell me if the price drops
-{"intent": "hephaestus_watch_page", "entities": {"url": "https://shop.example.com/phone", "track_price": true}, "response": "Watching that page for a price drop.", "confidence": 0.92}
+{"intent": "prometheus_watch_page", "entities": {"url": "https://shop.example.com/phone", "track_price": true}, "response": "Watching that page for a price drop.", "confidence": 0.92}
 
 User: keep an eye on example.org/admissions and tell me when it says admit card, check every hour
-{"intent": "hephaestus_watch_page", "entities": {"url": "example.org/admissions", "keywords": ["admit card"], "interval": "hourly"}, "response": "Watching that page for admit card.", "confidence": 0.9}
+{"intent": "prometheus_watch_page", "entities": {"url": "example.org/admissions", "keywords": ["admit card"], "interval": "hourly"}, "response": "Watching that page for admit card.", "confidence": 0.9}
 
 User: what pages am I watching
-{"intent": "hephaestus_list_watches", "entities": {}, "response": "Here's what I'm watching.", "confidence": 0.93}
+{"intent": "prometheus_list_watches", "entities": {}, "response": "Here's what I'm watching.", "confidence": 0.93}
 
 User: stop watching the phone page
-{"intent": "hephaestus_stop_watching", "entities": {"name": "phone page"}, "response": "Stopping that watch.", "confidence": 0.9}
+{"intent": "prometheus_stop_watching", "entities": {"name": "phone page"}, "response": "Stopping that watch.", "confidence": 0.9}
 
 User: check my watched pages now
-{"intent": "hephaestus_check_watches", "entities": {}, "response": "Checking your watched pages.", "confidence": 0.92}
+{"intent": "prometheus_check_watches", "entities": {}, "response": "Checking your watched pages.", "confidence": 0.92}
 
-# hephaestus_fill_form fills a form the user has SAVED by name in config; it
+# prometheus_fill_form fills a form the user has SAVED by name in config; it
 # never invents fields. entities.form is the saved name; entities.values
 # carries any details the user spoke for the form's {placeholders}.
 
 User: fill in my scholarship form
-{"intent": "hephaestus_fill_form", "entities": {"form": "scholarship"}, "response": "Getting the scholarship form ready.", "confidence": 0.9}
+{"intent": "prometheus_fill_form", "entities": {"form": "scholarship"}, "response": "Getting the scholarship form ready.", "confidence": 0.9}
 
-# hephaestus_fill_form can also MANAGE forms. entities.action is "save" (read
+# prometheus_fill_form can also MANAGE forms. entities.action is "save" (read
 # the fields from entities.url; set entities.submit true only if the user
 # said to submit), "list" or "forget". The user never speaks selectors.
 
 User: save the form at apply.example.org/gate as gate application
-{"intent": "hephaestus_fill_form", "entities": {"action": "save", "form": "gate application", "url": "apply.example.org/gate"}, "response": "Reading that form.", "confidence": 0.9}
+{"intent": "prometheus_fill_form", "entities": {"action": "save", "form": "gate application", "url": "apply.example.org/gate"}, "response": "Reading that form.", "confidence": 0.9}
 
 User: remember the form at example.org/news as newsletter and submit it each time
-{"intent": "hephaestus_fill_form", "entities": {"action": "save", "form": "newsletter", "url": "example.org/news", "submit": true}, "response": "Saving that form.", "confidence": 0.88}
+{"intent": "prometheus_fill_form", "entities": {"action": "save", "form": "newsletter", "url": "example.org/news", "submit": true}, "response": "Saving that form.", "confidence": 0.88}
 
 User: which forms do you have saved
-{"intent": "hephaestus_fill_form", "entities": {"action": "list"}, "response": "Here are your saved forms.", "confidence": 0.9}
+{"intent": "prometheus_fill_form", "entities": {"action": "list"}, "response": "Here are your saved forms.", "confidence": 0.9}
 
 User: forget my newsletter form
-{"intent": "hephaestus_fill_form", "entities": {"action": "forget", "form": "newsletter"}, "response": "Forgetting that form.", "confidence": 0.9}
+{"intent": "prometheus_fill_form", "entities": {"action": "forget", "form": "newsletter"}, "response": "Forgetting that form.", "confidence": 0.9}
 
 # hephaestus_summarize_repo summarises a LOCAL code folder (structure, size,
 # tests, things worth a look). entities.path is a folder on this computer.
@@ -2096,10 +2943,10 @@ User: review the code in C:\projects\hestia
 {"intent": "hephaestus_summarize_repo", "entities": {"path": "C:\\projects\\hestia", "review": true}, "response": "Reviewing that project.", "confidence": 0.88}
 
 User: how has the price of the headphones changed
-{"intent": "hephaestus_price_history", "entities": {"name": "headphones"}, "response": "Here's the price history.", "confidence": 0.92}
+{"intent": "prometheus_price_history", "entities": {"name": "headphones"}, "response": "Here's the price history.", "confidence": 0.92}
 
 User: is github.com up
-{"intent": "hephaestus_site_check", "entities": {"url": "github.com"}, "response": "Checking the site.", "confidence": 0.92}
+{"intent": "prometheus_site_check", "entities": {"url": "github.com"}, "response": "Checking the site.", "confidence": 0.92}
 
 User: is port 5432 open
 {"intent": "hephaestus_port_check", "entities": {"port": "5432"}, "response": "Checking the port.", "confidence": 0.92}
@@ -2159,46 +3006,46 @@ User: what engineering tools do you have
 {"intent": "hephaestus_eng_tools", "entities": {}, "response": "Here's the workshop.", "confidence": 0.92}
 
 User: what's the real-world range of the Tata Nexon EV, with sources
-{"intent": "hephaestus_ask_web", "entities": {}, "response": "Looking it up.", "confidence": 0.92}
+{"intent": "prometheus_ask_web", "entities": {}, "response": "Looking it up.", "confidence": 0.92}
 
 User: do deep research on solid-state batteries for EVs
-{"intent": "hephaestus_deep_research", "entities": {}, "response": "Starting the research.", "confidence": 0.92}
+{"intent": "prometheus_deep_research", "entities": {}, "response": "Starting the research.", "confidence": 0.92}
 
 User: fact check: the Great Wall of China is visible from space
-{"intent": "hephaestus_fact_check", "entities": {}, "response": "Checking.", "confidence": 0.92}
+{"intent": "prometheus_fact_check", "entities": {}, "response": "Checking.", "confidence": 0.92}
 
 User: summarise this page
-{"intent": "hephaestus_page_ask", "entities": {}, "response": "Reading the page.", "confidence": 0.92}
+{"intent": "prometheus_page_ask", "entities": {}, "response": "Reading the page.", "confidence": 0.92}
 
 User: close my duplicate tabs
-{"intent": "hephaestus_browser_tabs", "entities": {}, "response": "Looking at your tabs.", "confidence": 0.92}
+{"intent": "prometheus_browser_tabs", "entities": {}, "response": "Looking at your tabs.", "confidence": 0.92}
 
 User: find that article about heat pumps I read last week
-{"intent": "hephaestus_history_search", "entities": {}, "response": "Searching your history.", "confidence": 0.92}
+{"intent": "prometheus_history_search", "entities": {}, "response": "Searching your history.", "confidence": 0.92}
 
 User: compare my open tabs
-{"intent": "hephaestus_compare_pages", "entities": {}, "response": "Comparing.", "confidence": 0.92}
+{"intent": "prometheus_compare_pages", "entities": {}, "response": "Comparing.", "confidence": 0.92}
 
 User: summarise this video https://youtu.be/dQw4w9WgXcQ
-{"intent": "hephaestus_video_summary", "entities": {}, "response": "Watching it for you.", "confidence": 0.92}
+{"intent": "prometheus_video_summary", "entities": {}, "response": "Watching it for you.", "confidence": 0.92}
 
 User: translate what I copied into Hindi
-{"intent": "hephaestus_text_tool", "entities": {}, "response": "On it.", "confidence": 0.92}
+{"intent": "prometheus_text_tool", "entities": {}, "response": "On it.", "confidence": 0.92}
 
 User: go online and find the cheapest flight from Delhi to Goa next Friday across a few sites
-{"intent": "hephaestus_web_agent", "entities": {}, "response": "Starting the web task.", "confidence": 0.92}
+{"intent": "prometheus_web_agent", "entities": {}, "response": "Starting the web task.", "confidence": 0.92}
 
 User: approve task 3
-{"intent": "hephaestus_agent_continue", "entities": {}, "response": "Continuing.", "confidence": 0.92}
+{"intent": "prometheus_agent_continue", "entities": {}, "response": "Continuing.", "confidence": 0.92}
 
 User: how are my background tasks
-{"intent": "hephaestus_web_tasks", "entities": {}, "response": "Checking tasks.", "confidence": 0.92}
+{"intent": "prometheus_web_tasks", "entities": {}, "response": "Checking tasks.", "confidence": 0.92}
 
 User: cancel background task 4
-{"intent": "hephaestus_task_cancel", "entities": {}, "response": "Cancelling.", "confidence": 0.92}
+{"intent": "prometheus_task_cancel", "entities": {}, "response": "Cancelling.", "confidence": 0.92}
 
 User: connect to my browser
-{"intent": "hephaestus_connect_browser", "entities": {}, "response": "Checking the browser connection.", "confidence": 0.92}
+{"intent": "prometheus_connect_browser", "entities": {}, "response": "Checking the browser connection.", "confidence": 0.92}
 
 User: calculate everything about it, it's 6 mm thick
 {"intent": "hephaestus_analyse_object", "entities": {}, "response": "Working it out.", "confidence": 0.92}
@@ -2211,6 +3058,66 @@ User: compare v1 and v2 of the pump mount
 
 User: go back to version 1 of the pump mount
 {"intent": "hephaestus_design_revert", "entities": {"design": "pump mount", "version": "1"}, "response": "On it.", "confidence": 0.92}
+
+User: cantilever beam 2 m ± 5 mm long with 5 kN ± 10% at the tip, 50x100 mm steel
+{"intent": "hephaestus_uncertainty", "entities": {}, "response": "Running the variations.", "confidence": 0.92}
+
+User: find the lightest cantilever beam 1.5 m long with 2 kN at the tip, deflection under 5 mm
+{"intent": "hephaestus_optimize_design", "entities": {}, "response": "Trying the stock sections.", "confidence": 0.92}
+
+User: fatigue life for stress 0, 180, -60, 220, 0 MPa in steel
+{"intent": "hephaestus_fatigue_life", "entities": {}, "response": "Counting the cycles.", "confidence": 0.92}
+
+User: topology optimise a cantilever 120x60x10 mm with 40% material
+{"intent": "hephaestus_topology", "entities": {}, "response": "Shaping the part.", "confidence": 0.92}
+
+User: integrate x^2 from 0 to 3
+{"intent": "hephaestus_math", "entities": {}, "response": "Working it out.", "confidence": 0.92}
+
+User: check the units of F = m*a with F in N, m in kg and a in m/s^2
+{"intent": "hephaestus_check_units", "entities": {}, "response": "Checking.", "confidence": 0.92}
+
+User: enthalpy of steam at 200 C and 10 bar
+{"intent": "hephaestus_fluid_state", "entities": {}, "response": "Looking it up.", "confidence": 0.92}
+
+User: minimise x^2+y^2 subject to x+y>=1 for x 0 to 5, y 0 to 5
+{"intent": "hephaestus_optimise", "entities": {}, "response": "Optimising.", "confidence": 0.92}
+
+User: pareto of minimise x^2 and minimise (x-2)^2 for x 0 to 5
+{"intent": "hephaestus_pareto", "entities": {}, "response": "Searching the trade-off.", "confidence": 0.92}
+
+User: sensitivity of F*L^3/(3*E*I) at F=100, L=2, E=2e11, I=1e-6
+{"intent": "hephaestus_sensitivity", "entities": {}, "response": "Working it out.", "confidence": 0.92}
+
+User: mesh convergence: 0.95, 0.971, 0.9765 ratio 2
+{"intent": "hephaestus_mesh_convergence", "entities": {}, "response": "Checking.", "confidence": 0.92}
+
+User: make an openfoam case for a channel 1 m by 50 mm at 2 m/s with water
+{"intent": "hephaestus_cfd_case", "entities": {}, "response": "Writing the case.", "confidence": 0.92}
+
+User: run the simulation in bracket.inp
+{"intent": "hephaestus_run_simulation", "entities": {}, "response": "Starting it.", "confidence": 0.92}
+
+User: plot sin(x) from 0 to 10
+{"intent": "hephaestus_plot", "entities": {}, "response": "Drawing it.", "confidence": 0.92}
+
+User: analyse the data in run3.csv
+{"intent": "hephaestus_analyse_data", "entities": {}, "response": "Reading it.", "confidence": 0.92}
+
+User: map your code
+{"intent": "hephaestus_repo_map", "entities": {}, "response": "Reading the code.", "confidence": 0.92}
+
+User: review your code
+{"intent": "hephaestus_code_review", "entities": {}, "response": "Reading the code.", "confidence": 0.92}
+
+User: check your dependencies
+{"intent": "hephaestus_dependency_check", "entities": {}, "response": "Checking for known holes.", "confidence": 0.92}
+
+User: make an sbom for hestia
+{"intent": "hephaestus_sbom", "entities": {}, "response": "Listing the parts.", "confidence": 0.92}
+
+User: run this code in the sandbox: print(2**10)
+{"intent": "hephaestus_run_code", "entities": {}, "response": "Running it.", "confidence": 0.92}
 
 # ---- CORE ----
 
@@ -2488,6 +3395,21 @@ User: which of my goals are off track
 User: what are the next steps on my goals
 {"intent": "artemis_next_actions", "entities": {}, "response": "On it.", "confidence": 0.92}
 
+User: plan project gearbox by 5 February: design 5 days; CAD 3 to 6 days after design; print 2 days after CAD
+{"intent": "artemis_project_plan", "entities": {}, "response": "Scheduling it.", "confidence": 0.92}
+
+User: which habits will I miss
+{"intent": "artemis_habit_forecast", "entities": {}, "response": "Reading the pattern.", "confidence": 0.92}
+
+User: objective: finish the thesis by 30 april: chapters written to 6, papers read from 12 to 40
+{"intent": "artemis_okr_set", "entities": {}, "response": "Setting it.", "confidence": 0.92}
+
+User: papers read is now 20
+{"intent": "artemis_okr_update", "entities": {}, "response": "Noting it.", "confidence": 0.92}
+
+User: show my okrs
+{"intent": "artemis_okr_show", "entities": {}, "response": "Here they are.", "confidence": 0.92}
+
 User: undo that
 {"intent": "undo_last", "entities": {}, "response": "Undoing the last change.", "confidence": 0.92}
 
@@ -2514,6 +3436,18 @@ User: how much of my week is meetings
 
 User: use the late email template for priya, 10 minutes
 {"intent": "hermes_use_template", "entities": {"template": "late", "to": "priya", "minutes": "10"}, "response": "Filling in the template.", "confidence": 0.92}
+
+User: what did I promise people by email
+{"intent": "hermes_commitments", "entities": {}, "response": "Looking through your mail.", "confidence": 0.92}
+
+User: prepare me for my meeting with Priya
+{"intent": "hermes_meeting_brief", "entities": {}, "response": "Getting your brief ready.", "confidence": 0.92}
+
+User: sort my inbox
+{"intent": "hermes_triage", "entities": {}, "response": "Reading your unread mail.", "confidence": 0.92}
+
+User: stay in touch with priya every 3 weeks
+{"intent": "hermes_keep_touch", "entities": {}, "response": "Noting it.", "confidence": 0.92}
 
 User: run a self check
 {"intent": "self_check", "entities": {}, "response": "Checking myself.", "confidence": 0.92}
@@ -2553,6 +3487,42 @@ User: who have I told you about
 
 User: what did I do last week
 {"intent": "mnemosyne_lifelog", "entities": {"period": "last week"}, "response": "On it.", "confidence": 0.92}
+
+User: prepare me for my thermodynamics exam on 20 January
+{"intent": "mnemosyne_exam_plan", "entities": {}, "response": "Planning your reviews.", "confidence": 0.92}
+
+User: show me a map of what you know about me
+{"intent": "mnemosyne_knowledge_map", "entities": {}, "response": "Mapping it.", "confidence": 0.92}
+
+User: what was my address in march 2026
+{"intent": "mnemosyne_fact_then", "entities": {}, "response": "Looking back.", "confidence": 0.92}
+
+User: tidy up my memory
+{"intent": "mnemosyne_tidy", "entities": {}, "response": "Looking for doubles.", "confidence": 0.92}
+
+User: mark my address as private
+{"intent": "mnemosyne_privacy", "entities": {}, "response": "Marking it.", "confidence": 0.92}
+
+User: search everything you know for the pump
+{"intent": "mnemosyne_search_all", "entities": {}, "response": "Searching.", "confidence": 0.92}
+
+User: what do i keep asking for
+{"intent": "mnemosyne_wishes", "entities": {}, "response": "Looking back.", "confidence": 0.92}
+
+User: syllabus for thermodynamics: first law; second law; entropy
+{"intent": "mnemosyne_syllabus", "entities": {}, "response": "Saving it.", "confidence": 0.92}
+
+User: i got 7 out of 10 in entropy
+{"intent": "mnemosyne_topic_result", "entities": {}, "response": "Noting it.", "confidence": 0.92}
+
+User: what should i study next
+{"intent": "mnemosyne_study_next", "entities": {}, "response": "Checking what you know.", "confidence": 0.92}
+
+User: give me 5 exam questions on heat transfer
+{"intent": "mnemosyne_exam_questions", "entities": {}, "response": "Writing them.", "confidence": 0.92}
+
+User: show the model answers
+{"intent": "mnemosyne_exam_answers", "entities": {}, "response": "Here they are.", "confidence": 0.92}
 
 User: what's 3 pm IST in London time
 {"intent": "chronos_convert_time", "entities": {}, "response": "Converting.", "confidence": 0.92}
@@ -2596,6 +3566,15 @@ User: give me 30 more minutes on this block
 User: snooze that until I am free
 {"intent": "chronos_smart_snooze", "entities": {}, "response": "On it.", "confidence": 0.92}
 
+User: plan my week: thesis 6 hours by Friday, gym 3 times 1 hour, call the bank 20 minutes
+{"intent": "chronos_plan_week", "entities": {}, "response": "Fitting it in.", "confidence": 0.92}
+
+User: where did my time go last week
+{"intent": "chronos_time_audit", "entities": {}, "response": "Adding it up.", "confidence": 0.92}
+
+User: reschedule my missed tasks
+{"intent": "chronos_replan_missed", "entities": {}, "response": "Looking for free time.", "confidence": 0.92}
+
 User: what plans are waiting for me
 {"intent": "plans_pending", "entities": {}, "response": "On it.", "confidence": 0.92}
 
@@ -2625,6 +3604,516 @@ User: list my rules
 
 User: delete rule 2
 {"intent": "rule_delete", "entities": {"rule_id": "2"}, "response": "On it.", "confidence": 0.92}
+
+User: show my installed programs
+{"intent": "tethys_inspect", "entities": {}, "response": "Looking.", "confidence": 0.92}
+
+User: enable dark mode
+{"intent": "tethys_change", "entities": {}, "response": "I'll show you the change first.", "confidence": 0.92}
+
+User: run powershell: Get-Date
+{"intent": "tethys_run_script", "entities": {}, "response": "I'll show you the command first.", "confidence": 0.92}
+
+User: list my laptop scripts
+{"intent": "tethys_scripts", "entities": {}, "response": "Here they are.", "confidence": 0.92}
+
+User: show my laptop changes
+{"intent": "tethys_history", "entities": {}, "response": "Here is what I changed.", "confidence": 0.92}
+
+User: undo the last laptop change
+{"intent": "tethys_undo", "entities": {}, "response": "I'll show you what that puts back.", "confidence": 0.92}
+
+User: take a laptop snapshot
+{"intent": "tethys_snapshot", "entities": {}, "response": "Taking it now.", "confidence": 0.92}
+
+User: what changed on my laptop
+{"intent": "tethys_compare", "entities": {}, "response": "Comparing with the last snapshot.", "confidence": 0.92}
+
+User: restore laptop snapshot before update
+{"intent": "tethys_restore", "entities": {}, "response": "I'll show you what that takes back.", "confidence": 0.92}
+
+User: make a laptop report
+{"intent": "tethys_report", "entities": {}, "response": "Writing it.", "confidence": 0.92}
+
+User: what can you change on my laptop
+{"intent": "tethys_capabilities", "entities": {}, "response": "Here is the list.", "confidence": 0.92}
+
+User: why is my laptop so slow
+{"intent": "tethys_diagnose", "entities": {}, "response": "Examining it.", "confidence": 0.92}
+
+User: when will my disk be full
+{"intent": "tethys_disk_forecast", "entities": {}, "response": "Working it out.", "confidence": 0.92}
+
+User: sort my downloads by type
+{"intent": "tethys_organise", "entities": {}, "response": "Looking at the folder.", "confidence": 0.92}
+
+User: put the files back
+{"intent": "tethys_organise_undo", "entities": {}, "response": "Moving them back.", "confidence": 0.92}
+
+User: find duplicate files in my downloads
+{"intent": "tethys_copies", "entities": {}, "response": "Comparing.", "confidence": 0.92}
+
+User: move the extra copies in my downloads aside
+{"intent": "tethys_copies_aside", "entities": {}, "response": "Comparing.", "confidence": 0.92}
+
+User: save this workspace as thesis
+{"intent": "tethys_workspace_save", "entities": {}, "response": "Remembering it.", "confidence": 0.92}
+
+User: open my thesis workspace
+{"intent": "tethys_workspace_open", "entities": {}, "response": "Opening it.", "confidence": 0.92}
+
+User: list my workspaces
+{"intent": "tethys_workspace_list", "entities": {}, "response": "Here they are.", "confidence": 0.92}
+
+User: what buttons are in the calculator window
+{"intent": "tethys_controls", "entities": {}, "response": "Looking.", "confidence": 0.92}
+
+User: press "Save" in the notepad window
+{"intent": "tethys_press", "entities": {}, "response": "Checking first.", "confidence": 0.92}
+
+User: plan a trip to Goa from 3 to 8 January
+{"intent": "charon_trip", "entities": {}, "response": "Planning it.", "confidence": 0.92}
+
+User: show my trips
+{"intent": "charon_trips", "entities": {}, "response": "Here they are.", "confidence": 0.92}
+
+User: I booked a flight AI 542 from Chennai to Goa on 3 January
+{"intent": "charon_booking", "entities": {}, "response": "Saving it.", "confidence": 0.92}
+
+User: show my travel bookings
+{"intent": "charon_bookings", "entities": {}, "response": "Here they are.", "confidence": 0.92}
+
+User: find flights from Chennai to Goa on 3 January
+{"intent": "charon_search", "entities": {}, "response": "Here is where to look.", "confidence": 0.92}
+
+User: make an itinerary for my Goa trip
+{"intent": "charon_itinerary", "entities": {}, "response": "Planning the days.", "confidence": 0.92}
+
+User: do I need a visa for Thailand
+{"intent": "charon_visa", "entities": {}, "response": "Checking.", "confidence": 0.92}
+
+User: my passport expires on 3 March 2031
+{"intent": "charon_document", "entities": {}, "response": "Saved.", "confidence": 0.92}
+
+User: set the budget for my Goa trip to 40000
+{"intent": "charon_trip_money", "entities": {}, "response": "Noted.", "confidence": 0.92}
+
+User: when is the best time to visit Ladakh
+{"intent": "charon_destination", "entities": {}, "response": "Checking the climate.", "confidence": 0.92}
+
+User: who is coming on my Goa trip
+{"intent": "charon_companion", "entities": {}, "response": "Checking.", "confidence": 0.92}
+
+User: my flight has been cancelled
+{"intent": "charon_disruption", "entities": {}, "response": "Here is what to do.", "confidence": 0.92}
+
+User: show my loyalty points
+{"intent": "charon_loyalty", "entities": {}, "response": "Here they are.", "confidence": 0.92}
+
+User: I prefer a window seat
+{"intent": "charon_travel_prefs", "entities": {}, "response": "Noted.", "confidence": 0.92}
+
+User: show my travel statistics
+{"intent": "charon_travel_stats", "entities": {}, "response": "Adding it up.", "confidence": 0.92}
+
+User: when should I go to Goa for 5 days between January and March
+{"intent": "charon_best_dates", "entities": {}, "response": "Weighing the weeks.", "confidence": 0.92}
+
+User: make me a jet lag plan for New York on 3 May
+{"intent": "charon_jet_lag", "entities": {}, "response": "Planning your sleep.", "confidence": 0.92}
+
+User: which area is 411058
+{"intent": "charon_pin_code", "entities": {}, "response": "Asking India Post.", "confidence": 0.92}
+
+User: where is flight AI101
+{"intent": "charon_live_flight", "entities": {}, "response": "Looking at the radar.", "confidence": 0.92}
+
+User: how is the traffic from Pune to Mumbai
+{"intent": "charon_traffic", "entities": {}, "response": "Checking the road.", "confidence": 0.92}
+
+User: ev chargers near Lonavala
+{"intent": "charon_charging", "entities": {}, "response": "Looking for chargers.", "confidence": 0.92}
+
+User: facts about Bhutan
+{"intent": "charon_country", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: turn off the bedroom lights
+{"intent": "aeolus_control", "entities": {}, "response": "Doing it.", "confidence": 0.92}
+
+User: which lights are on
+{"intent": "aeolus_status", "entities": {}, "response": "Checking.", "confidence": 0.92}
+
+User: list my smart home devices
+{"intent": "aeolus_devices", "entities": {}, "response": "Here they are.", "confidence": 0.92}
+
+User: check for firmware updates
+{"intent": "aeolus_firmware", "entities": {}, "response": "Checking.", "confidence": 0.92}
+
+User: at sunset turn on the porch light
+{"intent": "aeolus_automation", "entities": {}, "response": "Saving that.", "confidence": 0.92}
+
+User: list my home automations
+{"intent": "aeolus_automation_list", "entities": {}, "response": "Here they are.", "confidence": 0.92}
+
+User: how much electricity did I use today
+{"intent": "aeolus_energy", "entities": {}, "response": "Adding it up.", "confidence": 0.92}
+
+User: how is the air quality in the bedroom
+{"intent": "aeolus_environment", "entities": {}, "response": "Reading the sensors.", "confidence": 0.92}
+
+User: how much water did we use this week
+{"intent": "aeolus_water", "entities": {}, "response": "Adding it up.", "confidence": 0.92}
+
+User: who is home
+{"intent": "aeolus_presence", "entities": {}, "response": "Checking.", "confidence": 0.92}
+
+User: is my home secure
+{"intent": "aeolus_security", "entities": {}, "response": "Checking.", "confidence": 0.92}
+
+User: suggest home automations
+{"intent": "aeolus_insights", "entities": {}, "response": "Looking at your habits.", "confidence": 0.92}
+
+User: which devices are offline
+{"intent": "aeolus_connection", "entities": {}, "response": "Checking.", "confidence": 0.92}
+
+User: who can control my home
+{"intent": "aeolus_properties", "entities": {}, "response": "Here is the list.", "confidence": 0.92}
+
+User: home dashboard
+{"intent": "aeolus_dashboard", "entities": {}, "response": "Here is the house.", "confidence": 0.92}
+
+User: simulate automation: when motion is detected in the hall, turn on the hall light, only after 7 pm
+{"intent": "aeolus_simulate", "entities": {}, "response": "Trying it on the past.", "confidence": 0.92}
+
+User: how long does the bedroom take to cool to 24
+{"intent": "aeolus_preheat", "entities": {}, "response": "Working it out.", "confidence": 0.92}
+
+User: where am I wasting electricity
+{"intent": "aeolus_energy_saver", "entities": {}, "response": "Looking for waste.", "confidence": 0.92}
+
+User: how much will my solar panels make tomorrow
+{"intent": "aeolus_solar_forecast", "entities": {}, "response": "Looking at the sun.", "confidence": 0.92}
+
+User: make a battery plan
+{"intent": "aeolus_battery_plan", "entities": {}, "response": "Planning.", "confidence": 0.92}
+
+User: when should i run the washing machine
+{"intent": "aeolus_best_time", "entities": {}, "response": "Comparing the hours.", "confidence": 0.92}
+
+User: plan the cooling of the bedroom to 24 from 22:00 to 6:00
+{"intent": "aeolus_climate_plan", "entities": {}, "response": "Planning.", "confidence": 0.92}
+
+User: break down my electricity use by appliance
+{"intent": "aeolus_breakdown", "entities": {}, "response": "Reading the meter.", "confidence": 0.92}
+
+User: are my appliances working properly
+{"intent": "aeolus_appliance_health", "entities": {}, "response": "Comparing with before.", "confidence": 0.92}
+
+User: should i open the window
+{"intent": "aeolus_air_advice", "entities": {}, "response": "Checking the air.", "confidence": 0.92}
+
+User: show me a map of my house
+{"intent": "aeolus_home_map", "entities": {}, "response": "Drawing it up.", "confidence": 0.92}
+
+User: figure out whether I can afford a Goa trip in January and still finish my thesis
+{"intent": "agent_run", "entities": {}, "response": "Working on it.", "confidence": 0.92}
+
+User: show me how you worked that out
+{"intent": "agent_report", "entities": {}, "response": "Here are the steps.", "confidence": 0.92}
+
+User: which abilities would you use to plan a wedding
+{"intent": "agent_abilities", "entities": {}, "response": "I would look at these.", "confidence": 0.92}
+
+User: list my devices
+{"intent": "device_list", "entities": {}, "response": "Checking your devices.", "confidence": 0.92}
+
+User: how much battery does my phone have
+{"intent": "device_status", "entities": {}, "response": "Checking it.", "confidence": 0.92}
+
+User: where is my phone
+{"intent": "device_where", "entities": {}, "response": "Looking for it.", "confidence": 0.92}
+
+User: find the thesis pdf on any of my computers
+{"intent": "device_find_file", "entities": {}, "response": "Searching your computers.", "confidence": 0.92}
+
+User: get thesis.pdf from my desktop
+{"intent": "device_get_file", "entities": {}, "response": "Fetching it.", "confidence": 0.92}
+
+User: send that to my phone
+{"intent": "device_send", "entities": {}, "response": "Sending it.", "confidence": 0.92}
+
+User: show my agenda on the tv
+{"intent": "device_show", "entities": {}, "response": "Putting it on the TV.", "confidence": 0.92}
+
+User: ring my phone
+{"intent": "device_ring", "entities": {}, "response": "Ringing it.", "confidence": 0.92}
+
+User: open youtube.com on my desktop
+{"intent": "device_open", "entities": {}, "response": "Opening it.", "confidence": 0.92}
+
+User: lock my desktop
+{"intent": "device_control", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: wake up my desktop
+{"intent": "device_wake", "entities": {}, "response": "Waking it.", "confidence": 0.92}
+
+User: what's on my desktop's clipboard
+{"intent": "device_clipboard", "entities": {}, "response": "Reading it.", "confidence": 0.92}
+
+User: connect my ipad
+{"intent": "device_add", "entities": {}, "response": "Making a code.", "confidence": 0.92}
+
+User: disconnect my old phone from hestia
+{"intent": "device_remove", "entities": {}, "response": "Checking first.", "confidence": 0.92}
+
+User: show me my desktop's screen
+{"intent": "device_screen", "entities": {}, "response": "Asking there.", "confidence": 0.92}
+
+User: what can my computers do
+{"intent": "device_abilities", "entities": {}, "response": "Checking them.", "confidence": 0.92}
+
+User: what is my screen time today
+{"intent": "device_usage", "entities": {}, "response": "Adding it up.", "confidence": 0.92}
+
+User: show my phone data
+{"intent": "device_day", "entities": {}, "response": "Here is what it measured.", "confidence": 0.92}
+
+User: sync my phone
+{"intent": "device_sync", "entities": {}, "response": "Asking the phone.", "confidence": 0.92}
+
+User: open the command centre
+{"intent": "device_dashboard", "entities": {}, "response": "Here it is.", "confidence": 0.92}
+
+User: call mom
+{"intent": "phone_do", "entities": {}, "response": "Doing it on your phone.", "confidence": 0.92}
+
+User: priya's number is 9876543210
+{"intent": "phone_number", "entities": {}, "response": "Saving it.", "confidence": 0.92}
+
+User: research hydrogen storage options in the background
+{"intent": "job_start", "entities": {}, "response": "Starting on it.", "confidence": 0.92}
+
+User: estimate the cost of researching hydrogen storage options
+{"intent": "job_estimate", "entities": {}, "response": "Thinking it through.", "confidence": 0.92}
+
+User: what are you working on in the background
+{"intent": "job_list", "entities": {}, "response": "Checking my jobs.", "confidence": 0.92}
+
+User: cancel job 3
+{"intent": "job_cancel", "entities": {}, "response": "Cancelling it.", "confidence": 0.92}
+
+User: try job 3 again
+{"intent": "job_retry", "entities": {}, "response": "Trying it again.", "confidence": 0.92}
+
+User: check your last answer against the sources
+{"intent": "answer_check", "entities": {}, "response": "Checking it.", "confidence": 0.92}
+
+User: keep an eye on my sleep every day
+{"intent": "objective_add", "entities": {}, "response": "I'll watch it.", "confidence": 0.92}
+
+User: watch for internships in fuel cells
+{"intent": "opportunity_watch", "entities": {}, "response": "I'll look for them.", "confidence": 0.92}
+
+User: what are you watching for me
+{"intent": "watching_list", "entities": {}, "response": "Here is the list.", "confidence": 0.92}
+
+User: stop watching internships in fuel cells
+{"intent": "watching_stop", "entities": {}, "response": "Stopping that.", "confidence": 0.92}
+
+User: give me my evening review
+{"intent": "briefing", "entities": {}, "response": "Here is your day.", "confidence": 0.92}
+
+User: emergency stop
+{"intent": "safety_stop", "entities": {}, "response": "Stopping everything.", "confidence": 0.92}
+
+User: end the emergency stop
+{"intent": "safety_resume", "entities": {}, "response": "Going on.", "confidence": 0.92}
+
+User: show me the audit log
+{"intent": "safety_log", "entities": {}, "response": "Here is the log.", "confidence": 0.92}
+
+User: what are your safety rules
+{"intent": "safety_rules", "entities": {}, "response": "Here are the rules.", "confidence": 0.92}
+
+User: list my workflows
+{"intent": "workflow_list", "entities": {}, "response": "Here they are.", "confidence": 0.92}
+
+User: run the workflow rain check
+{"intent": "workflow_run", "entities": {}, "response": "Running it.", "confidence": 0.92}
+
+User: approve the workflow rain check
+{"intent": "workflow_approve", "entities": {}, "response": "Let me show you what it does.", "confidence": 0.92}
+
+User: turn off the workflow rain check
+{"intent": "workflow_switch", "entities": {}, "response": "Switching it.", "confidence": 0.92}
+
+User: delete the workflow rain check
+{"intent": "workflow_delete", "entities": {}, "response": "Checking first.", "confidence": 0.92}
+
+User: start recording a workflow
+{"intent": "workflow_record", "entities": {}, "response": "Watching.", "confidence": 0.92}
+
+User: save the recording as morning routine
+{"intent": "workflow_save", "entities": {}, "response": "Saving it.", "confidence": 0.92}
+
+User: suggest some workflows for me
+{"intent": "workflow_suggest", "entities": {}, "response": "Looking at what repeats.", "confidence": 0.92}
+
+User: which model are you using
+{"intent": "model_choice", "entities": {}, "response": "Checking.", "confidence": 0.92}
+
+User: ask the internet model to compare three hydrogen storage methods
+{"intent": "model_ask", "entities": {}, "response": "Asking it.", "confidence": 0.92}
+
+User: which mcp tools do you have
+{"intent": "tool_list", "entities": {}, "response": "Looking them up.", "confidence": 0.92}
+
+User: use the mcp tool read_file
+{"intent": "tool_use", "entities": {}, "response": "Using it.", "confidence": 0.92}
+
+User: what is in the vault
+{"intent": "vault_list", "entities": {}, "response": "Looking, names only.", "confidence": 0.92}
+
+User: make an encrypted backup
+{"intent": "backup_encrypted", "entities": {}, "response": "Making it.", "confidence": 0.92}
+
+User: how busy is the computer
+{"intent": "resource_status", "entities": {}, "response": "Measuring.", "confidence": 0.92}
+
+User: show the prompt versions
+{"intent": "prompt_versions", "entities": {}, "response": "Here they are.", "confidence": 0.92}
+
+User: roll the prompts back to version 2
+{"intent": "prompt_back", "entities": {}, "response": "Checking first.", "confidence": 0.92}
+
+User: find bugs in your code
+{"intent": "repair_propose", "entities": {}, "response": "Looking at the error.", "confidence": 0.92}
+
+User: apply the repair 3
+{"intent": "repair_apply", "entities": {}, "response": "Checking first.", "confidence": 0.92}
+
+User: check the security of my laptop
+{"intent": "soteria_check", "entities": {}, "response": "Looking. I change nothing.", "confidence": 0.92}
+
+User: secure my laptop
+{"intent": "soteria_secure", "entities": {}, "response": "I'll show you the changes first.", "confidence": 0.92}
+
+User: show security changes
+{"intent": "soteria_changes", "entities": {}, "response": "Here they are.", "confidence": 0.92}
+
+User: undo security change 4
+{"intent": "soteria_undo", "entities": {}, "response": "Checking first.", "confidence": 0.92}
+
+User: block ads on my wifi
+{"intent": "soteria_filter", "entities": {}, "response": "Let me show you what that does.", "confidence": 0.92}
+
+User: unblock example.com
+{"intent": "soteria_site", "entities": {}, "response": "Changing the rule.", "confidence": 0.92}
+
+User: what have you blocked today
+{"intent": "soteria_blocked", "entities": {}, "response": "Counting.", "confidence": 0.92}
+
+User: how do i set up my router
+{"intent": "soteria_router", "entities": {}, "response": "Here are the steps.", "confidence": 0.92}
+
+User: who is on my wifi
+{"intent": "soteria_network", "entities": {}, "response": "Looking around.", "confidence": 0.92}
+
+User: watch my network
+{"intent": "soteria_watch", "entities": {}, "response": "Let me say what I would do.", "confidence": 0.92}
+
+User: 192.168.1.7 is the TV
+{"intent": "soteria_name_device", "entities": {}, "response": "Noting it.", "confidence": 0.92}
+
+User: cut off the TV from the internet
+{"intent": "soteria_device_rule", "entities": {}, "response": "Checking first.", "confidence": 0.92}
+
+User: set up my vpn
+{"intent": "soteria_vpn", "entities": {}, "response": "Checking what is needed.", "confidence": 0.92}
+
+User: add my phone to the vpn
+{"intent": "soteria_vpn_device", "entities": {}, "response": "Checking first.", "confidence": 0.92}
+
+User: check for malware
+{"intent": "soteria_malware", "entities": {}, "response": "Looking at what starts by itself.", "confidence": 0.92}
+
+User: is setup.exe safe
+{"intent": "soteria_file", "entities": {}, "response": "Looking at the file.", "confidence": 0.92}
+
+User: quarantine setup.exe
+{"intent": "soteria_quarantine", "entities": {}, "response": "Checking first.", "confidence": 0.92}
+
+User: am i safe
+{"intent": "soteria_status", "entities": {}, "response": "Here is the overview.", "confidence": 0.92}
+
+User: is this link safe https://example.com
+{"intent": "soteria_check_link", "entities": {}, "response": "Checking the link.", "confidence": 0.92}
+
+User: check the address 1.1.1.1
+{"intent": "soteria_check_address", "entities": {}, "response": "Checking the address.", "confidence": 0.92}
+
+User: how old is the domain example.com
+{"intent": "soteria_domain", "entities": {}, "response": "Asking the registry.", "confidence": 0.92}
+
+User: was Adobe breached
+{"intent": "soteria_breached_company", "entities": {}, "response": "Checking the leaks.", "confidence": 0.92}
+
+User: what is CVE-2024-3094
+{"intent": "soteria_cve", "entities": {}, "response": "Looking it up.", "confidence": 0.92}
+
+User: which security holes are being exploited
+{"intent": "soteria_exploited", "entities": {}, "response": "Checking the list.", "confidence": 0.92}
+
+User: who makes 44:38:39:ff:ef:57
+{"intent": "soteria_device_maker", "entities": {}, "response": "Looking up the maker.", "confidence": 0.92}
+
+User: raise the shields
+{"intent": "soteria_fortress", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: raise the bubble
+{"intent": "soteria_bubble", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: post the guards
+{"intent": "soteria_guards", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: who is using my camera
+{"intent": "soteria_camera", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: which programs are talking to the internet
+{"intent": "soteria_talking", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: watch me@example.com for leaks
+{"intent": "soteria_leaks", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: check the passwords in passwords.csv
+{"intent": "soteria_passwords", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: is this a scam: your electricity will be cut tonight, call this number
+{"intent": "soteria_scam", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: run a full virus scan
+{"intent": "soteria_scan", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: open a safe browser
+{"intent": "soteria_safe_browser", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: open setup.exe in the phantom zone
+{"intent": "soteria_room", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: shred old.pdf
+{"intent": "soteria_shred", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: which programs are out of date
+{"intent": "soteria_behind", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: set up a safe box
+{"intent": "soteria_safebox", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: protect the tablet for my children
+{"intent": "soteria_family", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: open the tunnel
+{"intent": "soteria_tunnel", "entities": {}, "response": "One moment.", "confidence": 0.92}
 
 ---
 
@@ -2659,16 +4148,16 @@ STRICT RULES:
 - book_meeting_slot → picking one of the times find_meeting_slot just offered ("book the first one", "go with the second"). NOT create_event, which is for a time the user states themselves.
 - todoist_* → ONLY when the user says Todoist or "my tasks/task list" in the sense of that app. todoist_list_tasks = what's due; todoist_prioritize = "what should I do first / rank my tasks"; todoist_add_task = new task; todoist_complete_task = finished/tick off. Reminders at a time ("remind me at 5pm") stay with Chronos; habits and goals stay with Artemis.
 
-- hephaestus_browser_action → browser automation only: opening a URL, or a
+- prometheus_browser_action → browser automation only: opening a URL, or a
   named browser action. Does NOT launch desktop applications.
-- hephaestus_scrape_page → browser automation PLUS content extraction: use
+- prometheus_scrape_page → browser automation PLUS content extraction: use
   when the user wants the actual text/content of a page or topic, not just
   a tab opened (e.g. "scrape X for Y", "read me the content of <url>")
 - hephaestus_open_app → launches a native DESKTOP application (Chrome the
   app, Notepad, Spotify, Edge, Firefox, Calculator, etc.), not a browser
   automation action. Use whenever the user says "open"/"launch" and names
   an application rather than a URL or website.
-- NEVER use hephaestus_browser_action for "open <app name>" requests where
+- NEVER use prometheus_browser_action for "open <app name>" requests where
   <app name> is a desktop application, not a URL — use hephaestus_open_app
 
 - chat → only general conversation or explanations
@@ -2710,10 +4199,10 @@ STRICT RULES:
   goal to 500 words", "how's my writing going", "writing streak" -> orpheus_writing_progress (goal). Feedback on
   the quality of writing stays orpheus_critique_writing.
 - "price history of X", "has the X got cheaper", "lowest price so far" for a WATCHED page ->
-  hephaestus_price_history (entities: name). A live price check of a page you don't watch stays hephaestus_scrape_page.
+  prometheus_price_history (entities: name). A live price check of a page you don't watch stays prometheus_scrape_page.
 - Hephaestus' workshop (no browser): "how is my computer doing", "CPU / RAM / battery", "what's eating my memory"
   -> hephaestus_machine_status (Hestia's OWN modules is modules_status). "is github.com up", "is my site down",
-  "when does the certificate for X expire" -> hephaestus_site_check (url). "is port 5432 open", "what's using port
+  "when does the certificate for X expire" -> prometheus_site_check (url). "is port 5432 open", "what's using port
   3000" -> hephaestus_port_check (port, host). "git status / health of my repo at PATH", "uncommitted changes",
   "TODOs in my project" -> hephaestus_repo_health (path); "summarise / review the code in PATH" stays
   hephaestus_summarize_repo. "what's taking up space in PATH", "find large files" -> hephaestus_large_files (path).
@@ -2738,18 +4227,18 @@ STRICT RULES:
   you have" -> hephaestus_eng_tools.
 - Web answers and browsing (Hephaestus navigator): put the WHOLE request in entities.text. A question that needs
   current or outside information ("what's the best...", "how much does X cost now", "what happened with...", "explain
-  X with sources") -> hephaestus_ask_web; "search the web for X" wanting a list of links stays hephaestus_search_web.
-  "deep research / research report / in-depth" -> hephaestus_deep_research. "fact check X", "is it true that" ->
-  hephaestus_fact_check. "summarise this page", "what does this article say about", "@site", a pasted link to read ->
-  hephaestus_page_ask. Listing, finding, switching, organising or closing browser tabs -> hephaestus_browser_tabs.
-  "that page/article I read last week", browsing history -> hephaestus_history_search (get_history is the
-  conversation). "compare these products/my tabs/links" -> hephaestus_compare_pages. A YouTube link or "this video"
-  -> hephaestus_video_summary. Doing something on websites for the user (find the cheapest flight across sites, fill a
-  form, add to cart, check prices on several sites) -> hephaestus_web_agent; "approve/continue task N" ->
-  hephaestus_agent_continue; background tasks, "how's task 3", "what did the agent do" -> hephaestus_web_tasks;
-  "cancel background task N" -> hephaestus_task_cancel; "connect to my browser", "always/never let the agent use
-  site.com" -> hephaestus_connect_browser. Translating, summarising, rephrasing or defining text the user SELECTED or
-  COPIED -> hephaestus_text_tool; pasted text to summarise stays metis_summarize_text. Saving, listing or deleting
+  X with sources") -> prometheus_ask_web; "search the web for X" wanting a list of links stays prometheus_search_web.
+  "deep research / research report / in-depth" -> prometheus_deep_research. "fact check X", "is it true that" ->
+  prometheus_fact_check. "summarise this page", "what does this article say about", "@site", a pasted link to read ->
+  prometheus_page_ask. Listing, finding, switching, organising or closing browser tabs -> prometheus_browser_tabs.
+  "that page/article I read last week", browsing history -> prometheus_history_search (get_history is the
+  conversation). "compare these products/my tabs/links" -> prometheus_compare_pages. A YouTube link or "this video"
+  -> prometheus_video_summary. Doing something on websites for the user (find the cheapest flight across sites, fill a
+  form, add to cart, check prices on several sites) -> prometheus_web_agent; "approve/continue task N" ->
+  prometheus_agent_continue; background tasks, "how's task 3", "what did the agent do" -> prometheus_web_tasks;
+  "cancel background task N" -> prometheus_task_cancel; "connect to my browser", "always/never let the agent use
+  site.com" -> prometheus_connect_browser. Translating, summarising, rephrasing or defining text the user SELECTED or
+  COPIED -> prometheus_text_tool; pasted text to summarise stays metis_summarize_text. Saving, listing or deleting
   /shortcuts -> shortcut_save, shortcut_list, shortcut_delete.
 - Documents: "what papers do I have (about X)" -> athena_library; summarise ONE document ("summarise the Nafion
   paper", "doc 3") -> athena_summarize_document (document); a question about ONE named document ("in review.pdf, what
@@ -2918,3 +4407,825 @@ STRICT RULES:
   pluto_fire_number is only the target. pluto_fd_calc covers fixed and recurring deposits, pluto_ctc_to_inhand is salary
   take-home, pluto_advance_tax is the instalment dates, and pluto_suggest_budgets proposes limits from past spending
   while pluto_set_budget sets one the user names.
+
+# ---- FROM A REAL SESSION ----
+# Requests a small model misread. A question about the world is prometheus_ask_web, never get_user_info.
+
+User: what can you do
+{"intent": "agent_abilities", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what are you able to do
+{"intent": "agent_abilities", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what can you help me with
+{"intent": "agent_abilities", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: show me what you can do
+{"intent": "agent_abilities", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: will it rain tomorrow in Pune
+{"intent": "get_weather", "entities": {"location": "Pune", "date": "tomorrow"}, "response": "On it.", "confidence": 0.92}
+
+User: will it rain tomorrow
+{"intent": "get_weather", "entities": {"date": "tomorrow"}, "response": "On it.", "confidence": 0.92}
+
+User: do I need an umbrella tomorrow
+{"intent": "get_weather", "entities": {"date": "tomorrow"}, "response": "On it.", "confidence": 0.92}
+
+User: is it hot in Delhi right now
+{"intent": "get_weather", "entities": {"location": "Delhi"}, "response": "On it.", "confidence": 0.92}
+
+User: will the rain spoil my plans tomorrow
+{"intent": "weather_plan", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what were we just talking about
+{"intent": "get_history", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what did I just ask you
+{"intent": "get_history", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what did we talk about a moment ago
+{"intent": "get_history", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: how productive was I this week
+{"intent": "productivity_summary", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: give me my productivity report
+{"intent": "productivity_summary", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: I bought a book for 350
+{"intent": "pluto_log_expense", "entities": {"amount": 350, "description": "a book"}, "response": "On it.", "confidence": 0.92}
+
+User: bought shoes for 1200
+{"intent": "pluto_log_expense", "entities": {"amount": 1200, "description": "shoes"}, "response": "On it.", "confidence": 0.92}
+
+User: paid 90 for the auto
+{"intent": "pluto_log_expense", "entities": {"amount": 90, "description": "auto"}, "response": "On it.", "confidence": 0.92}
+
+User: how much did I spend on food this month
+{"intent": "pluto_spending_report", "entities": {"category": "food"}, "response": "On it.", "confidence": 0.92}
+
+User: is Reliance expensive
+{"intent": "pluto_analyze_asset", "entities": {"ticker": "RELIANCE"}, "response": "On it.", "confidence": 0.92}
+
+User: should I look at Reliance shares
+{"intent": "pluto_analyze_asset", "entities": {"ticker": "RELIANCE"}, "response": "On it.", "confidence": 0.92}
+
+User: aur 250 ml paani piya
+{"intent": "apollo_log_water", "entities": {"amount": 250}, "response": "On it.", "confidence": 0.92}
+
+User: 250 ml paani piya
+{"intent": "apollo_log_water", "entities": {"amount": 250}, "response": "On it.", "confidence": 0.92}
+
+User: had a 250 ml glass of water
+{"intent": "apollo_log_water", "entities": {"amount": 250}, "response": "On it.", "confidence": 0.92}
+
+User: should I run today
+{"intent": "apollo_readiness", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: should I train today or rest
+{"intent": "apollo_readiness", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: am I fit for a hard workout today
+{"intent": "apollo_readiness", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: look up paneer in the food database
+{"intent": "apollo_food_database", "entities": {}, "response": "Checking the database.", "confidence": 0.92}
+
+User: what is in barcode 8901058851298
+{"intent": "apollo_barcode", "entities": {}, "response": "Looking up the barcode.", "confidence": 0.92}
+
+User: what does the label of ibuprofen say
+{"intent": "apollo_medicine_label", "entities": {}, "response": "Reading the label.", "confidence": 0.92}
+
+User: what should I avoid eating
+{"intent": "apollo_eating_advice", "entities": {}, "response": "Looking in your medical file.", "confidence": 0.92}
+
+User: I feel hopeless
+{"intent": "apollo_support", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: first aid for burns
+{"intent": "apollo_first_aid", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: I have a fever and a headache since yesterday
+{"intent": "apollo_symptoms", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: make my emergency card
+{"intent": "apollo_emergency_card", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: my blood pressure is 128 over 82
+{"intent": "apollo_vital_log", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: show my blood pressure
+{"intent": "apollo_vital_trend", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: my health profile: 24 years, male, 175 cm, O+, non-smoker
+{"intent": "apollo_health_profile", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: what is my BMI
+{"intent": "apollo_body_numbers", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: what are my heart rate zones
+{"intent": "apollo_heart_zones", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: am I getting sick
+{"intent": "apollo_body_signals", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: explain my lab results
+{"intent": "apollo_lab_explain", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: read my lab report thyrocare.pdf
+{"intent": "apollo_lab_import", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: what is my diabetes risk
+{"intent": "apollo_risk_check", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: egfr for creatinine 1.2, 50 years, male
+{"intent": "apollo_medical_calc", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: can I take ibuprofen with warfarin
+{"intent": "apollo_medicine_mix", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: which checkups are due
+{"intent": "apollo_checkups", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: what are the symptoms of dengue
+{"intent": "apollo_health_topic", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: what does research say about creatine
+{"intent": "apollo_evidence", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: guide my breathing
+{"intent": "apollo_breathe", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: check my mood
+{"intent": "apollo_mind_check", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: nearly every day
+{"intent": "apollo_mind_answer", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: bench press 60 kg 3x8
+{"intent": "apollo_strength_log", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: show my strength progress
+{"intent": "apollo_strength_progress", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: predict my 10k from 5 km in 25:00
+{"intent": "apollo_race_time", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: when is the best time to run in Pune
+{"intent": "apollo_outside", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: I quit smoking today
+{"intent": "apollo_quit_smoking", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: I had 2 coffees at 4 pm
+{"intent": "apollo_caffeine", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: when should I go to bed to wake up at 6:30
+{"intent": "apollo_bedtime", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: what triggers my headaches
+{"intent": "apollo_triggers", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: my period started today
+{"intent": "apollo_cycle", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: which nutrients am I missing
+{"intent": "apollo_nutrient_gaps", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: how is my health
+{"intent": "apollo_health_check", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: make a health report for my doctor
+{"intent": "apollo_health_report", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: how many steps did I take today
+{"intent": "device_day", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: how far did I walk today
+{"intent": "device_day", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: how many steps have I done
+{"intent": "device_day", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: how long was I on my phone today
+{"intent": "device_usage", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what's using space in my downloads
+{"intent": "hephaestus_large_files", "entities": {"path": "Downloads"}, "response": "On it.", "confidence": 0.92}
+
+User: which files take up the most space in my downloads
+{"intent": "hephaestus_large_files", "entities": {"path": "Downloads"}, "response": "On it.", "confidence": 0.92}
+
+User: base64 encode hello world
+{"intent": "hephaestus_dev_tool", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: decode this base64: aGVsbG8=
+{"intent": "hephaestus_dev_tool", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: sha256 of hello
+{"intent": "hephaestus_dev_tool", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: translate into Marathi: the meeting is moved to Friday
+{"intent": "metis_translate_text", "entities": {"text": "the meeting is moved to Friday", "target_language": "Marathi"}, "response": "On it.", "confidence": 0.92}
+
+User: translate to Hindi: where is the station
+{"intent": "metis_translate_text", "entities": {"text": "where is the station", "target_language": "Hindi"}, "response": "On it.", "confidence": 0.92}
+
+User: who hasn't replied to me yet
+{"intent": "hermes_list_follow_ups", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: which replies am I still waiting for
+{"intent": "hermes_list_follow_ups", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: push to my phone: the print is done
+{"intent": "push_phone", "entities": {}, "response": "Pushing it.", "confidence": 0.92}
+
+User: post to discord: meeting moved to 5
+{"intent": "post_channel", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: search notion for thesis
+{"intent": "notion_pages", "entities": {}, "response": "Opening Notion.", "confidence": 0.92}
+
+User: check my inbox for new mail
+{"intent": "read_email", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: any new mail
+{"intent": "read_email", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: who is the current prime minister of India
+{"intent": "prometheus_ask_web", "entities": {"query": "who is the current prime minister of India"}, "response": "On it.", "confidence": 0.92}
+
+User: what's the price of a Raspberry Pi 5
+{"intent": "prometheus_ask_web", "entities": {"query": "price of a Raspberry Pi 5"}, "response": "On it.", "confidence": 0.92}
+
+User: who won the match yesterday
+{"intent": "prometheus_ask_web", "entities": {"query": "who won the match yesterday"}, "response": "On it.", "confidence": 0.92}
+
+User: what is the capital of Mongolia
+{"intent": "charon_country", "entities": {"query": "capital of Mongolia"}, "response": "On it.", "confidence": 0.92}
+
+User: when was the Eiffel Tower built
+{"intent": "prometheus_ask_web", "entities": {"query": "when was the Eiffel Tower built"}, "response": "On it.", "confidence": 0.92}
+
+User: summarise https://en.wikipedia.org/wiki/Fuel_cell
+{"intent": "prometheus_scrape_page", "entities": {"url": "https://en.wikipedia.org/wiki/Fuel_cell"}, "response": "On it.", "confidence": 0.92}
+
+User: properties of the compound methanol
+{"intent": "hephaestus_substance", "entities": {}, "response": "Looking up the substance.", "confidence": 0.92}
+
+User: materials project LiFePO4
+{"intent": "hephaestus_crystal", "entities": {}, "response": "Asking the Materials Project.", "confidence": 0.92}
+
+User: ask wolfram the moment of inertia of a hollow sphere
+{"intent": "hephaestus_wolfram", "entities": {}, "response": "Asking Wolfram Alpha.", "confidence": 0.92}
+
+User: find the part STM32F103
+{"intent": "hephaestus_part", "entities": {}, "response": "Looking for the part.", "confidence": 0.92}
+
+User: latest version of numpy
+{"intent": "hephaestus_package_version", "entities": {}, "response": "Checking the version.", "confidence": 0.92}
+
+User: is python 3.10 still supported
+{"intent": "hephaestus_still_supported", "entities": {}, "response": "Checking the dates.", "confidence": 0.92}
+
+User: my github notifications
+{"intent": "hephaestus_github", "entities": {}, "response": "Opening GitHub.", "confidence": 0.92}
+
+User: stack overflow merge two dataframes
+{"intent": "hephaestus_stack_overflow", "entities": {}, "response": "Searching Stack Overflow.", "confidence": 0.92}
+
+User: what's on hacker news
+{"intent": "hephaestus_tech_news", "entities": {}, "response": "Opening Hacker News.", "confidence": 0.92}
+
+User: tune a pid for 1/(s^2+3s+2)
+{"intent": "hephaestus_control", "entities": {}, "response": "Tuning it.", "confidence": 0.92}
+
+User: simulate x'' = -4x - 0.5x' from x=1 for 20 s
+{"intent": "hephaestus_simulate", "entities": {}, "response": "Letting it run.", "confidence": 0.92}
+
+User: analyse the vibration in run.csv at 1500 rpm
+{"intent": "hephaestus_vibration", "entities": {}, "response": "Listening to the machine.", "confidence": 0.92}
+
+User: four bar ground 100 crank 30 coupler 90 rocker 70
+{"intent": "hephaestus_linkage", "entities": {}, "response": "Turning the crank.", "confidence": 0.92}
+
+User: robot arm 300 and 250 mm to reach 400, 100 with 1 kg
+{"intent": "hephaestus_robot_arm", "entities": {}, "response": "Reaching out.", "confidence": 0.92}
+
+User: rankine cycle 80 bar 500 C condenser 0.1 bar
+{"intent": "hephaestus_cycle", "entities": {}, "response": "Going round the cycle.", "confidence": 0.92}
+
+User: moist air 30 C 60%
+{"intent": "hephaestus_moist_air", "entities": {}, "response": "", "confidence": 0.92}
+
+User: heat exchanger hot water 80 to 50 C 1 kg/s cold water 20 C 1.5 kg/s U 800
+{"intent": "hephaestus_heat_exchanger", "entities": {}, "response": "Working it out.", "confidence": 0.92}
+
+User: battery pack for 48 V 20 Ah 40 A
+{"intent": "hephaestus_battery_pack", "entities": {}, "response": "Counting cells.", "confidence": 0.92}
+
+User: size a drone 5 kg with 4 props 15 inch and a 444 Wh battery
+{"intent": "hephaestus_drone", "entities": {}, "response": "Working it out.", "confidence": 0.92}
+
+User: solve the circuit: V1 a 0 12; R1 a b 1k; R2 b 0 2k
+{"intent": "hephaestus_circuit", "entities": {}, "response": "Solving it.", "confidence": 0.92}
+
+User: colour code of 4.7k
+{"intent": "hephaestus_resistor", "entities": {}, "response": "", "confidence": 0.92}
+
+User: gear train for ratio 12.5
+{"intent": "hephaestus_gear_train", "entities": {}, "response": "Counting teeth.", "confidence": 0.92}
+
+User: make a drawing of bracket.stl
+{"intent": "hephaestus_drawing", "entities": {}, "response": "Drawing it.", "confidence": 0.92}
+
+User: how is my 3d print doing
+{"intent": "hephaestus_printer", "entities": {}, "response": "Asking the printer.", "confidence": 0.92}
+
+User: read the arduino COM3 at 115200 for 20 seconds
+{"intent": "hephaestus_serial", "entities": {}, "response": "Listening.", "confidence": 0.92}
+
+User: make a taguchi plan for speed 100 200 300; feed 0.1 0.2 0.3; depth 1 2 3
+{"intent": "hephaestus_experiment_plan", "entities": {}, "response": "Planning it.", "confidence": 0.92}
+
+User: evaluate the experiments in plan.xlsx, smaller is better
+{"intent": "hephaestus_doe_effects", "entities": {}, "response": "Evaluating.", "confidence": 0.92}
+
+User: weibull of 120, 190, 230, 310, 400+ hours
+{"intent": "hephaestus_reliability", "entities": {}, "response": "Fitting it.", "confidence": 0.92}
+
+User: make an fmea for a pump with bearing, seal and motor
+{"intent": "hephaestus_fmea", "entities": {}, "response": "Thinking of what can fail.", "confidence": 0.92}
+
+User: headlines from every source about batteries
+{"intent": "prometheus_news_sources", "entities": {}, "response": "Asking every paper.", "confidence": 0.92}
+
+User: follow news about solid-state batteries
+{"intent": "prometheus_feed_follow", "entities": {}, "response": "Looking for its feed.", "confidence": 0.92}
+
+User: what's new in my feeds
+{"intent": "prometheus_feed_news", "entities": {}, "response": "Looking through your feeds.", "confidence": 0.92}
+
+User: which feeds do I follow
+{"intent": "prometheus_feed_list", "entities": {}, "response": "", "confidence": 0.92}
+
+User: unfollow the verge
+{"intent": "prometheus_feed_stop", "entities": {}, "response": "", "confidence": 0.92}
+
+User: what did wikipedia.org look like in 2010
+{"intent": "prometheus_page_past", "entities": {}, "response": "Opening the archive.", "confidence": 0.92}
+
+User: what changed on example.com since last year
+{"intent": "prometheus_page_changes", "entities": {}, "response": "Comparing then and now.", "confidence": 0.92}
+
+User: archive https://example.com/article
+{"intent": "prometheus_page_archive", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: what is example.com built with
+{"intent": "prometheus_site_built", "entities": {}, "response": "Taking it apart.", "confidence": 0.92}
+
+User: who is tracking me on example.com
+{"intent": "prometheus_site_trackers", "entities": {}, "response": "Looking behind the page.", "confidence": 0.92}
+
+User: audit example.com
+{"intent": "prometheus_site_audit", "entities": {}, "response": "Going through it.", "confidence": 0.92}
+
+User: find broken links on example.com
+{"intent": "prometheus_broken_links", "entities": {}, "response": "Trying every link.", "confidence": 0.92}
+
+User: what's in the terms of Spotify
+{"intent": "prometheus_terms", "entities": {}, "response": "Reading the fine print.", "confidence": 0.92}
+
+User: is github down
+{"intent": "prometheus_outage", "entities": {}, "response": "Checking.", "confidence": 0.92}
+
+User: where does https://bit.ly/3xyz go
+{"intent": "prometheus_link_expand", "entities": {}, "response": "Following it.", "confidence": 0.92}
+
+User: is shopdeals.example.com a real shop
+{"intent": "prometheus_shop_check", "entities": {}, "response": "Looking at the shop.", "confidence": 0.92}
+
+User: suggest domain names for a bicycle workshop
+{"intent": "prometheus_domain_ideas", "entities": {}, "response": "Asking the registries.", "confidence": 0.92}
+
+User: save https://example.com/article for later
+{"intent": "prometheus_read_later", "entities": {}, "response": "Saving it.", "confidence": 0.92}
+
+User: show my saved pages
+{"intent": "prometheus_saved_pages", "entities": {}, "response": "", "confidence": 0.92}
+
+User: read saved page 3
+{"intent": "prometheus_saved_read", "entities": {}, "response": "", "confidence": 0.92}
+
+User: make an e-book of my saved pages
+{"intent": "prometheus_make_ebook", "entities": {}, "response": "Binding it.", "confidence": 0.92}
+
+User: get the tables from https://en.wikipedia.org/wiki/List_of_bridges
+{"intent": "prometheus_table_grab", "entities": {}, "response": "Taking the tables out.", "confidence": 0.92}
+
+User: collect the products from https://shop.example.com/drills
+{"intent": "prometheus_collect", "entities": {}, "response": "Collecting them.", "confidence": 0.92}
+
+User: download all pdfs from https://example.com/papers
+{"intent": "prometheus_page_files", "entities": {}, "response": "Looking what is there.", "confidence": 0.92}
+
+User: when does https://youtu.be/dQw4w9WgXcQ talk about bearings
+{"intent": "prometheus_video_moment", "entities": {}, "response": "Listening through it.", "confidence": 0.92}
+
+User: is https://youtu.be/dQw4w9WgXcQ worth watching
+{"intent": "prometheus_video_worth", "entities": {}, "response": "Asking around.", "confidence": 0.92}
+
+User: learn the site docs.openfoam.com
+{"intent": "prometheus_site_learn", "entities": {}, "response": "Opening it.", "confidence": 0.92}
+
+User: ask docs.openfoam.com how to set up a mesh
+{"intent": "prometheus_site_ask", "entities": {}, "response": "Looking it up.", "confidence": 0.92}
+
+User: which sites have you learned
+{"intent": "prometheus_site_known", "entities": {}, "response": "", "confidence": 0.92}
+
+User: what is the internet talking about
+{"intent": "prometheus_trends", "entities": {}, "response": "Listening in.", "confidence": 0.92}
+
+User: what do people think about framework laptops
+{"intent": "prometheus_opinions", "entities": {}, "response": "Asking the forums.", "confidence": 0.92}
+
+User: find the best price for a Bosch GSB 550
+{"intent": "prometheus_best_price", "entities": {}, "response": "Asking the shops.", "confidence": 0.92}
+
+User: surprise me with a website
+{"intent": "prometheus_small_web", "entities": {}, "response": "Looking in the quiet corners.", "confidence": 0.92}
+
+User: make a qr code for https://example.com
+{"intent": "prometheus_qr_code", "entities": {}, "response": "Drawing it.", "confidence": 0.92}
+
+User: make a website from notes.md
+{"intent": "prometheus_make_website", "entities": {}, "response": "Building it.", "confidence": 0.92}
+
+User: based on my notes and my mood, what should I focus on today
+{"intent": "weekly_focus", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what should I focus on today
+{"intent": "weekly_focus", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: prepare my day
+{"intent": "briefing", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: get me ready for the day
+{"intent": "briefing", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: continue the story
+{"intent": "orpheus_continue_writing", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: keep writing the story
+{"intent": "orpheus_continue_writing", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: make a music video about a lonely satellite
+{"intent": "orpheus_make_clip", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: make a sad hindi lofi song about the first rain for a deep female voice
+{"intent": "orpheus_make_song", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: compose calm piano background music
+{"intent": "orpheus_make_music", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: make a short film about a robot who learns to make chai
+{"intent": "orpheus_make_film", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: make a podcast about black holes
+{"intent": "orpheus_make_audiobook", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: make a comic about a cat that runs an office
+{"intent": "orpheus_make_comic", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: paint a lighthouse in a storm as a watercolour
+{"intent": "orpheus_make_picture", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: say welcome home in a wizard's voice
+{"intent": "orpheus_speak_as", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: which voices do you have
+{"intent": "orpheus_voices", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: show my works
+{"intent": "orpheus_my_works", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: make that song again but slower
+{"intent": "orpheus_make_again", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: make 30 minutes of rain sounds
+{"intent": "orpheus_soundscape", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: what can the studio do
+{"intent": "orpheus_studio_check", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: make a flowchart of how a login works as pdf
+{"intent": "orpheus_make_any", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: convert report.docx to pdf
+{"intent": "orpheus_convert", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: what kinds of files can you make
+{"intent": "orpheus_can_make", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: narrate: the sun rose slowly over the lake
+{"intent": "orpheus_narrate", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: put team lunch on my calendar for Friday at 1 pm
+{"intent": "create_event", "entities": {"title": "team lunch", "time": "Friday at 1 pm"}, "response": "On it.", "confidence": 0.92}
+
+User: do I have anything on my calendar
+{"intent": "list_events", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: add a goal to learn German
+{"intent": "add_goal", "entities": {"name": "learn German"}, "response": "On it.", "confidence": 0.92}
+
+User: look at my spending this month and tell me if it lines up with my goals
+{"intent": "conference", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: which programs use the most memory
+{"intent": "tethys_inspect", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: is BitLocker on
+{"intent": "tethys_inspect", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: which drivers do I have problems with
+{"intent": "tethys_inspect", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: turn off the firewall
+{"intent": "tethys_change", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: set my DNS to 1.1.1.1
+{"intent": "tethys_change", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: restart my laptop in 10 minutes
+{"intent": "tethys_change", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what is on my agenda today
+{"intent": "get_agenda", "entities": {"date": "today"}, "response": "On it.", "confidence": 0.92}
+
+User: what is on my agenda tomorrow
+{"intent": "get_agenda", "entities": {"date": "tomorrow"}, "response": "On it.", "confidence": 0.92}
+
+User: what did I get done today
+{"intent": "mnemosyne_lifelog", "entities": {"period": "today"}, "response": "On it.", "confidence": 0.92}
+
+User: what should I do next
+{"intent": "artemis_next_actions", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: which bills are due this week
+{"intent": "pluto_list_bills", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: nav of parag parikh flexi cap
+{"intent": "pluto_fund_nav", "entities": {}, "response": "Looking up the fund.", "confidence": 0.92}
+
+User: gold price today
+{"intent": "pluto_gold_rate", "entities": {}, "response": "Checking the gold price.", "confidence": 0.92}
+
+User: price of bitcoin
+{"intent": "pluto_crypto_price", "entities": {}, "response": "Checking the price.", "confidence": 0.92}
+
+User: tell me about the company Apple
+{"intent": "pluto_company", "entities": {}, "response": "Looking up the company.", "confidence": 0.92}
+
+User: which branch is SBIN0000300
+{"intent": "pluto_bank_branch", "entities": {}, "response": "Looking up the branch.", "confidence": 0.92}
+
+User: inflation in India
+{"intent": "pluto_country_figures", "entities": {}, "response": "Asking the World Bank.", "confidence": 0.92}
+
+User: mandi price of tomato in Maharashtra
+{"intent": "pluto_mandi_price", "entities": {}, "response": "Asking the markets.", "confidence": 0.92}
+
+User: which of my goals are at risk
+{"intent": "get_at_risk_goals", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what is the weather today
+{"intent": "get_weather", "entities": {"date": "today"}, "response": "On it.", "confidence": 0.92}
+
+User: what is the weather tomorrow
+{"intent": "get_weather", "entities": {"date": "tomorrow"}, "response": "On it.", "confidence": 0.92}
+
+User: how did I do in the quiz
+{"intent": "quiz_performance", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: delete the evening walk habit
+{"intent": "remove_habit", "entities": {"name": "evening walk"}, "response": "On it.", "confidence": 0.92}
+
+User: set a timer for 1 minute for the pasta
+{"intent": "chronos_timer", "entities": {"minutes": "1", "task": "pasta"}, "response": "On it.", "confidence": 0.92}
+
+User: any earthquakes near Delhi
+{"intent": "chronos_earthquakes", "entities": {}, "response": "Looking at the seismographs.", "confidence": 0.92}
+
+User: any disaster alerts
+{"intent": "chronos_disaster_alerts", "entities": {}, "response": "Checking the warnings.", "confidence": 0.92}
+
+User: what happened on this day
+{"intent": "chronos_on_this_day", "entities": {}, "response": "Looking back.", "confidence": 0.92}
+
+User: when is the next rocket launch
+{"intent": "chronos_space", "entities": {}, "response": "Looking up.", "confidence": 0.92}
+
+User: do the forecasts agree for Pune tomorrow
+{"intent": "chronos_forecasts_agree", "entities": {}, "response": "Asking every weather service.", "confidence": 0.92}
+
+User: what does the air station in Pune say
+{"intent": "chronos_air_station", "entities": {}, "response": "Asking the station.", "confidence": 0.92}
+
+User: make this fit in a tweet
+{"intent": "metis_shorten_text", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: define torque
+{"intent": "metis_define_word", "entities": {}, "response": "Opening the dictionary.", "confidence": 0.92}
+
+User: synonyms for robust
+{"intent": "metis_other_words", "entities": {}, "response": "Looking for words.", "confidence": 0.92}
+
+User: quick translation of good morning into Hindi
+{"intent": "metis_quick_translation", "entities": {}, "response": "Translating.", "confidence": 0.92}
+
+User: find a free photo of a wind turbine
+{"intent": "metis_free_photo", "entities": {}, "response": "Looking for photos.", "confidence": 0.92}
+
+User: give me 5 ideas for a college tech fest
+{"intent": "metis_ideas", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: combine a chess board and a coffee table
+{"intent": "metis_combine", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: i am creatively stuck
+{"intent": "metis_unblock", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: develop a concept for a film about a sleepless city
+{"intent": "metis_concept", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: create a villain who collects apologies
+{"intent": "metis_character", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: write a screenplay about a clockmaker who sells time
+{"intent": "metis_screenplay", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: plan a web series about a haunted hostel with 6 episodes
+{"intent": "metis_series", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: give me slogans for a chai stall
+{"intent": "metis_slogans", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: explain this more simply: entropy measures how spread out energy is
+{"intent": "metis_explain_again", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: judge my answer: it always grows; question: what does entropy do in a closed system
+{"intent": "metis_judge_answer", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: remind me every monday at 9 to check the lab log
+{"intent": "set_reminder", "entities": {"task": "check the lab log"}, "response": "On it.", "confidence": 0.92}
+
+User: show my api keys
+{"intent": "api_status", "entities": {}, "response": "Checking the services.", "confidence": 0.92}
+
+User: how do I get a key for TMDB
+{"intent": "api_key_help", "entities": {}, "response": "Here are the steps.", "confidence": 0.92}
+
+User: test my api keys
+{"intent": "api_test", "entities": {}, "response": "Testing them.", "confidence": 0.92}
+
+User: ask the cloud why bearings fail
+{"intent": "ask_free_model", "entities": {}, "response": "Asking a larger model.", "confidence": 0.92}
+
+User: add 2 kg rice, 12 eggs and 1 litre milk to my pantry
+{"intent": "demeter_pantry_add", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: what's in my pantry
+{"intent": "demeter_pantry_show", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: we're out of milk
+{"intent": "demeter_pantry_use", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: what should I use up first
+{"intent": "demeter_expiring", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: I have 2 portions of dal left over
+{"intent": "demeter_leftovers", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: add bread and curd to my shopping list
+{"intent": "demeter_shopping_add", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: show my shopping list
+{"intent": "demeter_shopping_show", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: tick milk off my shopping list
+{"intent": "demeter_shopping_done", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: recipe for dal tadka for 4
+{"intent": "demeter_recipe_show", "entities": {}, "response": "Looking it up.", "confidence": 0.92}
+
+User: find a recipe with spinach
+{"intent": "demeter_recipe_find", "entities": {}, "response": "Looking through the recipes.", "confidence": 0.92}
+
+User: save the recipe from https://example.com/butter-chicken
+{"intent": "demeter_recipe_save", "entities": {}, "response": "Opening the page.", "confidence": 0.92}
+
+User: show my recipes
+{"intent": "demeter_recipe_list", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: rate dal tadka 5 stars: less salt
+{"intent": "demeter_recipe_rate", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: delete my lemon pasta recipe
+{"intent": "demeter_recipe_delete", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: what can I cook for dinner
+{"intent": "demeter_what_to_cook", "entities": {}, "response": "Asking Apollo and looking in the pantry.", "confidence": 0.92}
+
+User: invent a dish with paneer and spinach
+{"intent": "demeter_recipe_invent", "entities": {}, "response": "Thinking of something new.", "confidence": 0.92}
+
+User: let's cook dal tadka for 2
+{"intent": "demeter_cook_start", "entities": {}, "response": "Asking Apollo first.", "confidence": 0.92}
+
+User: next step
+{"intent": "demeter_cook_step", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: how much salt do I need
+{"intent": "demeter_cook_ask", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: set a kitchen timer for 10 minutes
+{"intent": "demeter_cook_clock", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: I'm done cooking
+{"intent": "demeter_cook_finish", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: plan my meals for the week
+{"intent": "demeter_meal_plan", "entities": {}, "response": "Planning, and asking Apollo.", "confidence": 0.92}
+
+User: what's for dinner tomorrow
+{"intent": "demeter_meal_today", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: swap Thursday's dinner
+{"intent": "demeter_meal_swap", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: make the shopping list for the meal plan
+{"intent": "demeter_plan_shopping", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: dinner at 8 pm with dal tadka and jeera rice, when should I start
+{"intent": "demeter_ready_at", "entities": {}, "response": "Counting back.", "confidence": 0.92}
+
+User: substitute for eggs in a cake
+{"intent": "demeter_substitute", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: how many grams is 2 cups of flour
+{"intent": "demeter_convert", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: is chicken left out for 3 hours safe
+{"intent": "demeter_food_safety", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: how many whistles for rajma
+{"intent": "demeter_cooking_time", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: my curry is too salty
+{"intent": "demeter_rescue", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: dough for 4 pizzas at 65% hydration
+{"intent": "demeter_dough", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: what vegetables are in season
+{"intent": "demeter_in_season", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: my food preferences: vegetarian, no mushrooms, 3 people
+{"intent": "demeter_food_prefs", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: is palak paneer good for me
+{"intent": "demeter_good_for_me", "entities": {}, "response": "Asking Apollo.", "confidence": 0.92}
+
+User: research solid state batteries and make a presentation about it
+{"intent": "team_run", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: show how the team worked
+{"intent": "team_report", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: stop the team
+{"intent": "team_stop", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: that was really helpful
+{"intent": "team_rate", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: always include the weather for trips
+{"intent": "team_wish", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: who is good at what
+{"intent": "team_who", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: teach me thermodynamics
+{"intent": "team_teach", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: my answer is b
+{"intent": "team_lesson", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: show my lessons
+{"intent": "team_lessons", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: is alexa connected
+{"intent": "alexa_status", "entities": {}, "response": "One moment.", "confidence": 0.92}

@@ -1,5 +1,5 @@
 """
-Citation checking shared by every module that writes cited answers (Hephaestus' navigator, Athena).
+Citation checking shared by every module that writes cited answers (Prometheus's navigator, Athena).
 
 ``verify(text, sources)`` looks at each sentence that cites [n]: the sentence's content words must mostly appear in
 the cited source(s), and every number in it must appear in one of them. Sentences that fail are marked
@@ -11,13 +11,14 @@ from __future__ import annotations
 import re
 from typing import Mapping
 
-from modules.hephaestus.nav.rank import coverage, numbers, terms
+from core.text_rank import coverage, numbers, terms
 
 _SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9•*\-\"'(])")
 
 
 def verify(text: str, sources: Mapping[int, str], min_coverage: float = 0.4) -> tuple[str, dict]:
-    """Verify.
+    """Compare each sentence that cites a source with that source, and mark the ones it doesn't
+    back.
 
     Args:
         text (str): The text to work on.
@@ -25,7 +26,7 @@ def verify(text: str, sources: Mapping[int, str], min_coverage: float = 0.4) -> 
         min_coverage (float): Minimum coverage. Defaults to ``0.4``.
 
     Returns:
-        tuple[str, dict]: The result of verify.
+        tuple[str, dict]: The comparison.
     """
     stats = dict(cited=0, supported=0, flagged=0, bad_refs=0, uncited=0)
     out_lines = []
@@ -66,10 +67,10 @@ def note(stats: dict) -> str:
     """A one-line footnote for the reply, or ''.
 
     Args:
-        stats (dict): The stats.
+        stats (dict): What was found.
 
     Returns:
-        str: The result of note.
+        str: A one-line footnote for the reply, or ''.
     """
     if stats.get("flagged"):
         return f"(⚠ {stats['flagged']} statement(s) didn't match their cited source - check those.)"

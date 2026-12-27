@@ -48,7 +48,7 @@ def _run_logged() -> int:
     (file-descriptor capture), so replacing sys.stdout in-process captures nothing.
 
     Returns:
-        int: The result of run logged.
+        int: The exit code: 0 when all went well.
     """
     import os
     import subprocess
@@ -67,7 +67,7 @@ def _run_logged() -> int:
                                 stderr=subprocess.STDOUT)
         try:
             for raw in iter(proc.stdout.readline, b""):
-                line = raw.decode("utf-8", errors="replace")
+                line = raw.decode("utf-8", errors="replace").replace("\r\n", "\n")
                 fh.write(line)
                 fh.flush()
                 try:
@@ -95,7 +95,7 @@ def main() -> int:
     files would fail depending on CWD.
 
     Returns:
-        int: The main.
+        int: The exit code: 0 when all went well.
     """
     if str(_REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(_REPO_ROOT))
@@ -122,7 +122,7 @@ def main() -> int:
 
     # Any CLI args the user passed (file paths, -k, -v, -x, --lf, ...) take
     # over entirely; with none, default to running the whole tests/ dir.
-    args = argv or [str(_TESTS_DIR)]
+    args = argv or [str(_TESTS_DIR), "--continue-on-collection-errors"]
     if not cov_opts["coverage"]:
         return pytest.main(args)
 

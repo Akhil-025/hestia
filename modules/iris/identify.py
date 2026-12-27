@@ -70,57 +70,57 @@ class Measurement:
     note: str = ""
 
     def mm(self, px: float) -> Optional[float]:
-        """Return the mm.
+        """Convert pixels to millimetres; None without a scale.
 
         Args:
-            px (float): The px.
+            px (float): The length in pixels.
 
         Returns:
-            Optional[float]: The mm.
+            Optional[float]: The converted value.
         """
         return round(px * self.mm_per_px, 2) if self.mm_per_px and px else None
 
     @property
     def length_mm(self):
-        """The length mm.
+        """The length in mm.
 
         Returns:
-            The length mm.
+            The length in mm.
         """
         return self.mm(self.px_length)
 
     @property
     def width_mm(self):
-        """The width mm.
+        """The width in mm.
 
         Returns:
-            The width mm.
+            The width in mm.
         """
         return self.mm(self.px_width)
 
     @property
     def diameter_mm(self):
-        """The diameter mm.
+        """The diameter in mm.
 
         Returns:
-            The diameter mm.
+            The diameter in mm.
         """
         return self.mm(self.px_diameter)
 
     @property
     def area_mm2(self):
-        """The area mm2.
+        """The area in mm².
 
         Returns:
-            The area mm2.
+            The area in mm².
         """
         return round(self.px_area * self.mm_per_px ** 2, 1) if self.mm_per_px else None
 
     def to_dict(self) -> dict:
-        """Convert to dict.
+        """Write it as a plain dictionary, so that it can be saved or sent.
 
         Returns:
-            dict: The value as dict.
+            dict: The fields by name.
         """
         d = asdict(self)
         d.update(length_mm=self.length_mm, width_mm=self.width_mm, diameter_mm=self.diameter_mm, area_mm2=self.area_mm2,
@@ -154,17 +154,17 @@ class Identification:
         """Worth handing to Hephaestus: a physical object made by someone, not a plant, pet, person, place or page.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         if self.part_type not in ("none", "other", ""):
             return True
         return self.category in ("mechanical part", "tool", "electronics", "3d print")
 
     def to_dict(self) -> dict:
-        """Convert to dict.
+        """Write it as a plain dictionary, so that it can be saved or sent.
 
         Returns:
-            dict: The value as dict.
+            dict: The fields by name.
         """
         d = asdict(self)
         d["measurement"] = self.measurement.to_dict()
@@ -177,7 +177,7 @@ def parse_vision(raw: str) -> dict:
     """Lenient JSON from a small vision model: code fences, trailing commas, single quotes, prose around it.
 
     Args:
-        raw (str): The raw.
+        raw (str): What the language model wrote.
 
     Returns:
         dict: The parsed vision.
@@ -210,13 +210,13 @@ def parse_vision(raw: str) -> dict:
 
 
 def _int(v) -> Optional[int]:
-    """Return the int.
+    """Read a small number; None when it isn't one.
 
     Args:
-        v: The v.
+        v: The value.
 
     Returns:
-        Optional[int]: The int.
+        Optional[int]: A small number.
     """
     try:
         i = int(float(v))
@@ -226,14 +226,14 @@ def _int(v) -> Optional[int]:
 
 
 def _norm_part(v: str, obj: str) -> str:
-    """Return the norm part.
+    """Name the kind of part in one of the known words.
 
     Args:
-        v (str): The v.
-        obj (str): The obj.
+        v (str): The value.
+        obj (str): The value to turn into something simple.
 
     Returns:
-        str: The norm part.
+        str: The kind of part in one of the known words.
     """
     low = f"{v or ''} {obj or ''}".lower()
     for p in PART_TYPES:
@@ -249,14 +249,14 @@ def _norm_part(v: str, obj: str) -> str:
 
 # ------------------------------------------------------------------ measuring
 def _load_gray(path: str, max_side: int = 1600):
-    """Load gray.
+    """Load a photo in grey, made smaller when it is large.
 
     Args:
         path (str): Filesystem path to work on.
         max_side (int): Maximum side. Defaults to ``1600``.
 
     Returns:
-        The gray.
+        A photo in grey.
     """
     import cv2
     import numpy as np
@@ -264,6 +264,8 @@ def _load_gray(path: str, max_side: int = 1600):
     if img is None:
         try:
             from PIL import Image, ImageOps
+            from core.image_formats import enable_heic
+            enable_heic()
             pil = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
             img = cv2.cvtColor(np.array(pil), cv2.COLOR_RGB2BGR)
         except Exception:
@@ -280,10 +282,10 @@ def _segment(gray):
     pixels are NOT, then closed so a shiny edge doesn't split the outline.
 
     Args:
-        gray: The gray.
+        gray: The picture without colours.
 
     Returns:
-        The segment.
+        The mask: white where the object is.
     """
     import cv2
     import numpy as np
@@ -302,7 +304,7 @@ def _count_teeth(contour) -> Optional[int]:
     """Teeth = the dominant ripple frequency of the outline's radius around its centre (FFT).
 
     Args:
-        contour: The contour.
+        contour: The outlines found in the picture.
 
     Returns:
         Optional[int]: The computed teeth.
@@ -329,13 +331,13 @@ def _count_teeth(contour) -> Optional[int]:
 
 
 def _ref_key(text: str) -> Optional[str]:
-    """Return the ref key.
+    """Find the coin, card or other thing of known size that is mentioned.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        Optional[str]: The ref key.
+        Optional[str]: The coin.
     """
     low = (text or "").lower().replace("rs.", "₹").replace("rs ", "₹").replace("inr ", "₹")
     low = re.sub(r"₹\s+", "₹", low)
@@ -346,13 +348,14 @@ def _reference_scale(contours, main_idx: int, reference: str, areas) -> tuple[Op
     """(mm per px, label, contour index) of the named reference object, or (None, '', -1).
 
     Args:
-        contours: The contours.
-        main_idx (int): The main idx.
-        reference (str): The reference.
-        areas: The areas.
+        contours: The outlines found in the picture.
+        main_idx (int): The number of the object to measure.
+        reference (str): The thing of known size beside it.
+        areas: The areas of the outlines, in pixels.
 
     Returns:
-        tuple[Optional[float], str, int]: The reference scale.
+        tuple[Optional[float], str, int]: (mm per px, label, contour index) of the named reference
+            object, or (None, '', -1).
     """
     import cv2
     ref_key = _ref_key(reference)
@@ -398,7 +401,8 @@ def known_size(note: str) -> Optional[tuple[str, float]]:
         note (str): Note text.
 
     Returns:
-        Optional[tuple[str, float]]: The known size.
+        Optional[tuple[str, float]]: ('length'|'width'|'diameter'|'thickness', mm) from "it's 40 mm
+            across", "the long side is 12 cm".
     """
     for m in _KNOWN.finditer(note or ""):
         what = (m.group("what") or m.group("what2") or "").lower()
@@ -418,10 +422,8 @@ def measure(path: str, note: str = "", reference: str = "") -> Measurement:
 
     Args:
         path (str): Filesystem path to work on.
-        note (str): Outline measurements of the main object; millimetres when *note* or *reference* gives a
-            scale. Defaults to ``''``.
-        reference (str): Outline measurements of the main object; millimetres when *note* or *reference* gives
-            a scale. Defaults to ``''``.
+        note (str): A remark. Defaults to ``''``.
+        reference (str): The thing of known size beside it. Defaults to ``''``.
 
     Returns:
         Measurement: The computed value.
@@ -443,13 +445,13 @@ def measure(path: str, note: str = "", reference: str = "") -> Measurement:
     hier = hier[0]
     outer = [i for i in range(len(contours)) if hier[i][3] < 0]
     def touches(c):
-        """Helper used by ``measure``: touches.
+        """Whether an outline touches the edge of the picture, so that the object isn't whole.
 
         Args:
-            c: The c.
+            c: The outline.
 
         Returns:
-            The touches.
+            The value of ``x <= 1 or y <= 1 or x + w >= W - 1 or (y + h >= H - 1)``.
         """
         x, y, w, h = cv2.boundingRect(c)
         return x <= 1 or y <= 1 or x + w >= W - 1 or y + h >= H - 1
@@ -507,16 +509,16 @@ def measure(path: str, note: str = "", reference: str = "") -> Measurement:
 
 # ------------------------------------------------------------------ the whole thing
 def identify(path: str, vision: Optional[Callable[[str, str], str]] = None, note: str = "", lang: str = "eng") -> Identification:
-    """Identify.
+    """Say what an object is, and measure it when something of known size lies beside it.
 
     Args:
         path (str): Filesystem path to work on.
-        vision (Optional[Callable[[str, str], str]]): The vision. Optional.
+        vision (Optional[Callable[[str, str], str]]): Asks a model that can see. Optional.
         note (str): Note text. Defaults to ``''``.
         lang (str): Language code. Defaults to ``'eng'``.
 
     Returns:
-        Identification: The result of identify.
+        Identification: The ``Identification``.
     """
     ident = Identification(path=str(path))
     raw = ""
@@ -557,10 +559,10 @@ def identify(path: str, vision: Optional[Callable[[str, str], str]] = None, note
 
 
 def describe(ident: Identification) -> str:
-    """Describe.
+    """Say what was recognised and measured.
 
     Args:
-        ident (Identification): The ident.
+        ident (Identification): What was recognised.
 
     Returns:
         str: The text.
@@ -592,13 +594,13 @@ def describe(ident: Identification) -> str:
 
 
 def _a(noun: str) -> str:
-    """Return the a.
+    """Put "a" or "an" before a noun.
 
     Args:
-        noun (str): The noun.
+        noun (str): The word to put after it.
 
     Returns:
-        str: The a.
+        str: The finished text.
     """
     noun = (noun or "object").strip()
     return ("an " if noun[:1].lower() in "aeiou" else "a ") + noun

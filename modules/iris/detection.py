@@ -67,8 +67,8 @@ class YoloDetector:
         """Initialise the ``YoloDetector``.
 
         Args:
-            model_name (str): The model name. Defaults to ``'yolov8n.pt'``.
-            confidence (float): The confidence. Defaults to ``0.4``.
+            model_name (str): The name of the model. Defaults to ``'yolov8n.pt'``.
+            confidence (float): How sure the answer is, from 0 to 1. Defaults to ``0.4``.
         """
         self.model_name = model_name
         self.confidence = confidence
@@ -77,25 +77,25 @@ class YoloDetector:
 
     @property
     def unavailable_reason(self) -> Optional[str]:
-        """The unavailable reason.
+        """Why objects can't be recognised, or None when they can.
 
         Returns:
-            Optional[str]: The unavailable reason.
+            Optional[str]: Why objects can't be recognised, or None when they can.
         """
         self._ensure_loaded()
         return self._failed
 
     @property
     def available(self) -> bool:
-        """The available.
+        """Whether objects can be recognised.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if objects can be recognised, otherwise False.
         """
         return self.unavailable_reason is None
 
     def _ensure_loaded(self) -> None:
-        """Ensure loaded."""
+        """Load the model on first use; a failure is remembered."""
         if self._model is not None or self._failed:
             return
         try:
@@ -112,10 +112,10 @@ class YoloDetector:
         """Objects in *image* (a file path or an OpenCV frame).
 
         Args:
-            image (Any): Objects in *image* (a file path or an OpenCV frame).
+            image (Any): The picture.
 
         Returns:
-            list[Detection]: The result of detect.
+            list[Detection]: Objects in *image* (a file path or an OpenCV frame).
 
         Raises:
             DetectorUnavailable: If ``reason``.
@@ -149,8 +149,8 @@ class Camera:
         """Initialise the ``Camera``.
 
         Args:
-            index (int): The index. Defaults to ``0``.
-            cv2_module (Any): The cv2 module. Optional.
+            index (int): Its number in the list. Defaults to ``0``.
+            cv2_module (Any): The package for pictures, passed in for tests. Optional.
         """
         self.index = index
         self._cv2 = cv2_module
@@ -179,10 +179,10 @@ class Camera:
         return self
 
     def read(self) -> Any:
-        """Read the ``Camera``.
+        """Read one picture; None when the camera gives none.
 
         Returns:
-            Any: The requested value.
+            Any: One picture.
         """
         ok, frame = self._cap.read()
         return frame if ok else None
@@ -191,7 +191,7 @@ class Camera:
         """Leave the context, cleaning up.
 
         Args:
-            *exc (Any): Extra positional arguments, passed through.
+            *exc (Any): The error that ended the block, if any; not used.
         """
         if self._cap is not None:
             self._cap.release()
@@ -210,14 +210,12 @@ def camera_frames(
     fails to deliver are skipped.
 
     Args:
-        camera (Any): The camera.
-        seconds (float): ``(seconds_since_start, frame)`` roughly every *interval* seconds for *seconds*
-            seconds, always including one frame at t=0.
-        interval (float): ``(seconds_since_start, frame)`` roughly every *interval* seconds for *seconds*
-            seconds, always including one frame at t=0. Defaults to ``DEFAULT_INTERVAL``.
+        camera (Any): The open camera.
+        seconds (float): How many seconds.
+        interval (float): How many seconds between two looks. Defaults to ``DEFAULT_INTERVAL``.
         clock (Callable[[], float]): Clock function returning the current time. Defaults to
             ``time.monotonic``.
-        sleep (Callable[[float], None]): The sleep. Defaults to ``time.sleep``.
+        sleep (Callable[[float], None]): Waits; for tests. Defaults to ``time.sleep``.
 
     Yields:
         tuple[float: Each item in turn.
@@ -261,14 +259,14 @@ def analyse_stream(
     detector failure and reports it in ``error`` with what was gathered so far.
 
     Args:
-        detector (Any): Run *detector* over *frames* and report what was seen and what changed.
-        frames (Iterable[tuple[float, Any]]): Run *detector* over *frames* and report what was seen and what
-            changed.
-        min_confidence (float): Minimum confidence. Defaults to ``0.4``.
-        stable_frames (int): The stable frames. Defaults to ``STABLE_FRAMES``.
+        detector (Any): Finds things in pictures.
+        frames (Iterable[tuple[float, Any]]): The pictures.
+        min_confidence (float): How sure it must be, from 0 to 1, to count. Defaults to ``0.4``.
+        stable_frames (int): In how many pictures in a row a thing must be seen. Defaults to
+            ``STABLE_FRAMES``.
 
     Returns:
-        WatchResult: The result of analyse stream.
+        WatchResult: The ``WatchResult``.
     """
     res = WatchResult()
     present: dict[str, bool] = {}
@@ -313,7 +311,8 @@ def summarise(result: WatchResult, watched: bool = True) -> str:
 
     Args:
         result (WatchResult): Result to inspect.
-        watched (bool): If True, watched. Defaults to ``True``.
+        watched (bool): Whether the camera was watched for a while, not only looked at once.
+            Defaults to ``True``.
 
     Returns:
         str: The text.
@@ -345,10 +344,10 @@ def objects_json(detections: Iterable[Detection]) -> str:
     """The value stored in the ``objects`` column: {"laptop": 1, "cup": 2}.
 
     Args:
-        detections (Iterable[Detection]): The detections.
+        detections (Iterable[Detection]): The things that were seen.
 
     Returns:
-        str: The objects json.
+        str: The value stored in the ``objects`` column: {"laptop": 1, "cup": 2}.
     """
     import json
     counts: dict[str, int] = {}
@@ -358,13 +357,13 @@ def objects_json(detections: Iterable[Detection]) -> str:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    """Return the main.
+    """Watch the camera and list the objects, from the command line.
 
     Args:
         argv (Optional[list[str]]): Command-line arguments (defaults to ``sys.argv``).
 
     Returns:
-        int: The main.
+        int: The exit code: 0 when all went well.
     """
     p = argparse.ArgumentParser(description="Live object detection from the camera.")
     p.add_argument("--seconds", type=float, default=DEFAULT_WATCH_SECONDS)
@@ -381,7 +380,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     try:
         with Camera(args.camera) as cam:
             def live() -> Iterator[tuple[float, Any]]:
-                """Helper used by ``main``: live.
+                """Show the objects of each picture while watching.
 
                 Yields:
                     tuple[float: Each item in turn.

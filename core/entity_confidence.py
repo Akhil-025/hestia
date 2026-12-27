@@ -63,14 +63,14 @@ _MIN_TEXT_LENGTH = 2
 
 
 def _matches_any(key: str, hints: tuple[str, ...]) -> bool:
-    """Return the matches any.
+    """Whether a detail's name contains one of the given hints.
 
     Args:
         key (str): Lookup key.
-        hints (tuple[str, ...]): The hints.
+        hints (tuple[str, ...]): Words that show it.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if a detail's name contains one of the given hints, otherwise False.
     """
     lowered = key.lower()
     return any(hint in lowered for hint in hints)
@@ -79,7 +79,7 @@ def _matches_any(key: str, hints: tuple[str, ...]) -> bool:
 def _score_date_time(value: Any) -> float:
     """Confidence for a date/time-shaped entity, via dateparser if available.
 
-    dateparser is an existing project dependency (core/chronos.py and
+    dateparser is an existing project dependency (modules/chronos and
     Hermes already use it for the same purpose), so this doesn't add a
     new one. A successful parse is treated as reasonably trustworthy
     (0.85) rather than maximal (1.0) — dateparser can resolve genuinely
@@ -106,7 +106,7 @@ def _score_date_time(value: Any) -> float:
 
 
 def _score_email(value: Any) -> float:
-    """Score email.
+    """Rate whether a text is an e-mail address.
 
     Args:
         value (Any): The value to work on.
@@ -127,7 +127,7 @@ def _score_amount(value: Any, raw_query: str) -> float:
 
     Args:
         value (Any): The value to work on.
-        raw_query (str): The raw query.
+        raw_query (str): Your own words.
 
     Returns:
         float: The computed amount.
@@ -144,7 +144,7 @@ def _score_amount(value: Any, raw_query: str) -> float:
 
 
 def _score_generic_text(value: Any) -> float:
-    """Score generic text.
+    """Rate whether a free text says anything at all.
 
     Args:
         value (Any): The value to work on.
@@ -169,8 +169,8 @@ def score_entities(entities: dict[str, Any], raw_query: str = "") -> dict[str, f
     otherwise-valid scores.
 
     Args:
-        entities (dict[str, Any]): Score every entity in *entities* against its key-name-inferred type.
-        raw_query (str): The raw query. Defaults to ``''``.
+        entities (dict[str, Any]): The details that were read out of the request.
+        raw_query (str): Your own words. Defaults to ``''``.
 
     Returns:
         dict[str, float]: The computed entities.
@@ -201,10 +201,10 @@ def lowest_confidence_entity(scores: dict[str, float]) -> tuple[str, float] | No
     empty-dict-safe comparison.
 
     Args:
-        scores (dict[str, float]): The single lowest-scored entity, or None if *scores* is empty.
+        scores (dict[str, float]): How sure each detail is.
 
     Returns:
-        tuple[str, float] | None: The lowest confidence entity.
+        tuple[str, float] | None: The single lowest-scored entity, or None if *scores* is empty.
     """
     if not scores:
         return None

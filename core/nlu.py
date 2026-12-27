@@ -1,6 +1,17 @@
-# core/nlu.py
+"""
+core/nlu.py
+
+Turns a request into an intent and its entities.
+
+``HestiaNLU.understand`` tries deterministic steps first (fast intents, writing
+and engineering routes, slots, known routes, cached answers, aliases) and asks
+the language model only when none of them applies. If the model doesn't answer,
+the trained classifier may stand in; otherwise a request for an action is told it
+wasn't done. CONTRIBUTING.md has the full order.
+"""
 
 import sys
+import importlib
 import json
 import re
 import time
@@ -16,7 +27,9 @@ from core.nlu_cache import NLUCache
 from core.entity_confidence import score_entities
 from core.entity_coerce import coerce_entities
 from core.entity_specs import apply_spec
-from core.slot_extract import extract_slots, guard_write_intent
+from core.request_origin import as_typed
+from core.known_routes import asks_for_action, known_route
+from core.slot_extract import extract_slots, guard_write_intent, is_question
 from core.route_guards import apply_guards
 import threading
 
@@ -24,6 +37,10 @@ import threading
 # Kept intentionally small and conservative — only patterns that are
 # unambiguous regardless of surrounding context.
 _FAST_INTENTS: dict = {
+    # Approving a plan must not depend on the language model being reachable.
+    re.compile(r"^\s*(?:please\s+)?approve\s+(?:the\s+|that\s+|this\s+)?plan(?:\s+[0-9a-f]{3,12})?\s*[.!]*\s*$", re.I): 'plan_approve',
+    re.compile(r"^\s*(?:please\s+)?cancel\s+(?:the\s+|that\s+|this\s+)?plan(?:\s+[0-9a-f]{3,12})?\s*[.!]*\s*$", re.I): 'plan_cancel',
+    re.compile(r"^\s*(?:what|which)\s+plans\s+(?:are\s+)?waiting(?:\s+for\s+(?:me|my yes))?\s*[?.!]*\s*$", re.I): 'plans_pending',
     re.compile(r'^\s*(what(\'s| is) the time|what time is it|current time|time now)\s*[?.!]*\s*$', re.I): 'get_time',
     re.compile(r'^\s*(what(\'s| is) (the|today\'s) date|what date is it|today\'s date|what day is it)\s*[?.!]*\s*$', re.I): 'get_date',
     re.compile(r'^\s*(hi|hello|hey|good morning|good evening|good afternoon)[\s!.]*$', re.I): 'chat',
@@ -126,17 +143,29 @@ def legacy_prompt_warning(prompt_chars: int, prompt_mode: str) -> "str | None":
     first); this only tells you when `prompt_mode: retrieval` is worth switching on.
 
     Args:
-        prompt_chars (int): The prompt chars.
-        prompt_mode (str): The prompt mode.
+        prompt_chars (int): How long the instructions are, in characters.
+        prompt_mode (str): Whether all examples are shown to the model, or only fitting ones.
 
     Returns:
-        'str | None': The legacy prompt warning.
+        'str | None': Text to log when `legacy` mode would send an oversized prompt on every call,
+            else None.
     """
     if prompt_mode == "retrieval" or prompt_chars <= LEGACY_PROMPT_WARN_CHARS:
         return None
     return (f"NLU prompt_mode is 'legacy': the whole {prompt_chars:,}-character prompt (roughly {prompt_chars // 4:,} tokens) is sent "
             f"on every call. Consider `nlu.prompt_mode: retrieval` (compact prompt plus the most similar examples) and compare "
             f"with `python scripts/eval_golden.py --live` before and after.")
+
+
+# Always among the choices when the model's list is narrowed: what people ask for every day in words no example foresaw.
+_COMMON_INTENTS = frozenset({
+    "chat", "get_notes", "take_note", "get_user_info", "learn_fact", "set_reminder", "list_reminders", "create_event", "list_events", "get_agenda", "get_weather",
+    "add_goal", "get_goals", "update_goal", "add_habit", "complete_habit", "start_focus", "prometheus_ask_web", "prometheus_search_web", "athena_search", "athena_summarize_document",
+    "pluto_log_expense", "pluto_spending_report", "pluto_can_i_afford", "pluto_compare_tax_regimes", "apollo_log_meal", "apollo_log_workout", "apollo_track_sleep", "apollo_log_mood",
+    "ares_decision_support", "ares_analyse_risk", "metis_rewrite_text", "metis_correct_text", "metis_summarize_text", "metis_translate_text", "metis_draft_content",
+    "orpheus_brainstorm", "orpheus_write_story", "orpheus_write_poem", "orpheus_generate_names", "dionysus_recommend_movie", "dionysus_recommend_music", "dionysus_find_restaurant",
+    "read_email", "send_email", "draft_email", "iris_search", "hephaestus_eng_calc", "aeolus_control", "tethys_diagnose", "device_status",
+})
 
 
 class HestiaNLU:
@@ -182,7 +211,8 @@ class HestiaNLU:
                  time_budget_s: Optional[float] = None,
                  include_facts: bool = True,
                  classifier_first_threshold: Optional[float] = None,
-                 keep_alive: str = "5m"):
+                 keep_alive: str = "5m",
+                 use_known: bool = False):
         """Initialize LLM providers and load system prompt from file.
 
         `alias_path` / `cache_ttl_seconds` control the two pre-LLM
@@ -196,20 +226,27 @@ class HestiaNLU:
             model (str): Name of the model to use. Defaults to ``'mistral'``.
             host (str): Host name or address. Defaults to ``'localhost'``.
             port (int): TCP port. Defaults to ``11434``.
-            prompt_path (str): Path of the prompt. Defaults to ``'config/nlu_prompt.txt'``.
+            prompt_path (str): The file with the instructions. Defaults to
+                ``'config/nlu_prompt.txt'``.
             providers (list): Providers to try, in order. Optional.
-            alias_path (str | None): Path of the alias. Defaults to ``'config/intent_aliases.yaml'``.
-            cache_ttl_seconds (float): The cache ttl seconds. Defaults to ``90.0``.
-            prompt_mode (str): The prompt mode. Defaults to ``'legacy'``.
-            examples_path (str | None): Path of the examples. Defaults to ``'config/nlu_examples.yaml'``.
-            top_k_examples (int): The top k examples. Defaults to ``8``.
-            candidate_k (int): The candidate k. Defaults to ``0``.
-            include_response (bool): If True, include response. Defaults to ``True``.
+            alias_path (str | None): The file with fixed phrases. Defaults to
+                ``'config/intent_aliases.yaml'``.
+            cache_ttl_seconds (float): How many seconds a result is kept. Defaults to ``90.0``.
+            prompt_mode (str): Whether all examples are shown to the model, or only fitting ones.
+                Defaults to ``'legacy'``.
+            examples_path (str | None): The file with example sentences. Defaults to
+                ``'config/nlu_examples.yaml'``.
+            top_k_examples (int): How many examples the model is shown. Defaults to ``8``.
+            candidate_k (int): How many similar examples are looked at. Defaults to ``0``.
+            include_response (bool): Whether the model also writes the answer. Defaults to ``True``.
             max_attempts (int): Maximum attempts. Defaults to ``3``.
-            time_budget_s (Optional[float]): The time budget s. Optional.
-            include_facts (bool): If True, include facts. Defaults to ``True``.
-            classifier_first_threshold (Optional[float]): The classifier first threshold. Optional.
+            time_budget_s (Optional[float]): How many seconds understanding may take. Optional.
+            include_facts (bool): Whether the model gets facts about you. Defaults to ``True``.
+            classifier_first_threshold (Optional[float]): From which certainty the classifier
+                decides alone. Optional.
             keep_alive (str): Whether to keep alive. Defaults to ``'5m'``.
+            use_known (bool): Answer requests that match a labelled example without the model, and repair misspelt
+                words before working out what is meant (core/known_examples.py). Defaults to ``False``.
         """
         self.model = model
         self.base_url = f"http://{host}:{port}"
@@ -264,6 +301,17 @@ class HestiaNLU:
         self._cache = NLUCache(ttl_seconds=cache_ttl_seconds)
         if self.prompt_mode == "retrieval":
             self._init_retrieval(examples_path)
+        self._known = self._speller = None
+        if use_known:
+            try:
+                from core.known_examples import KnownExamples, Speller
+                from core.nlu_retrieval import ExampleRetriever
+                known = self._retriever.examples if self._retriever is not None \
+                    else ExampleRetriever(examples_path, valid_intents=self.valid_intents).examples
+                self._known = KnownExamples(known)
+                self._speller = Speller([str(e.get("utterance") or "") for e in known])
+            except Exception:
+                logger.exception("[NLU] The known requests could not be read; going on without them.")
         # Trained classifier: stands in for the LLM only when
         # the LLM can't answer. Attached by main.py; None means off.
         self._classifier = None
@@ -272,7 +320,7 @@ class HestiaNLU:
         """Install (or clear, with None) a ``ClassifierService``.
 
         Args:
-            classifier: The classifier.
+            classifier: The fast classifier.
         """
         self._classifier = classifier
 
@@ -316,7 +364,7 @@ class HestiaNLU:
         drop cached answers that may now be stale. Returns the number of alias phrases loaded.
 
         Returns:
-            int: The result of reload aliases.
+            int: The number of alias phrases loaded.
         """
         path = getattr(self._aliases, "_source_path", None) or "config/intent_aliases.yaml"
         self._aliases = IntentAliasResolver(path=path, valid_intents=self.valid_intents)
@@ -330,12 +378,116 @@ class HestiaNLU:
         """``probe(text) -> bool``: True when *text* answers a pending confirmation.
 
         Args:
-            probe: The probe.
+            probe: Names the module that waits for an answer.
         """
         self._pending_probe = probe
 
+    def _from_last_turn(self, text: str, context: Any) -> Optional[dict]:
+        """A follow-up that only makes sense with the turn before it: "make it sadder" after a poem, "what about tomorrow" after
+        the weather.
+
+        Args:
+            text (str): The request.
+            context (Any): The recent turns, oldest first.
+
+        Returns:
+            Optional[dict]: The result, or None when it isn't one.
+        """
+        if self._known is None or not isinstance(context, (list, tuple)) or not context or len(text or "") > 80:
+            return None
+        last = context[-1] if isinstance(context[-1], dict) else {}
+        before, t = str(last.get("intent") or ""), (text or "").strip()
+        out: Optional[tuple[str, dict]] = None
+        if "write_" in before or before.split("_")[0] == "orpheus" or before in ("rewrite_style", "continue_writing", "revise_creation", "brainstorm"):
+            if re.fullmatch(r"(?:please )?(?:continue|go on|keep going|carry on|write more|more)(?: (?:with )?(?:it|this|that|the (?:story|poem|song)))?[.! ]*", t, re.I):
+                out = ("orpheus_continue_writing", {})
+            elif re.fullmatch(r"(?:please )?(?:(?:can you )?make (?:it|this|that) |now )(?:a (?:bit|little) )?(?:more |less |sound )?[a-z][a-z -]{2,40}[.! ]*", t, re.I) and not re.search(r"\d|\b(?:reminder|event|tomorrow|today)\b", t, re.I):
+                out = ("orpheus_revise_creation", {"instruction": t})
+        elif before.endswith(("eng_calc", "fluids_calc", "mfg_calc")) and re.match(r"(?:and )?(?:what (?:if|about)|how about|now with|with|same (?:but|with))\b", t, re.I) and re.search(r"\d|steel|alumin|titan|copper|brass|iron", t, re.I):
+            out = (before if before.startswith("hephaestus_") else f"hephaestus_{before}", {"text": t})
+        elif before in ("get_weather", "weather_plan", "get_agenda", "list_events", "get_holiday"):
+            m = re.fullmatch(r"(?:and |what about |how about |and what about )+(?P<d>tomorrow|today|tonight|the day after tomorrow|(?:this |next |on )?(?:weekend|week|monday|tuesday|wednesday|thursday|friday|saturday|sunday))[?.! ]*", t, re.I)
+            if m:
+                out = ("get_weather" if before == "weather_plan" else before, {"date": m["d"].lower()})
+        if out is None or out[0] not in self.valid_intents:
+            return None
+        return {"intent": out[0], "entities": out[1], "entity_confidence": {}, "response": "", "confidence": 0.93, "source": "last_turn"}
+
+    def _from_memory(self, text: str) -> Optional[dict]:
+        """The answer for a request about something you told Hestia, such as "what's my test city".
+
+        Args:
+            text (str): The request.
+
+        Returns:
+            Optional[dict]: The result, or None when nothing stored fits.
+        """
+        look = getattr(self._memory, "route_personal", None) if self._known is not None else None
+        try:
+            hit = look(text or "") if callable(look) else None
+        except Exception:
+            logger.debug("the memory route failed", exc_info=True)
+            return None
+        if not isinstance(hit, dict) or hit.get("intent") not in self.valid_intents:
+            return None
+        return {**hit, "entity_confidence": {}, "response": "", "confidence": 0.97, "source": "memory"}
+
+    def _from_examples(self, text: str) -> Optional[dict]:
+        """The answer for a request that is one of the labelled examples, whatever its numbers.
+
+        Args:
+            text (str): The request.
+
+        Returns:
+            Optional[dict]: The result, or None when it isn't one.
+        """
+        hit = self._known.find(text or "") if self._known is not None else None
+        if hit is None or hit[0] not in self.valid_intents:
+            return None
+        intent, entities = hit
+        entities = self._clean_amount_entities(intent, self._normalize_entities(intent, entities))
+        return {"intent": intent, "entities": entities, "entity_confidence": {}, "missing_entities": apply_spec(intent, entities)[1],
+                "response": "", "confidence": 0.96, "source": "example"}
+
+    def _fill(self, text: str, intent: str, source: str) -> dict:
+        """Get the values of a request whose intent is already certain. The model sees only this intent's examples, so it
+        can't choose another one, and reads about a tenth of the usual prompt.
+
+        Args:
+            text (str): The request.
+            intent (str): What the request is about, such as ``chronos_set_reminder``.
+            source (str): What decided the intent.
+
+        Returns:
+            dict: The result; without entities when the model doesn't answer, so that the module asks for what it needs.
+        """
+        out = {"intent": intent, "entities": {}, "entity_confidence": {}, "response": "", "confidence": 0.93, "source": source}
+        if self._known is None or not self._health_check():
+            return out
+        shown = "\n\n".join(f"User: {e['utterance']}\n{json.dumps({'intent': intent, 'entities': e.get('entities') or {}}, ensure_ascii=False)}"
+                             for e in self._known.of(intent))
+        prompt = (f"The user's request is a {intent} request. Take its values out of the words, under the same names as in the examples.\n"
+                  "Copy values from the request; leave out what it doesn't say; never invent one. Reply with ONE JSON object only.\n\n"
+                  f"{shown}\n\nUser: {text}\nJSON:")
+        self._tls.schema = self._build_schema(frozenset({intent}), self.include_response)
+        try:
+            parsed, ok = self._parse_response(self._call_llm(prompt) or "")
+        except Exception:
+            logger.warning("[NLU] The values of a %s request could not be read.", intent, exc_info=True)
+            return out
+        finally:
+            self._tls.schema = None
+        if ok:
+            entities = self._clean_amount_entities(intent, self._normalize_entities(intent, parsed.get("entities") or {}))
+            if intent == "learn_fact":
+                entities = self._repair_learn_fact(text or "", entities)
+            entities, missing = apply_spec(intent, entities)
+            out.update(entities=entities, missing_entities=missing, entity_confidence=score_entities(entities, text or ""))
+        return out
+
     def _classifier_stage1(self, text: str):
-        """Return the classifier stage1.
+        """Let the small classifier answer when it is sure enough, so that no language model is
+        needed.
 
         Args:
             text (str): The text to work on.
@@ -352,11 +504,13 @@ class HestiaNLU:
             return None
         if pred is None or pred.probability < self.classifier_first_threshold:
             return None
+        if pred.intent == "chat" and pred.probability < 0.8 and is_question(text or ""):
+            return None                          # "how do you say thank you in Kannada" isn't small talk
         from core.intent_classifier import risky_for_guessing
         if risky_for_guessing(pred.intent):
             return None                      # let the LLM (or the guarded fallback) handle anything risky
         from core.entity_specs import requires_entities
-        if requires_entities(pred.intent):
+        if self._known is None and requires_entities(pred.intent):      # with the examples at hand, _fill gets the values
             return None
         guarded = guard_write_intent(pred.intent, text or "")
         return {"intent": guarded, "entities": {}, "entity_confidence": {},
@@ -390,7 +544,7 @@ class HestiaNLU:
             path (Optional[str]): Filesystem path to work on. Optional.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         target = path or self._prompt_path
         new_prompt = self._load_prompt(target)
@@ -414,7 +568,7 @@ class HestiaNLU:
             path (str): Filesystem path to work on.
 
         Returns:
-            str: The prompt.
+            str: The text.
         """
         try:
             with open(path, 'r', encoding='utf-8') as f:
@@ -440,7 +594,7 @@ class HestiaNLU:
         or a documented intent the schema won't allow.
 
         Args:
-            prompt_text (str): The prompt text.
+            prompt_text (str): The instructions for the language model.
         """
         match = re.search(r"Valid intents:(.*?)---", prompt_text, re.S)
         if not match:
@@ -474,11 +628,11 @@ class HestiaNLU:
         a request the model can ignore.
 
         Args:
-            valid_intents (frozenset): The valid intents.
-            include_response (bool): If True, include response. Defaults to ``True``.
+            valid_intents (frozenset): The intents that exist.
+            include_response (bool): Whether the model also writes the answer. Defaults to ``True``.
 
         Returns:
-            dict: The schema.
+            dict: A dictionary with ``type``, ``properties`` and ``required``.
         """
         props = {
             "intent": {"type": "string", "enum": sorted(valid_intents)},
@@ -497,7 +651,7 @@ class HestiaNLU:
         than invisible optimisations.
 
         Returns:
-            dict: The result of cache stats.
+            dict: A dictionary with the details.
         """
         stats = self._cache.stats()
         stats["alias_phrases"] = self._aliases.count
@@ -529,7 +683,7 @@ class HestiaNLU:
                 similar). Optional.
 
         Returns:
-            str: The prompt.
+            str: The text.
         """
         if self.prompt_mode == "retrieval" and self._retriever is not None:
             return self._build_retrieval_prompt(text, context)
@@ -592,7 +746,7 @@ class HestiaNLU:
         "name\") is a READ intent, never take_note / learn_fact / save_name.\n"
         "- Put dates and times in separate entities: date (today, tomorrow, "
         "YYYY-MM-DD) and time (HH:MM or 5pm).\n"
-        "- Search: web -> hephaestus_search_web, documents -> athena_search, "
+        "- Search: web -> prometheus_search_web, documents -> athena_search, "
         "photos -> iris_search. Poems, stories, brainstorming -> orpheus_*.\n"
         "- Feelings, greetings, thanks and small talk (\"I'm tired\", \"shukriya\") "
         "are chat. Use clarify_intent ONLY when an action is requested but "
@@ -604,10 +758,10 @@ class HestiaNLU:
     )
 
     def _init_retrieval(self, examples_path) -> None:
-        """Initialise retrieval.
+        """Prepare the search for fitting examples; without it all examples are shown to the model.
 
         Args:
-            examples_path: Path of the examples.
+            examples_path: The file with example sentences.
         """
         from core.nlu_retrieval import ExampleRetriever
         retr = ExampleRetriever(examples_path, valid_intents=self.valid_intents)
@@ -625,10 +779,10 @@ class HestiaNLU:
             self.prompt_mode = "legacy"
 
     def _build_core_prompt(self) -> str:
-        """Build core prompt.
+        """Write the unchanging part of the prompt: the rules and the intents of each module.
 
         Returns:
-            str: The core prompt.
+            str: The unchanging part of the prompt.
         """
         from modules.hecate.intent_registry import INTENT_MODULE_MAP
         groups: Dict[str, list] = {}
@@ -647,9 +801,11 @@ class HestiaNLU:
             text (str): The text to work on.
 
         Returns:
-            Optional[frozenset]: The candidate enum.
+            Optional[frozenset]: Narrowed intent set for this query, or None to keep the full enum.
         """
-        if self.candidate_k <= 0 or self._retriever is None:
+        # Without a setting the whole list is offered, as long as a context of 8,192 tokens holds it with an answer.
+        wide = self.candidate_k if self.candidate_k > 0 else 200 if len(getattr(self, "_core_prompt", "") or "") > 21_000 else 0
+        if not wide or self._retriever is None:
             return None
         extra = []
         alias_hit = self._aliases.resolve(text)
@@ -658,14 +814,18 @@ class HestiaNLU:
         clf = self._classifier
         if clf is not None and getattr(clf, "enabled", False):
             try:
-                pred = clf.classify(text or "")
-                if pred is not None:
-                    extra.append(pred.intent)
+                guess = getattr(clf, "predict", None)
+                if callable(guess):
+                    extra.extend(intent for intent, _ in guess(text or "", 6))
+                else:
+                    pred = clf.classify(text or "")
+                    if pred is not None:
+                        extra.append(pred.intent)
             except Exception:
                 logging.getLogger(__name__).debug("ignored error in _candidate_enum", exc_info=True)
-        cands = set(self._retriever.candidate_intents(text, self.candidate_k, extra))
+        cands = set(self._retriever.candidate_intents(text, wide, extra))
         # Always keep the intents the guards/slots may remap to.
-        cands.update({"chat", "get_notes", "take_note", "get_user_info"})
+        cands.update(_COMMON_INTENTS if wide >= 25 else {"chat", "get_notes", "take_note", "get_user_info"})
         return frozenset(c for c in cands if c in self.valid_intents)
 
     def _build_retrieval_prompt(self, text: str, context) -> str:
@@ -676,9 +836,14 @@ class HestiaNLU:
             context: Conversation context (recent turns, user details and similar).
 
         Returns:
-            str: The retrieval prompt.
+            str: Static text first (Ollama prefix cache), dynamic text last.
         """
         prompt = self._core_prompt
+        narrowed = self._candidate_enum(text)
+        if narrowed:
+            # Only the intents it can be. The whole list is 17,000 characters, and a small model gets lost in it.
+            prompt = self._CORE_HEADER.format(resp_key=", response (string)" if self.include_response else "") \
+                + "Valid intents: " + ", ".join(sorted(narrowed)) + "\n"
         examples = self._retriever.top(text, self.top_k_examples)
         notes = self._retriever.notes_for(examples)
         if notes:
@@ -711,10 +876,11 @@ class HestiaNLU:
         cannot contain an invalid intent in the first place.
 
         Args:
-            bad_intent (str): The bad intent.
+            bad_intent (str): The intent that the language model invented.
 
         Returns:
-            str: The correction note.
+            str: Appended to the prompt on a retry after a *non-schema-constrained* provider
+                (Anthropic/Gemini) emitted an intent that isn't in self.valid_intents.
         """
         return (
             "\n\n--- CORRECTION REQUIRED ---\n"
@@ -727,10 +893,10 @@ class HestiaNLU:
         )
 
     def _health_check(self) -> bool:
-        """Return the health check.
+        """Whether Ollama is running.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if Ollama is running, otherwise False.
         """
         from core.ollama_manager import OllamaManager
         manager = OllamaManager(
@@ -747,7 +913,7 @@ class HestiaNLU:
             context: Conversation context (recent turns, user details and similar). Optional.
 
         Returns:
-            The understand.
+            What was understood.
         """
         t0 = time.perf_counter()
         result = self._understand_impl(text, context)
@@ -770,17 +936,49 @@ class HestiaNLU:
         Returns:
             Response dict with the reply text under ``response``.
         """
+        # "Take a note: buy M6 bolts" is a note, whatever it is about.
+        note = extract_slots(text or "")
+        if note is not None and note["intent"] == "take_note":
+            return {**note, "entity_confidence": {}, "response": "", "confidence": 0.97, "source": "slots"}
+
+        # The modules' deeper abilities have phrases that must match the whole request.
+        try:
+            from core.skills import classify as _skill
+            hit = _skill(text or "")
+        except Exception:
+            logging.getLogger(__name__).debug("skill pre-router failed", exc_info=True)
+            hit = None
+        if hit and hit in self.valid_intents:
+            return {"intent": hit, "entities": {}, "response": "", "confidence": 0.97, "source": "skill"}
+
+        # Looking after the laptop, travel and the house are matched against fixed phrases, never guessed by a model.
+        # In this order: "turn on Windows notifications" is the laptop, "turn on the lights" is the house.
+        for area in ("tethys", "charon", "aeolus"):
+            try:
+                hit = importlib.import_module(f"modules.{area}.route").classify(text or "")
+            except Exception:
+                logging.getLogger(__name__).debug("%s pre-router failed", area, exc_info=True)
+                hit = None
+            if hit and hit in self.valid_intents:
+                return {"intent": hit, "entities": {}, "response": "", "confidence": 0.97, "source": area}
+
         for pattern, fast_intent in _FAST_INTENTS.items():
             if pattern.match(text or ""):
                 return {"intent": fast_intent, "entities": {}, "response": "", "confidence": 0.98}
+
+        # "Check this for units and acronyms: the shaft rotates at 1440 rpm" is about the writing, so it must be
+        # recognised before the engineering words in it are.
+        writing = known_route(text or "", self.valid_intents)
+        if writing and writing["intent"].startswith(("metis_", "orpheus_")):
+            return {**writing, "entity_confidence": {}, "response": "", "confidence": 0.97, "source": "slots"}
 
         # Engineering requests (a CAD/G-code/log file, a truss spec, a unit conversion, a calculator keyword with an
         # engineering unit) and unmistakable browsing requests (tabs, this page, a YouTube link, background tasks,
         # /shortcuts) route deterministically: no model round trip, and it works offline.
         try:
             from modules.hephaestus.mech.route import classify as _eng_classify
-            from modules.hephaestus.nav.route import classify as _nav_classify
-            eng = _nav_classify(text or "") or _eng_classify(text or "")
+            from modules.prometheus.nav.route import classify as _nav_classify
+            eng = _nav_classify(text or "") or _eng_classify(as_typed(text or ""))
         except Exception:
             logging.getLogger(__name__).debug("engineering pre-router failed", exc_info=True)
             eng = None
@@ -819,7 +1017,7 @@ class HestiaNLU:
         # Deterministic slot extraction for entity-bearing commands
         # ("take a note: ...", "log an expense: Rs500 for groceries").
         # Question-form input never matches (see core/slot_extract.py).
-        slots = extract_slots(text or "")
+        slots = extract_slots(text or "") or known_route(text or "", self.valid_intents)
         if slots is not None:
             return {
                 "intent": slots["intent"],
@@ -845,7 +1043,23 @@ class HestiaNLU:
         # Unambiguous phrasings the small local model keeps getting wrong,
         # resolved from config/intent_aliases.yaml instead of by growing
         # the 41 KB prompt file further.
+        known = self._from_last_turn(text, context) or self._from_memory(text) or self._from_examples(text)
+        if known is not None:
+            self._cache.put(text, known, context)
+            return known
+
         aliased = self._aliases.resolve_result(text)
+        if aliased is not None and self._known is not None and not aliased["entities"]:
+            from core.known_examples import NEEDS_ENTITIES
+            if aliased["intent"] in NEEDS_ENTITIES:
+                filled = self._fill(text, aliased["intent"], "alias")
+                if filled["entities"]:
+                    self._cache.put(text, filled, context)
+                return filled
+        if aliased is not None and aliased["intent"] == "set_reminder" and self._speller is not None:
+            fixed = self._speller.correct(text)
+            if fixed != (text or "").lower():
+                aliased["corrected"] = fixed
         if aliased is not None:
             print(f"[NLU] Alias match -> {aliased['intent']!r}", file=sys.stderr)
             # entities is always {} for an alias hit, so this is always
@@ -862,8 +1076,22 @@ class HestiaNLU:
         if self.classifier_first_threshold is not None:
             fast = self._classifier_stage1(text)
             if fast is not None:
+                if self._known is not None and self._known.bears_entities(fast["intent"]):
+                    fast = self._fill(text, fast["intent"], "classifier_stage1")
                 self._cache.put(text, fast, context)
                 return fast
+
+        # Nothing recognised it: perhaps it is misspelt. One more round with the words repaired.
+        if self._speller is not None and not getattr(self._tls, "repaired", False):
+            fixed = self._speller.correct(text)
+            if fixed != (text or "").lower():
+                logger.info("Read %r as %r.", (text or "")[:80], fixed[:80])
+                self._tls.repaired = True
+                try:
+                    out = self._understand_impl(fixed, context)
+                finally:
+                    self._tls.repaired = False
+                return {**out, "corrected": fixed}
 
         if not self._health_check():
             print("[NLU] Ollama unreachable", file=sys.stderr)
@@ -987,6 +1215,11 @@ class HestiaNLU:
         if fallback is not None:
             print(f"[NLU] LLM failed; trained classifier -> {fallback['intent']!r}", file=sys.stderr)
             return fallback
+        if connectivity_failures and asks_for_action(text or ""):
+            # The model never answered. Handing "find the screenshot..." to chat gets a made-up result, so say so.
+            return {"intent": "chat", "entities": {}, "entity_confidence": {}, "response": "",
+                    "clarify": "My language model didn't answer in time, so I haven't done that. Please try again in a moment.",
+                    "confidence": 0.5, "source": "llm_unavailable"}
         return {"intent": "chat", "entities": {}, "response": "Sorry, I had trouble understanding that.", "confidence": 0.5}
 
     # ------------------------------------------------------------------
@@ -1010,10 +1243,10 @@ class HestiaNLU:
         retry (or the final chat fallback) handle it is the safer default.
 
         Args:
-            raw_intent (str): Confirm *raw_intent* is one of the registry's canonical intents.
+            raw_intent (str): The intent as the model wrote it.
 
         Returns:
-            Optional[str]: The result of validate intent.
+            Optional[str]: The text. None if ``not raw_intent or not isinstance(raw_intent, str)``.
         """
         if not raw_intent or not isinstance(raw_intent, str):
             return None
@@ -1082,11 +1315,12 @@ class HestiaNLU:
         from nothing.
 
         Args:
-            raw_text (str): The raw text.
+            raw_text (str): Your own words.
             entities (dict): Entities the NLU extracted for this request.
 
         Returns:
-            dict: The result of repair learn fact.
+            dict: The model has been observed to fail "learn_fact" entity extraction in three
+                distinct ways, all seen in real transcripts:.
         """
         if (entities.get("value") or "").strip():
             return entities
@@ -1094,10 +1328,10 @@ class HestiaNLU:
         entities = dict(entities)
 
         def _clean_tail(s: str) -> str:
-            """Clean tail.
+            """Remove marks and colons at the end of a fact.
 
             Args:
-                s (str): The s.
+                s (str): The text.
 
             Returns:
                 str: The cleaned tail.
@@ -1105,13 +1339,13 @@ class HestiaNLU:
             return re.sub(r"[.!?]+\s*$", "", s).strip(" :").strip()
 
         def _slugify(s: str) -> str:
-            """Slugify.
+            """Turn a fact's name into a short key such as ``favourite_colour``.
 
             Args:
-                s (str): The s.
+                s (str): The text.
 
             Returns:
-                str: The result of slugify.
+                str: The finished text.
             """
             s = re.sub(r"[^a-z0-9\s]", "", s.lower())
             s = re.sub(r"\s+", "_", s.strip())
@@ -1203,7 +1437,7 @@ class HestiaNLU:
             prompt (str): Prompt sent to the language model.
 
         Returns:
-            Optional[str]: The result of call llm.
+            Optional[str]: The text. None when there is nothing to give.
         """
         for provider in self.providers:
             name = provider.get("name", "ollama")
@@ -1225,14 +1459,14 @@ class HestiaNLU:
         return None
 
     def _call_ollama_provider(self, provider: dict, prompt: str) -> Optional[str]:
-        """Call ollama provider.
+        """Ask a model in Ollama for the intent.
 
         Args:
             provider (dict): Which provider to use.
             prompt (str): Prompt sent to the language model.
 
         Returns:
-            Optional[str]: The result of call ollama provider.
+            Optional[str]: The finished text. None if ``Exception`` is caught.
         """
         from core.ollama_client import generate
         model = provider.get("model", self.model)
@@ -1262,7 +1496,8 @@ class HestiaNLU:
                 prompt, model=model, host=host, port=port,
                 fmt=getattr(self._tls, "schema", None) or self._schema,
                 options={"temperature": self.temperature,
-                         "num_predict": int(provider.get("num_predict", 300))},
+                         "num_predict": int(provider.get("num_predict", 300)),
+                         **({"num_ctx": int(provider["num_ctx"])} if provider.get("num_ctx") else self._room(prompt))},
                 keep_alive=provider.get("keep_alive", "5m"),
             )
             return result if result else None
@@ -1270,15 +1505,29 @@ class HestiaNLU:
             print(f"[NLU ERROR] ollama_client failed: {e}", file=sys.stderr)
             return None
 
+    def _room(self, prompt: str) -> dict:
+        """The context size this prompt needs. Ollama's own default cuts the beginning off a longer prompt without a word.
+
+        Args:
+            prompt (str): The instructions for the language model.
+
+        Returns:
+            dict: ``num_ctx``, always the same for prompts of about the same length, so that the model isn't loaded again;
+            empty for the legacy prompt, which no usual setting holds.
+        """
+        from core.ollama_client import room
+        need = len(prompt) // 3 + 400
+        return {"num_ctx": room(self.model, prompt, 400)} if self.prompt_mode == "retrieval" and need <= 8192 else {}
+
     def _call_anthropic_provider(self, provider: dict, prompt: str) -> Optional[str]:
-        """Call anthropic provider.
+        """Ask an Anthropic model for the intent, if a key is set.
 
         Args:
             provider (dict): Which provider to use.
             prompt (str): Prompt sent to the language model.
 
         Returns:
-            Optional[str]: The result of call anthropic provider.
+            Optional[str]: The finished text. None if ``not api_key`` or ``Exception`` is caught.
         """
         api_key = provider.get("api_key") or os.environ.get("ANTHROPIC_API_KEY")
         if not api_key:
@@ -1312,14 +1561,14 @@ class HestiaNLU:
             return None
 
     def _call_gemini_provider(self, provider: dict, prompt: str) -> Optional[str]:
-        """Call gemini provider.
+        """Ask a Gemini model for the intent, if a key is set.
 
         Args:
             provider (dict): Which provider to use.
             prompt (str): Prompt sent to the language model.
 
         Returns:
-            Optional[str]: The result of call gemini provider.
+            Optional[str]: The finished text. None when there is nothing to give.
         """
         api_key = provider.get("api_key") or os.environ.get("GEMINI_API_KEY")
         if not api_key:

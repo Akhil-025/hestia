@@ -30,19 +30,19 @@ def _format_score_breakdown(sources: list, metrics) -> str:
 
     Args:
         sources (list): The sources.
-        metrics: The metrics.
+        metrics: The figures that were measured.
 
     Returns:
         str: The formatted score breakdown.
     """
     def f(v):
-        """Helper used by ``_format_score_breakdown``: f.
+        """Write a score with two decimals, or "n/a".
 
         Args:
-            v: The v.
+            v: The value.
 
         Returns:
-            The f.
+            A score with two decimals.
         """
         return "n/a" if v is None else f"{float(v):.2f}"
     lines = ["Retrieval scores:"]
@@ -60,6 +60,7 @@ def _format_score_breakdown(sources: list, metrics) -> str:
 
 class AthenaEngine(BaseModule): 
     """Athena engine."""
+    SKILLS = "modules.athena.skills"
     name = "athena"
     QUERIES = {"library_documents": "query_library_documents", "passages": "query_passages",
                "reference_for": "query_reference_for",
@@ -137,7 +138,7 @@ class AthenaEngine(BaseModule):
         """Initialise the ``AthenaEngine``.
 
         Args:
-            hestia_llm: The hestia llm.
+            hestia_llm: Hestia's language model.
         """
         self.rag           = MergedLocalRAG()
         self.llm           = HestiaLLMAdapter(hestia_llm)
@@ -164,7 +165,7 @@ class AthenaEngine(BaseModule):
             intent (str): Intent name.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if this module handles *intent*, otherwise False.
         """
         return intent in self._INTENTS
 
@@ -249,10 +250,10 @@ class AthenaEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _scout(self):
-        """Return the scout.
+        """The search over the whole laptop, opened on first use.
 
         Returns:
-            The scout.
+            The search over the whole laptop, opened on first use.
         """
         sc = getattr(self, "_scout_obj", None)
         if sc is None:
@@ -278,11 +279,12 @@ class AthenaEngine(BaseModule):
 
         Args:
             query (str): The user's query.
-            answer (str): The answer.
+            answer (str): The text of the answer.
             sources (list): The sources.
 
         Returns:
-            dict | None: The laptop hint.
+            dict | None: A dictionary with ``text`` and ``hits``. None when there is nothing to
+                give.
         """
         if sources and not self._NOT_COVERED.search(answer or ""):
             return None
@@ -305,13 +307,13 @@ class AthenaEngine(BaseModule):
 
     @staticmethod
     def _age(ts: float) -> str:
-        """Return the age.
+        """Say how long ago a file was changed.
 
         Args:
-            ts (float): The ts.
+            ts (float): The time.
 
         Returns:
-            str: The age.
+            str: The finished text.
         """
         import time as _t
         days = (_t.time() - (ts or 0)) / 86400
@@ -324,10 +326,10 @@ class AthenaEngine(BaseModule):
         return f"{int(days / 365)} year(s) ago"
 
     def _handle_laptop(self, op: str, entities: dict, context: dict) -> dict:
-        """Handle the ``laptop`` request.
+        """Answer requests about files anywhere on the laptop: scan, find, open, ask.
 
         Args:
-            op (str): The op.
+            op (str): What should be done.
             entities (dict): Entities the NLU extracted for this request.
             context (dict): Conversation context (recent turns, user details and similar).
 
@@ -423,19 +425,19 @@ class AthenaEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _answerer(self):
-        """Return the answerer.
+        """The part that answers only from sources.
 
         Returns:
-            The answerer.
+            The part that answers only from sources.
         """
         from modules.athena.grounded import GroundedAnswerer
         return GroundedAnswerer(self.llm)
 
     def _handle_document(self, op: str, entities: dict, context: dict) -> dict:
-        """Handle the ``document`` request.
+        """Answer requests about one document: summarise, ask, extract values, remove.
 
         Args:
-            op (str): The op.
+            op (str): What should be done.
             entities (dict): Entities the NLU extracted for this request.
             context (dict): Conversation context (recent turns, user details and similar).
 
@@ -516,7 +518,7 @@ class AthenaEngine(BaseModule):
                 "confidence": 0.9}
 
     def _handle_search(self, entities: dict, context: dict) -> dict:
-        """Handle the ``search`` request.
+        """Search your documents and answer from what is found, with sources.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -598,8 +600,8 @@ class AthenaEngine(BaseModule):
 
         Args:
             query (str): The user's query.
-            content_type (str): The content type.
-            debug (bool): If True, debug.
+            content_type (str): The kind of content, such as ``table`` or ``figure``.
+            debug (bool): Whether to add how the results were rated.
 
         Returns:
             dict | None: Response dict with the reply text under ``response``.
@@ -638,7 +640,7 @@ class AthenaEngine(BaseModule):
             return None
 
     def _handle_ingest(self, entities: dict, context: dict) -> dict:
-        """Handle the ``ingest`` request.
+        """Read the documents of a folder into the library.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -687,7 +689,7 @@ class AthenaEngine(BaseModule):
             }
 
     def _remember_sources(self, sources) -> None:
-        """Remember sources.
+        """Remember the sources of the last answer, for a citation or your feedback.
 
         Args:
             sources: The sources.
@@ -710,7 +712,10 @@ class AthenaEngine(BaseModule):
             entities (dict): Entities the NLU extracted for this request.
 
         Returns:
-            The result of resolve feedback source.
+            The chunk a feedback request means: a complete metadata dict if the caller supplied one
+                (a web UI holding a source dict), else one of the last search's sources picked by
+                1-based `index`, an ordinal word in the request ("the second source"), or a file
+                name.
         """
         e = dict(entities)
         if "page_number" not in e and e.get("page") is not None:
@@ -761,13 +766,13 @@ class AthenaEngine(BaseModule):
 
     @staticmethod
     def _feedback_polarity(entities: dict) -> bool:
-        """Return the feedback polarity.
+        """Read whether you called a source useful; None when it isn't clear.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         if "relevant" in entities:
             v = entities["relevant"]
@@ -807,7 +812,7 @@ class AthenaEngine(BaseModule):
         }
 
     def _handle_literature_review(self, entities: dict) -> dict:
-        """Handle literature review.
+        """Write an overview of what your papers say on a subject.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -826,7 +831,7 @@ class AthenaEngine(BaseModule):
         return {"response": result["review"], "data": result, "confidence": 0.85}
 
     def _handle_research_gaps(self, entities: dict) -> dict:
-        """Handle research gaps.
+        """Name questions that your papers on a subject leave open.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -845,7 +850,7 @@ class AthenaEngine(BaseModule):
         return {"response": result["gaps"], "data": result, "confidence": 0.85}
 
     def _handle_compare_documents(self, entities: dict, context: dict) -> dict:
-        """Handle the ``compare_documents`` request.
+        """Compare documents on a question.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -912,17 +917,17 @@ class AthenaEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _export_dir(self) -> str:
-        """Export dir.
+        """The folder where reports are saved.
 
         Returns:
-            str: The result of export dir.
+            str: The folder where reports are saved.
         """
         from pathlib import Path
         from modules.athena.config import get_config
         return str(Path(get_config().data_dir).parent / "exports")
 
     def _handle_generate_report(self, entities: dict, context: dict) -> dict:
-        """Handle the ``generate_report`` request.
+        """Write a report with sources and save it as Word, PDF or LaTeX.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -961,7 +966,7 @@ class AthenaEngine(BaseModule):
         }
 
     def _handle_methodology(self, entities: dict, context: dict) -> dict:
-        """Handle the ``methodology`` request.
+        """Draft how a question could be studied, and save it.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1002,10 +1007,10 @@ class AthenaEngine(BaseModule):
     # ------------------------------------------------------------------
 
     def _citation_service(self):
-        """Return the citation service.
+        """The part that finds out which of your papers cite each other, opened on first use.
 
         Returns:
-            The citation service.
+            The part that finds out which of your papers cite each other, opened on first use.
         """
         if self._citation_graphs is None:
             from pathlib import Path
@@ -1022,19 +1027,19 @@ class AthenaEngine(BaseModule):
             subject (str | None): Subject line. Optional.
 
         Returns:
-            dict: The citation graph.
+            dict: The citation graph as a dict (nodes, links, stats) - what the web API serves.
         """
         return self._citation_service().build(subject or None)
 
     def citation_graph_html(self, subject: str | None = None, focus: str | None = None) -> str:
-        """Return the citation graph html.
+        """The citation graph as a page.
 
         Args:
             subject (str | None): Subject line. Optional.
-            focus (str | None): The focus. Optional.
+            focus (str | None): What to put in the middle. Optional.
 
         Returns:
-            str: The citation graph html.
+            str: The citation graph as a page.
         """
         from modules.athena.citation_graph_view import render_html
         from modules.athena.services.citation_graph_service import find_node
@@ -1043,7 +1048,7 @@ class AthenaEngine(BaseModule):
         return render_html(graph, node["id"] if node else None)
 
     def _handle_citation_graph(self, entities: dict, context: dict) -> dict:
-        """Handle the ``citation_graph`` request.
+        """Say which of your papers cite each other.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1093,7 +1098,7 @@ class AthenaEngine(BaseModule):
         """Return the reading-state store, opening it on first use.
 
         Returns:
-            ReadingStore: The store.
+            The reading-state store.
         """
         if self._reading is None:
             from modules.athena.config import get_config
@@ -1223,7 +1228,7 @@ class AthenaEngine(BaseModule):
             """Ask the model and parse its JSON.
 
             Args:
-                prompt (str): The prompt.
+                prompt (str): What the language model is asked.
 
             Returns:
                 Any: The parsed reply.
@@ -1240,7 +1245,7 @@ class AthenaEngine(BaseModule):
                 "data": {"conflicts": found}, "confidence": 0.8}
 
     def _handle_translate_document(self, entities: dict) -> dict:
-        """Handle translate document.
+        """Translate a document of the library.
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -1306,7 +1311,7 @@ class AthenaEngine(BaseModule):
         return {"response": response, "data": changes, "confidence": 0.9}
 
     def _handle_status(self) -> dict:
-        """Handle status.
+        """Say how many documents and passages the library holds.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -1418,10 +1423,11 @@ class AthenaEngine(BaseModule):
             return None
 
     def get_context(self) -> dict:
-        """Return the context.
+        """Tell the other modules how full the library is.
 
         Returns:
-            dict: The context.
+            dict: A dictionary with ``athena_chunks``, ``athena_subjects``, ``athena_modules`` and
+                ``athena_ready``.
         """
         try:
             s = self.stats()
@@ -1441,7 +1447,7 @@ class AthenaEngine(BaseModule):
             q (str): The search query.
 
         Returns:
-            str: The requested value.
+            str: The text.
         """
         result = self.query_service.execute(q)
         return result.answer
@@ -1453,7 +1459,7 @@ class AthenaEngine(BaseModule):
             data_dir (str | None): Path of the data folder. Optional.
 
         Returns:
-            dict: The result of ingest.
+            dict: A dictionary with the details.
         """
         result = self.rag.ingest_directory(data_dir)
         if isinstance(result, dict) and (result.get("new_files") or result.get("updated_files")):
@@ -1469,7 +1475,7 @@ class AthenaEngine(BaseModule):
         """Live progress of the current (or most recent) ingestion.
 
         Returns:
-            dict: The result of ingest status.
+            dict: A dictionary with the details.
         """
         return self.rag.progress.snapshot()
 
@@ -1482,7 +1488,7 @@ class AthenaEngine(BaseModule):
             data_dir (str | None): Path of the data folder. Optional.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if that was done, otherwise False.
         """
         import threading
 
@@ -1500,7 +1506,7 @@ class AthenaEngine(BaseModule):
         self.rag.progress.start(0)
 
         def _run() -> None:
-            """Run."""
+            """Read the documents in the background."""
             try:
                 self._ingest(data_dir)
             except Exception as exc:
@@ -1524,7 +1530,7 @@ class AthenaEngine(BaseModule):
             n (int): How many items to return. Defaults to ``8``.
 
         Returns:
-            list[dict]: The sources.
+            list[dict]: Matching document passages, with no answer written.
         """
         from modules.athena.models import SearchResults
 
@@ -1538,6 +1544,6 @@ class AthenaEngine(BaseModule):
         """Return ChromaDB collection stats.
 
         Returns:
-            dict: The stats.
+            dict: ChromaDB collection stats.
         """
         return self.rag.get_collection_stats()

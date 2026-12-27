@@ -78,7 +78,8 @@ def material_from(text: str) -> Optional[mats.Material]:
         text (str): The text to work on.
 
     Returns:
-        Optional[mats.Material]: The material from.
+        Optional[mats.Material]: Specific grade if named ('7075'), else the usual grade for a
+            generic word ('aluminium' -> 6061-T6).
     """
     t = text or ""
     m = mats.find(t)
@@ -91,13 +92,13 @@ def material_from(text: str) -> Optional[mats.Material]:
 
 
 def _family(m: Optional[mats.Material]) -> str:
-    """Return the family.
+    """Sort a material into a family such as steel or plastic.
 
     Args:
-        m (Optional[mats.Material]): The m.
+        m (Optional[mats.Material]): The material.
 
     Returns:
-        str: The family.
+        str: The group it belongs to.
     """
     if m is None:
         return "steel"
@@ -133,7 +134,7 @@ class ObjectSpec:
     notes: list = field(default_factory=list)
 
     def set(self, key: str, value: float, source: str) -> None:
-        """Set the ``ObjectSpec``.
+        """Set a size of the part, and note where it came from.
 
         Args:
             key (str): Lookup key.
@@ -145,13 +146,13 @@ class ObjectSpec:
             self.src[key] = source
 
     def d(self, key: str) -> Optional[float]:
-        """Return the d.
+        """One dimension of the object.
 
         Args:
             key (str): Lookup key.
 
         Returns:
-            Optional[float]: The d.
+            Optional[float]: One dimension of the object.
         """
         return self.dims.get(key)
 
@@ -164,7 +165,7 @@ def spec_from_identification(ident: dict) -> ObjectSpec:
         ident (dict): *ident* is Iris's Identification.to_dict().
 
     Returns:
-        ObjectSpec: The spec from identification.
+        ObjectSpec: The ``ObjectSpec``.
     """
     meas = ident.get("measurement") or {}
     part = ident.get("part_type") or "other"
@@ -203,7 +204,7 @@ def _from_markings(spec: ObjectSpec) -> None:
     """Build an instance from markings.
 
     Args:
-        spec (ObjectSpec): The spec.
+        spec (ObjectSpec): What the part should look like.
     """
     t = spec.markings or ""
     m = re.search(r"\bM(\d{1,2}(?:\.\d)?)\b", t, re.I)
@@ -232,11 +233,12 @@ def apply_text(spec: ObjectSpec, text: str) -> list[str]:
     """Corrections in plain words: '6 mm thick', 'it's 7075', '40 mm across', '20 teeth', 'M10', 'class 10.9'.
 
     Args:
-        spec (ObjectSpec): The spec.
+        spec (ObjectSpec): What the part should look like.
         text (str): The text to work on.
 
     Returns:
-        list[str]: The result of apply text.
+        list[str]: Corrections in plain words: '6 mm thick', 'it's 7075', '40 mm across', '20
+            teeth', 'M10', 'class 10.9'.
     """
     t = text or ""
     changed = []
@@ -283,26 +285,26 @@ def apply_text(spec: ObjectSpec, text: str) -> list[str]:
 
 # ------------------------------------------------------------------ the analysis
 def _nearest(value: float, options) -> float:
-    """Return the nearest.
+    """The option that is closest to a value.
 
     Args:
         value (float): The value to work on.
         options: Settings.
 
     Returns:
-        float: The nearest.
+        float: The option that is closest to a value.
     """
     return min(options, key=lambda o: abs(o - value))
 
 
 def _scad(spec: ObjectSpec) -> Optional[str]:
-    """Return the scad.
+    """Write a simple part as an OpenSCAD script.
 
     Args:
-        spec (ObjectSpec): The spec.
+        spec (ObjectSpec): What the part should look like.
 
     Returns:
-        Optional[str]: The scad.
+        Optional[str]: A simple part as an OpenSCAD script. None when there is nothing to give.
     """
     D, b, t, L, W = (spec.d(k) for k in ("diameter", "bore", "thickness", "length", "width"))
     p = spec.part_type
@@ -328,13 +330,13 @@ def _scad(spec: ObjectSpec) -> Optional[str]:
 
 
 def _module(spec: ObjectSpec) -> float:
-    """Return the module.
+    """The standard module nearest to a measured gear.
 
     Args:
-        spec (ObjectSpec): The spec.
+        spec (ObjectSpec): What the part should look like.
 
     Returns:
-        float: The module.
+        float: The standard module nearest to a measured gear.
     """
     D = spec.d("diameter")
     return _nearest(D / (spec.teeth + 2), GEAR_MODULES) if D and spec.teeth else 0.0
@@ -344,10 +346,11 @@ def solid(spec: ObjectSpec) -> tuple[Optional[np.ndarray], Optional[float], str]
     """(triangles for printing estimates, volume mm³, how it was modelled).
 
     Args:
-        spec (ObjectSpec): The spec.
+        spec (ObjectSpec): What the part should look like.
 
     Returns:
-        tuple[Optional[np.ndarray], Optional[float], str]: The solid.
+        tuple[Optional[np.ndarray], Optional[float], str]: (triangles for printing estimates, volume
+            mm³, how it was modelled).
     """
     D, b, t, L, W = (spec.d(k) for k in ("diameter", "bore", "thickness", "length", "width"))
     p = spec.part_type
@@ -380,10 +383,10 @@ def solid(spec: ObjectSpec) -> tuple[Optional[np.ndarray], Optional[float], str]
 
 
 def _fmt(x: float, unit: str = "", n: int = 3) -> str:
-    """Format the value as text.
+    """Write a value with its unit.
 
     Args:
-        x (float): The x.
+        x (float): The value.
         unit (str): The unit. Defaults to ``''``.
         n (int): How many items to return. Defaults to ``3``.
 
@@ -400,13 +403,13 @@ def _fmt(x: float, unit: str = "", n: int = 3) -> str:
 
 
 def missing(spec: ObjectSpec) -> list[str]:
-    """Return the missing.
+    """Name what must still be known about an object before it can be calculated.
 
     Args:
-        spec (ObjectSpec): The spec.
+        spec (ObjectSpec): What the part should look like.
 
     Returns:
-        list[str]: The missing.
+        list[str]: What must still be known about an object before it can be calculated.
     """
     p, d = spec.part_type, spec.dims
     if not spec.scale_known and not d:
@@ -432,13 +435,13 @@ def analyse(spec: ObjectSpec, out_dir: Optional[Path] = None, print_base: Option
     """Everything Hephaestus can work out about *spec*. Returns {'text', 'data', 'files', 'missing'}.
 
     Args:
-        spec (ObjectSpec): Everything Hephaestus can work out about *spec*.
+        spec (ObjectSpec): What the part should look like.
         out_dir (Optional[Path]): Path of the out folder. Optional.
-        print_base (Optional[pr.PrintSettings]): The print base. Optional.
-        costs (Optional[dict]): The costs. Optional.
+        print_base (Optional[pr.PrintSettings]): The print settings to start from. Optional.
+        costs (Optional[dict]): What material and machine time cost. Optional.
 
     Returns:
-        dict: The result of analyse.
+        dict: A dictionary with ``text``, ``data``, ``files`` and ``missing``.
     """
     prices = {**PRICE_PER_KG, **((costs or {}).get("price_per_kg") or {})}
     rates = {**MRR, **((costs or {}).get("removal_cm3_per_min") or {})}
@@ -630,12 +633,12 @@ _STATE: dict = {"spec": None, "out_dir": None, "print_base": None, "costs": None
 
 
 def configure(out_dir: Optional[Path] = None, print_base: Optional[pr.PrintSettings] = None, costs: Optional[dict] = None) -> None:
-    """Configure.
+    """Set where results are saved and what printing costs.
 
     Args:
         out_dir (Optional[Path]): Path of the out folder. Optional.
-        print_base (Optional[pr.PrintSettings]): The print base. Optional.
-        costs (Optional[dict]): The costs. Optional.
+        print_base (Optional[pr.PrintSettings]): The print settings to start from. Optional.
+        costs (Optional[dict]): What material and machine time cost. Optional.
     """
     if out_dir is not None:
         _STATE["out_dir"] = Path(out_dir)
@@ -646,19 +649,19 @@ def configure(out_dir: Optional[Path] = None, print_base: Optional[pr.PrintSetti
 
 
 def remember(spec: ObjectSpec) -> None:
-    """Remember.
+    """Remember the object that is being talked about.
 
     Args:
-        spec (ObjectSpec): The spec.
+        spec (ObjectSpec): What the part should look like.
     """
     _STATE["spec"] = spec
 
 
 def last() -> Optional[ObjectSpec]:
-    """Return the last.
+    """The object that was talked about last.
 
     Returns:
-        Optional[ObjectSpec]: The last.
+        Optional[ObjectSpec]: The object that was talked about last.
     """
     return _STATE["spec"]
 
@@ -681,13 +684,13 @@ def _configure_from_file(path: str = "config/laptop_config.yaml") -> None:
 
 
 def run(spec: ObjectSpec) -> dict:
-    """Run.
+    """Work out everything that can be known about an object.
 
     Args:
-        spec (ObjectSpec): The spec.
+        spec (ObjectSpec): What the part should look like.
 
     Returns:
-        dict: The result of run.
+        dict: A dictionary with the details.
     """
     if _STATE["out_dir"] is None:
         _configure_from_file()

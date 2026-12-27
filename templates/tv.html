@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f1e6d3">
+<meta name="apple-mobile-web-app-title" content="Hestia">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/img/app-apple.png">
+<link rel="icon" href="/static/img/app-192.png">
+<link rel="stylesheet" href="/static/fonts.css">
+<title>Hestia on TV</title>
+<script>try{const t=localStorage.getItem('hestia_theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}</script>
+<style>
+:root{--bg:#f1e6d3;--surface:#faf3e6;--border:#d9c49b;--text:#1f3b3d;--muted:#6b5b47;--accent:#a63f28;--on:#2f5f66;--on-text:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#14201f;--surface:#1b2928;--border:#3a4c49;--text:#ecdfc8;--muted:#a59d8d;--accent:#e0805a;--on:#4a8790}}
+:root[data-theme=dark]{--bg:#14201f;--surface:#1b2928;--border:#3a4c49;--text:#ecdfc8;--muted:#a59d8d;--accent:#e0805a;--on:#4a8790}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+:root,:root:not([data-theme=light]){--bg:#101a19;--surface:#1b2928;--border:#3a4c49;--text:#f3e9d6;--muted:#b3aa98;--accent:#e8906c}
+html{font-size:clamp(14px,1.48vw,48px)}
+body{background:var(--bg);color:var(--text);font:1.35rem/1.45 'DM Sans',system-ui,sans-serif;height:100vh;overflow:hidden;padding:3.4vh 3.2vw}
+#stage{height:100%;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:3vw}
+#left{display:flex;flex-direction:column;justify-content:space-between}
+#clock{font:400 8.2rem/1 'DM Serif Display',Georgia,serif;font-variant-numeric:lining-nums tabular-nums}
+#date{font-size:2rem;color:var(--muted);margin-top:.6rem}
+#weather{font-size:1.6rem;max-width:26em}
+h2{font:400 2rem/1.2 'DM Serif Display',Georgia,serif;margin-bottom:1rem}
+#right{overflow:hidden}
+.item{display:grid;grid-template-columns:6.2em 1fr;gap:1rem;padding:.75rem 0;border-top:1px solid var(--border)}
+.item span:first-child{color:var(--accent);font-variant-numeric:tabular-nums}
+.item span:last-child,#card p{overflow-wrap:anywhere}
+#card{background:var(--surface);border-radius:1.2rem;padding:1.6rem 1.8rem;margin-bottom:1.8rem;max-height:62vh;overflow:auto}
+#card p{white-space:pre-line;font-size:1.6rem}
+#card a{color:var(--accent)}
+#alert{position:fixed;left:3.2vw;right:3.2vw;bottom:3.4vh;background:var(--accent);color:#1b120d;border-radius:1rem;padding:1.2rem 1.6rem;font-size:1.8rem}
+#join{height:100%;display:grid;place-content:center;text-align:center;gap:1.4rem}
+#join b{font:500 7rem/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.1em}
+#off{position:fixed;top:1.2vh;right:1.4vw;color:var(--muted);font-size:1.1rem}
+.muted{color:var(--muted)}
+:focus-visible{outline:.25rem solid var(--accent);outline-offset:.3rem}
+@media (max-aspect-ratio:1/1){ #stage{grid-template-columns:1fr;grid-template-rows:auto 1fr}html{font-size:clamp(11px,2.6vw,40px)}}
+</style>
+</head>
+<body>
+<div id="off" role="status" hidden>Reconnecting</div>
+<div id="join" hidden><h2>Connect this TV to Hestia</h2><b id="code">....-....</b><p class="muted">On your phone or computer, open Devices, choose Add a device, then TV, and type this code.</p></div>
+<div id="stage" hidden>
+<div id="left"><div><div id="clock"></div><div id="date"></div></div><p id="weather"></p></div>
+<div id="right"><div id="card" tabindex="0" hidden></div><div id="day"><h2>Today</h2><div id="agenda"></div></div></div>
+</div>
+<div id="alert" role="alert" hidden></div>
+<script>
+// Old TV browsers run this, so it keeps to plain features.
+var $ = function (id) { return document.getElementById(id); }, seq = -1;
+function post(url, body) { return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); }
+function wait(ms) { return new Promise(function (f) { setTimeout(f, ms); }); }
+function tick() {
+  var n = new Date();
+  $('clock').textContent = n.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  $('date').textContent = n.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+}
+function draw(s) {
+  var t = s.today || {}, a = $('agenda'), c = $('card'), left = $('alert');
+  $('weather').textContent = t.weather || '';
+  a.textContent = '';
+  $('day').hidden = !t.agenda;
+  (t.agenda || []).forEach(function (x) {
+    var row = document.createElement('div'), w = document.createElement('span'), n = document.createElement('span');
+    row.className = 'item';
+    w.textContent = x.when ? new Date(x.when).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Today';
+    n.textContent = x.title; row.appendChild(w); row.appendChild(n); a.appendChild(row);
+  });
+  if (t.agenda && !t.agenda.length) { var p = document.createElement('p'); p.className = 'muted'; p.textContent = t.holiday ? 'Nothing planned. ' + (t.holiday.name || t.holiday) : 'Nothing planned.'; a.appendChild(p); }
+  c.hidden = !s.card; c.textContent = '';
+  if (s.card) {
+    if (s.card.title) { var h = document.createElement('h2'); h.textContent = s.card.title; c.appendChild(h); }
+    var b = document.createElement('p'), txt = s.card.text;
+    if (s.card.kind === 'link' && /^https?:\/\//.test(txt)) { var l = document.createElement('a'); l.href = txt; l.textContent = txt; b.appendChild(l); } else b.textContent = txt;
+    c.appendChild(b);
+    if (l) l.focus();                                   // OK on the remote opens it
+  }
+  left.hidden = !s.alert; left.textContent = s.alert ? s.alert.text : '';
+}
+async function show() {
+  $('join').hidden = true; $('stage').hidden = false; tick(); setInterval(tick, 1000);
+  try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch (e) { /* the TV decides */ }
+  var bad = 0, first = true;
+  for (;;) {
+    try {
+      var r = await fetch('/api/tv/screen?after=' + seq + '&wait=' + (first ? 0 : 20), { cache: 'no-store' });
+      if (r.status === 401 || r.status === 403) { location.reload(); return; }
+      var s = await r.json(); seq = s.seq; first = false; bad = 0; $('off').hidden = true; draw(s);
+    } catch (e) { bad++; $('off').hidden = bad < 2; await wait(Math.min(30000, 1500 * bad)); }
+  }
+}
+async function join() {
+  $('join').hidden = false;
+  for (;;) {
+    try {
+      var r = await post('/api/tv/begin'), d = await r.json();
+      if (!r.ok) { $('code').textContent = 'Wait'; await wait(60000); continue; }
+      $('code').textContent = d.code;
+      for (;;) {
+        await wait(2500);
+        var f = await post('/api/tv/finish', { secret: d.secret });
+        if (f.status === 410) break;
+        if (f.ok && (await f.json()).ok) { show(); return; }
+      }
+    } catch (e) { await wait(5000); }
+  }
+}
+document.addEventListener('keydown', function (e) {
+  var c = $('card'); if (c.hidden) return;
+  if (e.key === 'ArrowDown') c.scrollTop += 120; else if (e.key === 'ArrowUp') c.scrollTop -= 120;
+});
+({{ known|tojson }} ? show : join)();
+</script>
+</body>
+</html>

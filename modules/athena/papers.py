@@ -44,6 +44,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 from urllib.parse import quote_plus
+from core.safe_sqlite import SafeConnection
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +81,8 @@ class Paper:
         rows stay valid), or ``<source>:<id>`` for other sources.
 
         Returns:
-            str: The paper id.
+            str: Key used for de-duplication: the bare arXiv id (unchanged, so existing rows stay
+                valid), or ``<source>:<id>`` for other sources.
         """
         if self.source == "arxiv":
             return self.arxiv_id
@@ -97,11 +99,11 @@ def build_arxiv_url(query: str, max_results: int = 10) -> str:
     (``cat:cs.LG``, ``au:Hinton``) is passed through untouched.
 
     Args:
-        query (str): API URL for the newest papers matching *query*.
+        query (str): The words to look for.
         max_results (int): Maximum number of results to return. Defaults to ``10``.
 
     Returns:
-        str: The arxiv url.
+        str: API URL for the newest papers matching *query*.
     """
     q = (query or "").strip()
     if not q.lower().startswith(_FIELD_PREFIXES):
@@ -114,7 +116,7 @@ def build_arxiv_url(query: str, max_results: int = 10) -> str:
 
 
 def _clean(text: Optional[str]) -> str:
-    """Clean.
+    """Remove needless spaces.
 
     Args:
         text (Optional[str]): The text to work on.
@@ -129,7 +131,7 @@ def normalise_arxiv_id(raw: str) -> str:
     """``http://arxiv.org/abs/2401.01234v2`` -> ``2401.01234`` (old-style ids keep their category).
 
     Args:
-        raw (str): The raw.
+        raw (str): The arXiv number as it was found.
 
     Returns:
         str: The cleaned arxiv id.
@@ -144,7 +146,7 @@ def parse_arxiv_feed(xml_text: str) -> list[Paper]:
     the rest of the feed.
 
     Args:
-        xml_text (str): The xml text.
+        xml_text (str): What arXiv sent.
 
     Returns:
         list[Paper]: The parsed arxiv feed.
@@ -190,7 +192,7 @@ def paper_markdown(paper: Paper) -> str:
         paper (Paper): The paper.
 
     Returns:
-        str: The paper markdown.
+        str: The document Athena will ingest for one paper.
     """
     authors = ", ".join(paper.authors[:8]) + (" et al." if len(paper.authors) > 8 else "")
     id_line = (f"- arXiv: {paper.arxiv_id}" if paper.source == "arxiv"
@@ -220,11 +222,11 @@ def fallback_digest(abstract: str, sentences: int = 2) -> str:
     """No model available: the first sentences of the abstract are a fair digest.
 
     Args:
-        abstract (str): The abstract.
-        sentences (int): The sentences. Defaults to ``2``.
+        abstract (str): The paper's abstract.
+        sentences (int): How many sentences to give. Defaults to ``2``.
 
     Returns:
-        str: The fallback digest.
+        str: No model available: the first sentences of the abstract are a fair digest.
     """
     parts = re.split(r"(?<=[.!?])\s+", _clean(abstract))
     return " ".join(parts[:sentences]).strip()
@@ -290,18 +292,18 @@ class PaperSource:
     daily_limit: Optional[int] = None  # None = not counted
 
     def supports(self, query: str) -> bool:
-        """Return whether it supports so.
+        """Whether this source can handle this search.
 
         Args:
             query (str): The user's query.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if this source can handle this search, otherwise False.
         """
         return True
 
     def build_url(self, query: str, max_results: int) -> str:
-        """Build url.
+        """Build the address of a search; each source has its own.
 
         Args:
             query (str): The user's query.
@@ -313,7 +315,7 @@ class PaperSource:
         raise NotImplementedError
 
     def parse(self, text: str) -> list["Paper"]:
-        """Parse the ``PaperSource``.
+        """Read the papers from what the source sent; each source does this its own way.
 
         Args:
             text (str): The text to work on.
@@ -324,14 +326,14 @@ class PaperSource:
         raise NotImplementedError
 
     def recent(self, paper: "Paper", cutoff: datetime) -> bool:
-        """Return the recent.
+        """Whether a paper is new enough; the source has already seen to that.
 
         Args:
             paper ('Paper'): The paper.
-            cutoff (datetime): The cutoff.
+            cutoff (datetime): Only what is newer than this.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if a paper is new enough, otherwise False.
         """
         return True
 
@@ -342,7 +344,7 @@ class PaperSource:
             text (str): The text to work on.
 
         Returns:
-            str: The result of redact.
+            str: The finished text.
         """
         return text
 
@@ -353,19 +355,19 @@ class ArxivSource(PaperSource):
     min_gap = _MIN_REQUEST_GAP_SECONDS
 
     def build_url(self, query: str, max_results: int) -> str:
-        """Build url.
+        """Build the address of an arXiv search.
 
         Args:
             query (str): The user's query.
             max_results (int): Maximum number of results to return.
 
         Returns:
-            str: The url.
+            str: The address of an arXiv search.
         """
         return build_arxiv_url(query, max_results=max_results)
 
     def parse(self, text: str) -> list["Paper"]:
-        """Parse the ``ArxivSource``.
+        """Read the papers from what arXiv sent.
 
         Args:
             text (str): The text to work on.
@@ -376,14 +378,14 @@ class ArxivSource(PaperSource):
         return parse_arxiv_feed(text)
 
     def recent(self, paper: "Paper", cutoff: datetime) -> bool:
-        """Return the recent.
+        """Whether a paper is new enough.
 
         Args:
             paper ('Paper'): The paper.
-            cutoff (datetime): The cutoff.
+            cutoff (datetime): Only what is newer than this.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if a paper is new enough, otherwise False.
         """
         return PaperMonitor._recent_enough(paper, cutoff)
 
@@ -396,13 +398,13 @@ _PROMPT = (
 
 
 def _default_fetch(url: str) -> str:
-    """Default fetch.
+    """Fetch a web address as text.
 
     Args:
         url (str): URL to fetch or open.
 
     Returns:
-        str: The result of default fetch.
+        str: The text of the page.
     """
     import requests
 
@@ -432,10 +434,10 @@ class PaperMonitor:
             db_path (str): Path of the SQLite database file.
             docs_dir (str): Path of the docs folder.
             llm (Any): Language-model client. Optional.
-            fetch_fn (Optional[Callable[[str], str]]): Callback for fetch. Optional.
-            sleep_fn (Callable[[float], None]): Callback for sleep. Defaults to ``time.sleep``.
+            fetch_fn (Optional[Callable[[str], str]]): Reads a page. Optional.
+            sleep_fn (Callable[[float], None]): Waits; for tests. Defaults to ``time.sleep``.
             max_new_per_query (int): Maximum new per query. Defaults to ``5``.
-            lookback_days (int): The lookback days. Defaults to ``14``.
+            lookback_days (int): How many days to look back at the first search. Defaults to ``14``.
             sources (Optional[list]): The sources. Optional.
         """
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
@@ -447,7 +449,7 @@ class PaperMonitor:
         self.max_new_per_query = max(1, max_new_per_query)
         self.lookback_days = lookback_days
         self._lock = threading.Lock()
-        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        self._conn = sqlite3.connect(db_path, check_same_thread=False, factory=SafeConnection)
         self._conn.row_factory = sqlite3.Row
         with self._conn:
             self._conn.executescript(_SCHEMA)
@@ -456,7 +458,8 @@ class PaperMonitor:
 
     def _migrate(self) -> None:
         """Add columns introduced after the first release, and backfill the
-        title key for rows written before it existed. Idempotent."""
+        title key for rows written before it existed. Idempotent.
+        """
         with self._lock, self._conn:
             for table, column, decl in _MIGRATIONS:
                 cols = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})")}
@@ -474,25 +477,25 @@ class PaperMonitor:
 
     @staticmethod
     def _day(now: datetime) -> str:
-        """Return the day.
+        """The day in UTC, by which requests are counted.
 
         Args:
             now (datetime): Current time (injectable for tests).
 
         Returns:
-            str: The day.
+            str: The day in UTC, by which requests are counted.
         """
         return now.astimezone(timezone.utc).strftime("%Y-%m-%d")
 
     def usage_today(self, source: str, now: Optional[datetime] = None) -> int:
-        """Return the usage today.
+        """How many requests went to a source today.
 
         Args:
             source (str): Where the data came from.
             now (Optional[datetime]): Current time (injectable for tests). Optional.
 
         Returns:
-            int: The usage today.
+            int: How many requests went to a source today.
         """
         row = self._conn.execute(
             "SELECT calls FROM api_usage WHERE source = ? AND day = ?",
@@ -500,12 +503,12 @@ class PaperMonitor:
         return int(row["calls"]) if row else 0
 
     def _bump_usage(self, source: str, now: datetime, to: Optional[int] = None) -> None:
-        """Bump usage.
+        """Count a request to a source.
 
         Args:
             source (str): Where the data came from.
             now (datetime): Current time (injectable for tests).
-            to (Optional[int]): The to. Optional.
+            to (Optional[int]): The number to set. Optional.
         """
         day = self._day(now)
         with self._lock, self._conn:
@@ -528,7 +531,7 @@ class PaperMonitor:
             query (str): The user's query.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if there was something to change, otherwise False.
 
         Raises:
             ValueError: If ``not query``.
@@ -544,13 +547,13 @@ class PaperMonitor:
             return cur.rowcount > 0
 
     def remove_interest(self, query: str) -> bool:
-        """Remove interest.
+        """Stop watching for a subject.
 
         Args:
             query (str): The user's query.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if there was something to change, otherwise False.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -559,10 +562,10 @@ class PaperMonitor:
             return cur.rowcount > 0
 
     def list_interests(self) -> list[dict]:
-        """List interests.
+        """The subjects that are watched.
 
         Returns:
-            list[dict]: The interests.
+            list[dict]: The subjects that are watched.
         """
         return [
             dict(r) for r in self._conn.execute(
@@ -571,21 +574,21 @@ class PaperMonitor:
         ]
 
     def seen_count(self) -> int:
-        """Return the seen count.
+        """How many papers have been seen.
 
         Returns:
-            int: The seen count.
+            int: How many papers have been seen.
         """
         return self._conn.execute("SELECT COUNT(*) AS n FROM papers_seen").fetchone()["n"]
 
     def recent_papers(self, limit: int = 10) -> list[dict]:
-        """Return the recent papers.
+        """The papers that were found last.
 
         Args:
             limit (int): Maximum number of items to return. Defaults to ``10``.
 
         Returns:
-            list[dict]: The recent papers.
+            list[dict]: The papers that were found last.
         """
         return [
             dict(r) for r in self._conn.execute(
@@ -601,7 +604,7 @@ class PaperMonitor:
             arxiv_id (str): Identifier of the arxiv.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if seen, otherwise False.
         """
         return self._conn.execute(
             "SELECT 1 FROM papers_seen WHERE arxiv_id = ?", (arxiv_id,)
@@ -614,10 +617,11 @@ class PaperMonitor:
 
         Args:
             paper (Paper): The paper.
-            pending (list): The pending.
+            pending (list): The papers found in this run.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if the same work is already stored or queued from another source, otherwise
+                False.
         """
         key = normalise_title(paper.title)
         long_title = len(key) >= _MIN_TITLE_CHARS
@@ -651,7 +655,8 @@ class PaperMonitor:
             now (Optional[datetime]): Current time (injectable for tests). Optional.
 
         Returns:
-            dict: The result of check.
+            dict: A dictionary with ``new``, ``errors``, ``interests``, ``by_source`` and
+                ``quota_skipped``.
         """
         now = now or datetime.now(timezone.utc)
         cutoff = now - timedelta(days=self.lookback_days)
@@ -727,7 +732,7 @@ class PaperMonitor:
             src: Source path or text.
             query (str): The user's query.
             exc (Exception): The exception that was raised.
-            halted (set): The halted.
+            halted (set): The sources that are left alone for this run.
             now (datetime): Current time (injectable for tests).
             result (dict): Result to inspect.
         """
@@ -751,14 +756,14 @@ class PaperMonitor:
 
     @staticmethod
     def _recent_enough(paper: Paper, cutoff: datetime) -> bool:
-        """Return the recent enough.
+        """Whether a paper is newer than a date; one without a date counts as new.
 
         Args:
             paper (Paper): The paper.
-            cutoff (datetime): The cutoff.
+            cutoff (datetime): Only what is newer than this.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if a paper is newer than a date, otherwise False.
         """
         if not paper.published:
             return True          # unknown date: don't discard on a guess
@@ -777,13 +782,13 @@ class PaperMonitor:
         return dt >= cutoff
 
     def _digest(self, paper: Paper) -> str:
-        """Digest the ``PaperMonitor``.
+        """Sum up a paper in a few sentences.
 
         Args:
             paper (Paper): The paper.
 
         Returns:
-            str: The result of digest.
+            str: The finished text.
         """
         if self.llm is not None:
             try:
@@ -797,13 +802,13 @@ class PaperMonitor:
         return fallback_digest(paper.summary)
 
     def _write_paper(self, paper: Paper) -> Path:
-        """Write paper.
+        """Save a paper as a text file, so that the library can read it.
 
         Args:
             paper (Paper): The paper.
 
         Returns:
-            Path: The result of write paper.
+            Path: The ``Path``.
         """
         self.docs_dir.mkdir(parents=True, exist_ok=True)
         # arXiv ids are [\w./-]; old-style ids contain a slash (hep-th/9901001).
@@ -815,7 +820,7 @@ class PaperMonitor:
         return path
 
     def _mark_seen(self, paper: Paper, now: datetime) -> None:
-        """Mark seen.
+        """Remember a paper, so that it isn't reported twice.
 
         Args:
             paper (Paper): The paper.
@@ -840,7 +845,7 @@ def digest_markdown(papers: list[Paper], when: Optional[datetime] = None) -> str
         when (Optional[datetime]): When it should happen. Optional.
 
     Returns:
-        str: The result of digest markdown.
+        str: Body of the vault note summarising one check's new papers.
     """
     when = when or datetime.now(timezone.utc)
     lines = [f"{len(papers)} new paper(s) found on {when:%Y-%m-%d}.", ""]

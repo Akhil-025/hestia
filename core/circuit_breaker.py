@@ -79,7 +79,7 @@ class CircuitBreakerOpen(Exception):
 
         Args:
             module (str): The module to work with.
-            retry_after (float): The retry after.
+            retry_after (float): How many seconds to wait before the next try.
         """
         self.module = module
         self.retry_after = round(max(retry_after, 0.0), 1)
@@ -103,8 +103,10 @@ class CircuitBreakerRegistry:
         """Initialise the ``CircuitBreakerRegistry``.
 
         Args:
-            failure_threshold (int): The failure threshold. Defaults to ``_DEFAULT_FAILURE_THRESHOLD``.
-            cooldown_seconds (float): The cooldown seconds. Defaults to ``_DEFAULT_COOLDOWN_SECONDS``.
+            failure_threshold (int): After how many failures in a row the module rests. Defaults to
+                ``_DEFAULT_FAILURE_THRESHOLD``.
+            cooldown_seconds (float): How many seconds to wait before the next try or message.
+                Defaults to ``_DEFAULT_COOLDOWN_SECONDS``.
         """
         self.failure_threshold = int(failure_threshold)
         self.cooldown_seconds = float(cooldown_seconds)
@@ -112,13 +114,13 @@ class CircuitBreakerRegistry:
         self._lock = threading.Lock()
 
     def _get(self, module: str) -> _ModuleBreaker:
-        """Return the value.
+        """Find a module's circuit breaker, and make one on first use.
 
         Args:
             module (str): The module to work with.
 
         Returns:
-            _ModuleBreaker: The requested value.
+            _ModuleBreaker: A module's circuit breaker.
         """
         breaker = self._breakers.get(module)
         if breaker is None:
@@ -135,7 +137,7 @@ class CircuitBreakerRegistry:
         outcome via :meth:`record_success`/:meth:`record_failure`).
 
         Args:
-            module (str): Call immediately before invoking *module*'s handler.
+            module (str): The name of the module.
 
         Raises:
             CircuitBreakerOpen: If ``elapsed < self.cooldown_seconds``.
@@ -196,11 +198,11 @@ class CircuitBreakerRegistry:
                 self._trip(module, breaker)
 
     def _trip(self, module: str, breaker: _ModuleBreaker) -> None:
-        """Trip.
+        """Open a module's breaker, so that it is left alone for the cool-down time.
 
         Args:
             module (str): The module to work with.
-            breaker (_ModuleBreaker): The breaker.
+            breaker (_ModuleBreaker): The record of the module that failed.
         """
         breaker.state = CircuitState.OPEN
         breaker.opened_at = time.monotonic()
@@ -212,13 +214,13 @@ class CircuitBreakerRegistry:
         )
 
     def state_of(self, module: str) -> CircuitState:
-        """Return the state of.
+        """Say whether a module's breaker is closed, open or half open.
 
         Args:
             module (str): The module to work with.
 
         Returns:
-            CircuitState: The state of.
+            CircuitState: The ``CircuitState``.
         """
         with self._lock:
             return self._get(module).state
@@ -227,7 +229,7 @@ class CircuitBreakerRegistry:
         """Force-close one breaker, or every breaker if *module* is None.
 
         Args:
-            module (Optional[str]): Force-close one breaker, or every breaker if *module* is None.
+            module (Optional[str]): The name of the module. Optional.
         """
         with self._lock:
             if module is None:
@@ -241,7 +243,7 @@ class CircuitBreakerRegistry:
         modules_status).
 
         Returns:
-            dict[str, dict]: The result of snapshot.
+            dict[str, dict]: What was collected, with ``str`` keys.
         """
         with self._lock:
             return {

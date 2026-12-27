@@ -15,10 +15,21 @@ from typing import Callable, Optional
 from urllib.parse import quote, urlparse
 
 from flask import (
-    Flask, Response, jsonify, redirect, render_template, request, session,
+    Flask, Response, g, jsonify, redirect, render_template, request, session,
     stream_with_context,
 )
 
+from core.device_web import gate, is_local, origin as origin_of, phone_of, register as register_devices, who as device_of
+from core.platform_web import register as register_platform
+from core.soteria_web import register as register_soteria
+from core.kitchen_web import register as register_kitchen
+from core.health_web import register as register_health
+from core.party_web import register as register_party
+from core.studio_web import register as register_studio
+from core.team_web import register as register_team
+from core.command import register as register_command
+from core.request_origin import request_from, stream_from
+from core.wake_phrase import woke
 from core.web_auth import PasswordAuth, resolve_secret_key, safe_next
 from core.web_live import LiveHub
 
@@ -55,6 +66,7 @@ class HestiaWebUI:
         process_traced_fn: Optional[Callable] = None,  # text -> (reply, routing record)
         config_path=None,  # laptop_config.yaml, for the settings page
         stream_fn: Optional[Callable] = None,  # text -> iterator of reply chunks (live replies and voice chat)
+        devices: Optional[object] = None,  # core.devices.DeviceHub: your other devices, each with a key
         password: Optional[str] = None,  # login — plain text; prefer password_hash
         password_hash: Optional[str] = None,
         secret_key: Optional[str] = None,  # signs session cookies
@@ -67,30 +79,34 @@ class HestiaWebUI:
 
         Args:
             memory: Memory engine to use.
-            skill_loader: The skill loader. Optional.
-            process_fn (Optional[Callable[[str], str]]): Callback for process. Optional.
+            skill_loader: Loads added modules. Optional.
+            process_fn (Optional[Callable[[str], str]]): Answers a request. Optional.
             host (str): Host name or address. Defaults to ``'127.0.0.1'``.
             port (int): TCP port. Defaults to ``5000``.
-            api_key (Optional[str]): The api key. Optional.
+            api_key (Optional[str]): The key that requests must carry, if keys are used. Optional.
             apollo: The Apollo health engine. Optional.
             pluto: The Pluto finance engine. Optional.
             artemis: The Artemis habit engine. Optional.
             chronos: The Chronos time engine. Optional.
             athena: The Athena research engine. Optional.
-            stt: The stt. Optional.
-            tts: The tts. Optional.
-            voice_state: The voice state. Optional.
+            stt: Turns speech into text. Optional.
+            tts: Turns text into speech. Optional.
+            voice_state: Shows whether Hestia listens or speaks. Optional.
             iris: The Iris vision engine. Optional.
-            live_hub (Optional[LiveHub]): The live hub. Optional.
-            process_traced_fn (Optional[Callable]): Callback for process traced. Optional.
-            config_path: Path of the config. Optional.
-            stream_fn (Optional[Callable]): Callback for stream. Optional.
+            live_hub (Optional[LiveHub]): Keeps the open pages up to date. Optional.
+            process_traced_fn (Optional[Callable]): Answers a request and says how it was
+                understood. Optional.
+            config_path: The settings file. Optional.
+            stream_fn (Optional[Callable]): Gives an answer piece by piece while it is written.
+            devices (Optional[object]): The list of paired devices. Optional.
+                Optional.
             password (Optional[str]): The password. Optional.
-            password_hash (Optional[str]): The password hash. Optional.
-            secret_key (Optional[str]): The secret key. Optional.
-            session_hours (float): The session hours. Defaults to ``12.0``.
-            cookie_secure (bool): If True, cookie secure. Defaults to ``False``.
-            allowed_origins: The allowed origins. Optional.
+            password_hash (Optional[str]): The password's hash. Optional.
+            secret_key (Optional[str]): The key that protects the login. Optional.
+            session_hours (float): How many hours a login lasts. Defaults to ``12.0``.
+            cookie_secure (bool): Whether the login's cookie is only sent over https. Defaults to
+                ``False``.
+            allowed_origins: The web addresses that may use this server from a browser. Optional.
             session_key_file: Path of the session key. Optional.
         """
         self.memory = memory
@@ -99,6 +115,14 @@ class HestiaWebUI:
         self.host = host
         self.port = port
         self.apollo = apollo
+        self.aeolus = None                                  # set by main once the modules are up; powers /home
+        self.soteria = None                                 # the same for /soteria
+        self.orpheus = None                                 # the same for /studio
+        self.team = self.teacher = None                     # Hecate's conductor and her lessons, for /team
+        self.dionysus = None                                # the same for /party
+        self.demeter = None                                 # the same for /kitchen
+        self.charon = None                                  # the next trip on Today
+        self.modules_on = None                              # names the modules that run; set by main
         self.pluto = pluto
         self.artemis = artemis
         self.chronos = chronos
@@ -124,6 +148,8 @@ class HestiaWebUI:
         # but anything reachable beyond localhost should set this).
         self.api_key = api_key
 
+        # core.devices.DeviceHub: phones, tablets, TVs and other computers with a key of their own
+        self.devices = devices
         self._thread: Optional[threading.Thread] = None
         self._stats_cache: dict = {}
         self._rate_buckets: dict = collections.defaultdict(list)
@@ -149,6 +175,15 @@ class HestiaWebUI:
         self._register_search_routes()
         self._register_settings_routes()
         self._register_export_routes()
+        register_devices(self)
+        register_platform(self)
+        register_soteria(self)
+        register_kitchen(self)
+        register_health(self)
+        register_party(self)
+        register_studio(self)
+        register_team(self)
+        register_command(self)
 
     # ── Startup ─────────────────────────────────────────
 
@@ -169,20 +204,20 @@ class HestiaWebUI:
     _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
     def _auth_mode(self) -> str:
-        """Return the auth mode.
+        """How the web app is protected: password, key or not at all.
 
         Returns:
-            str: The auth mode.
+            str: How the web app is protected: password, key or not at all.
         """
         if self.auth.enabled:
             return "password"
         return "api_key" if self.api_key else "none"
 
     def _api_key_ok(self) -> bool:
-        """Return the api key ok.
+        """Whether a request carries the right key.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if a request carries the right key, otherwise False.
         """
         if not self.api_key:
             return False
@@ -193,7 +228,7 @@ class HestiaWebUI:
         """Return whether authenticated.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if authenticated, otherwise False.
         """
         if self._api_key_ok():
             return True
@@ -208,7 +243,7 @@ class HestiaWebUI:
         is fine: a script has no ambient cookie to abuse.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         origin = request.headers.get("Origin")
         if not origin or origin == "null":
@@ -237,7 +272,7 @@ class HestiaWebUI:
         """
         password_on = self.auth.enabled
         if not self.api_key and not password_on:
-            if self.host not in self._LOOPBACK_HOSTS:
+            if self.host not in self._LOOPBACK_HOSTS and self.devices is None:
                 raise ValueError(
                     f"[WebUI] Refusing to start: host={self.host!r} is not "
                     "loopback-only and no password or api_key is configured. "
@@ -245,11 +280,27 @@ class HestiaWebUI:
                     "or webui.api_key, or bind host to 127.0.0.1 for "
                     "strictly-local use."
                 )
-            logger.warning(
-                "[WebUI] No password or api_key configured — /api/* endpoints are "
-                "unauthenticated. This is only safe because host=%r is "
-                "loopback-only.", self.host,
-            )
+            logger.info("[WebUI] No password set: this computer opens the page freely, every other device needs its own key.")
+
+            @self.app.before_request
+            def _local_or_device():
+                """Let in this computer and devices with a key; nobody else.
+
+                Returns:
+                    HTTP response for the client.
+                """
+                if request.path.startswith("/static/") or request.path == "/api/auth/status":
+                    return None
+                verdict = gate(self)
+                if verdict is not None:
+                    return None if verdict is True else verdict
+                if is_local(self):
+                    if request.method not in self._SAFE_METHODS and not self._origin_ok():
+                        return jsonify({"error": "Cross-origin request refused"}), 403
+                    return None
+                if request.path.startswith("/api/") or self.devices is None:
+                    return jsonify({"error": "Unauthorized", "login": False, "join": self.devices is not None}), 401
+                return redirect("/join")
             return
 
         if password_on:
@@ -269,7 +320,7 @@ class HestiaWebUI:
 
         @self.app.before_request
         def _guard():
-            """Guard.
+            """Let a request pass only with a login or a key, except for the login page itself.
 
             Returns:
                 HTTP response for the client.
@@ -280,6 +331,9 @@ class HestiaWebUI:
             if password_on and request.method not in self._SAFE_METHODS \
                     and not self._origin_ok():
                 return jsonify({"error": "Cross-origin request refused"}), 403
+            verdict = gate(self)
+            if verdict is not None:
+                return None if verdict is True else verdict
             if path in ("/login", "/logout"):
                 return None
             if self._is_authenticated():
@@ -292,7 +346,7 @@ class HestiaWebUI:
             return None
 
     def start(self) -> None:
-        """Start the ``HestiaWebUI``."""
+        """Start the web app in the background."""
         try:
             from core.event_bus import bus
             self.live_hub.attach_bus(bus)
@@ -305,12 +359,15 @@ class HestiaWebUI:
         logger.info("[WebUI] Running at http://%s:%s", self.host, self.port)
 
     def _run(self) -> None:
-        """Run the ``HestiaWebUI``."""
+        """Run the web server until Hestia ends."""
         try:
             from waitress import serve
             # Each open live-update stream holds one thread, so leave room for
             # ordinary requests beside the (capped) streams.
-            serve(self.app, host=self.host, port=self.port, threads=16)
+            # Waitress drops X-Forwarded-For by default. We never trust its address, but its presence is how a request
+            # that came through a tunnel is told apart from one made on this computer, so keep it.
+            serve(self.app, host=self.host, port=self.port, asyncore_use_poll=True, threads=64 if self.devices is not None else 16,
+                  clear_untrusted_proxy_headers=False, max_request_body_size=2 ** 31)
         except ImportError:
             logging.getLogger("werkzeug").setLevel(logging.ERROR)
             self.app.run(host=self.host, port=self.port, debug=False, use_reloader=False)
@@ -318,7 +375,7 @@ class HestiaWebUI:
     # ── UI ──────────────────────────────────────────────
 
     def _register_ui_routes(self) -> None:
-        """Register ui routes."""
+        """Add the main page and what every page needs."""
         @self.app.route("/")
         def index():
             """Handle ``GET /``.
@@ -328,10 +385,34 @@ class HestiaWebUI:
             """
             return render_template("index.html", auth_mode=self._auth_mode())
 
+        @self.app.route("/home")
+        def home_page():
+            """Handle ``GET /home``: the house, with controls.
+
+            Returns:
+                HTTP response for the client.
+            """
+            return render_template("home.html")
+
+        @self.app.route("/api/aeolus/dashboard")
+        def api_aeolus_dashboard():
+            """Handle ``GET /api/aeolus/dashboard``.
+
+            Returns:
+                HTTP response for the client.
+            """
+            if self.aeolus is None:
+                return jsonify({"error": "The smart home module is off"}), 503
+            try:
+                return jsonify(self.aeolus.dashboard_data())
+            except Exception:
+                logger.exception("[WebUI] home dashboard error")
+                return jsonify({"error": "Failed"}), 500
+
     # ── MEMORY ROUTES (FULLY FIXED) ─────────────────────
 
     def _register_memory_routes(self) -> None:
-        """Register memory routes."""
+        """Add the addresses for history, facts and notes."""
         app = self.app
 
         @app.route("/api/history")
@@ -442,6 +523,10 @@ class HestiaWebUI:
                 if not (-90.0 <= lat <= 90.0) or not (-180.0 <= lon <= 180.0):
                     return jsonify({"ok": False, "error": "lat/lon out of range"}), 400
 
+                device = device_of(self)
+                if device is not None:                       # the hub knows whether this device is the one you carry
+                    self.devices.report(device, {"location": {"lat": lat, "lon": lon}})
+                    return jsonify({"ok": True})
                 self.memory.set_device_location(lat, lon, source="browser_gps")
                 return jsonify({"ok": True})
             except Exception:
@@ -536,6 +621,20 @@ class HestiaWebUI:
                 logger.exception("[WebUI] skills error")
                 return jsonify([])
 
+        @app.route("/api/abilities")
+        def api_abilities():
+            """Handle ``GET /api/abilities``: everything Hestia can do, by module.
+
+            Returns:
+                HTTP response for the client.
+            """
+            from core.abilities import catalogue
+            try:
+                return jsonify({"modules": catalogue(self.modules_on() if self.modules_on else None)})
+            except Exception:
+                logger.exception("[WebUI] abilities error")
+                return jsonify({"error": "Failed"}), 500
+
         @app.route("/api/export")
         def api_export():
             """Handle ``GET /api/export``.
@@ -556,25 +655,45 @@ class HestiaWebUI:
 
     # ── CHAT ────────────────────────────────────────────
 
-    def _check_rate_limit(self, ip: str) -> bool:
+    def _check_rate_limit(self, ip: str, most: int = _RATE_LIMIT) -> bool:
         """Returns True if the request is allowed, False if the caller
         should be rejected with 429. Shared by /api/chat and
         /api/chat/stream so the limit can't be bypassed by switching
         endpoints.
 
         Args:
-            ip (str): The ip.
+            ip (str): The address of the device that asks.
+            most (int): Requests allowed in the window. Defaults to the usual limit.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         now = time.monotonic()
         bucket = self._rate_buckets[ip]
         bucket[:] = [t for t in bucket if now - t < _RATE_WINDOW]
-        if len(bucket) >= _RATE_LIMIT:
+        if len(bucket) >= most:
             return False
         bucket.append(now)
         return True
+
+    def _asks(self) -> str:
+        """Who the limit on requests counts for: the device, or the address without one (a tunnel gives everybody the same).
+
+        Returns:
+            str: The device's id or the address.
+        """
+        d = device_of(self)
+        return d.id if d is not None else request.remote_addr or "unknown"
+
+    @staticmethod
+    def _page() -> str:
+        """Which open page sent this request, so that the same words can appear on your other devices.
+
+        Returns:
+            str: ``web:`` and the page's own number, or ``web``.
+        """
+        page = re.sub(r"[^a-z0-9]", "", request.headers.get("X-Hestia-Page", "").lower())[:16]
+        return f"web:{page}" if page else "web"
 
     def _run_chat(self, text: str) -> tuple:
         """Run one chat turn. Returns ``(reply, routing_record_or_None)``.
@@ -586,22 +705,25 @@ class HestiaWebUI:
             text (str): The text to work on.
 
         Returns:
-            tuple: The result of run chat.
+            tuple: The values, in a fixed order.
         """
-        with self.live_hub.origin("web"):
-            if self.process_traced_fn is not None:
-                return self.process_traced_fn(text)
-            return self.process_fn(text), None
+        phone = g.phone = phone_of(self)
+        with self.live_hub.origin(self._page()):
+            with request_from(origin_of(self), phone=phone):
+                if self.process_traced_fn is not None:
+                    return self.process_traced_fn(text)
+                return self.process_fn(text), None
 
     @staticmethod
     def _public_trace(trace: Optional[dict]) -> Optional[dict]:
         """The part of a routing record the "Why this answer?" panel shows.
 
         Args:
-            trace (Optional[dict]): The trace.
+            trace (Optional[dict]): The steps of the decision, for explaining it later.
 
         Returns:
-            Optional[dict]: The public trace.
+            Optional[dict]: The answer: its text (``response``), its ``data`` and the ``confidence``
+                that it is right. None if ``not trace``.
         """
         if not trace:
             return None
@@ -620,7 +742,8 @@ class HestiaWebUI:
             body (dict): Body text.
 
         Returns:
-            tuple[Optional[str], Optional[tuple]]: The result of validate chat text.
+            tuple[Optional[str], Optional[tuple]]: (text, None) on success or (None, (error_body,
+                status)) on failure.
         """
         text = (body.get("text") or "").strip()
         if not text:
@@ -630,7 +753,7 @@ class HestiaWebUI:
         return text, None
 
     def _register_chat_routes(self) -> None:
-        """Register chat routes."""
+        """Add the addresses for the chat, also with answers that appear while they are written."""
         @self.app.route("/api/chat", methods=["POST"])
         def api_chat():
             """Handle ``POST /api/chat``.
@@ -641,7 +764,7 @@ class HestiaWebUI:
             if not self.process_fn:
                 return jsonify({"error": "Chat disabled"}), 503
 
-            ip = request.remote_addr or "unknown"
+            ip = self._asks()
             if not self._check_rate_limit(ip):
                 return jsonify({"error": "Rate limit exceeded"}), 429
 
@@ -656,7 +779,7 @@ class HestiaWebUI:
             try:
                 response, trace = self._run_chat(text)
                 return jsonify({"response": response or "...",
-                                "trace": self._public_trace(trace)})
+                                "trace": self._public_trace(trace), **({"do": g.phone.todo} if g.phone and g.phone.todo else {})})
             except Exception:
                 logger.exception("[WebUI] chat error")
                 return jsonify({"error": "Failed"}), 500
@@ -671,7 +794,7 @@ class HestiaWebUI:
             if not self.process_fn:
                 return jsonify({"error": "Chat disabled"}), 503
 
-            ip = request.remote_addr or "unknown"
+            ip = self._asks()
             if not self._check_rate_limit(ip):
                 return jsonify({"error": "Rate limit exceeded"}), 429
 
@@ -687,18 +810,20 @@ class HestiaWebUI:
             # one piece). Without it, the reply is produced first so the routing record can travel in a
             # header, then sent a word at a time as before.
             if self.stream_fn is not None and request.args.get("live"):
-                stream_fn, hub = self.stream_fn, self.live_hub
+                stream_fn, hub, page = self.stream_fn, self.live_hub, self._page()
+                phone = phone_of(self)
 
                 owner = getattr(stream_fn, "__self__", None)
+                stream_fn = stream_from(origin_of(self), stream_fn, phone=phone)
                 public_trace = self._public_trace
 
                 def live():
-                    """Helper used by ``api_chat_stream``: live.
+                    """Send the answer while it is written, and tell the other open pages.
 
                     Yields:
                         Each item in turn.
                     """
-                    with hub.origin("web"):
+                    with hub.origin(page):
                         try:
                             for chunk in stream_fn(text):
                                 yield chunk
@@ -710,6 +835,8 @@ class HestiaWebUI:
                         # the reply after an ASCII record separator, which the page strips off
                         getter = getattr(owner, "last_trace", None)
                         trace = public_trace(getter()) if callable(getter) else None
+                        if phone and phone.todo:            # what the page on this phone should open now
+                            trace = {**(trace or {}), "do": phone.todo}
                         if trace:
                             yield "\x1e" + json.dumps(trace, ensure_ascii=True, separators=(",", ":"))
                 return Response(stream_with_context(live()), mimetype="text/plain",
@@ -723,7 +850,7 @@ class HestiaWebUI:
                 return jsonify({"error": "Failed"}), 500
 
             def generate():
-                """Generate.
+                """Send the answer word by word.
 
                 Yields:
                     Each item in turn.
@@ -749,7 +876,7 @@ class HestiaWebUI:
     # with (or get cancelled by) local barge-in.
 
     def _register_voice_routes(self) -> None:
-        """Register voice routes."""
+        """Add the addresses for speaking and listening."""
         @self.app.route("/api/iris/identify", methods=["POST"])
         def api_iris_identify():
             """Upload a photo: Iris says what it is; for a part, Hephaestus works out everything about it.
@@ -813,10 +940,12 @@ class HestiaWebUI:
             from core.live_voice import LiveTurn
             if not (self.stream_fn or self.process_fn):
                 return jsonify({"error": "Chat disabled"}), 503
-            ip = request.remote_addr or "unknown"
-            if not self._check_rate_limit(ip):
+            ip = self._asks()
+            if not self._check_rate_limit(*(("wake:" + ip, 40) if request.form.get("wake") else (ip,))):
                 return jsonify({"error": "Rate limit exceeded"}), 429
             stream_fn = self.stream_fn or (lambda t: iter([self.process_fn(t) or ""]))
+            phone = phone_of(self)
+            stream_fn = stream_from(origin_of(self), stream_fn, phone=phone)
             tts = self.tts
             turn = LiveTurn(stream_fn, (lambda s: tts.synthesize_wav_bytes(s)) if tts is not None else None,
                             (lambda a: self.stt.transcribe_audio(a)) if self.stt is not None else None)
@@ -841,11 +970,21 @@ class HestiaWebUI:
                 return jsonify({"error": "Send audio or text"}), 400
             if len(text) > MAX_TEXT_LENGTH:
                 return jsonify({"error": "Too long"}), 413
+            # Hands-free: only what begins with "Hey Hestia" counts, and anything else is forgotten.
+            wake = str((body or {}).get("wake", request.form.get("wake", ""))).lower()
+            if wake in ("1", "check"):
+                awake, rest = woke(text)
+                if not awake or wake == "check":
+                    return Response(json.dumps({"t": "awake" if awake else "asleep"}) + "\n", mimetype="application/x-ndjson")
+                text = rest
+                if not text:
+                    return Response(json.dumps({"t": "yes"}) + "\n", mimetype="application/x-ndjson")
             cancel = threading.Event()
+            page = self._page()
             hub = self.live_hub
 
             def events():
-                """Helper used by ``api_voice_converse``: events.
+                """Send what was heard, the text and the speech as they are ready.
 
                 Yields:
                     Each item in turn.
@@ -854,9 +993,11 @@ class HestiaWebUI:
                 if not text:
                     yield json.dumps({"t": "done", "text": "", "ms": {}}) + "\n"
                     return
-                with hub.origin("web"):
+                with hub.origin(page):
                     try:
                         for ev in turn.events(text, cancel, speak=speak):
+                            if ev.get("t") == "done" and phone and phone.todo:
+                                yield json.dumps({"t": "do", "do": phone.todo}) + "\n"
                             yield json.dumps(ev) + "\n"
                     finally:
                         cancel.set()
@@ -984,7 +1125,7 @@ class HestiaWebUI:
     # ── ADMIN ───────────────────────────────────────────
 
     def _register_admin_routes(self) -> None:
-        """Register admin routes."""
+        """Add the addresses for looking after Hestia."""
         @self.app.route("/api/reload", methods=["POST"])
         def api_reload():
             """Handle ``POST /api/reload``.
@@ -1005,7 +1146,7 @@ class HestiaWebUI:
     # ── PLUTO (finance) ─────────────────────────────────
 
     def _register_pluto_routes(self) -> None:
-        """Register pluto routes."""
+        """Add the addresses for money."""
         app = self.app
 
         @app.route("/api/pluto/expenses")
@@ -1077,7 +1218,7 @@ class HestiaWebUI:
         # Pluto is off, and a generic 500 (details go to the log, not the page).
 
         def _pluto_call(label, fn):
-            """Helper used by ``_register_pluto_routes``: pluto call.
+            """Answer for a page about money, or say that Pluto is off.
 
             Args:
                 label: Label text.
@@ -1219,7 +1360,7 @@ class HestiaWebUI:
     # ── ARTEMIS (habits/goals) ───────────────────────────
 
     def _register_artemis_routes(self) -> None:
-        """Register artemis routes."""
+        """Add the addresses for habits and goals."""
         app = self.app
 
         @app.route("/api/artemis/habits")
@@ -1301,10 +1442,11 @@ class HestiaWebUI:
             if not self.artemis:
                 return jsonify({"days": [], "habits": []})
             try:
-                from datetime import date, timedelta, timezone, datetime
+                from datetime import timedelta, timezone, datetime
 
                 days = max(7, min(int(request.args.get("days", 84)), 180))
-                today = datetime.now(timezone.utc).date()
+                local_today = getattr(self.artemis.tracker, "today", None)      # habits are dated where you are
+                today = local_today() if callable(local_today) else datetime.now(timezone.utc).date()
                 span = [(today - timedelta(days=i)).isoformat() for i in range(days - 1, -1, -1)]
                 first = span[0]
                 habits = []
@@ -1323,14 +1465,14 @@ class HestiaWebUI:
     # ── APOLLO (health dashboards) ───────────────────────
 
     def _register_apollo_routes(self) -> None:
-        """Register apollo routes."""
+        """Add the addresses for health."""
         app = self.app
 
         def _dashboard():
-            """Helper used by ``_register_apollo_routes``: dashboard.
+            """Collect the health figures for the wanted days.
 
             Returns:
-                The dashboard.
+                The health figures for the wanted days.
             """
             days = max(7, min(int(request.args.get("days", 30)), 180))
             return self.apollo.dashboard_data(days)
@@ -1351,16 +1493,16 @@ class HestiaWebUI:
                 return jsonify({})
 
         def _section(key):
-            """Helper used by ``_register_apollo_routes``: section.
+            """Make an address that gives one part of the health figures.
 
             Args:
                 key: Lookup key.
 
             Returns:
-                The section.
+                An address that gives one part of the health figures.
             """
             def view():
-                """View.
+                """Give one part of the health figures.
 
                 Returns:
                     HTTP response for the client.
@@ -1382,7 +1524,7 @@ class HestiaWebUI:
     # ── CHRONOS (time/calendar) ──────────────────────────
 
     def _register_chronos_routes(self) -> None:
-        """Register chronos routes."""
+        """Add the addresses for time, weather and reminders."""
         app = self.app
 
         @app.route("/api/chronos/now")
@@ -1423,7 +1565,7 @@ class HestiaWebUI:
     # ── ATHENA (document RAG) ────────────────────────────
 
     def _register_athena_routes(self) -> None:
-        """Register athena routes."""
+        """Add the addresses for documents."""
         app = self.app
 
         @app.route("/api/athena/status")
@@ -1561,7 +1703,7 @@ class HestiaWebUI:
     # ── MNEMOSYNE (knowledge graph, study, quizzes) ──────
 
     def _register_mnemosyne_routes(self) -> None:
-        """Register mnemosyne routes."""
+        """Add the addresses for the memory pages."""
         app = self.app
 
         @app.route("/api/mnemosyne/graph")
@@ -1680,7 +1822,7 @@ class HestiaWebUI:
     # ── LOGIN ────────────────────────────────────
 
     def _register_login_routes(self) -> None:
-        """Register login routes."""
+        """Add the login page."""
         app = self.app
 
         @app.route("/api/auth/status")
@@ -1753,10 +1895,11 @@ class HestiaWebUI:
         unambiguous ISO string (a bare one is read as *local* time).
 
         Args:
-            ts: The ts.
+            ts: The time.
 
         Returns:
-            Optional[str]: The iso utc.
+            Optional[str]: SQLite stores 'YYYY-MM-DD HH:MM:SS' in UTC; give browsers an unambiguous
+                ISO string (a bare one is read as *local* time). None if ``not ts``.
         """
         if not ts:
             return None
@@ -1767,19 +1910,19 @@ class HestiaWebUI:
 
     @staticmethod
     def _module_of(intent: str) -> str:
-        """Return the module of.
+        """The module of an intent.
 
         Args:
             intent (str): Intent name.
 
         Returns:
-            str: The module of.
+            str: The module of an intent.
         """
         from core.web_live import module_for
         return module_for(intent)
 
     def _register_dashboard_routes(self) -> None:
-        """Register dashboard routes."""
+        """Add the addresses for the Today page and the inbox."""
         app = self.app
 
         @app.route("/api/dashboard/today")
@@ -1844,7 +1987,7 @@ class HestiaWebUI:
     # ── LIVE UPDATES ─────────────────────────────
 
     def _register_live_routes(self) -> None:
-        """Register live routes."""
+        """Add the stream that keeps open pages up to date."""
         @self.app.route("/api/live/stream")
         def api_live_stream():
             """Handle ``GET /api/live/stream``.
@@ -1864,7 +2007,7 @@ class HestiaWebUI:
     # ── CROSS-MODULE SEARCH ──────────────────────
 
     def _register_search_routes(self) -> None:
-        """Register search routes."""
+        """Add the search over everything."""
         @self.app.route("/api/search")
         def api_search():
             """Handle ``GET /api/search``.
@@ -1889,7 +2032,7 @@ class HestiaWebUI:
     # ── SETTINGS ─────────────────────────────────
 
     def _register_settings_routes(self) -> None:
-        """Register settings routes."""
+        """Add the settings page."""
         from core import web_settings
 
         @self.app.route("/api/settings", methods=["GET", "POST"])
@@ -1927,7 +2070,7 @@ class HestiaWebUI:
     # ── DATA EXPORT ──────────────────────────────
 
     def _register_export_routes(self) -> None:
-        """Register export routes."""
+        """Add the downloads of your data."""
         from core import web_export
 
         @self.app.route("/api/export/datasets")
@@ -1945,7 +2088,7 @@ class HestiaWebUI:
 
             Args:
                 module (str): The module to work with.
-                dataset (str): The dataset.
+                dataset (str): Which data are wanted, such as ``habits``.
 
             Returns:
                 HTTP response for the client.
@@ -1975,10 +2118,10 @@ class HestiaWebUI:
     # ── STATS ───────────────────────────────────────────
 
     def _get_stats(self) -> dict:
-        """Return the stats.
+        """Count what is remembered.
 
         Returns:
-            dict: The stats.
+            dict: A dictionary with the details.
         """
         try:
             data = self.memory.get_stats()

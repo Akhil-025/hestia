@@ -45,7 +45,7 @@ _MAX_HEADING_CHARS  = 120
 # ---------------------------------------------------------------------------
 
 def _configure_tesseract() -> None:
-    """Configure tesseract."""
+    """Find the program that reads text in pictures."""
     import pytesseract
 
     env_path = os.environ.get("TESSERACT_CMD")
@@ -91,8 +91,8 @@ class PDFProcessor:
         """Initialise the ``PDFProcessor``.
 
         Args:
-            chunk_size (Optional[int]): The chunk size. Optional.
-            chunk_overlap (Optional[int]): The chunk overlap. Optional.
+            chunk_size (Optional[int]): How long a passage is, in characters. Optional.
+            chunk_overlap (Optional[int]): How much two passages share, in characters. Optional.
         """
         import torch
 
@@ -115,7 +115,7 @@ class PDFProcessor:
     # ------------------------------------------------------------------
 
     def extract_text_from_pdf(self, file_path: str) -> List[Dict[str, Any]]:
-        """Extract text from pdf.
+        """Read a PDF's text; pages without any are read as pictures.
 
         Args:
             file_path (str): Path of the file to work on.
@@ -138,15 +138,15 @@ class PDFProcessor:
         self, file_path: str,
         chunk_size: Optional[int] = None, chunk_overlap: Optional[int] = None,
     ) -> List[Dict[str, Any]]:
-        """Process pdf.
+        """Read a PDF and cut it into passages.
 
         Args:
             file_path (str): Path of the file to work on.
-            chunk_size (Optional[int]): The chunk size. Optional.
-            chunk_overlap (Optional[int]): The chunk overlap. Optional.
+            chunk_size (Optional[int]): How long a passage is, in characters. Optional.
+            chunk_overlap (Optional[int]): How much two passages share, in characters. Optional.
 
         Returns:
-            List[Dict[str, Any]]: The result of process pdf.
+            List[Dict[str, Any]]: A PDF and cut it into passages.
         """
         pages = self.extract_text_from_pdf(file_path)
         all_chunks: List[Dict[str, Any]] = []
@@ -181,10 +181,10 @@ class PDFProcessor:
         """Table/figure chunks for *file_path*; [] if disabled or anything goes wrong.
 
         Args:
-            file_path (str): Table/figure chunks for *file_path*; [] if disabled or anything goes wrong.
+            file_path (str): Where the file is.
 
         Returns:
-            List[Dict[str, Any]]: The structured chunks.
+            List[Dict[str, Any]]: The entries, each a ``Dict``.
         """
         cfg = get_config()
         want_tables = getattr(cfg, "extract_tables", True)
@@ -207,7 +207,7 @@ class PDFProcessor:
     # ------------------------------------------------------------------
 
     def _extract_pymupdf(self, file_path: str) -> List[Dict[str, Any]]:
-        """Extract pymupdf.
+        """Read the text that is stored in a PDF.
 
         Args:
             file_path (str): Path of the file to work on.
@@ -225,7 +225,7 @@ class PDFProcessor:
         return pages
 
     def _extract_ocr(self, file_path: str) -> List[Dict[str, Any]]:
-        """Extract ocr.
+        """Read the pages of a scanned PDF as pictures.
 
         Args:
             file_path (str): Path of the file to work on.
@@ -277,7 +277,7 @@ class PDFProcessor:
             image (Image.Image): The image to work on.
 
         Returns:
-            str: The result of pick ocr language.
+            str: The text.
         """
         from modules.athena.ocr_language import DEFAULT_LANG, auto_ocr_language
 
@@ -293,23 +293,23 @@ class PDFProcessor:
 
         Args:
             image (Image.Image): The image to work on.
-            lang (str): Raw Tesseract call for *lang*; raises on failure (callers decide how to cope).
+            lang (str): The language, as a short code.
 
         Returns:
-            str: The tesseract text.
+            str: Raw Tesseract call for *lang*; raises on failure (callers decide how to cope).
         """
         import pytesseract
 
         return pytesseract.image_to_string(image, config=f"--oem 3 --psm 4 -l {lang}")
 
     def _tesseract_ocr(self, image: Image.Image) -> str:
-        """Return the tesseract ocr.
+        """Read a picture's text with Tesseract.
 
         Args:
             image (Image.Image): The image to work on.
 
         Returns:
-            str: The tesseract ocr.
+            str: A picture's text with Tesseract.
         """
         try:
             lang = getattr(self, "_ocr_lang", None) or "eng"
@@ -319,14 +319,14 @@ class PDFProcessor:
             return ""
 
     def _easyocr_fallback(self, image: Image.Image, page_number: int) -> str:
-        """Return the easyocr fallback.
+        """Read a picture's text with EasyOCR when Tesseract can't.
 
         Args:
             image (Image.Image): The image to work on.
-            page_number (int): The page number.
+            page_number (int): The number of the page.
 
         Returns:
-            str: The easyocr fallback.
+            str: A picture's text with EasyOCR when Tesseract can't.
         """
         if self._ocr_reader is None:
             import easyocr
@@ -341,13 +341,13 @@ class PDFProcessor:
             return ""
     
     def _vision_describe(self, image):
-        """Return the vision describe.
+        """Have a vision model describe a page that holds no text.
 
         Args:
             image: The image to work on.
 
         Returns:
-            The vision describe.
+            The description.
         """
         try:
             return self.vision_model.describe(image)
@@ -360,7 +360,7 @@ class PDFProcessor:
 
     @staticmethod
     def clean_text(text: str) -> str:
-        """Clean text.
+        """Remove addresses, odd characters and needless spaces.
 
         Args:
             text (str): The text to work on.
@@ -387,12 +387,12 @@ class PDFProcessor:
         global chunk size).
 
         Args:
-            text (str): Split *text* into semantically-grouped chunks around headings.
-            chunk_size (Optional[int]): The chunk size. Optional.
-            chunk_overlap (Optional[int]): The chunk overlap. Optional.
+            text (str): The text.
+            chunk_size (Optional[int]): How long a passage is, in characters. Optional.
+            chunk_overlap (Optional[int]): How much two passages share, in characters. Optional.
 
         Returns:
-            List[str]: The semantic chunking.
+            List[str]: The parts.
         """
         size = chunk_size if chunk_size is not None else self.chunk_size
         overlap = chunk_overlap if chunk_overlap is not None else self.chunk_overlap
@@ -470,12 +470,13 @@ class PDFProcessor:
 
         Args:
             text (str): The text to work on.
-            page_number (int): The page number.
+            page_number (int): The number of the page.
             file_path (str): Path of the file to work on.
-            total_pages (int): The total pages.
+            total_pages (int): How many pages there are.
 
         Returns:
-            Dict[str, Any]: The page.
+            Dict[str, Any]: A dictionary with ``text``, ``page_number``, ``file_name``,
+                ``file_path`` and ``total_pages``.
         """
         return {
             "text":        text,
@@ -490,10 +491,10 @@ class PDFProcessor:
         """Return whether blank page.
 
         Args:
-            pil_img (Image.Image): The pil img.
+            pil_img (Image.Image): The page as a picture.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if blank page, otherwise False.
         """
         return float(np.array(pil_img).std()) < _BLANK_PAGE_STD_THRESHOLD
 
@@ -503,13 +504,13 @@ class PDFProcessor:
 # ---------------------------------------------------------------------------
 
 def get_supported_files(data_dir: Optional[str] = None) -> List[Dict[str, str]]:
-    """Return the supported files.
+    """List the files of a folder that can be read.
 
     Args:
         data_dir (Optional[str]): Path of the data folder. Optional.
 
     Returns:
-        List[Dict[str, str]]: The supported files.
+        List[Dict[str, str]]: The files of a folder that can be read.
     """
     if data_dir is None:
         data_dir = str(get_config().data_dir)
@@ -543,13 +544,13 @@ def get_supported_files(data_dir: Optional[str] = None) -> List[Dict[str, str]]:
 
 
 def get_organization_structure(data_dir: Optional[str] = None) -> Dict[str, Dict[str, List[str]]]:
-    """Return the organization structure.
+    """Group a folder's files by subject and module.
 
     Args:
         data_dir (Optional[str]): Path of the data folder. Optional.
 
     Returns:
-        Dict[str, Dict[str, List[str]]]: The organization structure.
+        Dict[str, Dict[str, List[str]]]: What was collected, with ``str`` keys.
     """
     if data_dir is None:
         data_dir = str(get_config().data_dir)

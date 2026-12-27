@@ -32,13 +32,15 @@ def section(ctx: Ctx, need_c: bool = True) -> dict:
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
-        need_c (bool): If True, need c. Defaults to ``True``.
+        need_c (bool): Whether the distance to the outer fibre is needed. Defaults to ``True``.
 
     Returns:
-        dict: The section.
+        dict: Second moment I, extreme fibre c, area A, shear factor, polar J (round only) and a
+            label.
 
     Raises:
-        MissingInput: When this point is reached.
+        MissingInput: With the message "the cross-section (e.g. '50x100 mm', 'Ø40 mm round',
+            '60x60x4 mm box' or 'I = 8e6 mm4')".
         ValueError: If ``2 * tw >= min(b, h)``.
     """
     p, t = ctx.p, ctx.text.lower()
@@ -51,14 +53,15 @@ def section(ctx: Ctx, need_c: bool = True) -> dict:
                 raise ValueError("the wall is too thick for that box section")
             I = (b * h ** 3 - (b - 2 * tw) * (h - 2 * tw) ** 3) / 12
             A = b * h - (b - 2 * tw) * (h - 2 * tw)
-            return dict(I=I, c=h / 2, A=A, shear=A / (2 * tw * h), label=f"{sig(b*1e3)}×{sig(h*1e3)}×{sig(tw*1e3)} mm box section")
+            weak = (h * b ** 3 - (h - 2 * tw) * (b - 2 * tw) ** 3) / 12
+            return dict(I=I, Imin=min(I, weak), c=h / 2, A=A, shear=A / (2 * tw * h), label=f"{sig(b*1e3)}×{sig(h*1e3)}×{sig(tw*1e3)} mm box section")
         if len(vals) == 2 and hollow and re.search(r"pipe|tube|chs|round", t) and not re.search(r"rect|square|box|rhs|shs", t):
             D, tw = vals
             di = D - 2 * tw
             return _round(D, di, f"Ø{sig(D*1e3)}×{sig(tw*1e3)} mm tube")
         if len(vals) == 2:
             b, h = vals
-            return dict(I=b * h ** 3 / 12, c=h / 2, A=b * h, shear=1.5, label=f"{sig(b*1e3)}×{sig(h*1e3)} mm rectangle (b×h)")
+            return dict(I=b * h ** 3 / 12, Imin=b * h * min(b, h) ** 2 / 12, c=h / 2, A=b * h, shear=1.5, label=f"{sig(b*1e3)}×{sig(h*1e3)} mm rectangle (b×h)")
     if p.get("d"):
         di = p.get("di") or 0.0
         if p.get("t") and not p.get("di") and hollow:
@@ -66,7 +69,7 @@ def section(ctx: Ctx, need_c: bool = True) -> dict:
         return _round(p["d"], di, f"Ø{sig(p['d']*1e3)} mm " + (f"tube (ID {sig(di*1e3)} mm)" if di else "round"))
     if p.get("b") and p.get("h"):
         b, h = p["b"], p["h"]
-        return dict(I=b * h ** 3 / 12, c=h / 2, A=b * h, shear=1.5, label=f"{sig(b*1e3)}×{sig(h*1e3)} mm rectangle")
+        return dict(I=b * h ** 3 / 12, Imin=b * h * min(b, h) ** 2 / 12, c=h / 2, A=b * h, shear=1.5, label=f"{sig(b*1e3)}×{sig(h*1e3)} mm rectangle")
     if p.get("I"):
         c = (p.get("h") or 0) / 2 or (p.get("d") or 0) / 2 or None
         if c is None and need_c:
@@ -76,15 +79,15 @@ def section(ctx: Ctx, need_c: bool = True) -> dict:
 
 
 def _round(D, di, label):
-    """Round.
+    """The section values of a round bar or tube.
 
     Args:
-        D: The d.
-        di: The di.
+        D: The inner width in metres.
+        di: The inner width in millimetres.
         label: Label text.
 
     Returns:
-        The result of round.
+        A dictionary with ``I``, ``c``, ``A``, ``shear``, ``J``, ``label``, ``D`` and ``di``.
     """
     I = PI * (D ** 4 - di ** 4) / 64
     A = PI * (D ** 2 - di ** 2) / 4
@@ -93,7 +96,7 @@ def _round(D, di, label):
 
 
 def _E(ctx):
-    """Return the e.
+    """Take the stiffness from the request or the material; ask when neither is there.
 
     Args:
         ctx: Conversation context (recent turns, user details and similar).
@@ -105,15 +108,15 @@ def _E(ctx):
 
 
 def _fos(ctx, stress, note="yield"):
-    """Return the fos.
+    """Say how far a stress is from the yield strength.
 
     Args:
         ctx: Conversation context (recent turns, user details and similar).
-        stress: The stress.
+        stress: The load on the material in MPa.
         note (str): Note text. Defaults to ``'yield'``.
 
     Returns:
-        The fos.
+        The sentence.
     """
     sy = ctx.p.get("Sy") or (ctx.material.yield_ if ctx.material and ctx.material.yield_ else None)
     if sy is None and ctx.material is not None:
@@ -128,13 +131,13 @@ def _fos(ctx, stress, note="yield"):
 # --- beams ------------------------------------------------------------------------------------------------------------
 
 def _beam(ctx: Ctx) -> dict:
-    """Return the beam.
+    """Work out stress and deflection of a beam.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The beam.
+        dict: A dictionary with ``text`` and ``data``.
 
     Raises:
         MissingInput: If ``P is None and w is None``.
@@ -227,13 +230,13 @@ register(Calc("beam", "a beam", "mech",
 # --- axial ------------------------------------------------------------------------------------------------------------
 
 def _axial(ctx: Ctx) -> dict:
-    """Return the axial.
+    """Work out stress and elongation of a pulled or pressed bar.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The axial.
+        dict: A dictionary with ``text`` and ``data``.
 
     Raises:
         MissingInput: If ``not A``.
@@ -273,13 +276,13 @@ register(Calc("axial", "an axial stress check", "mech",
 # --- shafts -----------------------------------------------------------------------------------------------------------
 
 def _shaft(ctx: Ctx) -> dict:
-    """Return the shaft.
+    """Work out the stress and twist of a shaft, or the diameter it needs.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The shaft.
+        dict: A dictionary with ``text`` and ``data``.
 
     Raises:
         MissingInput: Unless ``p.get('Pw') and p.get('n')``.
@@ -345,18 +348,19 @@ register(Calc("shaft", "a shaft", "mech",
 # --- columns ----------------------------------------------------------------------------------------------------------
 
 def _column(ctx: Ctx) -> dict:
-    """Return the column.
+    """Work out the load at which a column buckles.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The column.
+        dict: A dictionary with ``text`` and ``data``.
     """
     p, t = ctx.p, ctx.text.lower()
     E = _E(ctx)
     s = section(ctx, need_c=False)
-    I, A = s["I"], s.get("A") or p.get("A")
+    # A column buckles about its weaker axis, whichever way round the sides were given.
+    I, A = s.get("Imin", s["I"]), s.get("A") or p.get("A")
     L = p["L"]
     if re.search(r"fixed[- ]free|cantilever|free at the top|flagpole|one end fixed,? (?:the )?other free", t):
         K, end = 2.0, "fixed-free"
@@ -368,7 +372,8 @@ def _column(ctx: Ctx) -> dict:
         K, end = 1.0, "pinned-pinned (assumed)" if not re.search(r"pinned|hinged", t) else "pinned-pinned"
     Le = K * L
     Pcr = PI ** 2 * E * I / Le ** 2
-    text = f"Column {ctx.f(L, 'L')}, {s['label']}, {end} (K = {K:g}): Euler critical load {ctx.f(Pcr, 'F')}"
+    weaker = ", about its weaker axis" if I < s["I"] * 0.999 else ""
+    text = f"Column {ctx.f(L, 'L')}, {s['label']}, {end} (K = {K:g}){weaker}: Euler critical load {ctx.f(Pcr, 'F')}"
     data = dict(K=K, euler_N=Pcr)
     if A:
         r = math.sqrt(I / A)
@@ -404,13 +409,13 @@ register(Calc("column", "column buckling", "mech",
 # --- pressure vessels -------------------------------------------------------------------------------------------------
 
 def _vessel(ctx: Ctx) -> dict:
-    """Return the vessel.
+    """Work out the stresses of a pressure vessel, or the wall it needs.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The vessel.
+        dict: A dictionary with ``text`` and ``data``.
 
     Raises:
         MissingInput: If ``D is None``.
@@ -465,13 +470,13 @@ register(Calc("vessel", "a pressure vessel", "mech",
 # --- combined stress --------------------------------------------------------------------------------------------------
 
 def _vonmises(ctx: Ctx) -> dict:
-    """Return the vonmises.
+    """Combine stresses in several directions into one that can be compared.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The vonmises.
+        dict: A dictionary with ``text`` and ``data``.
 
     Raises:
         MissingInput: If ``not any((sx, sy_, sz, txy, tyz, tzx))``.
@@ -513,13 +518,13 @@ _FINISH = {"ground": (1.58, -0.085), "machined": (4.51, -0.265), "cold drawn": (
 
 
 def _fatigue(ctx: Ctx) -> dict:
-    """Return the fatigue.
+    """Work out the safety against fatigue.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The fatigue.
+        dict: A dictionary with ``text`` and ``data``.
 
     Raises:
         MissingInput: If ``ctx.material and ctx.material.category != 'metal'``.
@@ -584,7 +589,7 @@ PROOF_LABEL = {"a2-70": "A2-70 stainless", "a4-70": "A4-70 stainless", "a4-80": 
 
 
 def parse_metric(text: str):
-    """Parse metric.
+    """Read a metric thread such as ``M8x1.25``.
 
     Args:
         text (str): The text to work on.
@@ -603,13 +608,13 @@ def parse_metric(text: str):
 
 
 def _bolt(ctx: Ctx) -> dict:
-    """Return the bolt.
+    """Work out preload, torque and safety of a bolt.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The bolt.
+        dict: A dictionary with ``text`` and ``data``.
 
     Raises:
         MissingInput: If ``not parsed``.
@@ -657,27 +662,27 @@ register(Calc("bolt", "a bolt", "mech",
 # --- press / interference fit -----------------------------------------------------------------------------------------
 
 def _mat_near(text: str, word: str):
-    """Return the mat near.
+    """Find the material that is named before a word such as "shaft".
 
     Args:
         text (str): The text to work on.
         word (str): The word to work on.
 
     Returns:
-        The mat near.
+        The material that is named before a word such as "shaft".
     """
     m = re.search(r"([\w\- ]{0,30})\s+" + word, text, re.I)
     return mats.find(m.group(1)) if m else None
 
 
 def _pressfit(ctx: Ctx) -> dict:
-    """Return the pressfit.
+    """Work out pressure, stresses and holding torque of a press fit.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The pressfit.
+        dict: A dictionary with ``text`` and ``data``.
 
     Raises:
         MissingInput: If ``ms is None or mh is None``.
@@ -727,13 +732,13 @@ register(Calc("pressfit", "a press fit", "mech",
 # --- thermal ----------------------------------------------------------------------------------------------------------
 
 def _thermal(ctx: Ctx) -> dict:
-    """Return the thermal.
+    """Work out expansion and stress from heat.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The thermal.
+        dict: A dictionary with ``text`` and ``data``.
 
     Raises:
         MissingInput: If ``alpha is None``.
@@ -778,13 +783,13 @@ register(Calc("thermal", "thermal expansion", "mech",
 # --- springs ----------------------------------------------------------------------------------------------------------
 
 def _spring(ctx: Ctx) -> dict:
-    """Return the spring.
+    """Work out rate, stress and travel of a coil spring.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The spring.
+        dict: A dictionary with ``text`` and ``data``.
 
     Raises:
         MissingInput: If ``not N``.
@@ -844,13 +849,13 @@ LEWIS_Y = [(12, .245), (13, .261), (14, .277), (15, .290), (16, .296), (17, .303
 
 
 def lewis_y(z: float) -> float:
-    """Return the lewis y.
+    """The shape factor of a gear tooth.
 
     Args:
-        z (float): The z.
+        z (float): How many teeth.
 
     Returns:
-        float: The lewis y.
+        float: The shape factor of a gear tooth.
     """
     if z <= LEWIS_Y[0][0]:
         return LEWIS_Y[0][1]
@@ -861,13 +866,13 @@ def lewis_y(z: float) -> float:
 
 
 def _gear(ctx: Ctx) -> dict:
-    """Return the gear.
+    """Work out the bending stress of a gear tooth.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The gear.
+        dict: A dictionary with ``text`` and ``data``.
 
     Raises:
         MissingInput: If ``not zs``.
@@ -935,13 +940,13 @@ register(Calc("gear", "spur gears", "mech",
 # --- bearings ---------------------------------------------------------------------------------------------------------
 
 def _bearing(ctx: Ctx) -> dict:
-    """Return the bearing.
+    """Work out the life of a bearing, or the rating it needs.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The bearing.
+        dict: A dictionary with ``text`` and ``data``.
 
     Raises:
         MissingInput: If ``not (Lh and n)``.
@@ -982,13 +987,13 @@ register(Calc("bearing", "bearing life", "mech",
 # --- welds ------------------------------------------------------------------------------------------------------------
 
 def _weld(ctx: Ctx) -> dict:
-    """Return the weld.
+    """Work out the stress of a fillet weld.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The weld.
+        dict: A dictionary with ``text`` and ``data``.
     """
     p = ctx.p
     h, Lw, F = p["h"], p["Lw"], p["F"]

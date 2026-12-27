@@ -19,7 +19,7 @@ except ImportError:
     PROMETHEUS_AVAILABLE = False
     # Dummy classes
     class Counter:
-        """Counter."""
+        """Counts nothing; used when the package for figures isn't installed."""
         def __init__(self, *args, **kwargs): 
             """Initialise the ``Counter``.
 
@@ -29,7 +29,7 @@ except ImportError:
             """
             pass
         def inc(self, *args, **kwargs): 
-            """Inc.
+            """Do nothing.
 
             Args:
                 *args: Extra positional arguments, passed through.
@@ -37,18 +37,18 @@ except ImportError:
             """
             pass
         def labels(self, *args, **kwargs): 
-            """Return the labels.
+            """Stand in for a counter with labels.
 
             Args:
                 *args: Extra positional arguments, passed through.
                 **kwargs: Extra keyword arguments, passed through.
 
             Returns:
-                The labels.
+                The object itself.
             """
             return self
     class Histogram:
-        """Histogram."""
+        """Measures nothing; used when the package for figures isn't installed."""
         def __init__(self, *args, **kwargs): 
             """Initialise the ``Histogram``.
 
@@ -58,7 +58,7 @@ except ImportError:
             """
             pass
         def observe(self, *args, **kwargs): 
-            """Observe the ``Histogram``.
+            """Do nothing; used when the package for figures isn't installed.
 
             Args:
                 *args: Extra positional arguments, passed through.
@@ -66,18 +66,18 @@ except ImportError:
             """
             pass
         def labels(self, *args, **kwargs): 
-            """Return the labels.
+            """Stand in for a measurement with labels.
 
             Args:
                 *args: Extra positional arguments, passed through.
                 **kwargs: Extra keyword arguments, passed through.
 
             Returns:
-                The labels.
+                The object itself.
             """
             return self
     class Gauge:
-        """Gauge."""
+        """Notes nothing; used when the package for figures isn't installed."""
         def __init__(self, *args, **kwargs): 
             """Initialise the ``Gauge``.
 
@@ -87,7 +87,7 @@ except ImportError:
             """
             pass
         def set(self, *args, **kwargs): 
-            """Set the ``Gauge``.
+            """Do nothing; used when the package for figures isn't installed.
 
             Args:
                 *args: Extra positional arguments, passed through.
@@ -95,7 +95,7 @@ except ImportError:
             """
             pass
     class Registry: 
-        """Registry."""
+        """Collects nothing; used when the package for figures isn't installed."""
         pass
 
 from .logging_config import get_logger
@@ -109,7 +109,7 @@ class MetricsCollector:
         """Initialise the ``MetricsCollector``.
 
         Args:
-            registry (Optional[Registry]): The registry. Optional.
+            registry (Optional[Registry]): Where the figures are collected. Optional.
         """
         self.registry = registry or Registry()
         self.enabled = PROMETHEUS_AVAILABLE
@@ -158,27 +158,27 @@ class MetricsCollector:
             intent (str): Intent name.
 
         Returns:
-            Callable: The result of track request.
+            Callable: The ``Callable``.
         """
         def decorator(func: Callable) -> Callable:
-            """Helper used by ``track_request``: decorator.
+            """Wrap a function so that its calls are counted and timed.
 
             Args:
                 func (Callable): Function to call.
 
             Returns:
-                Callable: The decorator.
+                Callable: The ``Callable``.
             """
             @wraps(func)
             def wrapper(*args, **kwargs) -> Any:
-                """Helper used by ``decorator``: wrapper.
+                """Call the function, and count and time it.
 
                 Args:
                     *args: Extra positional arguments, passed through.
                     **kwargs: Extra keyword arguments, passed through.
 
                 Returns:
-                    Any: The wrapper.
+                    Any: What the wrapped function gives.
                 """
                 if not self.enabled:
                     return func(*args, **kwargs)
@@ -199,12 +199,12 @@ class MetricsCollector:
         return decorator
 
     def record_expense(self) -> None:
-        """Record expense."""
+        """Count an expense."""
         if self.enabled:
             self.expense_count.inc()
 
     def record_investment_value(self, value: float) -> None:
-        """Record investment value.
+        """Note the value of the investments.
 
         Args:
             value (float): The value to work on.
@@ -213,7 +213,7 @@ class MetricsCollector:
             self.investment_value.set(value)
 
     def record_quant_score(self, ticker: str, score: float) -> None:
-        """Record quant score.
+        """Note a share's score.
 
         Args:
             ticker (str): Ticker symbol.
@@ -239,27 +239,27 @@ def track_metrics(intent: str) -> Callable:
         intent (str): Intent name.
 
     Returns:
-        Callable: The result of track metrics.
+        Callable: The ``Callable``.
     """
     def decorator(func: Callable) -> Callable:
-        """Helper used by ``track_metrics``: decorator.
+        """Wrap a function so that its calls are counted and timed.
 
         Args:
             func (Callable): Function to call.
 
         Returns:
-            Callable: The decorator.
+            Callable: The ``Callable``.
         """
         @wraps(func)
         def wrapper(self, *args, **kwargs) -> Any:
-            """Helper used by ``decorator``: wrapper.
+            """Call the function, and count and time it.
 
             Args:
                 *args: Extra positional arguments, passed through.
                 **kwargs: Extra keyword arguments, passed through.
 
             Returns:
-                Any: The wrapper.
+                Any: What the wrapped function gives.
             """
             metrics: Optional["MetricsCollector"] = getattr(self, "metrics", None)
             if metrics is None or not metrics.enabled:

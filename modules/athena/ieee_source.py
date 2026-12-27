@@ -69,10 +69,10 @@ def _month_of(word: str) -> int:
     A prefix of at least three letters of the full name; "Marketing" is not March.
 
     Args:
-        word (str): 1-12 if *word* is a month name or abbreviation ("Mar", "Sept", "March"), else 0.
+        word (str): The word.
 
     Returns:
-        int: The month of.
+        int: The number.
     """
     w = word.lower()
     if len(w) < 3:
@@ -122,10 +122,10 @@ def _authors(raw: Any) -> list[str]:
     """Authors arrive as {"authors": [{"full_name": ...}]}; accept a bare list too.
 
     Args:
-        raw (Any): The raw.
+        raw (Any): The authors as the service sends them.
 
     Returns:
-        list[str]: The authors.
+        list[str]: Authors arrive as {"authors": [{"full_name": ...}]}; accept a bare list too.
     """
     items = raw.get("authors") if isinstance(raw, dict) else raw
     out: list[str] = []
@@ -138,13 +138,13 @@ def _authors(raw: Any) -> list[str]:
 
 
 def _terms(article: dict) -> list[str]:
-    """Return the terms.
+    """Take the keywords out of an IEEE record.
 
     Args:
-        article (dict): The article.
+        article (dict): One result as the service sends it.
 
     Returns:
-        list[str]: The terms.
+        list[str]: The keywords out of an IEEE record.
     """
     out: list[str] = []
     idx = article.get("index_terms")
@@ -221,8 +221,9 @@ class IeeeSource(PaperSource):
         """Initialise the ``IeeeSource``.
 
         Args:
-            api_key (str): The api key.
-            daily_limit (int): The daily limit. Defaults to ``DEFAULT_DAILY_LIMIT``.
+            api_key (str): The key for the service.
+            daily_limit (int): How many requests a day are allowed. Defaults to
+                ``DEFAULT_DAILY_LIMIT``.
         """
         api_key = (api_key or "").strip()
         if not api_key:
@@ -231,25 +232,25 @@ class IeeeSource(PaperSource):
         self.daily_limit = max(1, min(int(daily_limit), MAX_DAILY_LIMIT))
 
     def supports(self, query: str) -> bool:
-        """Return whether it supports so.
+        """Whether IEEE can handle this search; it doesn't know all of arXiv's search words.
 
         Args:
             query (str): The user's query.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if IEEE can handle this search, otherwise False.
         """
         return not (query or "").strip().lower().startswith(_UNSUPPORTED_PREFIXES)
 
     def build_url(self, query: str, max_results: int) -> str:
-        """Build url.
+        """Build the address of an IEEE search.
 
         Args:
             query (str): The user's query.
             max_results (int): Maximum number of results to return.
 
         Returns:
-            str: The url.
+            str: The address of an IEEE search.
         """
         q = " ".join((query or "").split())
         param = "querytext"
@@ -273,7 +274,7 @@ class IeeeSource(PaperSource):
         return f"{IEEE_API}?{urlencode(params)}"
 
     def parse(self, text: str) -> list[Paper]:
-        """Parse the ``IeeeSource``.
+        """Read the papers from what IEEE sent.
 
         Args:
             text (str): The text to work on.
@@ -284,26 +285,26 @@ class IeeeSource(PaperSource):
         return parse_ieee_response(text)
 
     def recent(self, paper: Paper, cutoff: datetime) -> bool:
-        """Return the recent.
+        """Whether a paper is new enough.
 
         Args:
             paper (Paper): The paper.
-            cutoff (datetime): The cutoff.
+            cutoff (datetime): Only what is newer than this.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if a paper is new enough, otherwise False.
         """
         from .papers import PaperMonitor
         return PaperMonitor._recent_enough(paper, cutoff)
 
     def redact(self, text: str) -> str:
-        """Redact the ``IeeeSource``.
+        """Hide the key in a text that will be logged or shown.
 
         Args:
             text (str): The text to work on.
 
         Returns:
-            str: The result of redact.
+            str: The text.
         """
         return str(text).replace(self._key, "***")
 

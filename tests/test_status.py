@@ -204,11 +204,11 @@ class TestChecks:
         """
         assert S.check_google_token(root).state == S.INFO
         p = root / "data" / "google_token.json"
-        p.write_text(json.dumps({"refresh_token": "r"}))
+        p.write_text(json.dumps({"refresh_token": "r"}), encoding="utf-8")
         assert S.check_google_token(root).state == S.OK
-        p.write_text(json.dumps({"expiry": "2000-01-01T00:00:00Z"}))
+        p.write_text(json.dumps({"expiry": "2000-01-01T00:00:00Z"}), encoding="utf-8")
         assert S.check_google_token(root).state == S.WARN
-        p.write_text("{broken")
+        p.write_text("{broken", encoding="utf-8")
         assert S.check_google_token(root).state == S.WARN
 
     @pytest.mark.parametrize("free,state", [(50 * 1024 ** 3, S.OK), (1 * 1024 ** 3, S.WARN), (10 * 1024 ** 2, S.ERROR)])
@@ -354,7 +354,7 @@ class TestMoreChecks:
         """
         assert S.check_secrets(root).state == S.INFO
         env = root / ".env"
-        env.write_text("KEY=x")
+        env.write_text("KEY=x", encoding="utf-8")
         os.chmod(env, 0o644)
         c = S.check_secrets(root)
         assert c.state == S.WARN and "chmod 600 .env" in c.fix and ".env" not in c.detail
@@ -367,7 +367,7 @@ class TestMoreChecks:
         Args:
             root: Root directory to start from.
         """
-        (root / ".env").write_text("KEY=x")
+        (root / ".env").write_text("KEY=x", encoding="utf-8")
         assert S.check_secrets(root, posix=False).state == S.INFO
 
     def _scripts(self, root):
@@ -379,7 +379,7 @@ class TestMoreChecks:
         import shutil
         (root / "scripts").mkdir(exist_ok=True)
         shutil.copy(os.path.join(os.path.dirname(__file__), "..", "scripts", "freeze_lock.py"), root / "scripts")
-        (root / "requirements.txt").write_text("pytest\n")
+        (root / "requirements.txt").write_text("pytest\n", encoding="utf-8")
 
     def test_dependencies(self, root):
         """Test dependencies.
@@ -390,9 +390,9 @@ class TestMoreChecks:
         self._scripts(root)
         assert S.check_dependencies(root).state == S.INFO                      # no lock yet
         from importlib import metadata
-        (root / "requirements.lock").write_text(f"pytest=={metadata.version('pytest')}\n")
+        (root / "requirements.lock").write_text(f"pytest=={metadata.version('pytest')}\n", encoding="utf-8")
         assert S.check_dependencies(root).state == S.OK
-        (root / "requirements.lock").write_text("pytest==0.0.1\n")
+        (root / "requirements.lock").write_text("pytest==0.0.1\n", encoding="utf-8")
         assert S.check_dependencies(root).state == S.WARN
 
     def test_data_size(self, root):

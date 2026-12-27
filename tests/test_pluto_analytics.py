@@ -525,7 +525,7 @@ class TestSync:
         """
         assert "Zerodha" in self._sync(db).sync({"broker": "upstox"})["response"]
         p = tmp_path / "h.csv"
-        p.write_text("Symbol,Quantity,Average price\nINFY,2,1500\n")
+        p.write_text("Symbol,Quantity,Average price\nINFY,2,1500\n", encoding="utf-8")
         r = self._sync(db, env={}).sync({"csv_path": str(p), "confirm": "yes"})
         assert db.get_investments()[0]["name"] == "INFY.NS" and "your CSV" in r["response"]
 

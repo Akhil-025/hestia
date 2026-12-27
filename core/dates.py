@@ -36,27 +36,27 @@ class DateRange:
 
 
 def _n(s: str) -> int:
-    """Return the n.
+    """Read a small number in words or digits.
 
     Args:
-        s (str): The s.
+        s (str): The text.
 
     Returns:
-        int: The n.
+        int: A small number in words or digits.
     """
     return _NUM.get(s.lower()) or int(s)
 
 
 def _mk(y: int, m: int, d: int) -> Optional[date]:
-    """Return the mk.
+    """Make a date; None when there is no such day.
 
     Args:
-        y (int): The y.
-        m (int): The m.
-        d (int): The d.
+        y (int): The year.
+        m (int): The month.
+        d (int): The day of the month.
 
     Returns:
-        Optional[date]: The mk.
+        Optional[date]: A date.
     """
     try:
         return date(y, m, d)
@@ -65,15 +65,15 @@ def _mk(y: int, m: int, d: int) -> Optional[date]:
 
 
 def _month_range(y: int, m: int, today: date) -> DateRange:
-    """Return the month range.
+    """The first and last day of a month; the current one ends today.
 
     Args:
-        y (int): The y.
-        m (int): The m.
+        y (int): The year.
+        m (int): The month.
         today (date): Today's date (injectable for tests).
 
     Returns:
-        DateRange: The month range.
+        DateRange: The first and last day of a month; the current one ends today.
     """
     start = date(y, m, 1)
     end = date(y + (m == 12), m % 12 + 1, 1) - timedelta(days=1)
@@ -81,7 +81,8 @@ def _month_range(y: int, m: int, today: date) -> DateRange:
 
 
 def resolve_range(text: str, today: Optional[date] = None) -> Optional[DateRange]:
-    """Resolve range.
+    """Find the past period that a sentence means, such as "last Tuesday", "in March" or "two weeks
+    ago".
 
     Args:
         text (str): The text to work on.
@@ -96,16 +97,16 @@ def resolve_range(text: str, today: Optional[date] = None) -> Optional[DateRange
         return None
 
     def done(s, e, label, phrase):
-        """Helper used by ``resolve_range``: done.
+        """Make a period, if both ends exist and are in order.
 
         Args:
-            s: The s.
+            s: The text.
             e: The exception that was raised.
             label: Label text.
-            phrase: The phrase.
+            phrase: The words that name the day.
 
         Returns:
-            The done.
+            A period.
         """
         return DateRange(s, e, label, phrase) if s and e and s <= e else None
 
@@ -170,13 +171,13 @@ def resolve_range(text: str, today: Optional[date] = None) -> Optional[DateRange
             return done(d, d, f"{m[2].title()} ({d.isoformat()})", m[0])
 
     def year_ok(y: int) -> bool:
-        """Helper used by ``resolve_range``: year ok.
+        """Whether a year is one you could have records from.
 
         Args:
-            y (int): The y.
+            y (int): The year.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if a year is one you could have records from, otherwise False.
         """
         return _MIN_YEAR <= y <= today.year
 
@@ -209,17 +210,19 @@ def resolve_range(text: str, today: Optional[date] = None) -> Optional[DateRange
 
 
 def _day_in_month(day: int, mon: int, year_s: Optional[str], today: date, phrase: str) -> Optional[DateRange]:
-    """Return the day in month.
+    """Make a single day from day, month and perhaps a year; without one, the latest that has
+    passed.
 
     Args:
         day (int): The day to use.
-        mon (int): The mon.
-        year_s (Optional[str]): The year s.
+        mon (int): The month.
+        year_s (Optional[str]): The year as you said it.
         today (date): Today's date (injectable for tests).
-        phrase (str): The phrase.
+        phrase (str): The words that name the day.
 
     Returns:
-        Optional[DateRange]: The day in month.
+        Optional[DateRange]: A single day from day. None if ``not _MIN_YEAR <= y <= today.year`` or
+            ``d is None``.
     """
     if year_s:
         y = int(year_s)
@@ -243,7 +246,8 @@ def resolve_day(text: str, today: Optional[date] = None) -> Optional[date]:
         today (Optional[date]): Today's date (injectable for tests). Optional.
 
     Returns:
-        Optional[date]: The result of resolve day.
+        Optional[date]: A single calendar day, or None when the phrase is absent or spans several
+            days.
     """
     r = resolve_range(text, today)
     return r.start if r and r.start == r.end else None
@@ -259,16 +263,16 @@ def local_day_bounds_utc(start: date, end: date) -> tuple[str, str]:
         end (date): End of the range.
 
     Returns:
-        tuple[str, str]: The local day bounds utc.
+        tuple[str, str]: The values, in a fixed order: ``str``, ``str``.
     """
     def conv(d: date) -> str:
-        """Helper used by ``local_day_bounds_utc``: conv.
+        """Turn the beginning of a local day into UTC, as the databases store it.
 
         Args:
-            d (date): The d.
+            d (date): The day.
 
         Returns:
-            str: The conv.
+            str: The finished text.
         """
         local = datetime.combine(d, time.min).astimezone()
         return local.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
@@ -283,7 +287,7 @@ def future_day(text: str, today: Optional[date] = None) -> Optional[date]:
 
     Args:
         text (str): The words ("by Friday", "1 March", "2027-03-01").
-        today (Optional[date]): Today. Optional.
+        today (Optional[date]): The day that counts as today. Optional.
 
     Returns:
         Optional[date]: The day, or None when no date is found.
@@ -292,7 +296,7 @@ def future_day(text: str, today: Optional[date] = None) -> Optional[date]:
     d = resolve_day(text, today)
     if d is None or d >= today:
         return d
-    if re.search(r"\b\d{4}\b", text or ""):
+    if re.search(r"\b(?:19|20)\d\d\b", text or ""):         # "8000 rupees" is no year
         return d
     if re.search(r"\b(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\b", text or "", re.I):
         while d < today:

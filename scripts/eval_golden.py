@@ -35,45 +35,45 @@ DETERMINISTIC_SOURCES = {"alias", "slots", "fast", "cache", "classifier_stage1"}
 
 
 def _pct(vals, p):
-    """Return the pct.
+    """Read a percentile from a list.
 
     Args:
-        vals: The vals.
-        p: The p.
+        vals: The values.
+        p: Which percentile, from 0 to 1.
 
     Returns:
-        The pct.
+        A percentile from a list.
     """
     vals = sorted(vals)
     return vals[min(len(vals) - 1, int(round(p * (len(vals) - 1))))] if vals else 0.0
 
 
 def build_nlu(live: bool):
-    """Build nlu.
+    """Prepare the understanding of requests, with or without a language model.
 
     Args:
-        live (bool): If True, live.
+        live (bool): Whether to ask the real language model.
 
     Returns:
-        The nlu.
+        The understanding of requests.
     """
     from core.nlu import HestiaNLU
-    nlu = HestiaNLU(cache_ttl_seconds=0)
+    nlu = HestiaNLU(cache_ttl_seconds=0, prompt_mode="retrieval")
     if not live:
         nlu._health_check = lambda: False      # never reaches Ollama
     return nlu
 
 
 def run(cases, nlu, live: bool):
-    """Run.
+    """Run every test sentence and note what came out.
 
     Args:
-        cases: The cases.
-        nlu: The nlu.
-        live (bool): If True, live.
+        cases: The test sentences.
+        nlu: The part that understands requests.
+        live (bool): Whether to ask the real language model.
 
     Returns:
-        The result of run.
+        The result.
     """
     rows = []
     for c in cases:
@@ -102,7 +102,7 @@ def run(cases, nlu, live: bool):
 
 
 def summarise(rows):
-    """Summarise.
+    """Sum up how many were right and how fast.
 
     Args:
         rows: Database rows.
@@ -140,13 +140,13 @@ def summarise(rows):
 
 
 def main(argv=None) -> int:
-    """Return the main.
+    """Run the test sentences from the command line.
 
     Args:
         argv: Command-line arguments (defaults to ``sys.argv``).
 
     Returns:
-        int: The main.
+        int: The exit code: 0 when all went well.
     """
     import yaml
     ap = argparse.ArgumentParser(description=__doc__)

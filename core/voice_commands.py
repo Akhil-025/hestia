@@ -105,7 +105,7 @@ _SENS_RES = (
 
 
 def _normalise(text: str) -> str:
-    """Normalise.
+    """Write what was said without marks and polite words, for comparing.
 
     Args:
         text (str): The text to work on.
@@ -126,7 +126,7 @@ def parse_duration_minutes(phrase: str) -> Optional[float]:
     "two hours" into minutes. Returns None if nothing usable is found.
 
     Args:
-        phrase (str): The phrase.
+        phrase (str): What you said.
 
     Returns:
         Optional[float]: The parsed duration minutes.
@@ -165,7 +165,7 @@ def parse_voice_command(text: str) -> Optional[VoiceCommand]:
     """Return the VoiceCommand *text* is, or None if it's an ordinary query.
 
     Args:
-        text (str): Return the VoiceCommand *text* is, or None if it's an ordinary query.
+        text (str): The text.
 
     Returns:
         Optional[VoiceCommand]: The parsed voice command.

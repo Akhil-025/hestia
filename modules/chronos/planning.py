@@ -110,7 +110,7 @@ class ChronosPlanningMixin:
         """Everything that makes *day* busy: reminders, calendar events, goals and blocks.
 
         Args:
-            day (date): The day.
+            day (date): The day it is about.
 
         Returns:
             list[Any]: Agenda items.
@@ -253,6 +253,15 @@ class ChronosPlanningMixin:
             d = parse_duration(raw)
             mins = int(d.total_seconds() // 60) if d else 30
         b = self._blocks.latest_today(now)
+        if not re.search(r"\bblock\b|\bsession\b", raw, re.I):
+            # "Add 5 minutes" with a timer counting down means the timer, unless you're inside a block as well.
+            timers = self._timer_board().list()
+            in_block = b is not None and b["start"] <= now <= b["end"]
+            if timers and in_block:
+                return {"response": f"The {timers[0].label} timer or the \"{b['title']}\" block? Say \"add {int(mins)} minutes to "
+                                    f"the timer\" or \"extend the block by {int(mins)} minutes\".", "data": {}, "confidence": 0.5}
+            if timers:
+                return self._timer({"raw_query": f"add {int(mins)} minutes to the timer"})
         if b is None:
             return {"response": "There's no time block to extend.", "data": {}, "confidence": 0.6}
         nb = self._blocks.extend(b["id"], int(mins))

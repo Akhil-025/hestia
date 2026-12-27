@@ -28,13 +28,13 @@ ROUGHNESS = {"steel": 0.045e-3, "commercial steel": 0.045e-3, "galvanised": 0.15
 
 
 def fluid(ctx: Ctx):
-    """Return the fluid.
+    """Find the fluid that the request names, with its properties.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        The fluid.
+        The fluid that the request names.
     """
     t = ctx.text.lower()
     name = next((k for k in sorted(FLUIDS, key=len, reverse=True) if re.search(r"\b" + re.escape(k) + r"\b", t)), None)
@@ -49,14 +49,14 @@ def fluid(ctx: Ctx):
 
 
 def colebrook(Re: float, rel: float) -> float:
-    """Return the colebrook.
+    """Work out the friction factor of a pipe; laminar flow has a simple formula.
 
     Args:
-        Re (float): The re.
-        rel (float): The rel.
+        Re (float): How turbulent the flow is (the Reynolds number).
+        rel (float): How rough the pipe is against its width.
 
     Returns:
-        float: The colebrook.
+        float: The friction factor of a pipe.
     """
     if Re < 2300:
         return 64 / Re
@@ -70,14 +70,15 @@ def colebrook(Re: float, rel: float) -> float:
 
 
 def regime(Re: float, external: bool = False) -> str:
-    """Return the regime.
+    """Name the flow laminar, transitional or turbulent.
 
     Args:
-        Re (float): The re.
-        external (bool): If True, external. Defaults to ``False``.
+        Re (float): How turbulent the flow is (the Reynolds number).
+        external (bool): Whether the flow goes around a body, not through a pipe. Defaults to
+            ``False``.
 
     Returns:
-        str: The regime.
+        str: The flow laminar.
     """
     if external:
         return "laminar boundary layer" if Re < 5e5 else "turbulent boundary layer"
@@ -85,17 +86,17 @@ def regime(Re: float, external: bool = False) -> str:
 
 
 def _velocity(ctx: Ctx, D):
-    """Return the velocity.
+    """Take the velocity from the request, or from flow rate and diameter.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
-        D: The d.
+        D: The inner width in metres.
 
     Returns:
-        The velocity.
+        The velocity from the request. None if ``p.get('mdot') and D``.
 
     Raises:
-        MissingInput: When this point is reached.
+        MissingInput: With the message "the velocity or the flow rate".
     """
     p = ctx.p
     if p.get("V"):
@@ -108,13 +109,13 @@ def _velocity(ctx: Ctx, D):
 
 
 def _reynolds(ctx: Ctx) -> dict:
-    """Return the reynolds.
+    """Work out the Reynolds number.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The reynolds.
+        dict: A dictionary with ``text`` and ``data``.
 
     Raises:
         MissingInput: If ``D is None``.
@@ -145,13 +146,13 @@ register(Calc("reynolds", "the Reynolds number", "fluids", [r"reynolds", r"\bre\
 
 
 def _pipe(ctx: Ctx) -> dict:
-    """Pipe.
+    """Work out the pressure loss and pumping power of a pipe.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The result of pipe.
+        dict: A dictionary with ``text`` and ``data``.
     """
     p, t = ctx.p, ctx.text.lower()
     D, L = p["D"], p["L"]
@@ -189,13 +190,13 @@ register(Calc("pipe", "pipe pressure drop", "fluids",
 
 
 def _yplus(ctx: Ctx) -> dict:
-    """Return the yplus.
+    """Work out how thick the first cell of a mesh at a wall must be.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The yplus.
+        dict: A dictionary with ``text`` and ``data``.
 
     Raises:
         MissingInput: If ``L is None``.
@@ -242,13 +243,13 @@ register(Calc("yplus", "a y+ first-cell height", "fluids",
 
 
 def _turb(ctx: Ctx) -> dict:
-    """Return the turb.
+    """Work out the turbulence values for the inlet of a simulation.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The turb.
+        dict: A dictionary with ``text`` and ``data``.
 
     Raises:
         MissingInput: If ``ell is None``.
@@ -296,13 +297,13 @@ register(Calc("turbulence", "inlet turbulence values", "fluids",
 
 
 def _cfl(ctx: Ctx) -> dict:
-    """Return the cfl.
+    """Work out the time step or the Courant number of a simulation.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The cfl.
+        dict: A dictionary with ``text`` and ``data``.
     """
     p = ctx.p
     U, dx = p["V"], p["dx"]
@@ -330,13 +331,13 @@ CD = {"sphere": 0.47, "ball": 0.47, "cylinder": 1.17, "flat plate": 1.28, "plate
 
 
 def _drag(ctx: Ctx) -> dict:
-    """Return the drag.
+    """Work out the drag and the power against it.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The drag.
+        dict: A dictionary with ``text`` and ``data``.
 
     Raises:
         MissingInput: If ``A is None``.
@@ -369,13 +370,13 @@ register(Calc("drag", "a drag force", "fluids", [r"\bdrag\b", r"\bcd\b|drag coef
 
 
 def _htc(ctx: Ctx) -> dict:
-    """Return the htc.
+    """Work out the heat transfer in a pipe.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The htc.
+        dict: A dictionary with ``text`` and ``data``.
     """
     p, t = ctx.p, ctx.text.lower()
     D = p["D"]
@@ -414,13 +415,13 @@ register(Calc("htc", "a convection coefficient", "fluids",
 
 
 def _conduction(ctx: Ctx) -> dict:
-    """Return the conduction.
+    """Work out the heat flow through a wall.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The conduction.
+        dict: A dictionary with ``text`` and ``data``.
 
     Raises:
         MissingInput: If ``k is None``.
@@ -449,13 +450,13 @@ register(Calc("conduction", "conduction through a wall", "fluids", [r"conduct(?:
 
 
 def _mach(ctx: Ctx) -> dict:
-    """Return the mach.
+    """Work out the Mach number and the temperature at the stagnation point.
 
     Args:
         ctx (Ctx): Conversation context (recent turns, user details and similar).
 
     Returns:
-        dict: The mach.
+        dict: A dictionary with ``text`` and ``data``.
     """
     p = ctx.p
     V = p["V"]

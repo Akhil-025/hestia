@@ -40,10 +40,10 @@ class QueryMetrics:
     answer_quality:     Optional[AnswerQuality] = None
 
     def to_dict(self) -> Dict[str, Any]:
-        """Convert to dict.
+        """Write it as a plain dictionary, so that it can be saved or sent.
 
         Returns:
-            Dict[str, Any]: The value as dict.
+            Dict[str, Any]: The fields by name.
         """
         return {
             "search_time_ms":     self.search_time_ms,
@@ -84,13 +84,13 @@ class AnswerQualityAssessor:
 
     @classmethod
     def assess(cls, answer: str) -> AnswerQuality:
-        """Return the assess.
+        """Rate an answer by its length and by phrases such as "I don't know".
 
         Args:
-            answer (str): The answer.
+            answer (str): The text of the answer.
 
         Returns:
-            AnswerQuality: The assess.
+            AnswerQuality: The rating.
         """
         answer_lower = answer.lower().strip()
         word_count   = len(answer.split())
@@ -112,12 +112,12 @@ class CacheManager:
 
     @classmethod
     def generate_key(cls, question: str, sources: List[SourceDocument], use_cloud: bool) -> str:
-        """Generate key.
+        """Name an answer by its question and sources, to find it again.
 
         Args:
             question (str): The user's question.
             sources (List[SourceDocument]): The sources.
-            use_cloud (bool): If True, use cloud.
+            use_cloud (bool): Whether a language model on the internet may be asked.
 
         Returns:
             str: The generated key.
@@ -132,13 +132,13 @@ class CacheManager:
 
     @classmethod
     def load(cls, cache_key: str) -> Optional[Dict[str, Any]]:
-        """Load the ``CacheManager``.
+        """Read an answer that was given before; None when there is none.
 
         Args:
-            cache_key (str): The cache key.
+            cache_key (str): The key under which the answer is stored.
 
         Returns:
-            Optional[Dict[str, Any]]: The requested value.
+            Optional[Dict[str, Any]]: What was read. None when that is not possible.
         """
         try:
             cached = load_cached_answer(cache_key)
@@ -150,17 +150,17 @@ class CacheManager:
 
     @classmethod
     def save(cls, cache_key, answer, sources, use_cloud, quality) -> bool:
-        """Save the ``CacheManager``.
+        """Keep an answer for the next time.
 
         Args:
-            cache_key: The cache key.
-            answer: The answer.
+            cache_key: The key under which the answer is stored.
+            answer: The text of the answer.
             sources: The sources.
             use_cloud: Whether to use cloud.
-            quality: The quality.
+            quality: How good the answer is.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         try:
             payload = {
@@ -179,14 +179,14 @@ class CacheManager:
 
     @classmethod
     def reconstruct_sources(cls, cached_data: Dict[str, Any], fallback: List[SourceDocument]) -> List[SourceDocument]:
-        """Return the reconstruct sources.
+        """Restore the sources of a remembered answer.
 
         Args:
-            cached_data (Dict[str, Any]): The cached data.
-            fallback (List[SourceDocument]): The fallback.
+            cached_data (Dict[str, Any]): The stored answer.
+            fallback (List[SourceDocument]): The sources to use when none were stored.
 
         Returns:
-            List[SourceDocument]: The reconstruct sources.
+            List[SourceDocument]: The entries, each a ``SourceDocument``.
         """
         cached_sources = cached_data.get("sources", [])
         if not cached_sources or not isinstance(cached_sources[0], dict):
@@ -238,18 +238,20 @@ class QueryService:
         n_results: Optional[int] = None,
         force_refresh: bool = False,
     ) -> QueryResult:
-        """Execute the ``QueryService``.
+        """Answer a question from your documents: search, write, check and keep the answer.
 
         Args:
             question (str): The user's question.
-            use_cloud (bool): If True, use cloud. Defaults to ``False``.
-            subject_filter (Optional[str]): The subject filter. Optional.
-            module_filter (Optional[str]): The module filter. Optional.
+            use_cloud (bool): Whether a language model on the internet may be asked. Defaults to
+                ``False``.
+            subject_filter (Optional[str]): Only documents on this subject. Optional.
+            module_filter (Optional[str]): Only documents of this module. Optional.
             n_results (Optional[int]): Number of results. Optional.
-            force_refresh (bool): If True, force refresh. Defaults to ``False``.
+            force_refresh (bool): Whether to work it out again instead of using the stored result.
+                Defaults to ``False``.
 
         Returns:
-            QueryResult: The result of execute.
+            QueryResult: The ``QueryResult``.
 
         Raises:
             QueryError: When the wrapped operation fails.
@@ -294,7 +296,7 @@ class QueryService:
             raise QueryError(f"Query execution failed: {e}") from e
 
     def _execute_search(self, ctx: QueryContext) -> None:
-        """Execute search.
+        """Search the documents and note how long it took.
 
         Args:
             ctx (QueryContext): Conversation context (recent turns, user details and similar).
@@ -321,13 +323,13 @@ class QueryService:
             raise RAGError(f"Failed to search documents: {e}") from e
 
     def _try_cache(self, ctx: QueryContext) -> Optional[QueryResult]:
-        """Try cache.
+        """Look for a remembered answer.
 
         Args:
             ctx (QueryContext): Conversation context (recent turns, user details and similar).
 
         Returns:
-            Optional[QueryResult]: The result of try cache.
+            Optional[QueryResult]: The ``QueryResult``. None if ``not cached``.
         """
         ctx.cache_key = self.cache.generate_key(ctx.question, ctx.sources, ctx.use_cloud)
         cached = self.cache.load(ctx.cache_key)
@@ -347,7 +349,7 @@ class QueryService:
         )
 
     def _generate_answer(self, ctx: QueryContext) -> str:
-        """Generate answer.
+        """Have an answer written from the sources.
 
         Args:
             ctx (QueryContext): Conversation context (recent turns, user details and similar).
@@ -403,23 +405,23 @@ class QueryService:
 
         Args:
             ctx: Conversation context (recent turns, user details and similar).
-            current_answer: The current answer.
-            current_quality: The current quality.
+            current_answer: The answer so far.
+            current_quality: How good the answer so far is.
 
         Returns:
-            str: The result of try fallback.
+            str: Only fallback from local → cloud; adapter doesn't distinguish, so skip.
         """
         return current_answer
 
     def _build_result(self, ctx: QueryContext, answer: str) -> QueryResult:
-        """Build result.
+        """Join question, answer, sources and check into the result.
 
         Args:
             ctx (QueryContext): Conversation context (recent turns, user details and similar).
-            answer (str): The answer.
+            answer (str): The text of the answer.
 
         Returns:
-            QueryResult: The result.
+            QueryResult: The ``QueryResult``.
         """
         res = QueryResult(
             question      = ctx.question,
@@ -438,13 +440,13 @@ class QueryService:
 
     # backward compat
     def execute_query(self, *args, **kwargs) -> QueryResult:
-        """Execute query.
+        """Answer a question; the older name of ``execute``.
 
         Args:
             *args: Extra positional arguments, passed through.
             **kwargs: Extra keyword arguments, passed through.
 
         Returns:
-            QueryResult: The result of execute query.
+            QueryResult: The ``QueryResult``.
         """
         return self.execute(*args, **kwargs)

@@ -52,7 +52,15 @@ def test_retrieval_prompt_is_small_and_static_first():
     # retrieval prompt must still stay well below the legacy one. 12500 -> 12800 for the 9 document/photo intents;
     # 12800 -> 13400 for 12 Chronos/Metis intents (the intent-name list is ~75% of this prompt; legacy ~159k).
     # 13400 -> 15000 for the ~50 plan, autonomy, rule, Oracle and per-module intents added with the platform layer.
-    assert len(p) < 15000 < len(legacy._build_prompt("x", None))
+    # 15000 -> 16000 for the 46 deeper abilities (each module's skills.py).
+    # 16000 -> 18500 for the 121 abilities of the platform layer; the NLU now asks Ollama for a context that holds it.
+    # 18500 -> 20000 for the 64 abilities that use a service on the internet. main.py narrows the names to about 70 (candidate_k), so
+    # this full list is only what an old config with candidate_k 0 gets.
+    # 20000 -> 22000 for the 54 abilities added with Prometheus.
+    # 22000 -> 23300 for the kitchen, health, party and studio abilities; it still leaves room for the answer in 8192 tokens.
+    assert len(p) < 23300 < len(legacy._build_prompt("x", None))
+    # Since Soteria's fortress the list of names is narrowed by itself once it gets this long, so 4096 tokens are enough again.
+    assert n._room(p)["num_ctx"] <= 8192 and legacy._room(p) == {}
     assert p.startswith("You are Hestia's intent classifier")
     assert p.rstrip().endswith("JSON:") and "User: write me a short poem" in p
     assert "response" not in p.split("Valid intents")[0]
@@ -179,7 +187,7 @@ def test_entity_specs():
 
 def test_route_guards():
     """Check that it route guards."""
-    assert apply_guards("athena_search", {}, "search the web for latest iPhone price")[0] == "hephaestus_search_web"
+    assert apply_guards("athena_search", {}, "search the web for latest iPhone price")[0] == "prometheus_search_web"
     assert apply_guards("iris_find_person", {"person": "my dog"}, "pictures of my dog")[0] == "iris_search"
     assert apply_guards("iris_find_person", {"person": "Priya"}, "photos of Priya")[0] == "iris_find_person"
     assert apply_guards("dionysus_recommend_movie", {}, "recommend a movie")[0] == "dionysus_recommend_movie"
@@ -338,7 +346,7 @@ def test_nlu_response_never_displayed():
 
 def test_web_search_strips_command_words():
     """Check that web search strips command words."""
-    from modules.hephaestus.engine import HephaestusEngine
+    from modules.prometheus.engine import PrometheusEngine
     seen = []
 
     class B:
@@ -353,7 +361,7 @@ def test_web_search_strips_command_words():
                 The web.
             """
             seen.append(q); return "result"
-    e = HephaestusEngine.__new__(HephaestusEngine)
+    e = PrometheusEngine.__new__(PrometheusEngine)
     e._browser = B()
     e._search_web({"raw_query": "search the web for latest iPhone price"})
     assert seen == ["latest iPhone price"]
@@ -396,7 +404,7 @@ def test_credentials_file_has_no_live_secret():
     if not os.path.exists(os.path.join(_ROOT, "config", "google_credentials.json")):
         import pytest
         pytest.skip("no credentials file in this checkout, so there is nothing to leak")
-    d = json.load(open(os.path.join(_ROOT, "config", "google_credentials.json")))
+    d = json.load(open(os.path.join(_ROOT, "config", "google_credentials.json"), encoding="utf-8"))
     assert d["installed"]["client_secret"].startswith("REDACTED")
 
 
@@ -735,7 +743,7 @@ def test_user_info_hides_generated_artefacts_and_understands_naam():
 
 def test_empty_web_search_message_is_honest():
     """Check behaviour with empty web search message is honest."""
-    from modules.hephaestus.engine import HephaestusEngine
+    from modules.prometheus.engine import PrometheusEngine
     class B:
         """B."""
         def search_web(self, q): 
@@ -748,7 +756,7 @@ def test_empty_web_search_message_is_honest():
                 The web.
             """
             return f"No results found for '{q}'."
-    e = HephaestusEngine.__new__(HephaestusEngine)
+    e = PrometheusEngine.__new__(PrometheusEngine)
     e._browser = B()
     r = e._search_web({"query": "iphone price"})
     assert "blocked" in r["response"]

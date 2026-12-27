@@ -1,3 +1,9 @@
+"""Hecate, who decides which module answers a request.
+
+She tries several ways one after another, from the certain to the vague: the registry of intents, words
+that belong to one module, the name of the intent, and at last a plain conversation.
+"""
+
 # modules/hecate/engine.py
 
 from dataclasses import dataclass
@@ -13,7 +19,8 @@ from modules.hecate.intent_registry import (
 @dataclass
 class _DecisionContext:
     """What every routing tier reads: the normalised query, intent and confidence, plus the raw NLU result,
-    the modules that are active and the trace each tier appends to."""
+    the modules that are active and the trace each tier appends to.
+    """
     q: str
     intent: str
     confidence: float
@@ -96,7 +103,7 @@ class HecateEngine(BaseModule):
         """Initialise the ``HecateEngine``.
 
         Args:
-            classifier: The classifier. Optional.
+            classifier: The fast classifier. Optional.
         """
         self._classifier = classifier
 
@@ -104,7 +111,7 @@ class HecateEngine(BaseModule):
         """Install (or clear, with None) a ``ClassifierService``.
 
         Args:
-            classifier: The classifier.
+            classifier: The fast classifier.
         """
         self._classifier = classifier
 
@@ -114,11 +121,11 @@ class HecateEngine(BaseModule):
 
         Args:
             query (str): The user's query.
-            active_modules (list): The active modules.
-            trace (list): The trace.
+            active_modules (list): The modules that are switched on.
+            trace (list): The steps of the decision, for explaining it later.
 
         Returns:
-            The classifier pick.
+            In this order: ``pred.intent`` and ``pred.probability``.
         """
         clf = self._classifier
         if clf is None or not getattr(clf, "enabled", False):
@@ -228,12 +235,12 @@ class HecateEngine(BaseModule):
             intent (str): Intent name.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if this module handles *intent*, otherwise False.
         """
         return True  # Hecate is consulted for all routing; it does not handle content
 
     def handle(self, intent: str, entities: dict, context: dict) -> dict:
-        """Handle the ``HecateEngine``.
+        """Refuse: Hecate decides who answers and answers nothing herself.
 
         Args:
             intent (str): Intent name.
@@ -248,10 +255,10 @@ class HecateEngine(BaseModule):
         )
 
     def get_context(self) -> dict:
-        """Return the context.
+        """Share nothing; Hecate has no data of her own.
 
         Returns:
-            dict: The context.
+            dict: What other modules may know; empty when there is nothing.
         """
         return {}
 
@@ -270,11 +277,11 @@ class HecateEngine(BaseModule):
 
         Args:
             query (str): The user's query.
-            nlu_result (dict): The nlu result.
-            active_modules (list): The active modules.
+            nlu_result (dict): What was understood of the request.
+            active_modules (list): The modules that are switched on.
 
         Returns:
-            dict: The result of decide.
+            dict: What was decided, with the keys above.
         """
         trace: list = []
         decision = self._decide(query, nlu_result, active_modules, trace)
@@ -304,13 +311,13 @@ class HecateEngine(BaseModule):
 
         Args:
             query (str): The user's query.
-            nlu_result (dict): The nlu result.
-            active_modules (list): The active modules.
+            nlu_result (dict): What was understood of the request.
+            active_modules (list): The modules that are switched on.
             trace (list): Appends one line to *trace* for each thing it examines, whether or not that check
                 ended up deciding.
 
         Returns:
-            dict: The result of decide.
+            dict: The tiered decision itself.
         """
         ctx = self._decision_context(query, nlu_result, active_modules, trace)
         for tier in self._TIERS:
@@ -328,12 +335,12 @@ class HecateEngine(BaseModule):
 
         Args:
             query (str): The user's query.
-            nlu_result (dict): The nlu result.
-            active_modules (list): The active modules.
-            trace (list): The trace.
+            nlu_result (dict): What was understood of the request.
+            active_modules (list): The modules that are switched on.
+            trace (list): The steps of the decision, for explaining it later.
 
         Returns:
-            '_DecisionContext': The decision context.
+            '_DecisionContext': The value in its usual form.
         """
         q          = query.lower().strip()
         intent     = nlu_result.get("intent", "chat")
@@ -378,7 +385,7 @@ class HecateEngine(BaseModule):
             ctx ('_DecisionContext'): Conversation context (recent turns, user details and similar).
 
         Returns:
-            Optional[dict]: The tier clarify.
+            Optional[dict]: A dictionary with the details. None when there is nothing to give.
         """
         q, intent, confidence = ctx.q, ctx.intent, ctx.confidence
         nlu_result, active_modules, trace = ctx.nlu_result, ctx.active_modules, ctx.trace
@@ -424,7 +431,7 @@ class HecateEngine(BaseModule):
             ctx ('_DecisionContext'): Conversation context (recent turns, user details and similar).
 
         Returns:
-            Optional[dict]: The tier conference.
+            Optional[dict]: A dictionary with the details. None when there is nothing to give.
         """
         q, intent, confidence = ctx.q, ctx.intent, ctx.confidence
         nlu_result, active_modules, trace = ctx.nlu_result, ctx.active_modules, ctx.trace
@@ -467,7 +474,7 @@ class HecateEngine(BaseModule):
             ctx ('_DecisionContext'): Conversation context (recent turns, user details and similar).
 
         Returns:
-            Optional[dict]: The tier classifier primary.
+            Optional[dict]: A dictionary with the details. None when there is nothing to give.
         """
         q, intent, confidence = ctx.q, ctx.intent, ctx.confidence
         nlu_result, active_modules, trace = ctx.nlu_result, ctx.active_modules, ctx.trace
@@ -504,7 +511,7 @@ class HecateEngine(BaseModule):
             ctx ('_DecisionContext'): Conversation context (recent turns, user details and similar).
 
         Returns:
-            Optional[dict]: The tier registry.
+            Optional[dict]: A dictionary with the details. None when there is nothing to give.
         """
         q, intent, confidence = ctx.q, ctx.intent, ctx.confidence
         nlu_result, active_modules, trace = ctx.nlu_result, ctx.active_modules, ctx.trace
@@ -548,7 +555,7 @@ class HecateEngine(BaseModule):
             ctx ('_DecisionContext'): Conversation context (recent turns, user details and similar).
 
         Returns:
-            Optional[dict]: The tier text triggers.
+            Optional[dict]: A dictionary with the details. None when there is nothing to give.
         """
         q, intent, confidence = ctx.q, ctx.intent, ctx.confidence
         nlu_result, active_modules, trace = ctx.nlu_result, ctx.active_modules, ctx.trace
@@ -600,7 +607,7 @@ class HecateEngine(BaseModule):
             ctx ('_DecisionContext'): Conversation context (recent turns, user details and similar).
 
         Returns:
-            Optional[dict]: The tier prefix.
+            Optional[dict]: A dictionary with the details. None when there is nothing to give.
         """
         q, intent, confidence = ctx.q, ctx.intent, ctx.confidence
         nlu_result, active_modules, trace = ctx.nlu_result, ctx.active_modules, ctx.trace
@@ -632,7 +639,7 @@ class HecateEngine(BaseModule):
             ctx ('_DecisionContext'): Conversation context (recent turns, user details and similar).
 
         Returns:
-            Optional[dict]: The tier keywords.
+            Optional[dict]: A dictionary with the details. None when there is nothing to give.
         """
         q, intent, confidence = ctx.q, ctx.intent, ctx.confidence
         nlu_result, active_modules, trace = ctx.nlu_result, ctx.active_modules, ctx.trace
@@ -656,7 +663,7 @@ class HecateEngine(BaseModule):
             ctx ('_DecisionContext'): Conversation context (recent turns, user details and similar).
 
         Returns:
-            Optional[dict]: The tier cross module.
+            Optional[dict]: A dictionary with the details. None when there is nothing to give.
         """
         q, intent, confidence = ctx.q, ctx.intent, ctx.confidence
         nlu_result, active_modules, trace = ctx.nlu_result, ctx.active_modules, ctx.trace
@@ -688,7 +695,7 @@ class HecateEngine(BaseModule):
             ctx ('_DecisionContext'): Conversation context (recent turns, user details and similar).
 
         Returns:
-            Optional[dict]: The tier classifier assist.
+            Optional[dict]: A dictionary with the details. None when there is nothing to give.
         """
         q, intent, confidence = ctx.q, ctx.intent, ctx.confidence
         nlu_result, active_modules, trace = ctx.nlu_result, ctx.active_modules, ctx.trace
@@ -720,7 +727,7 @@ class HecateEngine(BaseModule):
             ctx ('_DecisionContext'): Conversation context (recent turns, user details and similar).
 
         Returns:
-            Optional[dict]: The tier high confidence.
+            Optional[dict]: A dictionary with the details. None when there is nothing to give.
         """
         q, intent, confidence = ctx.q, ctx.intent, ctx.confidence
         nlu_result, active_modules, trace = ctx.nlu_result, ctx.active_modules, ctx.trace
@@ -737,7 +744,7 @@ class HecateEngine(BaseModule):
             ctx ('_DecisionContext'): Conversation context (recent turns, user details and similar).
 
         Returns:
-            Optional[dict]: The tier low confidence.
+            Optional[dict]: A dictionary with the details. None when there is nothing to give.
         """
         q, intent, confidence = ctx.q, ctx.intent, ctx.confidence
         nlu_result, active_modules, trace = ctx.nlu_result, ctx.active_modules, ctx.trace
@@ -758,10 +765,10 @@ class HecateEngine(BaseModule):
         Args:
             q (str): The search query.
             entities (dict): Entities the NLU extracted for this request.
-            active_modules (list): The active modules.
+            active_modules (list): The modules that are switched on.
 
         Returns:
-            list: The conference modules.
+            list: The modules to seat at a conference.
         """
         active = set(active_modules)
         named = entities.get("modules") if isinstance(entities, dict) else None
@@ -796,14 +803,15 @@ class HecateEngine(BaseModule):
 
     @staticmethod
     def _match(text: str, triggers: list) -> bool:
-        """Match the ``HecateEngine``.
+        """Whether one of the words that call for a module is in the request.
 
         Args:
             text (str): The text to work on.
-            triggers (list): The triggers.
+            triggers (list): The rules, with the module that each calls for.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if one of the words that call for a module is in the request, otherwise
+                False.
         """
         import re
         return any(re.search(r"\b" + re.escape(t) + r"\b", text) for t in triggers)
@@ -830,16 +838,18 @@ class HecateEngine(BaseModule):
         leave `intent` unset and the NLU's own intent is used as-is.
 
         Args:
-            primary (str): The primary.
-            secondary (list): The secondary.
-            confidence (float): The confidence.
-            reason (str): The reason.
-            synthesize (bool): If True, synthesize. Defaults to ``False``.
+            primary (str): The module that answers first.
+            secondary (list): The modules that add something.
+            confidence (float): How sure the answer is, from 0 to 1.
+            reason (str): Why.
+            synthesize (bool): Whether the answers of several modules are joined. Defaults to
+                ``False``.
             intent (str): Intent name. Optional.
-            conference (list): The conference. Optional.
+            conference (list): The modules that should talk it over. Optional.
 
         Returns:
-            dict: The result of route.
+            dict: A dictionary with ``primary``, ``secondary``, ``confidence``, ``reason``,
+                ``synthesize``, ``intent`` and ``conference``.
         """
         return {
             "primary":    primary,

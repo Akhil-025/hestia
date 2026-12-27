@@ -1,10 +1,15 @@
+"""Turn speech into text on this computer, with faster-whisper.
+
+Recording stops by itself when you stop speaking. Nothing is sent to the internet.
+"""
+
 # core/stt.py
 
 import logging
 import threading
 import time
 import sys
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 import numpy as np
 # Voice libraries are optional (text mode works without them): import them if they are there, and say clearly
 # what is missing only when this voice component is actually built. sounddevice raises OSError, not
@@ -28,10 +33,10 @@ except (ImportError, OSError) as _exc:  # noqa: BLE001
 
 
 def _require_voice_libraries(component: str) -> None:
-    """Require voice libraries.
+    """Stop with an instruction when the packages for sound aren't installed.
 
     Args:
-        component (str): The component.
+        component (str): The part that needs the package, for the message.
 
     Raises:
         RuntimeError: If ``_VOICE_IMPORT_ERRORS``.
@@ -53,7 +58,7 @@ def _cuda_available() -> bool:
     "no GPU" if neither is importable or usable.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True for yes, False for no.
     """
     try:
         import ctranslate2
@@ -78,11 +83,11 @@ def _resolve_device(device: str, compute_type: str) -> tuple[str, str]:
       downgraded to int8 whenever the resolved device is cpu.
 
     Args:
-        device (str): The device.
-        compute_type (str): The compute type.
+        device (str): The device that calculates: ``cpu``, ``cuda`` or ``auto``.
+        compute_type (str): How exactly the speech model calculates.
 
     Returns:
-        tuple[str, str]: The result of resolve device.
+        tuple[str, str]: In this order: ``device`` and ``compute_type``.
     """
     requested_device = device
 
@@ -114,7 +119,7 @@ class HestiaSTT:
     def __init__(self, model_size: str = "base.en", device: str = "cuda",
                  compute_type: str = "int8", samplerate: int = 16000,
                  noise_filter: bool = True, silence_frames: int = 33,
-                 vad_aggressiveness: int = 2):
+                 vad_aggressiveness: int = 2, language: str = "en", lazy: bool = False):
         """Initialize Whisper model, VAD, and noise filter.
 
         silence_frames: number of consecutive non-speech 30ms VAD frames that
@@ -129,16 +134,21 @@ class HestiaSTT:
         _resolve_device().
 
         Args:
-            model_size (str): The model size. Defaults to ``'base.en'``.
+            model_size (str): How large a speech model to use. Defaults to ``'base.en'``.
             device (str): "cuda", "cpu", or "auto". "cuda" degrades gracefully to. Defaults to ``'cuda'``.
-            compute_type (str): The compute type. Defaults to ``'int8'``.
-            samplerate (int): The samplerate. Defaults to ``16000``.
-            noise_filter (bool): If True, noise filter. Defaults to ``True``.
+            compute_type (str): How exactly the speech model calculates. Defaults to ``'int8'``.
+            samplerate (int): How many samples a second. Defaults to ``16000``.
+            noise_filter (bool): Whether to take steady noise out first. Defaults to ``True``.
             silence_frames (int): Number of consecutive non-speech 30ms VAD frames that. Defaults to ``33``.
             vad_aggressiveness (int): Webrtcvad's 0-3 scale (higher = stricter, fewer. Defaults to ``2``.
+            language (str): What you speak: a code such as ``en``, ``hi`` or ``mr``, or ``auto``. A model whose name ends in
+                ``.en`` only knows English. Defaults to ``'en'``.
+            lazy (bool): If True, load the speech model the first time it is needed, so that a typed session leaves the
+                graphics memory to the language model. Defaults to ``False``.
         """
         _require_voice_libraries("HestiaSTT")
-        self.samplerate = samplerate
+        self.samplerate, self.model_size = samplerate, model_size
+        self.language = "en" if model_size.endswith(".en") else language
         self.silence_frames = silence_frames
         import os
 
@@ -151,16 +161,50 @@ class HestiaSTT:
 
         device, compute_type = _resolve_device(device, compute_type)
 
-        print(f"Loading Whisper model '{model_size}' on {device}...")
-        try:
-            self.model = WhisperModel(model_size, device=device, compute_type=compute_type)
-            print("STT ready")
-        except Exception as e:
-            print(f"Model load failed: {e}")
-            raise
+        self._wanted = (model_size, device, compute_type)
+        self._model: Any = None
+        self._model_lock = threading.Lock()
+        if not lazy:
+            self.load()
 
         self.vad = webrtcvad.Vad(max(0, min(3, int(vad_aggressiveness))))  # 0–3 (higher = stricter)
         self.noise_filter = NoiseFilter(enabled=noise_filter)
+
+    def load(self) -> Any:
+        """Load the speech model, unless it is loaded already.
+
+        Returns:
+            Any: The model.
+        """
+        with self._model_lock:
+            if self._model is None:
+                size, device, compute_type = self._wanted
+                print(f"Loading Whisper model '{size}' on {device}...")
+                try:
+                    self._model = WhisperModel(size, device=device, compute_type=compute_type)
+                    print("STT ready")
+                except Exception as e:
+                    print(f"Model load failed: {e}")
+                    raise
+            return self._model
+
+    @property
+    def model(self) -> Any:
+        """The speech model, loaded the first time something is said.
+
+        Returns:
+            Any: The speech model, loaded the first time something is said.
+        """
+        return self._model if self._model is not None else self.load()
+
+    @model.setter
+    def model(self, value: Any) -> None:
+        """Use another model.
+
+        Args:
+            value (Any): The model.
+        """
+        self._model = value
 
     def listen_once(self, max_duration: int = 10, on_partial: Optional[Callable[[str], None]] = None,
                     start_timeout: Optional[float] = None) -> str:
@@ -180,10 +224,10 @@ class HestiaSTT:
             max_duration (int): Maximum duration. Defaults to ``10``.
             on_partial (Optional[Callable[[str], None]]): Optional callback invoked with a best-effort
                 partial.
-            start_timeout (Optional[float]): The start timeout. Optional.
+            start_timeout (Optional[float]): How long to wait until you speak. Optional.
 
         Returns:
-            str: The result of listen once.
+            str: The text.
         """
         kwargs = {"on_partial": on_partial}
         if start_timeout is not None:          # only conversation mode passes it; older callers see no change
@@ -203,10 +247,28 @@ class HestiaSTT:
         """Return and clear the last utterance's audio (None if there is none).
 
         Returns:
-            The result of take last audio.
+            And clear the last utterance's audio (None if there is none).
         """
         audio, self._last_audio = self._last_audio, None
         return audio
+
+    def transcribe_in(self, audio: np.ndarray, language: str) -> str:
+        """Speech to text in one language, for captions; nothing is printed or kept.
+
+        Args:
+            audio (np.ndarray): The sound.
+            language (str): The code, such as ``mr``.
+
+        Returns:
+            str: The words.
+
+        Raises:
+            ValueError: When the loaded model only knows English.
+        """
+        if self.model_size.endswith(".en") and language != "en":
+            raise ValueError(f"The speech model {self.model_size} only understands English. Set stt.model_size to \"small\" in the configuration")
+        segments, _ = self.model.transcribe(audio, language=language, beam_size=2)
+        return " ".join(s.text.strip() for s in segments).strip()
 
     def transcribe_audio(self, audio: np.ndarray) -> str:
         """Apply the configured noise filter and transcribe a pre-recorded
@@ -224,7 +286,7 @@ class HestiaSTT:
             audio (np.ndarray): Audio samples.
 
         Returns:
-            str: The result of transcribe audio.
+            str: The text.
         """
         if audio is None or len(audio) == 0:
             return ""
@@ -243,12 +305,13 @@ class HestiaSTT:
 
         Args:
             max_duration (int): Maximum duration.
-            on_partial (Optional[Callable[[str], None]]): The on partial. Optional.
+            on_partial (Optional[Callable[[str], None]]): Gets the words that were understood so
+                far. Optional.
             start_timeout (Optional[float]): Give up with nothing if no speech has started within this many.
                 Optional.
 
         Returns:
-            np.ndarray: The result of record until silence.
+            np.ndarray: The values, as an array.
         """
         frames = []
         silence_counter = 0
@@ -340,10 +403,10 @@ class HestiaSTT:
         error here is skipped and does not affect the real recording.
 
         Args:
-            frames (list): The frames.
-            stop_event (threading.Event): The stop event.
-            on_partial (Callable[[str], None]): The on partial.
-            interval (float): The interval. Defaults to ``1.2``.
+            frames (list): The pieces of sound.
+            stop_event (threading.Event): Set to end the work.
+            on_partial (Callable[[str], None]): Gets the words that were understood so far.
+            interval (float): How many seconds between two looks. Defaults to ``1.2``.
         """
         last_len = 0
         min_samples = int(self.samplerate * 0.3)
@@ -369,12 +432,12 @@ class HestiaSTT:
             audio (np.ndarray): Audio samples.
 
         Returns:
-            str: The result of transcribe.
+            str: The text.
         """
         try:
             segments, _ = self.model.transcribe(
                 audio,
-                language="en",
+                language=None if self.language == "auto" else self.language,
                 beam_size=3
             )
             text = " ".join(s.text.strip() for s in segments).strip()

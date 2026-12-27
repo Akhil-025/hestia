@@ -8,6 +8,7 @@ import threading
 from pathlib import Path
 from typing import Optional
 from . import schema
+from core.safe_sqlite import SafeConnection
 
 class MnemosyneDB:
     """Mnemosyne DB."""
@@ -19,7 +20,7 @@ class MnemosyneDB:
         """
         schema.init_db(db_path)
         self._lock = threading.Lock()
-        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        self._conn = sqlite3.connect(db_path, check_same_thread=False, factory=SafeConnection)
         self._conn.row_factory = sqlite3.Row
         with self._conn:
             self._conn.execute("PRAGMA journal_mode=WAL;")
@@ -31,16 +32,16 @@ class MnemosyneDB:
     _MAX_INTENT = 256
 
     def push_interaction(self, user_text, hestia_response, intent, source_device="hestia") -> int:
-        """Push interaction.
+        """Save what you said and what Hestia answered.
 
         Args:
-            user_text: The user text.
-            hestia_response: The hestia response.
+            user_text: What you said.
+            hestia_response: What Hestia answered.
             intent: Intent name.
-            source_device (str): The source device. Defaults to ``'hestia'``.
+            source_device (str): The device you spoke to. Defaults to ``'hestia'``.
 
         Returns:
-            int: The result of push interaction.
+            int: The number of the new entry.
         """
         user_text = str(user_text)[: self._MAX_USER_TEXT]
         hestia_response = str(hestia_response)[: self._MAX_RESPONSE]
@@ -56,13 +57,13 @@ class MnemosyneDB:
             return cur.lastrowid
 
     def get_unsummarised(self, limit: int = 50) -> list[dict]:
-        """Return the unsummarised.
+        """Conversations that aren't part of a summary yet.
 
         Args:
             limit (int): Maximum number of items to return. Defaults to ``50``.
 
         Returns:
-            list[dict]: The unsummarised.
+            list[dict]: Conversations that aren't part of a summary yet.
         """
         cur = self._conn.execute(
             "SELECT * FROM interaction_log WHERE summarised = 0 ORDER BY id ASC LIMIT ?",
@@ -71,10 +72,10 @@ class MnemosyneDB:
         return [dict(row) for row in cur.fetchall()]
 
     def mark_summarised(self, ids: list[int]) -> None:
-        """Mark summarised.
+        """Mark conversations as summed up.
 
         Args:
-            ids (list[int]): The ids.
+            ids (list[int]): The marks of the entries.
         """
         if not ids:
             return
@@ -86,13 +87,13 @@ class MnemosyneDB:
 
     # Facts
     def set_fact(self, key, value, source="user", confidence=1.0) -> None:
-        """Set fact.
+        """Save a fact, or replace the one with this name.
 
         Args:
             key: Lookup key.
             value: The value to work on.
             source (str): Where the data came from. Defaults to ``'user'``.
-            confidence (float): The confidence. Defaults to ``1.0``.
+            confidence (float): How sure the answer is, from 0 to 1. Defaults to ``1.0``.
         """
         with self._lock, self._conn:
             self._conn.execute(
@@ -110,30 +111,14 @@ class MnemosyneDB:
                 (key, value, source, confidence)
             )
 
-    def get_fact_row(self, key) -> Optional[dict]:
-        """Return a fact with where it came from and when.
-
-        Args:
-            key: Lookup key.
-
-        Returns:
-            Optional[dict]: ``key``, ``value``, ``source``, ``confidence``, ``created_at`` and ``updated_at``,
-                or None.
-        """
-        with self._lock:
-            row = self._conn.execute(
-                "SELECT key, value, source, confidence, created_at, updated_at FROM facts WHERE key = ?",
-                (key,)).fetchone()
-        return dict(row) if row else None
-
     def get_fact(self, key) -> Optional[str]:
-        """Return the fact.
+        """Read a fact.
 
         Args:
             key: Lookup key.
 
         Returns:
-            Optional[str]: The fact.
+            Optional[str]: A fact.
         """
         cur = self._conn.execute(
             "SELECT value FROM facts WHERE key = ?",
@@ -149,7 +134,8 @@ class MnemosyneDB:
             key: Lookup key.
 
         Returns:
-            Optional[dict]: The fact row.
+            Optional[dict]: Full metadata for one fact (value/source/confidence/created_at/...), not
+                just its value.
         """
         cur = self._conn.execute(
             """
@@ -163,14 +149,14 @@ class MnemosyneDB:
         return dict(row) if row else None
 
     def get_all_facts(self, limit: int = 100, offset: int = 0) -> list[dict]:
-        """Return the all facts.
+        """The facts, page by page.
 
         Args:
             limit (int): Maximum number of items to return. Defaults to ``100``.
-            offset (int): The offset. Defaults to ``0``.
+            offset (int): How many to skip. Defaults to ``0``.
 
         Returns:
-            list[dict]: The all facts.
+            list[dict]: The facts, page by page.
         """
         limit = max(1, min(limit, 1000))  # hard cap
 
@@ -190,10 +176,10 @@ class MnemosyneDB:
         """LIKE pattern for a literal substring (escapes % and _).
 
         Args:
-            term (str): The term.
+            term (str): The word to look for.
 
         Returns:
-            str: The like.
+            str: LIKE pattern for a literal substring (escapes % and _).
         """
         t = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         return f"%{t}%"
@@ -202,11 +188,11 @@ class MnemosyneDB:
         """Facts whose key or value contains *term* (case-insensitive).
 
         Args:
-            term (str): Facts whose key or value contains *term* (case-insensitive).
+            term (str): The word to look for.
             limit (int): Maximum number of items to return. Defaults to ``20``.
 
         Returns:
-            list[dict]: The facts.
+            list[dict]: Facts whose key or value contains *term* (case-insensitive).
         """
         pat = self._like(term)
         cur = self._conn.execute(
@@ -221,11 +207,11 @@ class MnemosyneDB:
         """Past exchanges (notes included) whose text contains *term*, newest first.
 
         Args:
-            term (str): Past exchanges (notes included) whose text contains *term*, newest first.
+            term (str): The word to look for.
             limit (int): Maximum number of items to return. Defaults to ``20``.
 
         Returns:
-            list[dict]: The interactions.
+            list[dict]: Past exchanges (notes included) whose text contains *term*, newest first.
         """
         pat = self._like(term)
         cur = self._conn.execute(
@@ -241,7 +227,7 @@ class MnemosyneDB:
         ]
 
     def delete_fact(self, key) -> None:
-        """Delete fact.
+        """Delete a fact.
 
         Args:
             key: Lookup key.
@@ -277,10 +263,10 @@ class MnemosyneDB:
         """Facts last accessed before *cutoff_iso* and not already flagged stale.
 
         Args:
-            cutoff_iso (str): Facts last accessed before *cutoff_iso* and not already flagged stale.
+            cutoff_iso (str): Only what is on the right side of this time.
 
         Returns:
-            list[dict]: The stale facts.
+            list[dict]: Facts last accessed before *cutoff_iso* and not already flagged stale.
         """
         cur = self._conn.execute(
             """
@@ -297,10 +283,10 @@ class MnemosyneDB:
         """Mark the given fact keys stale=1. Returns the number updated.
 
         Args:
-            keys (list[str]): The keys.
+            keys (list[str]): The names of the details to try, in this order.
 
         Returns:
-            int: The result of flag stale.
+            int: How many entries were changed.
         """
         if not keys:
             return 0
@@ -312,13 +298,13 @@ class MnemosyneDB:
             return cur.rowcount if cur.rowcount is not None else len(keys)
 
     def get_flagged_stale_facts(self, limit: int = 50) -> list[dict]:
-        """Return the flagged stale facts.
+        """Facts that haven't been used for long and may be outdated.
 
         Args:
             limit (int): Maximum number of items to return. Defaults to ``50``.
 
         Returns:
-            list[dict]: The flagged stale facts.
+            list[dict]: Facts that haven't been used for long and may be outdated.
         """
         cur = self._conn.execute(
             """
@@ -335,10 +321,10 @@ class MnemosyneDB:
 
         Args:
             key (str): Lookup key.
-            importance (float): The importance.
+            importance (float): How important it is.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if there was something to change, otherwise False.
         """
         importance = max(0.0, min(1.0, float(importance)))
         with self._lock, self._conn:
@@ -358,7 +344,10 @@ class MnemosyneDB:
             limit (int): Maximum number of items to return. Defaults to ``200``.
 
         Returns:
-            list[dict]: The facts for scoring.
+            list[dict]: A candidate pool for importance-based ranking: every field
+                `MnemosyneEngine._score_fact` needs, capped at *limit* rows so the Python-side
+                scoring pass (see engine.py — deliberately NOT done as a giant SQL expression, for
+                testability and tunability) stays cheap even with a large fact table.
         """
         cur = self._conn.execute(
             """
@@ -379,11 +368,11 @@ class MnemosyneDB:
         everything about X" to find candidate keys before deleting.
 
         Args:
-            pattern (str): Keys matching *pattern* as a SQL LIKE substring (case-insensitive by SQLite's
-                default LIKE collation for ASCII).
+            pattern (str): A part of the name to look for.
 
         Returns:
-            list[str]: The fact keys.
+            list[str]: Keys matching *pattern* as a SQL LIKE substring (case-insensitive by SQLite's
+                default LIKE collation for ASCII).
         """
         cur = self._conn.execute(
             "SELECT key FROM facts WHERE key LIKE ? ORDER BY key", (f"%{pattern}%",)
@@ -394,10 +383,10 @@ class MnemosyneDB:
         """Delete multiple fact rows by key. Returns the number actually deleted.
 
         Args:
-            keys (list[str]): The keys.
+            keys (list[str]): The names of the details to try, in this order.
 
         Returns:
-            int: The result of delete facts.
+            int: How many entries were changed.
         """
         if not keys:
             return 0
@@ -417,10 +406,10 @@ class MnemosyneDB:
         actually stored (CURRENT_TIMESTAMP, UTC, ISO-ish).
 
         Args:
-            date_str (str): The date str.
+            date_str (str): The day as you said it.
 
         Returns:
-            list[dict]: The interactions on date.
+            list[dict]: The entries, each a ``dict``.
         """
         cur = self._conn.execute(
             """
@@ -440,13 +429,13 @@ class MnemosyneDB:
         ]
 
     def get_facts_created_on_date(self, date_str: str) -> list[dict]:
-        """Return the facts created on date.
+        """What was learned on a day.
 
         Args:
-            date_str (str): The date str.
+            date_str (str): The day as you said it.
 
         Returns:
-            list[dict]: The facts created on date.
+            list[dict]: What was learned on a day.
         """
         cur = self._conn.execute(
             """
@@ -461,11 +450,11 @@ class MnemosyneDB:
         """start_utc <= pushed_at < end_utc ('YYYY-MM-DD HH:MM:SS' UTC); handles ranges and local days that straddle UTC midnight.
 
         Args:
-            start_utc (str): The start utc.
-            end_utc (str): The end utc.
+            start_utc (str): The start of the time, in UTC.
+            end_utc (str): The end of the time, in UTC.
 
         Returns:
-            list[dict]: The interactions between.
+            list[dict]: The entries, each a ``dict``.
         """
         cur = self._conn.execute(
             """
@@ -483,14 +472,14 @@ class MnemosyneDB:
         ]
 
     def get_facts_created_between(self, start_utc: str, end_utc: str) -> list[dict]:
-        """Return the facts created between.
+        """What was learned in a period.
 
         Args:
-            start_utc (str): The start utc.
-            end_utc (str): The end utc.
+            start_utc (str): The start of the time, in UTC.
+            end_utc (str): The end of the time, in UTC.
 
         Returns:
-            list[dict]: The facts created between.
+            list[dict]: What was learned in a period.
         """
         cur = self._conn.execute(
             """
@@ -506,10 +495,10 @@ class MnemosyneDB:
         """created_at of the newest summary with this exact topic, or None.
 
         Args:
-            topic (str): The topic.
+            topic (str): The subject.
 
         Returns:
-            Optional[str]: The latest summary time.
+            Optional[str]: The text.
         """
         row = self._conn.execute(
             "SELECT MAX(created_at) AS t FROM summaries WHERE topic = ?", (topic,)
@@ -517,10 +506,10 @@ class MnemosyneDB:
         return row["t"] if row and row["t"] else None
 
     def get_oldest_summary_time(self) -> Optional[str]:
-        """Return the oldest summary time.
+        """When the first summary was written.
 
         Returns:
-            Optional[str]: The oldest summary time.
+            Optional[str]: When the first summary was written.
         """
         row = self._conn.execute("SELECT MIN(created_at) AS t FROM summaries").fetchone()
         return row["t"] if row and row["t"] else None
@@ -529,11 +518,12 @@ class MnemosyneDB:
         """Summaries created at/after *since*, oldest first, minus the given (digest) topics.
 
         Args:
-            since (str): Summaries created at/after *since*, oldest first, minus the given (digest) topics.
-            exclude_topics (tuple): The exclude topics. Defaults to ``()``.
+            since (str): Only from this time on.
+            exclude_topics (tuple): What to leave out. Defaults to ``()``.
 
         Returns:
-            list[dict]: The summaries since.
+            list[dict]: Summaries created at/after *since*, oldest first, minus the given (digest)
+                topics.
         """
         marks = ",".join("?" for _ in exclude_topics)
         clause = f" AND COALESCE(topic, '') NOT IN ({marks})" if exclude_topics else ""
@@ -544,7 +534,7 @@ class MnemosyneDB:
         return [dict(row) for row in cur.fetchall()]
 
     def count_stale_facts(self) -> int:
-        """Count stale facts.
+        """Count the facts that may be outdated.
 
         Returns:
             int: The computed stale facts.
@@ -557,10 +547,10 @@ class MnemosyneDB:
         re-flag it on its very next run.
 
         Args:
-            keys (Optional[list]): Un-flag stale facts (all if *keys* is None).
+            keys (Optional[list]): The names of the details to try, in this order. Optional.
 
         Returns:
-            int: The result of clear stale.
+            int: How many entries were changed.
         """
         with self._lock, self._conn:
             if keys is None:
@@ -577,17 +567,17 @@ class MnemosyneDB:
 
     # Summaries
     def add_summary(self, period_start, period_end, content, topic, interaction_count) -> int:
-        """Add summary.
+        """Save the summary of a period.
 
         Args:
-            period_start: The period start.
-            period_end: The period end.
+            period_start: When the time begins.
+            period_end: When the time ends.
             content: Content to work on.
-            topic: The topic.
-            interaction_count: The interaction count.
+            topic: The subject.
+            interaction_count: How many exchanges were summed up.
 
         Returns:
-            int: The result of add summary.
+            int: The number of the new entry.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -600,13 +590,13 @@ class MnemosyneDB:
             return cur.lastrowid
 
     def get_recent_summaries(self, n: int = 10) -> list[dict]:
-        """Return the recent summaries.
+        """The latest summaries.
 
         Args:
             n (int): How many items to return. Defaults to ``10``.
 
         Returns:
-            list[dict]: The recent summaries.
+            list[dict]: The latest summaries.
         """
         cur = self._conn.execute(
             "SELECT * FROM summaries ORDER BY period_start DESC LIMIT ?",
@@ -616,14 +606,14 @@ class MnemosyneDB:
 
     # Goals
     def add_goal(self, text, due_date=None) -> int:
-        """Add goal.
+        """Save a goal.
 
         Args:
             text: The text to work on.
-            due_date: The due date. Optional.
+            due_date: The day by which it should be done. Optional.
 
         Returns:
-            int: The result of add goal.
+            int: The number of the new entry.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -636,13 +626,13 @@ class MnemosyneDB:
             return cur.lastrowid
 
     def get_goals(self, status="active") -> list[dict]:
-        """Return the goals.
+        """The goals in a certain state.
 
         Args:
-            status (str): Status value. Defaults to ``'active'``.
+            status (str): The state to look for or to set. Defaults to ``'active'``.
 
         Returns:
-            list[dict]: The goals.
+            list[dict]: The goals in a certain state.
         """
         cur = self._conn.execute(
             "SELECT * FROM goals WHERE status = ? ORDER BY due_date ASC, created_at ASC",
@@ -651,7 +641,7 @@ class MnemosyneDB:
         return [dict(row) for row in cur.fetchall()]
 
     def complete_goal(self, goal_id: int) -> None:
-        """Complete goal.
+        """Mark a goal as reached.
 
         Args:
             goal_id (int): Identifier of the goal.
@@ -663,7 +653,7 @@ class MnemosyneDB:
             )
 
     def cancel_goal(self, goal_id: int) -> None:
-        """Cancel goal.
+        """Mark a goal as given up.
 
         Args:
             goal_id (int): Identifier of the goal.
@@ -676,13 +666,13 @@ class MnemosyneDB:
 
     # Semantic refs
     def add_semantic_ref(self, table_name, row_id, chroma_id, embedding_type) -> None:
-        """Add semantic ref.
+        """Note which vector belongs to which record.
 
         Args:
-            table_name: The table name.
+            table_name: The name of the table.
             row_id: Identifier of the row.
             chroma_id: Identifier of the chroma.
-            embedding_type: The embedding type.
+            embedding_type: Which kind of search entry it is.
         """
         with self._lock, self._conn:
             self._conn.execute(
@@ -694,15 +684,15 @@ class MnemosyneDB:
             )
 
     def get_chroma_id(self, table_name, row_id, embedding_type) -> Optional[str]:
-        """Return the chroma id.
+        """Find the vector of a record.
 
         Args:
-            table_name: The table name.
+            table_name: The name of the table.
             row_id: Identifier of the row.
-            embedding_type: The embedding type.
+            embedding_type: Which kind of search entry it is.
 
         Returns:
-            Optional[str]: The chroma id.
+            Optional[str]: The vector of a record.
         """
         cur = self._conn.execute(
             """
@@ -716,13 +706,13 @@ class MnemosyneDB:
         return row["chroma_id"] if row else None
     
     def get_recent_interactions(self, limit: int = 5):
-        """Return the recent interactions.
+        """The latest exchanges, the oldest first.
 
         Args:
             limit (int): Maximum number of items to return. Defaults to ``5``.
 
         Returns:
-            The recent interactions.
+            The latest exchanges, the oldest first.
         """
         cur = self._conn.execute(
             """
@@ -749,11 +739,11 @@ class MnemosyneDB:
         larger than any single fetch.
 
         Args:
-            since (str): The since.
+            since (str): Only from this time on.
             limit (int): Maximum number of items to return. Defaults to ``1000``.
 
         Returns:
-            list[dict]: The interactions since.
+            list[dict]: Up to `limit` interactions with pushed_at > since, oldest first.
         """
         cur = self._conn.execute(
             """
@@ -772,14 +762,14 @@ class MnemosyneDB:
 
 
     def get_recent_interactions_excluding(self, limit: int, exclude_intents: list[str]) -> list[dict]:
-        """Return the recent interactions excluding.
+        """The latest exchanges without certain intents, the oldest first.
 
         Args:
             limit (int): Maximum number of items to return.
-            exclude_intents (list[str]): The exclude intents.
+            exclude_intents (list[str]): What to leave out.
 
         Returns:
-            list[dict]: The recent interactions excluding.
+            list[dict]: The latest exchanges without certain intents, the oldest first.
         """
         if not exclude_intents:
             return self.get_recent_interactions(limit)
@@ -806,13 +796,14 @@ class MnemosyneDB:
         """Interactions with start_utc <= pushed_at < end_utc ("YYYY-MM-DD HH:MM:SS", UTC).
 
         Args:
-            start_utc (str): The start utc.
-            end_utc (str): The end utc.
-            exclude_intents (list[str]): The exclude intents.
+            start_utc (str): The start of the time, in UTC.
+            end_utc (str): The end of the time, in UTC.
+            exclude_intents (list[str]): What to leave out.
             limit (int): Maximum number of items to return. Defaults to ``20``.
 
         Returns:
-            list[dict]: The interactions in window.
+            list[dict]: Interactions with start_utc <= pushed_at < end_utc ("YYYY-MM-DD HH:MM:SS",
+                UTC).
         """
         ex = list(exclude_intents or [""])
         ph = ",".join("?" * len(ex))
@@ -828,14 +819,14 @@ class MnemosyneDB:
         return rows
 
     def get_by_intent(self, intent: str, limit: int = 10):
-        """Return the by intent.
+        """The latest exchanges about one kind of request.
 
         Args:
             intent (str): Intent name.
             limit (int): Maximum number of items to return. Defaults to ``10``.
 
         Returns:
-            The by intent.
+            The latest exchanges about one kind of request.
         """
         cur = self._conn.execute(
             """
@@ -865,7 +856,7 @@ class MnemosyneDB:
             intent (str): Intent name.
 
         Returns:
-            int: The result of delete by intent.
+            int: How many entries were changed.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -874,14 +865,45 @@ class MnemosyneDB:
             )
             return cur.rowcount
 
+    def get_notes_with_ids(self, limit: int = 500) -> list[dict]:
+        """Saved notes with their row ids, newest first.
+
+        Args:
+            limit (int): Maximum number of items to return. Defaults to ``500``.
+
+        Returns:
+            list[dict]: ``id``, ``query`` and ``response`` for each note.
+        """
+        rows = self._conn.execute(
+            "SELECT id, user_text, hestia_response FROM interaction_log WHERE intent = 'take_note' "
+            "ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        return [{"id": r["id"], "query": r["user_text"], "response": r["hestia_response"]} for r in rows]
+
+    def delete_notes_by_id(self, ids: list[int]) -> int:
+        """Delete particular notes. Rows that aren't notes are never touched.
+
+        Args:
+            ids (list[int]): The notes' row ids.
+
+        Returns:
+            int: How many were deleted.
+        """
+        if not ids:
+            return 0
+        marks = ",".join("?" * len(ids))
+        with self._lock, self._conn:
+            return self._conn.execute(
+                f"DELETE FROM interaction_log WHERE intent = 'take_note' AND id IN ({marks})",
+                [int(i) for i in ids]).rowcount
+
     def get_top_facts(self, limit: int = 5):
-        """Return the top facts.
+        """The facts that matter most.
 
         Args:
             limit (int): Maximum number of items to return. Defaults to ``5``.
 
         Returns:
-            The top facts.
+            The facts that matter most.
         """
         with self._lock:
             cursor = self._conn.execute(
@@ -896,10 +918,10 @@ class MnemosyneDB:
             return [{"key": r[0], "value": r[1]} for r in cursor.fetchall()]
 
     def get_interaction_stats(self) -> dict:
-        """Return the interaction stats.
+        """Count the exchanges and the kinds of requests.
 
         Returns:
-            dict: The interaction stats.
+            dict: A dictionary with ``total``, ``notes`` and ``unique_intents``.
         """
         with self._lock:
             cur = self._conn.execute("""
@@ -920,7 +942,8 @@ class MnemosyneDB:
         """Facts / active goals / summaries counts, queried under the DB lock.
 
         Returns:
-            dict: The memory stats.
+            dict: A dictionary with ``facts``, ``stale_facts``, ``goals``, ``summaries`` and
+                ``interactions``.
         """
         with self._lock:
             facts = self._conn.execute("SELECT COUNT(*) FROM facts").fetchone()[0]
@@ -955,7 +978,7 @@ class MnemosyneDB:
         actual disk usage right after a burst of writes.
 
         Returns:
-            int: The db size bytes.
+            int: The number.
         """
         import os
 
@@ -988,10 +1011,10 @@ class MnemosyneDB:
 
         Args:
             text: The text to work on.
-            due_time: The due time.
+            due_time: When the reminder is due.
 
         Returns:
-            The result of add reminder.
+            The number of the new entry.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -1021,21 +1044,22 @@ class MnemosyneDB:
 
         Args:
             text: The text to work on.
-            due_time: The due time.
-            recurrence: The recurrence. Optional.
+            due_time: When the reminder is due.
+            recurrence: The rule for repeating. Optional.
             tz: Time zone to use. Optional.
-            skip_holidays (bool): If True, skip holidays. Defaults to ``False``.
-            place_label: The place label. Optional.
-            place_lat: The place lat. Optional.
-            place_lon: The place lon. Optional.
-            radius_m: The radius m. Optional.
-            armed (bool): If True, armed. Defaults to ``False``.
-            snooze_of: The snooze of. Optional.
-            snooze_count (int): The snooze count. Defaults to ``0``.
-            ics_uid: The ics uid. Optional.
+            skip_holidays (bool): Whether to move on to the next day when it is a holiday. Defaults
+                to ``False``.
+            place_label: The place's name. Optional.
+            place_lat: How far north the place is. Optional.
+            place_lon: How far east the place is. Optional.
+            radius_m: How close you must be, in metres. Optional.
+            armed (bool): Whether it is ready to go off. Defaults to ``False``.
+            snooze_of: The reminder that was put off. Optional.
+            snooze_count (int): How often it was put off. Defaults to ``0``.
+            ics_uid: The mark that the calendar gave the entry. Optional.
 
         Returns:
-            int: The result of add reminder full.
+            int: The number of the new entry.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -1055,13 +1079,13 @@ class MnemosyneDB:
             return cur.lastrowid
 
     def get_reminder(self, reminder_id):
-        """Return the reminder.
+        """Read one reminder.
 
         Args:
             reminder_id: Identifier of the reminder.
 
         Returns:
-            The reminder.
+            One reminder.
         """
         row = self._conn.execute(
             "SELECT * FROM reminders WHERE id = ?", (reminder_id,)
@@ -1073,10 +1097,11 @@ class MnemosyneDB:
         first; location-only reminders (no due time) sort last.
 
         Args:
-            status (str): Status value. Defaults to ``'pending'``.
+            status (str): The state to look for or to set. Defaults to ``'pending'``.
 
         Returns:
-            The reminders.
+            Reminders with the given status (None = every status), soonest first; location-only
+                reminders (no due time) sort last.
         """
         if status is None:
             cur = self._conn.execute(
@@ -1100,10 +1125,11 @@ class MnemosyneDB:
         scheduler (``get_due_reminders_full`` + ``advance_reminder``).
 
         Args:
-            now_iso: The now iso. Optional.
+            now_iso: The present time as text. Optional.
 
         Returns:
-            The due reminders.
+            Legacy view for callers that only understand ``(id, text)`` pairs (the
+                pre-Chronos-scheduler heartbeat path).
         """
         if now_iso is None:
             from datetime import datetime, timezone
@@ -1122,10 +1148,10 @@ class MnemosyneDB:
         oldest due first.
 
         Args:
-            now_iso: The now iso. Optional.
+            now_iso: The present time as text. Optional.
 
         Returns:
-            The due reminders full.
+            Every pending time-based reminder that is due, as full row dicts, oldest due first.
         """
         if now_iso is None:
             from datetime import datetime, timezone
@@ -1143,7 +1169,7 @@ class MnemosyneDB:
         """Pending reminders triggered by arriving somewhere.
 
         Returns:
-            The location reminders.
+            Pending reminders triggered by arriving somewhere.
         """
         cur = self._conn.execute(
             "SELECT * FROM reminders WHERE status = 'pending' AND place_lat IS NOT NULL "
@@ -1152,11 +1178,11 @@ class MnemosyneDB:
         return [dict(r) for r in cur.fetchall()]
 
     def mark_reminder_done(self, reminder_id, fired_at=None):
-        """Mark reminder done.
+        """Mark a reminder as done.
 
         Args:
             reminder_id: Identifier of the reminder.
-            fired_at: The fired at. Optional.
+            fired_at: When the reminder was given. Optional.
         """
         from datetime import datetime, timezone
         fired_at = fired_at or datetime.now(timezone.utc).isoformat()
@@ -1175,11 +1201,11 @@ class MnemosyneDB:
 
         Args:
             reminder_id: Identifier of the reminder.
-            fired_at: The fired at.
-            missed (bool): If True, missed. Defaults to ``False``.
+            fired_at: When the reminder was given.
+            missed (bool): Whether it came too late. Defaults to ``False``.
 
         Returns:
-            The claim reminder.
+            How many entries were changed.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -1202,17 +1228,17 @@ class MnemosyneDB:
 
         Args:
             reminder_id: Identifier of the reminder.
-            expected_due: The expected due.
-            new_due: The new due.
-            new_recurrence: The new recurrence.
+            expected_due: When it was due; the change is only made when that is still so.
+            new_due: When it is due next.
+            new_recurrence: The rule from now on.
             fired_at: ``fired=False`` is used when an occurrence was skipped (holiday) rather than spoken, so
                 ``fired_at`` is left as it was.
-            skipped (int): The skipped. Defaults to ``0``.
-            fired (bool): If True, fired. Defaults to ``True``.
-            missed (bool): If True, missed. Defaults to ``False``.
+            skipped (int): Whether it was passed over instead of given. Defaults to ``0``.
+            fired (bool): Whether the reminder was really given. Defaults to ``True``.
+            missed (bool): Whether it came too late. Defaults to ``False``.
 
         Returns:
-            The result of advance reminder.
+            How many entries were changed.
         """
         status = "pending" if new_due is not None else "done"
         with self._lock, self._conn:
@@ -1239,11 +1265,11 @@ class MnemosyneDB:
 
         Args:
             reminder_id: Identifier of the reminder.
-            due_time: The due time.
-            skipped (int): The skipped. Defaults to ``0``.
+            due_time: When the reminder is due.
+            skipped (int): Whether it was passed over instead of given. Defaults to ``0``.
 
         Returns:
-            The result of reschedule reminder.
+            How many entries were changed.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -1254,14 +1280,14 @@ class MnemosyneDB:
             return cur.rowcount == 1
 
     def set_reminder_status(self, reminder_id, status):
-        """Set reminder status.
+        """Change a reminder's state.
 
         Args:
             reminder_id: Identifier of the reminder.
-            status: Status value.
+            status: The state to look for or to set.
 
         Returns:
-            The result of set reminder status.
+            How many entries were changed.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -1270,11 +1296,11 @@ class MnemosyneDB:
             return cur.rowcount == 1
 
     def set_reminder_armed(self, reminder_id, armed=True):
-        """Set reminder armed.
+        """Note whether a reminder is waiting for its time.
 
         Args:
             reminder_id: Identifier of the reminder.
-            armed (bool): If True, armed. Defaults to ``True``.
+            armed (bool): Whether it is ready to go off. Defaults to ``True``.
         """
         with self._lock, self._conn:
             self._conn.execute(
@@ -1287,10 +1313,10 @@ class MnemosyneDB:
 
         Args:
             reminder_id: Identifier of the reminder.
-            fired_at: The fired at.
+            fired_at: When the reminder was given.
 
         Returns:
-            The claim location reminder.
+            How many entries were changed.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -1305,11 +1331,11 @@ class MnemosyneDB:
         *since_iso*) - what "snooze it" refers to.
 
         Args:
-            since_iso: The reminder that fired most recently (optionally not before *since_iso*) - what
-                "snooze it" refers to.
+            since_iso: Only from this time on, as text. Optional.
 
         Returns:
-            The most recent fired reminder.
+            The reminder that fired most recently (optionally not before *since_iso*) - what "snooze
+                it" refers to.
         """
         if since_iso:
             row = self._conn.execute(
@@ -1326,14 +1352,14 @@ class MnemosyneDB:
         return dict(row) if row else None
 
     def find_reminders_by_text(self, needle, status="pending"):
-        """Find reminders by text.
+        """Find reminders by their words.
 
         Args:
-            needle: The needle.
-            status (str): Status value. Defaults to ``'pending'``.
+            needle: The words to look for.
+            status (str): The state to look for or to set. Defaults to ``'pending'``.
 
         Returns:
-            The reminders by text.
+            The value of ``[dict(r) for r in cur.fetchall()]``.
         """
         like = "%" + str(needle).strip().lower().replace("%", "").replace("_", "") + "%"
         if status is None:
@@ -1349,13 +1375,13 @@ class MnemosyneDB:
         return [dict(r) for r in cur.fetchall()]
 
     def find_reminder_by_ics_uid(self, uid):
-        """Find reminder by ics uid.
+        """Find the reminder that came from a calendar entry.
 
         Args:
-            uid: The uid.
+            uid: The mark that the calendar gave the entry.
 
         Returns:
-            The reminder by ics uid.
+            The reminder that came from a calendar entry.
         """
         row = self._conn.execute(
             "SELECT * FROM reminders WHERE ics_uid = ? ORDER BY id DESC LIMIT 1", (uid,)
@@ -1367,10 +1393,10 @@ class MnemosyneDB:
 
         Args:
             text: The text to work on.
-            due_time: The due time.
+            due_time: When the reminder is due.
 
         Returns:
-            The reminder exists.
+            True if a *pending* reminder with this text and the same instant exists.
         """
         row = self._conn.execute(
             "SELECT 1 FROM reminders WHERE status = 'pending' AND lower(text) = lower(?) "
@@ -1386,11 +1412,11 @@ class MnemosyneDB:
         label is refreshed either way).
 
         Args:
-            day_iso: The day iso.
+            day_iso: The day as ``YYYY-MM-DD``.
             label: Label text. Optional.
 
         Returns:
-            The result of add holiday.
+            True if newly added, False if it was already marked (the label is refreshed either way).
         """
         with self._lock, self._conn:
             existing = self._conn.execute(
@@ -1404,13 +1430,13 @@ class MnemosyneDB:
             return existing is None
 
     def remove_holiday(self, day_iso):
-        """Remove holiday.
+        """Remove a holiday of yours.
 
         Args:
-            day_iso: The day iso.
+            day_iso: The day as ``YYYY-MM-DD``.
 
         Returns:
-            The result of remove holiday.
+            How many entries were changed.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -1419,13 +1445,13 @@ class MnemosyneDB:
             return cur.rowcount == 1
 
     def list_holidays(self, from_day=None):
-        """List holidays.
+        """Your own holidays, perhaps only the coming ones.
 
         Args:
-            from_day: The from day. Optional.
+            from_day: Only from this day on. Optional.
 
         Returns:
-            The holidays.
+            Your own holidays, perhaps only the coming ones.
         """
         if from_day:
             cur = self._conn.execute(
@@ -1441,10 +1467,10 @@ class MnemosyneDB:
         None if it isn't marked.
 
         Args:
-            day_iso: The user's label for *day_iso* ("" if marked without one), or None if it isn't marked.
+            day_iso: The day as ``YYYY-MM-DD``.
 
         Returns:
-            The holiday.
+            The user's label for *day_iso* ("" if marked without one), or None if it isn't marked.
         """
         row = self._conn.execute(
             "SELECT label FROM user_holidays WHERE day = ?", (day_iso,)
@@ -1456,7 +1482,7 @@ class MnemosyneDB:
     # ── Named places ────────────────────
 
     def set_place(self, label, lat, lon):
-        """Set place.
+        """Save a place with its coordinates.
 
         Args:
             label: Label text.
@@ -1473,13 +1499,13 @@ class MnemosyneDB:
             )
 
     def get_place(self, label):
-        """Return the place.
+        """Read a place you saved.
 
         Args:
             label: Label text.
 
         Returns:
-            The place.
+            A place you saved.
         """
         row = self._conn.execute(
             "SELECT label, lat, lon FROM places WHERE label = ?",
@@ -1488,10 +1514,10 @@ class MnemosyneDB:
         return dict(row) if row else None
 
     def list_places(self):
-        """List places.
+        """The places you saved.
 
         Returns:
-            The places.
+            The places you saved.
         """
         cur = self._conn.execute("SELECT label, lat, lon FROM places ORDER BY label")
         return [dict(r) for r in cur.fetchall()]

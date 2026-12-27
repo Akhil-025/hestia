@@ -31,35 +31,35 @@ class Material:
 
     @property
     def G(self) -> float:
-        """The g.
+        """The shear modulus.
 
         Returns:
-            float: The g.
+            float: The shear modulus.
         """
         return self.E / (2 * (1 + self.nu))
 
 
 def _m(key, name, cat, rho, E_gpa, nu, sy, su, alpha_u, k, cp, tmax, aliases="", note=""):
-    """Return the m.
+    """Write a material of the table in basic units.
 
     Args:
         key: Lookup key.
         name: Name to use.
-        cat: The cat.
-        rho: The rho.
-        E_gpa: The e gpa.
-        nu: The nu.
-        sy: The sy.
-        su: The su.
-        alpha_u: The alpha u.
+        cat: The group of the material, such as steel.
+        rho: The density in kilograms per cubic metre.
+        E_gpa: Young's modulus in GPa.
+        nu: How much it gets thinner when stretched (Poisson's ratio).
+        sy: The load at which it bends for good, in MPa.
+        su: The load at which it breaks, in MPa.
+        alpha_u: Thermal expansion in micrometres per metre and kelvin.
         k: How many items to return.
-        cp: The cp.
-        tmax: The tmax.
-        aliases (str): The aliases. Defaults to ``''``.
+        cp: The heat it stores, in joules per kilogram and kelvin.
+        tmax: The highest temperature at which it can be used, in degrees Celsius.
+        aliases (str): Other names of the material. Defaults to ``''``.
         note (str): Note text. Defaults to ``''``.
 
     Returns:
-        The m.
+        A material of the table in basic units.
     """
     return Material(key, name, cat, rho, E_gpa * 1e9, nu, sy * 1e6 if sy else None, su * 1e6, alpha_u * 1e-6, k, cp,
                     tmax, tuple(a for a in aliases.split("|") if a), note)
@@ -124,7 +124,7 @@ def find(text: str) -> Optional[Material]:
         text (str): The material named in *text*.
 
     Returns:
-        Optional[Material]: The requested value.
+        Optional[Material]: The material named in *text*.
     """
     t = " " + re.sub(r"[_,;()]", " ", (text or "").lower()) + " "
     best, best_score = None, -1.0
@@ -138,22 +138,22 @@ def find(text: str) -> Optional[Material]:
 
 
 def get(key: str) -> Optional[Material]:
-    """Return the value.
+    """Find a material by one of its names.
 
     Args:
         key (str): Lookup key.
 
     Returns:
-        Optional[Material]: The requested value.
+        Optional[Material]: A material by one of its names.
     """
     return _BY_NAME.get((key or "").lower())
 
 
 def describe(m: Material) -> str:
-    """Describe.
+    """Say the main values of a material.
 
     Args:
-        m (Material): The m.
+        m (Material): The material.
 
     Returns:
         str: The text.
@@ -182,10 +182,10 @@ def select(text: str, top: int = 5) -> tuple[list[Material], str]:
 
     Args:
         text (str): The text to work on.
-        top (int): The top. Defaults to ``5``.
+        top (int): How many to name. Defaults to ``5``.
 
     Returns:
-        tuple[list[Material], str]: The result of select.
+        tuple[list[Material], str]: The values, in a fixed order: ``list[Material]``, ``str``.
     """
     t = (text or "").lower()
     cands = list(MATERIALS)

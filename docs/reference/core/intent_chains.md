@@ -1,0 +1,103 @@
+# core/intent_chains.py
+
+[Source](../../../core/intent_chains.py) · [Index](../README.md)
+
+Intent chaining/pipelines: "summarize this paper and add it
+to my reading list" should pipe the SUMMARY into the save action, not
+dispatch "add it to my reading list" on its own with nothing to add.
+
+How this differs from multi-intent splitting
+-----------------------------------------------------
+`core/query_splitter.py` + `Hestia._try_multi_intent` already split a
+compound query into two independent actions and dispatch both — that's
+right for "log my workout and tell me the weather", where the two halves
+share nothing. It is WRONG for "summarize this and add it to my reading
+list": dispatching the second half on its own hands `take_note` the literal
+text "add it to my reading list", which is not a summary of anything.
+
+This module adds the missing piece: detecting when the SECOND segment of
+an already-split compound query is referring back to the FIRST segment's
+result — "add IT", "save THAT", "note IT down" — rather than carrying its
+own content. When it is, the caller should pipe the first segment's
+dispatched response text into the second segment's entities instead of
+dispatching it as-is.
+
+Scope, deliberately conservative
+----------------------------------
+Detection is a regex over the segment's own text, not a semantic guess —
+the same design principle as `core.query_splitter`: a wrong detection
+here costs one entity substitution, never a wrong action taken, because
+the substituted content is real dispatched output from the FIRST half of
+the SAME query the user just typed, not fabricated.
+
+Only `take_note` is wired as a chain target for now — its entity shape
+(`content`/`text`/`task`, with a permissive fallback) was verified
+directly against `modules/hestia/core_module.py._take_note` rather than
+assumed. Other plausible targets (`add_goal`, `learn_fact`, `add_habit`)
+have entity shapes this module hasn't verified against their real
+handlers, so adding them here is future work, not a guess baked in now —
+see `CHAINABLE_TARGETS`' own comment for how to extend it once verified.
+
+## detect_summary_reference
+
+```python
+detect_summary_reference(segment_text: str) -> bool
+```
+
+True for "summarize them"/"summarise it": the object is the previous step's result.
+
+Independent of the NLU's intent guess (it has labelled this
+"hephaestus_summarize_repo"), because a bare pronoun carries no content to classify.
+
+**Arguments**
+
+- `segment_text` (`str`): One part of your request.
+
+**Returns**
+
+- `bool`: True for yes, False for no.
+
+## detect_chain_reference
+
+```python
+detect_chain_reference(segment_text: str, target_intent: str) -> Optional[str]
+```
+
+If *segment_text* looks like it refers back to a PRECEDING segment's
+result rather than carrying its own content, and *target_intent* is a
+verified chainable target, return the entity key that content should
+be piped into. Otherwise return None — meaning: dispatch normally,
+nothing to chain.
+
+**Arguments**
+
+- `segment_text` (`str`): One part of your request.
+- `target_intent` (`str`): The intent of this part of the request.
+
+**Returns**
+
+- `Optional[str]`: The text. None when there is nothing to give.
+
+## apply_chain
+
+```python
+apply_chain(entities: dict, entity_key: str, piped_content: str) -> dict
+```
+
+Return a copy of *entities* with *entity_key* set to *piped_content*.
+
+Always overwrites rather than only filling if absent: the whole point
+of detecting an anaphoric reference is that whatever the NLU itself
+extracted for this segment (if anything) is not real content — it's
+at best a restatement of "it"/"that", which is worse than the actual
+piped-in result.
+
+**Arguments**
+
+- `entities` (`dict`): The details that were read out of the request.
+- `entity_key` (`str`): The detail that takes the earlier answer.
+- `piped_content` (`str`): The earlier answer that is passed on.
+
+**Returns**
+
+- `dict`: A copy of *entities* with *entity_key* set to *piped_content*.

@@ -61,7 +61,7 @@ def _fingerprint_context(context: Optional[Iterable[Any]]) -> str:
         context (Optional[Iterable[Any]]): Conversation context (recent turns, user details and similar).
 
     Returns:
-        str: The fingerprint context.
+        str: Stable short hash of the context passed to the NLU.
     """
     if not context:
         return "none"
@@ -83,7 +83,7 @@ class NLUCache:
         """Initialise the ``NLUCache``.
 
         Args:
-            ttl_seconds (float): The ttl seconds. Defaults to ``_DEFAULT_TTL_SECONDS``.
+            ttl_seconds (float): How many seconds it counts. Defaults to ``_DEFAULT_TTL_SECONDS``.
             max_entries (int): Maximum entries. Defaults to ``_DEFAULT_MAX_ENTRIES``.
         """
         self.ttl = float(ttl_seconds)
@@ -105,7 +105,7 @@ class NLUCache:
                 Optional.
 
         Returns:
-            str: The key.
+            str: A key.
         """
         normalised = " ".join((text or "").lower().split())
         return f"{normalised}|{_fingerprint_context(context)}"
@@ -125,12 +125,12 @@ class NLUCache:
         """Return a cached result for *text*, or None on miss/expiry.
 
         Args:
-            text (str): Return a cached result for *text*, or None on miss/expiry.
+            text (str): The request.
             context (Optional[Iterable[Any]]): Conversation context (recent turns, user details and similar).
                 Optional.
 
         Returns:
-            Optional[dict[str, Any]]: The requested value.
+            Optional[dict[str, Any]]: A cached result for *text*, or None on miss/expiry.
         """
         if self.ttl <= 0:
             return None
@@ -163,12 +163,12 @@ class NLUCache:
 
         Args:
             text (str): The text to work on.
-            result (dict[str, Any]): Store *result* unless it represents a failure.
+            result (dict[str, Any]): What was understood.
             context (Optional[Iterable[Any]]): Conversation context (recent turns, user details and similar).
                 Optional.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if that was done, otherwise False.
         """
         if self.ttl <= 0 or not isinstance(result, dict):
             return False
@@ -191,7 +191,7 @@ class NLUCache:
             result (dict[str, Any]): Result to inspect.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         intent = result.get("intent")
         if not isinstance(intent, str) or not intent:
@@ -213,10 +213,11 @@ class NLUCache:
             self._store.clear()
 
     def stats(self) -> dict[str, Any]:
-        """Return the stats.
+        """Report how many answers came from memory.
 
         Returns:
-            dict[str, Any]: The stats.
+            dict[str, Any]: A dictionary with ``entries``, ``max_entries``, ``ttl_seconds``,
+                ``hits``, ``misses`` and ``hit_rate``.
         """
         with self._lock:
             size = len(self._store)

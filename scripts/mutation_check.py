@@ -79,11 +79,11 @@ def _skipped_lines(tree: ast.AST, source: str) -> set[int]:
     """Lines never mutated: docstrings, logging/print calls, __repr__, pragmas.
 
     Args:
-        tree (ast.AST): The tree.
+        tree (ast.AST): The source, already taken apart.
         source (str): Where the data came from.
 
     Returns:
-        set[int]: The skipped lines.
+        set[int]: Lines never mutated: docstrings, logging/print calls, __repr__, pragmas.
     """
     skip: set[int] = set()
     for i, line in enumerate(source.splitlines(), 1):
@@ -107,7 +107,8 @@ def _skipped_lines(tree: ast.AST, source: str) -> set[int]:
 
 class _Mutator(ast.NodeTransformer):
     """Walks the tree in a fixed order. With ``target=None`` it only counts
-    candidates; with a target index it applies exactly that one change."""
+    candidates; with a target index it applies exactly that one change.
+    """
 
     def __init__(self, skip: set[int], target: Optional[int] = None) -> None:
         """Initialise the ``_Mutator``.
@@ -122,14 +123,14 @@ class _Mutator(ast.NodeTransformer):
         self.found: list[Mutant] = []
 
     def _hit(self, node: ast.AST, description: str) -> bool:
-        """Return the hit.
+        """Count a possible fault, and say whether it is the one to make now.
 
         Args:
             node (ast.AST): Graph or syntax-tree node.
-            description (str): The description.
+            description (str): What it is about.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         if getattr(node, "lineno", 0) in self.skip:
             return False
@@ -139,13 +140,13 @@ class _Mutator(ast.NodeTransformer):
         return idx == self.target
 
     def visit_Compare(self, node: ast.Compare):
-        """Visit compare.
+        """Swap a comparison.
 
         Args:
             node (ast.Compare): Graph or syntax-tree node.
 
         Returns:
-            The result of visit compare.
+            The changed part of the source.
         """
         self.generic_visit(node)
         for i, op in enumerate(node.ops):
@@ -161,7 +162,7 @@ class _Mutator(ast.NodeTransformer):
             node (ast.BoolOp): Graph or syntax-tree node.
 
         Returns:
-            The result of visit bool op.
+            What came out of it.
         """
         self.generic_visit(node)
         new = ast.Or if isinstance(node.op, ast.And) else ast.And
@@ -176,7 +177,7 @@ class _Mutator(ast.NodeTransformer):
             node (ast.UnaryOp): Graph or syntax-tree node.
 
         Returns:
-            The result of visit unary op.
+            What came out of it.
         """
         self.generic_visit(node)
         if isinstance(node.op, ast.Not) and self._hit(node, "removed `not`"):
@@ -190,7 +191,7 @@ class _Mutator(ast.NodeTransformer):
             node (ast.BinOp): Graph or syntax-tree node.
 
         Returns:
-            The result of visit bin op.
+            What came out of it.
         """
         self.generic_visit(node)
         swap = _BINOP_SWAP.get(type(node.op))
@@ -199,13 +200,13 @@ class _Mutator(ast.NodeTransformer):
         return node
 
     def visit_Constant(self, node: ast.Constant):
-        """Visit constant.
+        """Change a number, or turn a yes into a no.
 
         Args:
             node (ast.Constant): Graph or syntax-tree node.
 
         Returns:
-            The result of visit constant.
+            The changed part of the source.
         """
         v = node.value
         if isinstance(v, bool):
@@ -217,13 +218,13 @@ class _Mutator(ast.NodeTransformer):
         return node
 
     def visit_If(self, node: ast.If):
-        """Visit if.
+        """Turn a condition round.
 
         Args:
             node (ast.If): Graph or syntax-tree node.
 
         Returns:
-            The result of visit if.
+            The changed part of the source.
         """
         self.generic_visit(node)
         if self._hit(node, "negated `if` condition"):
@@ -231,13 +232,13 @@ class _Mutator(ast.NodeTransformer):
         return node
 
     def visit_Return(self, node: ast.Return):
-        """Visit return.
+        """Return nothing instead of a result.
 
         Args:
             node (ast.Return): Graph or syntax-tree node.
 
         Returns:
-            The result of visit return.
+            Nothing instead of a result.
         """
         self.generic_visit(node)
         v = node.value
@@ -248,13 +249,13 @@ class _Mutator(ast.NodeTransformer):
 
 
 def list_mutants(source: str) -> list[Mutant]:
-    """List mutants.
+    """List the small faults that could be put into a file.
 
     Args:
         source (str): Where the data came from.
 
     Returns:
-        list[Mutant]: The mutants.
+        list[Mutant]: The small faults that could be put into a file.
     """
     tree = ast.parse(source)
     m = _Mutator(_skipped_lines(tree, source))
@@ -268,10 +269,10 @@ def apply_mutant(source: str, index: int) -> str:
 
     Args:
         source (str): Where the data came from.
-        index (int): Source with exactly mutant *index* applied.
+        index (int): Its number in the list.
 
     Returns:
-        str: The result of apply mutant.
+        str: Source with exactly mutant *index* applied.
 
     Raises:
         IndexError: If ``index >= m.count``.
@@ -295,10 +296,10 @@ def recover_backup(path: str) -> bool:
     """Restore *path* from a leftover backup (a previous run was killed).
 
     Args:
-        path (str): Restore *path* from a leftover backup (a previous run was killed).
+        path (str): Where the file is.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if that was done, otherwise False.
     """
     bak = path + BACKUP_SUFFIX
     if os.path.exists(bak):
@@ -330,20 +331,20 @@ def subprocess_runner(command: list[str], tests: list[str], timeout: float) -> C
     """A callable returning True when the tests PASS (the mutant survived).
 
     Args:
-        command (list[str]): The command.
-        tests (list[str]): The tests.
+        command (list[str]): The program that runs the tests.
+        tests (list[str]): The test files to run.
         timeout (float): Timeout in seconds.
 
     Returns:
-        Callable[[], bool]: The subprocess runner.
+        Callable[[], bool]: A callable returning True when the tests PASS (the mutant survived).
     """
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
 
     def run() -> bool:
-        """Run.
+        """Run the tests once.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if that was done, otherwise False.
         """
         try:
             proc = subprocess.run(command + tests, capture_output=True, timeout=timeout, env=env)
@@ -364,10 +365,10 @@ class Result:
 
     @property
     def score(self) -> float:
-        """The score.
+        """The share of faults that the tests noticed.
 
         Returns:
-            float: The score.
+            float: The share of faults that the tests noticed.
         """
         return self.killed / self.tested if self.tested else 1.0
 
@@ -387,14 +388,14 @@ def run_mutants(
     measure and ``baseline_ok`` is False. The file is always restored.
 
     Args:
-        path (str): Mutate *path* one change at a time, calling ``runner()`` after each.
-        runner (Callable[[], bool]): The runner.
+        path (str): Where the file is.
+        runner (Callable[[], bool]): Runs the tests; True when they pass.
         max_mutants (Optional[int]): Maximum mutants. Optional.
         seed (int): Random seed. Defaults to ``0``.
-        progress (Callable[[str], None]): The progress. Defaults to ``lambda s: None``.
+        progress (Callable[[str], None]): Is told how far it is. Defaults to ``lambda s: None``.
 
     Returns:
-        Result: The result of run mutants.
+        Result: The ``Result``.
     """
     recover_backup(path)
     with open(path, encoding="utf-8", newline="") as fh:
@@ -439,11 +440,11 @@ def run_mutants(
 
 
 def format_result(path: str, r: Result) -> str:
-    """Format result as text.
+    """Write which faults the tests didn't notice.
 
     Args:
         path (str): Filesystem path to work on.
-        r (Result): The r.
+        r (Result): The result.
 
     Returns:
         str: The formatted result.
@@ -461,13 +462,13 @@ def format_result(path: str, r: Result) -> str:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    """Return the main.
+    """Put small faults into a file one by one, and see whether the tests notice.
 
     Args:
         argv (Optional[list[str]]): Command-line arguments (defaults to ``sys.argv``).
 
     Returns:
-        int: The main.
+        int: The exit code: 0 when all went well.
     """
     ap = argparse.ArgumentParser(description="Mutation-test one source file.")
     ap.add_argument("file")

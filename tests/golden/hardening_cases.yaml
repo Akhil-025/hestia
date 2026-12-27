@@ -10,7 +10,7 @@
 - {utterance: "What do you know about me?", intent: get_user_info, layer: deterministic}
 - {utterance: "What's on my calendar today?", intent: list_events, layer: deterministic}
 - {utterance: "Create an event tomorrow at 5pm called Gym", intent: create_event, entities: {date: tomorrow, time: "17:00"}, layer: llm}
-- {utterance: "Search the web for latest iPhone price", intent: hephaestus_search_web, layer: deterministic}
+- {utterance: "Search the web for latest iPhone price", intent: prometheus_search_web, layer: deterministic}
 - {utterance: "Search my documents for taxes", intent: athena_search, layer: deterministic}
 - {utterance: "Search my photos for pictures of my dog", intent: iris_search, layer: deterministic}
 - {utterance: "Write me a short poem about the ocean", intent: orpheus_write_poem, layer: deterministic}

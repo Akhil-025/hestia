@@ -16,6 +16,7 @@ from __future__ import annotations
 import sqlite3
 import threading
 from pathlib import Path
+from core.safe_sqlite import SafeConnection
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS chunk_feedback (
@@ -37,7 +38,7 @@ class ChunkFeedbackStore:
         """
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
-        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        self._conn = sqlite3.connect(db_path, check_same_thread=False, factory=SafeConnection)
         self._conn.row_factory = sqlite3.Row
         if str(db_path) != ":memory:":
             try:
@@ -49,11 +50,11 @@ class ChunkFeedbackStore:
             self._conn.executescript(_SCHEMA)
 
     def record(self, chunk_id: str, relevant: bool) -> None:
-        """Record the ``ChunkFeedbackStore``.
+        """Note whether a passage helped to answer a question.
 
         Args:
             chunk_id (str): Identifier of the chunk.
-            relevant (bool): If True, relevant.
+            relevant (bool): Whether the passage helped.
         """
         column = "relevant_count" if relevant else "irrelevant_count"
         with self._lock, self._conn:
@@ -69,13 +70,13 @@ class ChunkFeedbackStore:
             )
 
     def get(self, chunk_id: str) -> dict:
-        """Return the value.
+        """How often a passage was called useful and how often not.
 
         Args:
             chunk_id (str): Identifier of the chunk.
 
         Returns:
-            dict: The requested value.
+            dict: A dictionary with ``relevant_count`` and ``irrelevant_count``.
         """
         cur = self._conn.execute(
             "SELECT relevant_count, irrelevant_count FROM chunk_feedback WHERE chunk_id = ?",
@@ -91,7 +92,8 @@ class ChunkFeedbackStore:
         batch-load counts once per search rather than one query per result.
 
         Returns:
-            dict[str, dict]: The all.
+            dict[str, dict]: Every chunk with any recorded feedback, keyed by chunk_id — used to
+                batch-load counts once per search rather than one query per result.
         """
         cur = self._conn.execute(
             "SELECT chunk_id, relevant_count, irrelevant_count FROM chunk_feedback"

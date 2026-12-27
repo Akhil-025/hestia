@@ -41,11 +41,11 @@ logger = logging.getLogger(__name__)
 class _LLM(Protocol):
     """Interface for LLM objects."""
     def generate(self, prompt: str, fmt: Optional[str] = None) -> str: 
-        """Generate the ``_LLM``.
+        """Write an answer; describes what the quiz needs from a language model.
 
         Args:
             prompt (str): Prompt sent to the language model.
-            fmt (Optional[str]): The fmt. Optional.
+            fmt (Optional[str]): The form of the answer, such as ``json``. Optional.
         """
         ...
 
@@ -86,7 +86,7 @@ class QuizEngine:
             llm (_LLM): Language-model client.
             db_path (str): Path of the SQLite database file.
             rng (Optional[random.Random]): Random number generator. Optional.
-            shuffle_choices (bool): If True, shuffle choices. Defaults to ``True``.
+            shuffle_choices (bool): Whether to mix the possible answers. Defaults to ``True``.
         """
         self.llm = llm
         self.store = QuizStore(db_path)
@@ -112,12 +112,9 @@ class QuizEngine:
         never raises.
 
         Args:
-            source_texts (list[str]): Generate up to *n* multiple-choice questions from *source_texts* and
-                persist them under *subject*.
-            subject (str): Generate up to *n* multiple-choice questions from *source_texts* and persist them
-                under *subject*.
-            n (int): Generate up to *n* multiple-choice questions from *source_texts* and persist them under
-                *subject*. Defaults to ``5``.
+            source_texts (list[str]): The texts to ask about.
+            subject (str): The subject.
+            n (int): How many questions to make. Defaults to ``5``.
 
         Returns:
             list[dict]: The generated quiz.
@@ -163,7 +160,7 @@ class QuizEngine:
             q (dict): The search query.
 
         Returns:
-            dict: The shuffled.
+            dict: A dictionary with ``question``, ``choices`` and ``correct_index``.
         """
         order = list(range(len(q["choices"])))
         self._rng.shuffle(order)
@@ -181,7 +178,8 @@ class QuizEngine:
             q (Any): The search query.
 
         Returns:
-            Optional[dict]: The result of validate question.
+            Optional[dict]: A dictionary with ``question``, ``choices`` and ``correct_index``. None
+                when there is nothing to give.
         """
         if not isinstance(q, dict):
             return None
@@ -209,10 +207,10 @@ class QuizEngine:
 
         Args:
             question_id (int): Identifier of the question.
-            chosen_index (int): The chosen index.
+            chosen_index (int): The number of the chosen answer.
 
         Returns:
-            Optional[bool]: The result of grade answer.
+            Optional[bool]: True if that was done, otherwise False.
         """
         question = self.store.get_question(question_id)
         if question is None:
@@ -226,13 +224,13 @@ class QuizEngine:
         return correct
 
     def get_question(self, question_id: int) -> Optional[dict]:
-        """Return the question.
+        """Read one question.
 
         Args:
             question_id (int): Identifier of the question.
 
         Returns:
-            Optional[dict]: The question.
+            Optional[dict]: One question.
         """
         return self.store.get_question(question_id)
 
@@ -253,7 +251,8 @@ class QuizEngine:
                 them. Defaults to ``5``.
 
         Returns:
-            Optional[dict]: The subject trend.
+            Optional[dict]: A dictionary with ``recent``, ``earlier`` and ``direction``. None if
+                ``len(series) < 2 * window``.
         """
         series = [bool(a["correct"]) for a in self.store.get_subject_stats_over_time(subject)]
         if len(series) < 2 * window:
@@ -268,7 +267,7 @@ class QuizEngine:
         """{subject: {attempts, correct, accuracy}} for every attempted subject.
 
         Returns:
-            dict[str, dict]: The strength weakness map.
+            dict[str, dict]: What was collected, with ``str`` keys.
         """
         return {s["subject"]: s for s in self.store.get_subject_stats()}
 
@@ -280,11 +279,13 @@ class QuizEngine:
         it's noise; this is a rate, not an incident.
 
         Args:
-            top_n (int): The top n. Defaults to ``3``.
+            top_n (int): How many to give. Defaults to ``3``.
             min_attempts (int): Minimum attempts. Defaults to ``3``.
 
         Returns:
-            list[tuple[str, dict]]: The weakest subjects.
+            list[tuple[str, dict]]: The *top_n* lowest-accuracy subjects with at least
+                *min_attempts* attempts, worst first — a single quiz answer isn't a "weakness", it's
+                noise; this is a rate, not an incident.
         """
         stats = [s for s in self.store.get_subject_stats() if s["attempts"] >= min_attempts]
         ranked = sorted(stats, key=lambda s: (s["accuracy"], -s["attempts"]))
@@ -294,7 +295,8 @@ class QuizEngine:
         """Prose summary — the shape a morning-brief-style digest or a spoken answer would use.
 
         Returns:
-            str: The performance summary.
+            str: Prose summary — the shape a morning-brief-style digest or a spoken answer would
+                use.
         """
         weakest = self.get_weakest_subjects()
         if not weakest:
@@ -347,8 +349,8 @@ def format_question(question: dict, number: int, total: int) -> str:
 
     Args:
         question (dict): The user's question.
-        number (int): The number.
-        total (int): The total.
+        number (int): The number of the question.
+        total (int): How many questions there were.
 
     Returns:
         str: The formatted question.
@@ -366,7 +368,7 @@ def is_skip(text: str) -> bool:
         text (str): The text to work on.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if skip, otherwise False.
     """
     return (text or "").strip().lower().strip(".!?") in SKIP_WORDS
 
@@ -381,7 +383,7 @@ def parse_choice(text: str, choices: list[str]) -> Optional[int]:
 
     Args:
         text (str): The text to work on.
-        choices (list[str]): The choices.
+        choices (list[str]): The possible answers.
 
     Returns:
         Optional[int]: The parsed choice.

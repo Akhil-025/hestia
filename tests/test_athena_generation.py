@@ -163,7 +163,7 @@ def test_latex_compiles_with_pdflatex(tmp_path):
         pytest.skip("pdflatex not installed")
     tex, _ = gen.render_latex(_model(), str(tmp_path / "r.tex"))
     r = subprocess.run(["pdflatex", "-interaction=nonstopmode", "-halt-on-error", "r.tex"],
-                       cwd=str(tmp_path), capture_output=True, text=True, timeout=120)
+                       cwd=str(tmp_path), capture_output=True, text=True, timeout=120, encoding="utf-8", errors="replace")
     assert r.returncode == 0, r.stdout[-800:]
     assert (tmp_path / "r.pdf").exists()
 
@@ -177,7 +177,7 @@ def test_latex_with_bibtex_resolves_the_reference_list(tmp_path):
     if not (shutil.which("pdflatex") and shutil.which("bibtex")):
         pytest.skip("pdflatex/bibtex not installed")
     gen.render_latex(_model(), str(tmp_path / "r.tex"))
-    run = lambda *c: subprocess.run(list(c), cwd=str(tmp_path), capture_output=True, text=True, timeout=120)
+    run = lambda *c: subprocess.run(list(c), cwd=str(tmp_path), capture_output=True, text=True, timeout=120, encoding="utf-8", errors="replace")
     assert run("pdflatex", "-interaction=nonstopmode", "r.tex").returncode == 0
     assert run("bibtex", "r").returncode == 0
     assert run("pdflatex", "-interaction=nonstopmode", "r.tex").returncode == 0

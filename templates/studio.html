@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f1e6d3">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/img/app-apple.png">
+<link rel="icon" href="/static/img/app-192.png">
+<link rel="stylesheet" href="/static/fonts.css">
+<title>Studio - Hestia</title>
+<script>try{const t=localStorage.getItem('hestia_theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="stylesheet" href="/static/page.css">
+<script src="/static/app.js"></script>
+<style>
+.kinds{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}.kinds button[aria-pressed=true]{background:var(--on);border-color:var(--on);color:var(--on-text)}
+#wish{min-height:84px;font-size:18px}
+.set{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin:12px 0}.set label{display:grid;gap:4px;font-size:14px;color:var(--muted);min-width:0}.set select{width:100%}
+details summary{cursor:pointer;min-height:44px;line-height:44px}
+.work{border-top:1px solid var(--border);padding:22px 0;display:grid;grid-template-columns:220px minmax(0,1fr);gap:20px;align-items:start}
+.work .art{width:100%;border-radius:10px;display:block;background:var(--surface)}
+.work h3{font:400 24px/1.25 'DM Serif Display',Georgia,serif;overflow-wrap:anywhere}
+.work.big{grid-template-columns:minmax(0,1fr)}.work video{width:100%;max-height:70vh;border-radius:10px;background:#000}.work audio{width:100%;margin-top:12px}
+.bar{height:6px;border-radius:3px;background:var(--border);overflow:hidden;margin:12px 0 6px}.bar i{display:block;height:100%;background:var(--accent);transform-origin:left;transition:transform .6s}
+.plain{min-height:0;padding:2px 0;border:0;background:none;font-weight:600;color:inherit;text-decoration:underline}#all{padding-left:18px;columns:2 300px;font-size:15px}#all li{margin:0 0 8px;break-inside:avoid}.words{white-space:pre-line}.pics{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}.pics img{max-width:min(100%,420px);border-radius:10px}
+.save{display:inline-flex;align-items:center;min-height:44px;padding:0 4px}
+@media (max-width:620px){.work{grid-template-columns:minmax(0,1fr)}.work .art{max-width:240px}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Studio</h1><a href="/">Back to Hestia</a></header>
+<form id="make" class="sec">
+  <div class="kinds" id="kinds" role="group" aria-label="What should I make"></div>
+  <label for="wish" id="ask">What should it be about?</label>
+  <textarea id="wish" maxlength="2000" required></textarea>
+  <div class="set" id="set"></div>
+  <details id="list" hidden><summary>Everything I can make</summary><ul id="all"></ul></details>
+  <details id="own" hidden><summary id="ownname"></summary><textarea id="words" maxlength="20000" aria-label="Words of your own"></textarea><p class="muted" id="ownnote"></p></details>
+  <div class="acts"><button class="main" id="go">Make it</button></div>
+  <p class="muted" style="margin-top:12px">What you write here goes to free services on the internet, which write, sing and paint it. Keep private things out.</p>
+</form>
+<section class="sec"><h2>Works</h2><div id="works"></div></section>
+</main>
+<p id="say" role="status" hidden></p>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const h = (tag, p = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(p)) if (v !== undefined && v !== null && v !== false) k.startsWith('on') ? e.addEventListener(k.slice(2), v) : k in e ? (e[k] = v) : e.setAttribute(k, v); e.append(...kids.flat().filter(x => x !== null && x !== undefined && x !== false)); return e; };
+  const EX = { song: 'A Hindi song about the first rain on a hot street, hopeful', music: 'Calm piano for studying at night', clip: 'A song about a lonely satellite, with a retro future look', film: 'A small robot in Pune learns to make chai for its lonely owner', book: 'A ghost story in an old railway station, with three characters', comic: 'A cat who believes it runs the office', picture: 'A lighthouse in a storm, seen from a small boat', file: 'A flowchart of how a login works, as pdf and svg' };
+  const USE = { song: ['lang', 'singer', 'style', 'seconds'], music: ['style', 'seconds'], clip: ['lang', 'singer', 'style', 'look', 'shape', 'seconds'], film: ['lang', 'look', 'shape', 'seconds'], book: ['lang', 'voice', 'seconds'], comic: ['lang', 'look'], picture: ['look', 'shape'], file: [] };
+  let kind = 'song', c = null, timer;
+  const say = t => { $('say').textContent = t; $('say').hidden = false; clearTimeout(timer); timer = setTimeout(() => { $('say').hidden = true; }, 6000); };
+  const cap = s => s[0].toUpperCase() + s.slice(1);
+  const pick = (id, name, rows, first) => h('label', {}, name, h('select', { id }, first ? h('option', { value: '' }, first) : null, rows.map(r => h('option', { value: r[0] }, r[1]))));
+  function form() {
+    $('kinds').replaceChildren(...['song', 'clip', 'film', 'book', 'comic', 'picture', 'music', 'file'].map(k => [k, k === 'file' ? 'any other file' : c.kinds[k]]).map(([k, n]) => h('button', { type: 'button', 'aria-pressed': String(k === kind), onclick: () => { kind = k; form(); } }, cap(n))));
+    $('wish').placeholder = EX[kind]; $('ask').textContent = kind === 'file' ? 'What should I make, and in which format?' : 'What should it be about?'; $('list').hidden = kind !== 'file';
+    const all = { lang: () => pick('lang', 'Language', c.languages.map(x => [x, cap(x)]), 'As it fits'), singer: () => pick('singer', 'Singer', Object.keys(c.singers).map(x => [x, cap(x)]), 'As it fits'), voice: () => pick('voice', 'Voice for your own text', Object.entries(c.voices).map(([k, v]) => [k, `${cap(k)}: ${v}`])), style: () => pick('style', 'Kind of music', c.styles.map(x => [x, cap(x)]), 'As described'),
+      look: () => pick('look', 'Look', Object.keys(c.looks).map(x => [x, cap(x)]), kind === 'comic' ? 'Comic' : 'Cinematic'), shape: () => pick('shape', 'Shape', [['wide', 'Wide, for TV and laptop'], ['tall', 'Tall, for phones'], ['square', 'Square']]), seconds: () => pick('seconds', 'Length', (kind === 'film' ? [30, 60, 90, 120, 180, 300] : kind === 'book' ? [60, 150, 300, 600] : [30, 60, 90, 120, 180, 240]).map(x => [x, x < 60 ? `${x} seconds` : `${x / 60} ${x === 60 ? 'minute' : 'minutes'}`])) };
+    $('set').replaceChildren(...USE[kind].map(k => all[k]()));
+    if ($('seconds')) $('seconds').value = { song: 90, book: 150 }[kind] || 60;
+    const own = ['song', 'clip', 'book', 'file'].includes(kind); $('own').hidden = !own; if (!own) $('words').value = '';
+    $('ownname').textContent = kind === 'book' ? 'Read a text of mine instead' : kind === 'file' ? 'Go by a text of mine' : 'Sing words of mine';
+    $('ownnote').textContent = kind === 'book' ? 'It is only read aloud, word for word.' : kind === 'file' ? 'This text stays on your laptop; the model there works with it.' : 'Mark the parts with [Verse], [Chorus] and so on, each on its own line.';
+  }
+  const at = (w, f) => `/api/studio/${w.id}/${encodeURIComponent(f)}`;
+  const send = async b => { try { draw(await HestiaApp.json('/api/studio', 'POST', b)); return true; } catch (e) { say(e.message); return false; } };
+  function card(w) {
+    const ready = w.state === 'ready', busy = w.state === 'making' || w.state === 'waiting', film = w.files.find(f => f.endsWith('.mp4')), sound = !film && w.files.find(f => f.endsWith('.mp3')), pics = ready && !film && !sound ? w.files.filter(f => /\.(jpg|png|webp|gif)$/.test(f)) : [], cover = w.files.find(f => f === 'cover.jpg');
+    const body = h('div', {}, h('h3', {}, w.name), h('p', { className: 'muted' }, cap(c.kinds[w.what]) + (ready && w.seconds ? `, ${Math.floor(w.seconds / 60)}:${String(Math.floor(w.seconds % 60)).padStart(2, '0')}` : '') + (ready ? '' : `, ${w.step}`)),
+      busy ? h('div', { className: 'bar', role: 'progressbar', 'aria-valuenow': w.done, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': 'Progress' }, (() => { const i = h('i'); i.style.transform = `scaleX(${w.done / 100})`; return i; })()) : null,
+      ready && sound ? h('audio', { controls: true, preload: 'none', src: at(w, sound) }) : null, w.note ? h('p', { style: 'margin-top:8px' }, w.note) : null, w.by && w.by.length ? h('p', { className: 'muted', style: 'margin-top:8px' }, 'Made with AI by ' + w.by.join(', ')) : null,
+      w.lyrics && ready ? h('details', {}, h('summary', {}, 'Words'), h('p', { className: 'words' }, w.lyrics)) : null,
+      h('div', { className: 'acts' }, ready ? w.files.filter(f => /\.(html|pdf)$/.test(f)).map(f => h('a', { className: 'save', href: at(w, f), target: '_blank', rel: 'noopener' }, f.endsWith('.pdf') ? 'Read' : 'Open')) : null, ready ? w.files.filter(f => f !== 'cover.jpg' || w.what === 'song').map(f => h('a', { className: 'save', href: at(w, f) + '?save=1' }, 'Save ' + (w.what === 'file' ? f.split('.').pop().toUpperCase() : { mp4: 'video', mp3: 'sound', srt: 'subtitles', txt: 'words', json: 'script', jpg: f === 'cover.jpg' ? 'cover' : 'picture', png: 'picture' }[f.split('.').pop()] || f))) : null,
+        ready && ['song', 'music'].includes(w.what) ? h('button', { type: 'button', onclick: () => send({ do: 'clip', work: w.id }) }, 'Make a video') : null, busy ? h('button', { type: 'button', onclick: () => send({ do: 'stop', work: w.id }) }, 'Stop') : h('button', { type: 'button', onclick: () => { if (confirm(`Delete "${w.name}" and its files?`)) send({ do: 'delete', work: w.id }); } }, 'Delete')));
+    if (film && ready) return h('article', { className: 'work big' }, h('video', { controls: true, preload: 'none', playsInline: true, poster: cover ? at(w, cover) : '', src: at(w, film) }), body);
+    if (pics.length) return h('article', { className: 'work big' }, h('div', { className: 'pics' }, pics.map(f => h('a', { href: at(w, f) }, h('img', { src: at(w, f), alt: w.name, loading: 'lazy' })))), body);
+    return h('article', { className: 'work' + (cover && ready ? '' : ' big') }, cover && ready ? h('img', { className: 'art', src: at(w, cover), alt: '', loading: 'lazy' }) : null, body);
+  }
+  const shown = new Map();
+  function draw(s) {
+    const box = $('works'), seen = new Set();
+    if (!s.works.length) { box.replaceChildren(h('p', { className: 'muted' }, 'Nothing yet. The first one appears here.')); shown.clear(); return; }
+    if (!shown.size) box.replaceChildren();
+    s.works.forEach((w, i) => {                                 // a player that runs is left alone
+      seen.add(w.id); const sig = JSON.stringify(w), old = shown.get(w.id);
+      let el = old && old.el;
+      if (!old || old.sig !== sig) { el = card(w); if (old) old.el.replaceWith(el); shown.set(w.id, { sig, el }); }
+      if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
+    });
+    for (const [id, o] of shown) if (!seen.has(id)) { o.el.remove(); shown.delete(id); }
+    return s.works.some(w => w.state === 'making' || w.state === 'waiting');
+  }
+  $('make').onsubmit = async e => {
+    e.preventDefault(); $('go').disabled = true;
+    const b = { do: 'make', kind, wish: $('wish').value, words: $('words').value }; USE[kind].forEach(k => { b[k] = $(k).value; });
+    $('wish').value = ''; $('words').value = '';
+    if (await send(b)) say('It is on its way.'); else if (!$('wish').value) { $('wish').value = b.wish; $('words').value = b.words; }
+    $('go').disabled = false;
+  };
+  async function poll() { let busy = false; if (!document.hidden) { try { const s = await HestiaApp.json('/api/studio' + (c ? '' : '?choices=1')); if (!c) { c = s; $('all').replaceChildren(...c.files.map(f => h('li', {}, h('button', { type: 'button', className: 'plain', onclick: () => { $('wish').value = f[1]; $('wish').focus(); } }, cap(f[0])), ' ' + f[1]))); form(); } busy = draw(s); } catch (e) { say(e.message); } } setTimeout(poll, busy ? 2500 : 8000); }
+  poll();
+})();
+</script>
+</body>
+</html>

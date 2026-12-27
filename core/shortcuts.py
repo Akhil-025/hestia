@@ -20,7 +20,7 @@ RESERVED = {"help", "shortcuts"}
 
 
 class Shortcuts:
-    """Shortcuts."""
+    """Your own short commands: ``/name`` runs the requests you saved under it."""
     def __init__(self, path="data/shortcuts.json"):
         """Initialise the ``Shortcuts``.
 
@@ -31,10 +31,10 @@ class Shortcuts:
         self._lock = threading.Lock()
 
     def _load(self) -> dict:
-        """Load the ``Shortcuts``.
+        """Read the shortcuts; none when there is no file.
 
         Returns:
-            dict: The requested value.
+            dict: What was read.
         """
         try:
             return json.loads(self.path.read_text(encoding="utf-8"))
@@ -42,7 +42,7 @@ class Shortcuts:
             return {}
 
     def _save(self, data: dict) -> None:
-        """Save the ``Shortcuts``.
+        """Save the shortcuts, never leaving half a file.
 
         Args:
             data (dict): Input data.
@@ -53,22 +53,22 @@ class Shortcuts:
         tmp.replace(self.path)
 
     def all(self) -> dict:
-        """Return the all.
+        """Every shortcut and what it does.
 
         Returns:
-            dict: The all.
+            dict: Every shortcut and what it does.
         """
         return self._load()
 
     def save(self, name: str, command: str) -> str:
-        """Save the ``Shortcuts``.
+        """Save a shortcut under a name.
 
         Args:
             name (str): Name to use.
-            command (str): The command.
+            command (str): What the shortcut stands for.
 
         Returns:
-            str: The result of save.
+            str: The text.
 
         Raises:
             ValueError: If ``command.lstrip().startswith('/')``.
@@ -89,13 +89,13 @@ class Shortcuts:
         return "updated" if existed else "saved"
 
     def delete(self, name: str) -> bool:
-        """Delete the ``Shortcuts``.
+        """Delete a shortcut.
 
         Args:
             name (str): Name to use.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if that was done, otherwise False.
         """
         name = name.strip().lstrip("/").lower()
         with self._lock:
@@ -113,7 +113,7 @@ class Shortcuts:
             text (str): The text to work on.
 
         Returns:
-            Optional[list[str]]: The result of expand.
+            Optional[list[str]]: The entries, each a ``str``.
         """
         m = re.match(r"^\s*/([a-z][a-z0-9_-]{0,30})\b\s*(.*)$", text or "", re.I | re.S)
         if not m:

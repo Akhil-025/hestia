@@ -37,6 +37,7 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
+from core.safe_sqlite import SafeConnection
 
 logger = logging.getLogger(__name__)
 
@@ -108,13 +109,13 @@ def parse_note(text: str) -> tuple[dict, str]:
 
 
 def _unquote(value: str) -> str:
-    """Return the unquote.
+    """Remove quotes around a value.
 
     Args:
         value (str): The value to work on.
 
     Returns:
-        str: The unquote.
+        str: The finished text.
     """
     value = value.strip()
     if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
@@ -126,10 +127,10 @@ def _outside_code(body: str) -> str:
     """*body* with fenced code blocks and inline code blanked out.
 
     Args:
-        body (str): *body* with fenced code blocks and inline code blanked out.
+        body (str): The text of the note.
 
     Returns:
-        str: The outside code.
+        str: The text.
     """
     out, fenced = [], False
     for line in body.splitlines():
@@ -163,10 +164,10 @@ def extract_wikilinks(body: str) -> list[str]:
 
 
 def extract_tags(frontmatter: dict, body: str) -> list[str]:
-    """Extract tags.
+    """Find a note's tags, in its head and its text.
 
     Args:
-        frontmatter (dict): The frontmatter.
+        frontmatter (dict): The data at the head of the note.
         body (str): Body text.
 
     Returns:
@@ -197,16 +198,16 @@ def plain_text(text: str) -> str:
         text (str): The text to work on.
 
     Returns:
-        str: The plain text.
+        str: Wikilinks rendered as the words a reader sees: ``[[A|b]]`` -> ``b``.
     """
     def _sub(m: re.Match) -> str:
-        """Helper used by ``plain_text``: sub.
+        """Replace a link by the words it shows.
 
         Args:
-            m (re.Match): The m.
+            m (re.Match): What was found in the text.
 
         Returns:
-            str: The sub.
+            str: The finished text.
         """
         if m.group(1):              # ![[embed]] — keep the name, it's content
             return m.group(2).strip()
@@ -219,14 +220,14 @@ def plain_text(text: str) -> str:
 # ---------------------------------------------------------------------------
 
 def _in_wikilink(text: str, pos: int) -> bool:
-    """Return the in wikilink.
+    """Whether a position lies inside a link to another note.
 
     Args:
         text (str): The text to work on.
-        pos (int): The pos.
+        pos (int): The place in the text.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if a position lies inside a link to another note, otherwise False.
     """
     before = text[:pos]
     return before.rfind("[[") > before.rfind("]]")
@@ -237,10 +238,10 @@ def _split_long(text: str, max_chars: int) -> list[str]:
 
     Args:
         text (str): The text to work on.
-        max_chars (int): Maximum chars.
+        max_chars (int): How many characters at most.
 
     Returns:
-        list[str]: The result of split long.
+        list[str]: The parts.
     """
     if len(text) <= max_chars:
         return [text]
@@ -281,7 +282,7 @@ def _sections(body: str) -> list[tuple[list[str], list[str]]]:
         body (str): Body text.
 
     Returns:
-        list[tuple[list[str], list[str]]]: The sections.
+        list[tuple[list[str], list[str]]]: The entries, each a ``tuple``.
     """
     sections: list[tuple[list[str], list[str]]] = []
     path: list[tuple[int, str]] = []
@@ -290,7 +291,7 @@ def _sections(body: str) -> list[tuple[list[str], list[str]]]:
     fenced = False
 
     def flush_buf() -> None:
-        """Flush buf."""
+        """End a paragraph."""
         if buf:
             text = "\n".join(buf).strip("\n")
             if text.strip():
@@ -298,7 +299,7 @@ def _sections(body: str) -> list[tuple[list[str], list[str]]]:
             buf.clear()
 
     def flush_section() -> None:
-        """Flush section."""
+        """End a section."""
         flush_buf()
         if paras:
             sections.append(([h for _, h in path], list(paras)))
@@ -348,10 +349,10 @@ def chunk_note(title: str, body: str, max_chars: int = _DEFAULT_CHUNK_CHARS) -> 
     Args:
         title (str): Title text.
         body (str): Body text.
-        max_chars (int): Maximum chars. Defaults to ``_DEFAULT_CHUNK_CHARS``.
+        max_chars (int): How many characters at most. Defaults to ``_DEFAULT_CHUNK_CHARS``.
 
     Returns:
-        list[dict]: The result of chunk note.
+        list[dict]: The entries, each a ``dict``.
     """
     chunks: list[dict] = []
     for heading_path, paragraphs in _sections(body):
@@ -382,12 +383,12 @@ def _make_chunk(context: str, heading_path: list[str], units: list[str], index: 
 
     Args:
         context (str): Conversation context (recent turns, user details and similar).
-        heading_path (list[str]): Path of the heading.
-        units (list[str]): The units.
-        index (int): The index.
+        heading_path (list[str]): The headings above this part of the note.
+        units (list[str]): The paragraphs.
+        index (int): Its number in the list.
 
     Returns:
-        dict: The chunk.
+        dict: A dictionary with ``index``, ``heading``, ``text`` and ``links``.
     """
     raw = "\n\n".join(units)
     return {
@@ -410,10 +411,10 @@ def safe_filename(title: str, max_len: int = 80) -> str:
 
     Args:
         title (str): Title text.
-        max_len (int): Maximum len. Defaults to ``80``.
+        max_len (int): How many characters at most. Defaults to ``80``.
 
     Returns:
-        str: The safe filename.
+        str: A cross-platform, Obsidian-safe note filename stem (never empty).
     """
     name = _BAD_FILENAME_CHARS.sub(" ", title or "")
     name = " ".join(name.split()).strip(" .")
@@ -436,14 +437,14 @@ CREATE TABLE IF NOT EXISTS obsidian_files (
 
 
 def _chunk_id(rel_path: str, index: int) -> str:
-    """Chunk id.
+    """Name a part of a note.
 
     Args:
-        rel_path (str): Path of the rel.
-        index (int): The index.
+        rel_path (str): The note's place in the folder.
+        index (int): Its number in the list.
 
     Returns:
-        str: The result of chunk id.
+        str: A part of a note.
     """
     return f"obsidian:{rel_path}:{index}"
 
@@ -464,11 +465,12 @@ class ObsidianVault:
         """Initialise the ``ObsidianVault``.
 
         Args:
-            vault_path (str): Path of the vault.
+            vault_path (str): The folder with your notes in Obsidian.
             db_path (str): ``db_path`` is Mnemosyne's SQLite file (the sync state lives in its own table
                 there).
-            subfolder (str): The subfolder. Defaults to ``DEFAULT_SUBFOLDER``.
-            chunk_chars (int): The chunk chars. Defaults to ``_DEFAULT_CHUNK_CHARS``.
+            subfolder (str): The folder for Hestia's own notes. Defaults to ``DEFAULT_SUBFOLDER``.
+            chunk_chars (int): How long a passage may be, in characters. Defaults to
+                ``_DEFAULT_CHUNK_CHARS``.
         """
         if not vault_path:
             raise ValueError("ObsidianVault requires a vault_path.")
@@ -476,7 +478,7 @@ class ObsidianVault:
         self.subfolder = safe_filename(subfolder or DEFAULT_SUBFOLDER)
         self.chunk_chars = chunk_chars
         self._lock = threading.Lock()
-        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        self._conn = sqlite3.connect(db_path, check_same_thread=False, factory=SafeConnection)
         self._conn.row_factory = sqlite3.Row
         with self._conn:
             self._conn.executescript(_SCHEMA)
@@ -485,19 +487,19 @@ class ObsidianVault:
 
     @property
     def exists(self) -> bool:
-        """The exists.
+        """Whether the folder with your notes is there.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if the folder with your notes is there, otherwise False.
         """
         return self.root.is_dir()
 
     @property
     def writeback_dir(self) -> Path:
-        """The writeback dir.
+        """The folder into which Hestia may write.
 
         Returns:
-            Path: The writeback dir.
+            Path: The folder into which Hestia may write.
         """
         return self.root / self.subfolder
 
@@ -507,7 +509,7 @@ class ObsidianVault:
         outside the vault.
 
         Returns:
-            list[Path]: The result of scan.
+            list[Path]: Every ingestible ``.md`` file, sorted.
         """
         if not self.exists:
             return []
@@ -537,13 +539,13 @@ class ObsidianVault:
         return sorted(found)
 
     def _rel(self, path: Path) -> str:
-        """Return the rel.
+        """Write a path relative to the folder with your notes.
 
         Args:
             path (Path): Filesystem path to work on.
 
         Returns:
-            str: The rel.
+            str: A path relative to the folder with your notes.
         """
         return path.relative_to(self.root).as_posix()
 
@@ -574,7 +576,8 @@ class ObsidianVault:
                 receives chunk ids to drop; *graph* is a ``KnowledgeGraph`` (optional).
 
         Returns:
-            dict: The result of sync.
+            dict: A dictionary with ``added``, ``updated``, ``removed``, ``unchanged``, ``chunks``
+                and ``errors``.
         """
         stats = {"added": 0, "updated": 0, "removed": 0, "unchanged": 0, "chunks": 0, "errors": 0}
         if not self.exists:
@@ -665,15 +668,15 @@ class ObsidianVault:
     @staticmethod
     def _update_graph(graph: Any, rel: str, title: str, links: list[str],
                       tags: list[str], stems: set[str]) -> None:
-        """Update graph.
+        """Add a note with its links and tags to the graph.
 
         Args:
             graph (Any): The graph to work on.
-            rel (str): The rel.
+            rel (str): How the two are connected.
             title (str): Title text.
-            links (list[str]): The links.
+            links (list[str]): The notes that belong to it.
             tags (list[str]): Tags to attach.
-            stems (set[str]): The stems.
+            stems (set[str]): The names of all notes.
         """
         source = f"note:{rel}"
         graph.remove_source(source)       # replace, don't accumulate stale links
@@ -709,10 +712,10 @@ class ObsidianVault:
             title (str): Title text.
             body (str): Body text.
             tags (Optional[Iterable[str]]): Tags to attach. Optional.
-            links (Optional[Iterable[str]]): The links. Optional.
+            links (Optional[Iterable[str]]): The notes that belong to it. Optional.
 
         Returns:
-            Path: The result of write note.
+            Path: Where the new note is.
 
         Raises:
             ValueError: If ``candidate.resolve().parent != folder_resolved``.
@@ -751,10 +754,10 @@ class ObsidianVault:
         return candidate
 
     def stats(self) -> dict:
-        """Return the stats.
+        """Count the notes that were read.
 
         Returns:
-            dict: The stats.
+            dict: A dictionary with ``notes``, ``chunks``, ``vault`` and ``exists``.
         """
         row = self._conn.execute(
             "SELECT COUNT(*) AS n, COALESCE(SUM(chunk_count), 0) AS c FROM obsidian_files"

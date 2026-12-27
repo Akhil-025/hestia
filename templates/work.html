@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f1e6d3">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/img/app-apple.png">
+<link rel="icon" href="/static/img/app-192.png">
+<link rel="stylesheet" href="/static/fonts.css">
+<title>Work - Hestia</title>
+<script>try{const t=localStorage.getItem('hestia_theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="stylesheet" href="/static/page.css">
+<script src="/static/app.js"></script>
+<style>
+.cols{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:28px;align-items:start}
+@media (max-width:820px){.cols{grid-template-columns:minmax(0,1fr)}}
+#off{background:#a63f28;color:#fff;border-radius:12px;padding:16px 18px;margin-bottom:20px;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}
+#off button{border-color:#fff;color:#fff}
+.step{border:1px solid var(--border);border-radius:10px;padding:12px;margin-top:10px;display:grid;gap:8px}
+.step .line{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.step .line>select,.step .line>input{flex:1;min-width:140px}
+.step .line>.tool{flex:none;min-width:44px;padding:9px 10px}
+label{display:grid;gap:4px;font-size:14px;color:var(--muted)}label input,label select{color:var(--text);width:100%;min-width:0}.grid label{min-width:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-top:10px}
+.warn{color:var(--accent)}
+details summary{cursor:pointer;min-height:32px}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Work</h1><div class="top" style="margin:0"><button class="stop" id="stop">Stop everything</button><a href="/">Back to Hestia</a></div></header>
+<div id="off" hidden role="status"><span>Everything is stopped. Hestia looks things up but changes nothing and works on nothing.</span><button id="resume">Go on</button></div>
+<div class="cols">
+<div>
+<div class="sec"><div class="top"><h2>Workflows</h2><button class="main" id="make">New workflow</button></div>
+<div class="paper" id="edit" hidden>
+<h3 id="editHead">New workflow</h3>
+<div class="grid"><label>Name<input id="fName" maxlength="60"></label><label>Starts<select id="fWhen"><option value="">when I ask</option><option value="at">at a time</option><option value="every">every so often</option><option value="event">when something happens</option></select></label>
+<label id="lAt" hidden>Time<input id="fAt" type="time"></label><label id="lDays" hidden>Days<select id="fDays"><option value="">every day</option><option value="week">Monday to Friday</option><option value="end">weekend</option></select></label>
+<label id="lEvery" hidden>How often<input id="fEvery" placeholder="Such as 2h or 30m"></label><label id="lEvent" hidden>What<select id="fEvent"></select></label></div>
+<div id="steps"></div>
+<div class="acts"><button id="addStep">Add a step</button></div>
+<div id="found" class="muted" aria-live="polite" style="margin-top:12px"></div>
+<div class="acts"><button class="main" id="save">Save</button><button id="cancel">Cancel</button></div>
+</div>
+<div id="flows"><p class="muted">Loading</p></div></div>
+<div class="sec"><h2>Jobs</h2><div id="jobs"></div></div>
+</div>
+<div>
+<div class="sec"><h2>Watching for you</h2><div id="watched"></div></div>
+<div class="sec"><h2>This computer</h2><p id="computer"></p></div>
+<div class="sec"><h2>What Hestia did</h2><p class="muted" id="logState"></p><div id="log"></div></div>
+</div>
+</div>
+</main>
+<div id="say" role="status" hidden></div>
+<script>{% raw %}
+(() => {
+  const $ = id => document.getElementById(id), json = HestiaApp.json;
+  const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+  const btn = (text, fn, cls) => { const b = el('button', text, cls); b.type = 'button'; b.onclick = async () => { b.disabled = true; try { await fn(); } catch (e) { say(e.message); } b.disabled = false; }; return b; };
+  let hush; const say = t => { $('say').textContent = t; $('say').hidden = false; clearTimeout(hush); hush = setTimeout(() => { $('say').hidden = true; }, 5000); };
+  const EVENTS = { 'apollo.workout_logged': 'I log a workout', 'pluto.expense_logged': 'I log an expense', 'artemis.habit_completed': 'I complete a habit', 'artemis.focus_ended': 'a focus session ends', 'chronos.reminder_fired': 'a reminder goes off', 'athena.document_ingested': 'a document is added to the library', 'mnemosyne.location_changed': 'I arrive somewhere else', 'hermes.email_reply_overdue': 'an e-mail waits too long for an answer' };
+  for (const [k, v] of Object.entries(EVENTS)) $('fEvent').append(new Option(v, k));
+  const ago = t => { const s = Date.now() / 1000 - t; return s < 60 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : new Date(t * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); };
+  let data = null, steps = [], old = null;
+
+  // -- the list --
+  const starts = w => !w ? 'Starts when you ask' : w.at ? `Starts at ${w.at}${w.days ? ', ' + [].concat(w.days).join(', ') : ' every day'}` : w.every ? `Starts every ${w.every}` : w.event ? `Starts when ${EVENTS[w.event] || w.event}` : 'Starts when you ask';
+  const flow = (name, body = {}) => json('/api/work/flows', 'POST', { name, ...body }).then(r => (load(), r));
+  function draw() {
+    $('off').hidden = !data.stopped; $('stop').hidden = data.stopped;
+    const f = $('flows'); f.textContent = '';
+    for (const [name, w] of Object.entries(data.workflows)) {
+      const r = el('div', undefined, 'row'); r.append(el('h3', name), el('p', `${starts(w.doc && w.doc.when)}${w.off ? ' (switched off)' : ''}${w.last ? '. Last run ' + ago(w.last) : ''}`, 'muted'));
+      for (const p of w.problems) r.append(el('p', p, 'warn'));
+      if (w.changes.length && !w.approved) { r.append(el('p', 'These steps change something and only run after you approve them:', 'warn')); const u = el('ul'); u.style.paddingLeft = '20px'; for (const c of w.changes) u.append(el('li', c.ask + (c.risk === 'EXTERNAL' ? ' (sends something out)' : c.risk === 'DESTRUCTIVE' ? ' (deletes something)' : ''))); r.append(u); }
+      const a = el('div', undefined, 'acts');
+      if (!w.problems.length) {
+        if (w.changes.length && !w.approved) a.append(btn('Approve', async () => { await flow(name, { do: 'approve', mark: w.mark }); say(`${name} is approved as it is written now.`); }, 'main'));
+        a.append(btn('Run now', async () => { await flow(name, { do: 'run' }); say(`${name} is running.`); }));
+        if (w.doc.when) a.append(btn(w.off ? 'Switch on' : 'Switch off', () => flow(name, { do: w.off ? 'on' : 'off' })));
+      }
+      a.append(btn('Edit', () => edit(w.doc)), btn('Delete', async () => { if (confirm(`Delete the workflow "${name}"?`)) await flow(name, { do: 'delete' }); }));
+      r.append(a); f.append(r);
+    }
+    if (!f.children.length) f.append(el('p', 'No workflows yet. One is a list of things you would ask Hestia, done in order by themselves.', 'muted'));
+    const j = $('jobs'); j.textContent = '';
+    for (const x of data.jobs) {
+      const r = el('div', undefined, 'row'); r.append(el('h3', x.title || x.kind), el('p', { waiting: data.waiting ? 'Waiting, because ' + data.waiting : 'Waiting', running: 'Running', done: 'Done', failed: 'Failed', cancelled: 'Cancelled' }[x.state] + ', ' + ago(x.made) + (x.error ? ': ' + x.error : ''), x.state === 'failed' ? 'warn' : 'muted'));
+      if (x.result && x.result !== 'None') { const d = el('details'); d.append(el('summary', 'Result'), el('pre', x.result)); r.append(d); }
+      const a = el('div', undefined, 'acts');
+      if (['waiting', 'running'].includes(x.state)) a.append(btn('Cancel', async () => { await json('/api/work/jobs/' + x.id, 'POST', { do: 'cancel' }); load(); }));
+      if (['failed', 'cancelled'].includes(x.state)) a.append(btn('Try again', async () => { await json('/api/work/jobs/' + x.id, 'POST', { do: 'again' }); load(); }));
+      if (a.children.length) r.append(a);
+      j.append(r);
+    }
+    if (!j.children.length) j.append(el('p', 'Nothing yet. Say "work on ... in the background" in the chat.', 'muted'));
+    const w = $('watched'); w.textContent = '';
+    for (const x of data.watched) { const r = el('div', undefined, 'row'); r.append(el('p', x.name)); const a = el('div', undefined, 'acts'); a.append(btn('Stop', async () => { await json('/api/work/watched/' + x.id, 'DELETE'); load(); })); r.append(a); w.append(r); }
+    if (!w.children.length) w.append(el('p', 'Nothing. Say "watch for internships in fuel cells" or "keep an eye on my sleep".', 'muted'));
+    const c = data.computer; $('computer').textContent = [`Processor ${Math.round(c.cpu)}%`, `${c.free_ram_gb} GB memory free`, `${c.free_disk_gb} GB disk free`, c.battery !== undefined ? `battery ${c.battery}%${c.plugged ? ', plugged in' : ''}` : '', c.celsius ? `${c.celsius} °C` : '', c.gpu ? `${c.gpu.name} ${Math.round(c.gpu.used)}%` : ''].filter(Boolean).join(', ') + '.' + (data.waiting && !data.stopped ? ' Background work waits: ' + data.waiting + '.' : '');
+    $('logState').textContent = data.log_ok.ok ? `${data.log_ok.lines} lines, unchanged since they were written.` : `The log was changed at line ${data.log_ok.at}: ${data.log_ok.why}.`;
+    const l = $('log'); l.textContent = '';
+    for (const x of data.log) { const r = el('div', undefined, 'row'); r.append(el('p', `${String(x.action || '').replace(/_/g, ' ')}${x.outcome ? ': ' + x.outcome : ''}`), el('p', [x.at ? ago(Number(x.at)) : '', x.who].filter(Boolean).join(', '), 'muted')); l.append(r); }
+  }
+  async function load() { try { data = await json('/api/work'); draw(); } catch (e) { $('flows').textContent = e.message; } }
+
+  // -- the builder --
+  const KINDS = { do: 'Ask Hestia', tell: 'Tell me', if: 'Only if ... ask', wait: 'Wait' };
+  function edit(doc) {
+    old = doc ? doc.name : null; $('edit').hidden = false; $('editHead').textContent = doc ? 'Change ' + doc.name : 'New workflow'; $('fName').value = doc ? doc.name : '';
+    const w = (doc && doc.when) || {}; $('fWhen').value = w.at ? 'at' : w.every ? 'every' : w.event ? 'event' : ''; $('fAt').value = w.at || '07:30'; $('fEvery').value = w.every || ''; if (w.event) { if (!EVENTS[w.event]) $('fEvent').append(new Option(w.event, w.event)); $('fEvent').value = w.event; }
+    const d = [].concat(w.days || []).join(); $('fDays').value = d === 'mon,tue,wed,thu,fri' ? 'week' : d === 'sat,sun' ? 'end' : '';
+    steps = doc ? JSON.parse(JSON.stringify(doc.steps || [])) : [{ do: '' }]; edit.extra = doc ? { about: doc.about, on_error: doc.on_error, inputs: doc.inputs, allow: doc.allow } : {}; if (d && !$('fDays').value) edit.days = w.days; else edit.days = null;
+    shown(); drawSteps(); $('edit').scrollIntoView({ block: 'nearest' }); $('fName').focus();
+  }
+  function shown() { const v = $('fWhen').value; $('lAt').hidden = $('lDays').hidden = v !== 'at'; $('lEvery').hidden = v !== 'every'; $('lEvent').hidden = v !== 'event'; }
+  $('fWhen').onchange = shown;
+  const kind = s => s.together || s.for_each || s.intent ? null : s.if !== undefined ? 'if' : s.tell !== undefined ? 'tell' : s.wait !== undefined ? 'wait' : 'do';
+  function drawSteps() {
+    const box = $('steps'); box.textContent = '';
+    steps.forEach((s, i) => {
+      const d = el('div', undefined, 'step'), line = el('div', undefined, 'line'), k = kind(s);
+      const tool = (t, name, fn, dis) => { const b = btn(t, fn, 'tool'); b.setAttribute('aria-label', name); b.disabled = dis; return b; };
+      const move = by => { [steps[i], steps[i + by]] = [steps[i + by], steps[i]]; drawSteps(); };
+      if (k) { const sel = el('select'); sel.setAttribute('aria-label', 'Kind of step ' + (i + 1)); for (const [v, t] of Object.entries(KINDS)) sel.append(new Option(t, v)); sel.value = k; sel.onchange = () => { const id = s.id, t = s.do || s.tell || ''; steps[i] = sel.value === 'if' ? { if: '', do: t } : sel.value === 'wait' ? { wait: '5m' } : { [sel.value]: t }; if (id) steps[i].id = id; drawSteps(); }; line.append(sel); } else line.append(el('span', 'Steps written in the file'));
+      line.append(tool('↑', 'Move up', () => move(-1), i === 0), tool('↓', 'Move down', () => move(1), i === steps.length - 1), tool('×', 'Remove step', () => { steps.splice(i, 1); drawSteps(); }, steps.length === 1)); d.append(line);
+      const field = (key, hint, name) => { const n = el('input'); n.value = s[key] ?? ''; n.placeholder = hint; n.setAttribute('aria-label', name); n.oninput = () => { s[key] = n.value; look(); }; d.append(n); };
+      if (k === 'if') field('if', 'Such as {{weather}} contains rain', 'Condition');
+      if (k === 'do' || k === 'if') field('do', 'Such as will it rain today', 'What to ask');
+      if (k === 'tell') field('tell', 'Such as Good morning. {{weather}}', 'What to tell you');
+      if (k === 'wait') field('wait', 'Such as 10m or 1h', 'How long');
+      if (k === 'do') { const l = el('label', 'Name for the answer, to use later as {{name}}'), n = el('input'); n.value = s.id || ''; n.placeholder = 'Such as weather'; n.oninput = () => { if (n.value.trim()) s.id = n.value.trim(); else delete s.id; look(); }; l.append(n); d.append(l); }
+      if (!k) d.append(el('pre', JSON.stringify(s, null, 1)));
+      box.append(d);
+    });
+    look();
+  }
+  function doc() {
+    const v = $('fWhen').value, w = v === 'at' ? { at: $('fAt').value, ...($('fDays').value ? { days: $('fDays').value === 'week' ? ['mon', 'tue', 'wed', 'thu', 'fri'] : ['sat', 'sun'] } : edit.days ? { days: edit.days } : {}) } : v === 'every' ? { every: $('fEvery').value.trim() } : v === 'event' ? { event: $('fEvent').value } : null;
+    const out = { name: $('fName').value.trim(), ...(w ? { when: w } : {}), steps }; for (const [k, x] of Object.entries(edit.extra)) if (x !== undefined && x !== null) out[k] = x; return out;
+  }
+  let later; function look() {
+    clearTimeout(later); later = setTimeout(async () => {
+      const d = doc(); if (!d.name || steps.some(s => ['do', 'tell', 'if'].some(k => s[k] === ''))) { $('found').textContent = ''; return; }
+      try {
+        const r = await json('/api/work/flows', 'POST', { do: 'check', doc: d }), risks = [...new Set(r.changes.map(c => c.risk).filter(x => x !== 'WRITE'))];
+        edit.extra.allow = risks.length ? risks : undefined;                 // written into the file, so you see it when you approve
+        $('found').textContent = r.problems.length ? r.problems.join(' ') : r.changes.length ? 'Changes something: ' + r.changes.map(c => c.ask).join('; ') + '. You approve it after saving.' : 'Only looks things up, so it can run right away.';
+      } catch (e) { $('found').textContent = e.message; }
+    }, 500);
+  }
+  $('make').onclick = () => edit(null); $('cancel').onclick = () => { $('edit').hidden = true; };
+  $('addStep').onclick = () => { steps.push({ do: '' }); drawSteps(); };
+  $('fName').oninput = look;
+  $('save').onclick = async () => { try { const d = doc(); if (!d.name) throw new Error('Give it a name.'); await json('/api/work/flows', 'POST', { do: 'save', doc: d }); if (old && old !== d.name) await json('/api/work/flows', 'POST', { do: 'delete', name: old }); $('edit').hidden = true; say(d.name + ' is saved.'); load(); } catch (e) { say(e.message); } };
+  $('stop').onclick = async () => { try { await json('/api/work/stop', 'POST', {}); await load(); } catch (e) { say(e.message); } };
+  $('resume').onclick = async () => { if (!confirm('Let Hestia work again? Cancelled jobs stay cancelled.')) return; try { await json('/api/work/stop', 'POST', { resume: true }); await load(); } catch (e) { say(e.message); } };
+  load(); setInterval(() => { if (!document.hidden && $('edit').hidden && !document.querySelector('details[open]')) load(); }, 6000);
+})();
+{% endraw %}</script>
+</body>
+</html>

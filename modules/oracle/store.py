@@ -14,6 +14,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Optional
+from core.safe_sqlite import SafeConnection
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS progress_snapshots (
@@ -42,6 +43,14 @@ CREATE TABLE IF NOT EXISTS insights (
     evidence TEXT NOT NULL,
     created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS experiments (
+    id INTEGER PRIMARY KEY,
+    what TEXT NOT NULL,
+    metric TEXT NOT NULL,
+    schedule TEXT NOT NULL,
+    skipped TEXT NOT NULL DEFAULT '[]',
+    state TEXT NOT NULL DEFAULT 'running'
+);
 """
 
 
@@ -56,7 +65,7 @@ class OracleStore:
         """
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(path, check_same_thread=False)
+        self._conn = sqlite3.connect(path, check_same_thread=False, factory=SafeConnection)
         self._conn.row_factory = sqlite3.Row
         self._lock = threading.Lock()
         with self._conn:
@@ -145,6 +154,47 @@ class OracleStore:
         with self._lock:
             return [dict(r) for r in self._conn.execute(sql + " ORDER BY made_on DESC, id DESC", args).fetchall()]
 
+    def add_experiment(self, what: str, metric: str, schedule: dict[str, int]) -> int:
+        """Keep a self-experiment.
+
+        Args:
+            what (str): What you do on the days that are on.
+            metric (str): What is measured.
+            schedule (dict[str, int]): ISO day -> 1 (on) or 0 (off).
+
+        Returns:
+            int: Its number.
+        """
+        with self._lock:
+            cur = self._conn.execute("INSERT INTO experiments (what, metric, schedule) VALUES (?, ?, ?)", (what, metric, json.dumps(schedule)))
+            self._conn.commit()
+            return int(cur.lastrowid)
+
+    def experiments(self) -> list[dict]:
+        """Every self-experiment, newest first.
+
+        Returns:
+            list[dict]: ``id``, ``what``, ``metric``, ``schedule``, ``skipped`` and ``state``.
+        """
+        with self._lock:
+            rows = self._conn.execute("SELECT id, what, metric, schedule, skipped, state FROM experiments ORDER BY id DESC").fetchall()
+        return [{"id": r[0], "what": r[1], "metric": r[2], "schedule": json.loads(r[3]), "skipped": json.loads(r[4]), "state": r[5]} for r in rows]
+
+    def update_experiment(self, number: int, skipped: Optional[list[str]] = None, state: Optional[str] = None) -> None:
+        """Record a day that didn't go to plan, or the end of an experiment.
+
+        Args:
+            number (int): The experiment.
+            skipped (Optional[list[str]]): ISO days to leave out. Optional.
+            state (Optional[str]): ``running``, ``done`` or ``stopped``. Optional.
+        """
+        with self._lock:
+            if skipped is not None:
+                self._conn.execute("UPDATE experiments SET skipped=? WHERE id=?", (json.dumps(sorted(set(skipped))), number))
+            if state is not None:
+                self._conn.execute("UPDATE experiments SET state=? WHERE id=?", (state, number))
+            self._conn.commit()
+
     def add_insight(self, kind: str, text: str, evidence: Any) -> int:
         """Save an insight with its evidence.
 
@@ -162,7 +212,7 @@ class OracleStore:
             return int(cur.lastrowid)
 
     def insights(self, limit: int = 20) -> list[dict]:
-        """Return the latest insights.
+        """What Oracle found out, the latest first.
 
         Args:
             limit (int): Maximum number of insights. Defaults to ``20``.

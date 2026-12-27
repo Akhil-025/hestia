@@ -101,11 +101,11 @@ def profile_for(role: str) -> RoleProfile:
     don't construct a ``Hestia``).
 
     Args:
-        role (str): The build profile for *role* (``voice``/``supervisor`` have none: they don't construct a
-            ``Hestia``).
+        role (str): Which part of Hestia the program is.
 
     Returns:
-        RoleProfile: The result of profile for.
+        RoleProfile: The build profile for *role* (``voice``/``supervisor`` have none: they don't
+            construct a ``Hestia``).
 
     Raises:
         ValueError: If ``role not in _PROFILES``.
@@ -116,13 +116,13 @@ def profile_for(role: str) -> RoleProfile:
 
 
 def queue_path(config: dict) -> Path:
-    """Queue path.
+    """The file through which the processes exchange events.
 
     Args:
         config (dict): Configuration mapping.
 
     Returns:
-        Path: The result of queue path.
+        Path: The file through which the processes exchange events.
     """
     return Path(((config.get("processes") or {}).get("queue_path")) or DEFAULT_PATH)
 
@@ -138,17 +138,17 @@ class CoreQueryServer:
         """Initialise the ``CoreQueryServer``.
 
         Args:
-            queue (EventQueue): The queue.
-            process_text (Callable[[str], str]): The process text.
+            queue (EventQueue): The queue between the programs.
+            process_text (Callable[[str], str]): Answers a request.
         """
         self._rpc = QueueRPC(queue, consumer="core.query")
         self._process_text = process_text
         self._worker: Optional[QueueWorker] = None
 
     def start(self) -> None:
-        """Start the ``CoreQueryServer``."""
+        """Begin to answer requests that come from the voice program."""
         def _handler(body: dict) -> dict:
-            """Helper used by ``start``: handler.
+            """Answer a request that came from the voice process.
 
             Args:
                 body (dict): Body text.
@@ -162,7 +162,7 @@ class CoreQueryServer:
         self._worker.start()
 
     def stop(self) -> None:
-        """Stop the ``CoreQueryServer``."""
+        """Stop answering requests from the voice program."""
         if self._worker:
             self._worker.stop()
 
@@ -188,16 +188,17 @@ class VoiceFrontend:
         """Initialise the ``VoiceFrontend``.
 
         Args:
-            stt: The stt.
-            tts: The tts.
-            wake_detector: The wake detector.
-            barge_in: The barge in.
-            queue (EventQueue): The queue.
-            stt_max_duration (float): The stt max duration. Defaults to ``10``.
-            wake_timeout (float): The wake timeout. Defaults to ``30``.
+            stt: Turns speech into text.
+            tts: Turns text into speech.
+            wake_detector: Listens for the wake word.
+            barge_in: Notices when you speak while Hestia is speaking.
+            queue (EventQueue): The queue between the programs.
+            stt_max_duration (float): How many seconds you can speak at most. Defaults to ``10``.
+            wake_timeout (float): How many seconds to wait for the wake word. Defaults to ``30``.
             min_input_len (int): Minimum input len. Defaults to ``2``.
-            query_timeout (float): The query timeout. Defaults to ``120.0``.
-            poll_interval (float): The poll interval. Defaults to ``0.1``.
+            query_timeout (float): How many seconds an answer may take. Defaults to ``120.0``.
+            poll_interval (float): How many seconds between two looks at the queue. Defaults to
+                ``0.1``.
         """
         self.stt, self.tts, self.wake, self.barge_in = stt, tts, wake_detector, barge_in
         self.queue = queue
@@ -215,7 +216,7 @@ class VoiceFrontend:
         """Speak every utterance core has queued. Safe to call from any thread.
 
         Returns:
-            int: The pump.
+            int: The number.
         """
         spoken = 0
         with self._say_lock:
@@ -228,14 +229,14 @@ class VoiceFrontend:
         return spoken
 
     def _say(self, text: str, voice: Optional[str]) -> None:
-        """Say.
+        """Speak a text and wait until it is finished.
 
         Args:
             text (str): The text to work on.
-            voice (Optional[str]): The voice.
+            voice (Optional[str]): Which voice speaks.
         """
         def _speak() -> None:
-            """Speak."""
+            """Speak in the wanted voice."""
             if voice:
                 self.tts.speak(text, voice=voice)
             else:
@@ -256,7 +257,7 @@ class VoiceFrontend:
             logger.exception("Speaking failed.")
 
     def _background_pump(self) -> None:
-        """Background pump."""
+        """Fetch events from the other process until it is told to stop."""
         while not self._stop.is_set():
             try:
                 self.pump()
@@ -273,7 +274,7 @@ class VoiceFrontend:
             text (str): The text to work on.
 
         Returns:
-            str: The result of handle text.
+            str: The reply text.
         """
         try:
             result = self.rpc.call(QUERY_RPC, {"text": text}, timeout=self.query_timeout)
@@ -289,7 +290,8 @@ class VoiceFrontend:
         return reply
 
     def run(self, max_failures: int = 3) -> None:
-        """Run the ``VoiceFrontend``.
+        """Wait for the wake word, listen, ask the main program and speak its answer, again and
+        again.
 
         Args:
             max_failures (int): Maximum failures. Defaults to ``3``.
@@ -299,6 +301,8 @@ class VoiceFrontend:
         """
         if self.stt is None or self.wake is None:
             raise RuntimeError("voice role needs working speech-to-text and wake-word detection")
+        if hasattr(self.stt, "load"):
+            self.stt.load()
         threading.Thread(target=self._background_pump, daemon=True, name="VoicePump").start()
         failures = 0
         logger.info("Voice process listening for the wake word.")
@@ -338,7 +342,7 @@ class VoiceFrontend:
             self._stop.set()
 
     def stop(self) -> None:
-        """Stop the ``VoiceFrontend``."""
+        """End the voice program."""
         self._stop.set()
 
 
@@ -379,15 +383,17 @@ class Supervisor:
         """Initialise the ``Supervisor``.
 
         Args:
-            roles (Sequence[str]): The roles. Defaults to ``('core', 'jobs', 'voice')``.
-            base_command (Optional[Sequence[str]]): The base command. Optional.
+            roles (Sequence[str]): The parts to start. Defaults to ``('core', 'jobs', 'voice')``.
+            base_command (Optional[Sequence[str]]): The start of the command that runs a part as its
+                own program. Optional.
             popen (Callable): ``popen`` and ``sleep`` are injectable so this is testable without launching
                 processes. Defaults to ``subprocess.Popen``.
             max_restarts (int): * More than ``max_restarts`` starts inside ``window`` seconds marks the child
                 ``failed`` and stops restarting it; the others keep running. Defaults to ``5``.
             window (float): * More than ``max_restarts`` starts inside ``window`` seconds marks the child
                 ``failed`` and stops restarting it; the others keep running. Defaults to ``300.0``.
-            poll_interval (float): The poll interval. Defaults to ``1.0``.
+            poll_interval (float): How many seconds between two looks at the queue. Defaults to
+                ``1.0``.
             clock (Callable[[], float]): Clock function returning the current time. Defaults to
                 ``time.monotonic``.
             sleep (Callable[[float], None]): ``popen`` and ``sleep`` are injectable so this is testable
@@ -404,21 +410,21 @@ class Supervisor:
         self._thread: Optional[threading.Thread] = None
 
     def command_for(self, role: str) -> list[str]:
-        """Return the command for.
+        """The command that starts a role as a process of its own.
 
         Args:
-            role (str): The role.
+            role (str): Which part of Hestia the program is.
 
         Returns:
-            list[str]: The command for.
+            list[str]: The command that starts a role as a process of its own.
         """
         return self.base_command + ["--role", role]
 
     def _spawn(self, child: _Child) -> None:
-        """Spawn.
+        """Start a process, and give up on one that crashes again and again.
 
         Args:
-            child (_Child): The child.
+            child (_Child): The part that is started.
         """
         now = self._clock()
         child.starts = [t for t in child.starts if now - t < self.window] + [now]
@@ -427,7 +433,7 @@ class Supervisor:
         logger.info("Started %s process (pid %s).", child.role, getattr(child.proc, "pid", "?"))
 
     def start(self) -> None:
-        """Start the ``Supervisor``."""
+        """Start every part as its own program and watch over them."""
         for role in self.children:                 # core first: others depend on it
             self._spawn(self.children[role])
         self._thread = threading.Thread(target=self.monitor, daemon=True, name="Supervisor")
@@ -458,16 +464,16 @@ class Supervisor:
                 self._spawn(child)
 
     def monitor(self) -> None:
-        """Monitor the ``Supervisor``."""
+        """Look after the parts again and again until told to stop."""
         while not self._stop.is_set():
             self.check_once()
             self._stop.wait(self.poll_interval)
 
     def stop(self, grace: float = 10.0) -> None:
-        """Stop the ``Supervisor``.
+        """End every part, the last one started included.
 
         Args:
-            grace (float): The grace. Defaults to ``10.0``.
+            grace (float): How many seconds a part has for finishing. Defaults to ``10.0``.
         """
         self._stop.set()
         for child in self.children.values():
@@ -490,10 +496,10 @@ class Supervisor:
             child.state = "stopped"
 
     def status(self) -> dict[str, dict]:
-        """Return the status.
+        """Report each process with its state and restarts.
 
         Returns:
-            dict[str, dict]: The status.
+            dict[str, dict]: What was collected, with ``str`` keys.
         """
         return {r: {"state": c.state, "pid": getattr(c.proc, "pid", None),
                     "starts": len(c.starts), "last_exit": c.last_exit}
@@ -503,16 +509,16 @@ class Supervisor:
         """Start everything and block until SIGINT/SIGTERM, then stop cleanly.
 
         Returns:
-            int: The result of run forever.
+            int: The number.
         """
         done = threading.Event()
 
         def _handle(signum, _frame):
-            """Handle.
+            """Stop the processes when the computer or you end the program.
 
             Args:
-                signum: The signum.
-                _frame: The frame.
+                signum: The number of the signal.
+                _frame: The interrupted code; not used.
             """
             logger.info("Supervisor received %s; stopping children.", signal.Signals(signum).name)
             done.set()

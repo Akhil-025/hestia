@@ -20,12 +20,12 @@ _U: dict[str, tuple[float, str]] = {}
 
 
 def _add(names, factor, dim):
-    """Add.
+    """Add several spellings of one unit.
 
     Args:
-        names: The names.
-        factor: The factor.
-        dim: The dim.
+        names: The ways to write the unit.
+        factor: How many base units one of these is.
+        dim: What the unit measures, such as ``length``.
     """
     for n in names.split("|"):
         _U[n] = (factor, dim)
@@ -170,25 +170,25 @@ class Quantity:
 
 
 def _to_float(s: str) -> float:
-    """Convert to float.
+    """Read a number, also one with commas or a typographic minus sign.
 
     Args:
-        s (str): The s.
+        s (str): The text.
 
     Returns:
-        float: The value as float.
+        float: The number.
     """
     return float(s.replace("−", "-").replace(",", ""))
 
 
 def unit_info(unit: str) -> Optional[tuple[float, str]]:
-    """Return the unit info.
+    """Find a unit by its spelling: its factor and what it measures.
 
     Args:
         unit (str): The unit.
 
     Returns:
-        Optional[tuple[float, str]]: The unit info.
+        Optional[tuple[float, str]]: A unit by its spelling. None when there is nothing to give.
     """
     if unit in _U:
         return _U[unit]
@@ -202,39 +202,39 @@ def unit_info(unit: str) -> Optional[tuple[float, str]]:
 
 
 def temp_to_kelvin(x: float, scale: str) -> float:
-    """Return the temp to kelvin.
+    """Convert a temperature to kelvin.
 
     Args:
-        x (float): The x.
-        scale (str): The scale.
+        x (float): The temperature.
+        scale (str): The temperature scale: ``c``, ``f`` or ``k``.
 
     Returns:
-        float: The temp to kelvin.
+        float: The converted value.
     """
     return x + 273.15 if scale == "C" else (x - 32) * 5 / 9 + 273.15 if scale == "F" else x
 
 
 def kelvin_to(x: float, scale: str) -> float:
-    """Return the kelvin to.
+    """Convert kelvin to another scale.
 
     Args:
-        x (float): The x.
-        scale (str): The scale.
+        x (float): The temperature in kelvin.
+        scale (str): The temperature scale: ``c``, ``f`` or ``k``.
 
     Returns:
-        float: The kelvin to.
+        float: The converted value.
     """
     return x - 273.15 if scale == "C" else (x - 273.15) * 9 / 5 + 32 if scale == "F" else x
 
 
 def find_quantities(text: str) -> list[Quantity]:
-    """Find quantities.
+    """Find every number with a unit in a sentence.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        list[Quantity]: The quantities.
+        list[Quantity]: Every number with a unit in a sentence.
     """
     out: list[Quantity] = []
     text = text or ""
@@ -278,7 +278,7 @@ def find_dims(text: str) -> list[tuple[list[float], int, int, bool]]:
         text (str): The text to work on.
 
     Returns:
-        list[tuple[list[float], int, int, bool]]: The dims.
+        list[tuple[list[float], int, int, bool]]: The entries, each a ``tuple``.
     """
     out = []
     for m in DIMS_RX.finditer(text or ""):
@@ -293,8 +293,8 @@ def parse_quantity(s, default_unit: str = "") -> Optional[Quantity]:
     """One value: '5 kN' -> Quantity; numbers pass through (with default_unit applied).
 
     Args:
-        s: The s.
-        default_unit (str): The default unit.
+        s: The text.
+        default_unit (str): The unit of numbers without one. Defaults to ``''``.
 
     Returns:
         Optional[Quantity]: The parsed quantity.
@@ -343,14 +343,14 @@ _IMP_DISPLAY = {"P": (6894.757293168, "psi", 6894757.293168, "ksi"), "F": (4.448
 
 
 def sig(x: float, n: int = 4) -> str:
-    """Return the sig.
+    """Write a number with a sensible count of digits.
 
     Args:
-        x (float): The x.
-        n (int): How many items to return. Defaults to ``4``.
+        x (float): The value.
+        n (int): How many digits count. Defaults to ``4``.
 
     Returns:
-        str: The sig.
+        str: A number with a sensible count of digits.
     """
     if x == 0 or not math.isfinite(x):
         return "0" if x == 0 else str(x)
@@ -365,12 +365,12 @@ def sig(x: float, n: int = 4) -> str:
 
 
 def fmt(value: float, dim: str, imperial: bool = False, n: int = 4) -> str:
-    """Format the value as text.
+    """Write a quantity with a fitting unit, and in a second system beside it.
 
     Args:
         value (float): The value to work on.
-        dim (str): The dim.
-        imperial (bool): If True, imperial. Defaults to ``False``.
+        dim (str): What the unit measures, such as ``length``.
+        imperial (bool): Whether to use feet, pounds and the like. Defaults to ``False``.
         n (int): How many items to return. Defaults to ``4``.
 
     Returns:
@@ -402,7 +402,7 @@ def convert(text: str) -> Optional[str]:
         text (str): The text to work on.
 
     Returns:
-        Optional[str]: The result of convert.
+        Optional[str]: The text. None if ``not m`` or ``not qs``.
 
     Raises:
         ValueError: If ``dim != q.dim``.

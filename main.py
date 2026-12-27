@@ -17,6 +17,8 @@ to the appropriate module.
 from __future__ import annotations
 
 import argparse
+import dataclasses
+import importlib
 import json
 import logging
 import os
@@ -78,10 +80,10 @@ def _configure_logging(verbosity: str = "normal") -> logging.Logger:
     pick it up without changes.
 
     Args:
-        verbosity (str): The verbosity. Defaults to ``'normal'``.
+        verbosity (str): How much is written to the log. Defaults to ``'normal'``.
 
     Returns:
-        logging.Logger: The configure logging.
+        logging.Logger: What came out of it.
     """
     warnings.filterwarnings("ignore")
     for name in _NOISY_LOGGERS:
@@ -172,6 +174,8 @@ from core.process_split import (
 )
 from core.llm import HestiaLLM
 from core.todoist_agent import TodoistAgent
+from core.known_routes import asks_for_action
+from core.request_origin import remember_typed
 from core.travel_time import TravelTimeEstimator
 from core.nlu import HestiaNLU
 from core.ollama_manager import OllamaManager
@@ -191,8 +195,9 @@ from modules.hecate.intent_registry import (
     strip_module_prefix,
 )
 from modules.hephaestus.engine import HephaestusEngine
-from modules.hephaestus.monitor import MonitorStore
-from modules.hephaestus.scrapers import ScraperRegistry
+from modules.prometheus.engine import PrometheusEngine
+from modules.prometheus.monitor import MonitorStore
+from modules.prometheus.scrapers import ScraperRegistry
 from modules.hermes.engine import HermesEngine
 from modules.hestia.core_module import CoreModule
 from modules.hestia.orchestrator import HestiaOrchestrator
@@ -206,7 +211,7 @@ from modules.pluto import PlutoEngine
 # ---------------------------------------------------------------------------
 
 _DEFAULT_CONFIG = Path("config/laptop_config.yaml")
-_EXIT_WORDS: frozenset[str] = frozenset({"bye", "exit", "stop", "shutdown"})
+_EXIT_WORDS: frozenset[str] = frozenset({"bye", "byee", "goodbye", "quit", "exit", "stop", "shutdown"})
 # "you know" is only a filler when it is set off by commas ("I was, you know,
 # tired"). Bare "you know" is a real verb phrase: "what do you know about me?"
 _FILLER_RE = re.compile(
@@ -250,6 +255,45 @@ _RECENT_CONTEXT_TURNS = 5
 # HestiaBuilder
 # ---------------------------------------------------------------------------
 
+def _web_options(config: dict) -> dict:
+    """The options of Prometheus. What an older configuration still has under ``hephaestus`` counts too.
+
+    Args:
+        config (dict): The whole configuration.
+
+    Returns:
+        dict: ``monitors``, ``scrapers``, ``forms``, ``navigator`` and so on.
+    """
+    old = config.get("hephaestus") or {}
+    kept = {k: old[k] for k in ("min_request_interval_seconds", "monitors", "scrapers", "scraper_dir", "forms", "forms_store_path", "navigator") if k in old}
+    return {**kept, **(config.get("prometheus") or {})}
+
+
+def _moved_file(wanted: str, new: str, old: str) -> str:
+    """Take a file of the time when Hephaestus did the web along to its new name, once.
+
+    Args:
+        wanted (str): The configured path.
+        new (str): The path it has now.
+        old (str): The path it had.
+
+    Returns:
+        str: The path to use.
+    """
+    if wanted == old:
+        wanted = new
+    if wanted == new and os.path.exists(old) and not os.path.exists(new):
+        try:
+            for tail in ("-wal", "-shm", ""):
+                if os.path.exists(old + tail):
+                    os.replace(old + tail, new + tail)
+            logger.info("Moved %s to %s.", old, new)
+        except OSError:
+            logger.warning("Could not move %s; still using it.", old, exc_info=True)
+            return old
+    return wanted
+
+
 class _Skipped(Exception):
     """Internal: a component this process role doesn't build."""
 
@@ -280,6 +324,7 @@ class HestiaBuilder:
             config (dict[str, Any]): Configuration mapping.
         """
         self.config = config
+        self.unavailable: dict[str, str] = {}                       # modules that didn't start -> why, in a sentence
         # Set up field encryption before any module opens its
         # database. Raises (fail fast) if encrypt_at_rest is on with no usable key.
         if crypto_store.configure_from_config(config):
@@ -291,10 +336,10 @@ class HestiaBuilder:
     # -- Core inference stack -------------------------------------------------
 
     def build_ollama_manager(self) -> OllamaManager:
-        """Build ollama manager.
+        """Prepare the connection to Ollama and start it if needed.
 
         Returns:
-            OllamaManager: The ollama manager.
+            OllamaManager: The connection to Ollama.
         """
         manager = OllamaManager(
             host=self.ollama_cfg.get("host", "localhost"),
@@ -306,13 +351,13 @@ class HestiaBuilder:
         return manager
 
     def build_llm(self, ollama_manager: OllamaManager) -> HestiaLLM:
-        """Build llm.
+        """Prepare the language model.
 
         Args:
-            ollama_manager (OllamaManager): The ollama manager.
+            ollama_manager (OllamaManager): Starts Ollama when it isn't running.
 
         Returns:
-            HestiaLLM: The llm.
+            HestiaLLM: The language model.
         """
         return HestiaLLM(
             ollama_manager.host,
@@ -333,7 +378,8 @@ class HestiaBuilder:
             mode (str): Mode to run in.
 
         Returns:
-            dict: The classifier kwargs.
+            dict: A dictionary with ``model_path``, ``mode``, ``backend``, ``min_prob``,
+                ``min_margin``, ``examples_fn``, ``embedding_model`` and ``device``.
         """
         backend = str(cfg.get("backend") or "tfidf").lower()
         if backend not in ("tfidf", "embedding", "ensemble", "transformer"):
@@ -365,7 +411,7 @@ class HestiaBuilder:
         startup is never delayed.
 
         Returns:
-            Optional[ClassifierService]: The classifier.
+            Optional[ClassifierService]: The trained intent classifier, or None when off.
         """
         cfg = self.config.get("classifier") or {}
         raw_mode = cfg.get("mode", "assist")
@@ -384,7 +430,7 @@ class HestiaBuilder:
         """Shadow-mode recorder, or None when no rules are enabled.
 
         Returns:
-            Optional[ShadowRecorder]: The shadow.
+            Optional[ShadowRecorder]: The ``ShadowRecorder``.
         """
         rules = ShadowRules.from_config(self.config.get("shadow"))
         for bad in rules.rejected:
@@ -407,7 +453,7 @@ class HestiaBuilder:
         existing configs behave exactly as before until set.
 
         Returns:
-            HestiaNLU: The nlu.
+            HestiaNLU: The ``HestiaNLU``.
         """
         nlu_cfg = self.config.get("nlu", {})
         return HestiaNLU(
@@ -419,12 +465,13 @@ class HestiaBuilder:
             prompt_mode=nlu_cfg.get("prompt_mode", "legacy"),
             examples_path=nlu_cfg.get("examples_path", "config/nlu_examples.yaml"),
             top_k_examples=nlu_cfg.get("top_k_examples", 8),
-            candidate_k=nlu_cfg.get("candidate_k", 0),
+            candidate_k=nlu_cfg.get("candidate_k", 30),
             include_response=nlu_cfg.get("include_response", True),
             max_attempts=nlu_cfg.get("max_attempts", 3),
             time_budget_s=nlu_cfg.get("time_budget_s"),
             include_facts=nlu_cfg.get("include_facts", True),
-            classifier_first_threshold=nlu_cfg.get("classifier_first_threshold"),
+            classifier_first_threshold=nlu_cfg.get("classifier_first_threshold", 0.5),
+            use_known=bool(nlu_cfg.get("use_known", True)),
             # How long Ollama keeps the NLU model in RAM after a query.
             keep_alive=str(nlu_cfg.get("keep_alive", "5m")),
         )
@@ -439,7 +486,7 @@ class HestiaBuilder:
             llm (HestiaLLM): Language-model client.
 
         Returns:
-            MnemosyneEngine: The mnemosyne.
+            MnemosyneEngine: Mnemosyne is the single mandatory memory store.
         """
         mnemosyne = MnemosyneEngine(llm)
         # Optional features (Obsidian sync, arXiv monitoring, episode
@@ -466,7 +513,8 @@ class HestiaBuilder:
             llm (HestiaLLM): Language-model client.
 
         Returns:
-            dict[str, Any]: The optional modules.
+            dict[str, Any]: A dictionary with ``athena``, ``iris``, ``google_agent``,
+                ``browser_agent``, ``monitor_browser`` and ``llm``.
         """
         modules: dict[str, Any] = {
             "athena": None,
@@ -474,12 +522,15 @@ class HestiaBuilder:
             "google_agent": None,
             "browser_agent": None,
             # Separate headless agent for scheduled page monitors; see
-            # HephaestusEngine's docstring for why it isn't shared.
+            # PrometheusEngine's docstring for why it isn't shared.
             "monitor_browser": None,
             # Handed through so HermesEngine can word email drafts.
             "llm": llm,
         }
 
+        for name, who in (("athena", "Athena, who looks after your documents and papers,"), ("iris", "Iris, who looks after your photos,")):
+            if not (self.config.get(name) or {}).get("enabled", False):
+                self.unavailable[name] = f"{who} is switched off. Set {name}.enabled to true in config/laptop_config.yaml and restart me."
         if self.config.get("athena", {}).get("enabled", False):
             try:
                 from modules.athena.engine import AthenaEngine
@@ -501,16 +552,18 @@ class HestiaBuilder:
                     except Exception:
                         logger.warning("Could not copy old paper-discovery data.", exc_info=True)
                     modules["athena"].configure_papers(papers_cfg, papers_db, llm=llm)
-            except Exception:
+            except Exception as exc:
                 logger.exception("Athena failed to initialise; disabling.")
+                self.unavailable["athena"] = _not_started("Athena, who looks after your documents and papers", exc)
 
         if self.config.get("iris", {}).get("enabled", False):
             try:
                 from modules.iris import IrisEngine
                 modules["iris"] = IrisEngine(llm)
                 logger.info("Iris enabled.")
-            except Exception:
+            except Exception as exc:
                 logger.exception("Iris failed to initialise; disabling.")
+                self.unavailable["iris"] = _not_started("Iris, who looks after your photos", exc)
 
         if self.google_cfg.get("enabled", False):
             try:
@@ -551,7 +604,7 @@ class HestiaBuilder:
                     idle_timeout_seconds=browser_cfg.get("idle_timeout_seconds", 0),
                     pool_size=browser_cfg.get("pool_size", 1),
                 )
-                if ((self.config.get("hephaestus", {}) or {}).get("monitors") or {}).get("enabled", True):
+                if (_web_options(self.config).get("monitors") or {}).get("enabled", True):
                     modules["monitor_browser"] = HestiaBrowserAgent(
                         headless=True,
                         screenshot_dir=browser_cfg.get("screenshot_dir") or None,
@@ -610,11 +663,12 @@ class HestiaBuilder:
 
         Args:
             mnemosyne (MnemosyneEngine): The Mnemosyne memory engine.
-            optional_modules (dict[str, Any]): The optional modules.
-            diagnostics (Any): The diagnostics. Optional.
+            optional_modules (dict[str, Any]): The modules that aren't needed for the start.
+            diagnostics (Any): Keeps the figures for the status page. Optional.
 
         Returns:
-            tuple[HestiaOrchestrator, ApolloEngine]: The orchestrator.
+            tuple[HestiaOrchestrator, ApolloEngine]: In this order: ``orchestrator``, ``apollo``,
+                ``pluto``, ``artemis`` and ``chronos``.
         """
         athena       = optional_modules.get("athena")
         iris         = optional_modules.get("iris")
@@ -630,6 +684,7 @@ class HestiaBuilder:
             ),
         )
         orchestrator.register_hecate(HecateEngine())
+        orchestrator.unavailable = self.unavailable
         self._configure_error_alerts()
         self._configure_undo()
 
@@ -759,40 +814,46 @@ class HestiaBuilder:
             )
             orchestrator.register(hermes)
 
-        # Hephaestus options. Every key is optional; see
-        # config/laptop_config.example.yaml.
-        heph_cfg = self.config.get("hephaestus", {}) or {}
-        mon_cfg = heph_cfg.get("monitors", {}) or {}
+        # Prometheus (the web) and Hephaestus (engineering). Every key is optional; see config/laptop_config.example.yaml.
+        web_cfg = _web_options(self.config)
+        mon_cfg = web_cfg.get("monitors", {}) or {}
         monitor_store = None
+        db_path = _moved_file(str(mon_cfg.get("db_path") or "data/prometheus.db"), "data/prometheus.db", "data/hephaestus.db")
+        forms_path = _moved_file(str(web_cfg.get("forms_store_path") or "data/prometheus_forms.json"), "data/prometheus_forms.json", "data/hephaestus_forms.json")
         if browser_agent is not None and mon_cfg.get("enabled", True):
             try:
-                db_path = str(mon_cfg.get("db_path", "data/hephaestus.db"))
                 if db_path != ":memory:":
                     os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
                 monitor_store = MonitorStore(
                     db_path, max_monitors=int(mon_cfg.get("max_monitors", 20)),
                 )
             except Exception:
-                logger.exception("Hephaestus monitor store failed to open; page watching disabled.")
+                logger.exception("Prometheus's watch store failed to open; page watching disabled.")
         scrapers = ScraperRegistry()
-        scrapers.load_config(heph_cfg.get("scrapers"))
-        scrapers.load_plugins(heph_cfg.get("scraper_dir"))
+        scrapers.load_config(web_cfg.get("scrapers"))
+        scrapers.load_plugins(web_cfg.get("scraper_dir"))
+        prometheus = PrometheusEngine(
+            browser_agent,
+            monitor_store=monitor_store,
+            monitor_browser=optional_modules.get("monitor_browser"),
+            scrapers=scrapers,
+            forms=web_cfg.get("forms") or {},
+            forms_store_path=forms_path,
+            llm=optional_modules.get("llm"),
+            navigator=web_cfg.get("navigator") or {},
+            min_host_interval=web_cfg.get("min_request_interval_seconds", 1.0),
+            quiet_hours=mon_cfg.get("quiet_hours", (22, 7)),
+        )
+        orchestrator.register(prometheus)
+        heph_cfg = self.config.get("hephaestus", {}) or {}
         orchestrator.register(
             HephaestusEngine(
-                browser_agent,
-                app_map=heph_cfg.get("app_map"),
-                monitor_store=monitor_store,
-                monitor_browser=optional_modules.get("monitor_browser"),
-                scrapers=scrapers,
-                forms=heph_cfg.get("forms") or {},
-                forms_store_path=heph_cfg.get("forms_store_path", "data/hephaestus_forms.json"),
+                heph_cfg.get("app_map"),
                 llm=optional_modules.get("llm"),
                 repo_review=heph_cfg.get("repo_review") or {},
                 repo_roots=heph_cfg.get("repo_roots") or [],
                 engineering=heph_cfg.get("engineering") or {},
-                navigator=heph_cfg.get("navigator") or {},
-                min_host_interval=heph_cfg.get("min_request_interval_seconds", 1.0),
-                quiet_hours=mon_cfg.get("quiet_hours", (22, 7)),
+                open_site=lambda url: prometheus.handle("browser_action", {"url": url}, {}),
             )
         )
 
@@ -891,11 +952,60 @@ class HestiaBuilder:
         if oracle_cfg.get("enabled", True):
             from modules.oracle import OracleEngine
             from modules.oracle.store import OracleStore
+            oracle_cfg = {"timezone": (self.config.get("chronos") or {}).get("timezone", "Asia/Kolkata"), **oracle_cfg}
             try:
                 orchestrator.register(OracleEngine(
                     store=OracleStore(oracle_cfg.get("db_path", "data/oracle/oracle.db")), config=oracle_cfg))
             except Exception:
                 logger.exception("Oracle failed to initialise; disabling.")
+        # Tethys changes this laptop, always after asking.
+        tethys_cfg = self.config.get("tethys") or {}
+        if tethys_cfg.get("enabled", True):
+            from modules.tethys import TethysEngine
+            from modules.tethys.store import TethysStore
+            try:
+                orchestrator.register(TethysEngine(
+                    store=TethysStore(str(Path(tethys_cfg.get("data_dir", "data/tethys")) / "tethys.db")), config=tethys_cfg))
+            except Exception:
+                logger.exception("Tethys failed to initialise; disabling.")
+        # Charon keeps trips. It never books or pays.
+        charon_cfg = self.config.get("charon") or {}
+        if charon_cfg.get("enabled", True):
+            from modules.charon import CharonEngine
+            from modules.charon.store import TripStore
+            try:
+                travel_cfg = (self.config.get("hermes") or {}).get("travel") or {}
+                orchestrator.register(CharonEngine(
+                    store=TripStore(str(Path(charon_cfg.get("data_dir", "data/charon")) / "charon.db")), config=charon_cfg,
+                    drive=TravelTimeEstimator(provider=str(travel_cfg.get("provider", "flat")), google_api_key=str(travel_cfg.get("google_api_key") or ""))))
+            except Exception:
+                logger.exception("Charon failed to initialise; disabling.")
+        # Aeolus runs the house through Home Assistant.
+        aeolus_cfg = self.config.get("aeolus") or {}
+        if aeolus_cfg.get("enabled", True):
+            from modules.aeolus import AeolusEngine
+            from modules.aeolus.store import HomeStore
+            try:
+                orchestrator.register(AeolusEngine(
+                    store=HomeStore(str(Path(aeolus_cfg.get("data_dir", "data/aeolus")) / "aeolus.db")), config=aeolus_cfg))
+            except Exception:
+                logger.exception("Aeolus failed to initialise; disabling.")
+        # Soteria keeps the devices, the home network and your privacy safe.
+        soteria_cfg = self.config.get("soteria") or {}
+        if soteria_cfg.get("enabled", True):
+            from modules.soteria import SoteriaEngine
+            try:
+                orchestrator.register(SoteriaEngine({"web_port": (self.config.get("webui") or {}).get("port") or 5000, **soteria_cfg}))
+            except Exception:
+                logger.exception("Soteria failed to initialise; disabling.")
+        # Demeter runs the kitchen; she asks Apollo about your health before she suggests a dish.
+        demeter_cfg = self.config.get("demeter") or {}
+        if demeter_cfg.get("enabled", True):
+            from modules.demeter import DemeterEngine
+            try:
+                orchestrator.register(DemeterEngine(demeter_cfg, llm=optional_modules.get("llm")))
+            except Exception:
+                logger.exception("Demeter failed to initialise; disabling.")
         # Cross-module reads for Apollo (habit/mood, burnout
         # signals). Read-only: Apollo never writes to Artemis or Pluto.
         for _hook, _target in (("attach_artemis", artemis), ("attach_pluto", pluto)):
@@ -979,10 +1089,10 @@ class HestiaBuilder:
         say why. Hestia itself still starts, text/web/Telegram keep working.
 
         Args:
-            only (Optional[frozenset]): The only. Optional.
+            only (Optional[frozenset]): The parts to start; all when left out.
 
         Returns:
-            The io.
+            In this order: ``stt``, ``tts``, ``wake_detector`` and ``barge_in``.
         """
         stt_cfg = self.config.get("stt", {})
         tts_cfg = self.config.get("tts", {})
@@ -1021,6 +1131,8 @@ class HestiaBuilder:
                 noise_filter=stt_cfg.get("noise_filter", True),
                 silence_frames=stt_cfg.get("silence_frames", 33),
                 vad_aggressiveness=stt_cfg.get("vad_aggressiveness", calib_vad),
+                language=str(stt_cfg.get("language", "en")),
+                lazy=True,
             )
         except _Skipped:
             pass
@@ -1132,7 +1244,7 @@ class HestiaBuilder:
 
     def build_heartbeat(
         self, mnemosyne: MnemosyneEngine, diagnostics: Any = None,
-        apollo: Any = None, artemis: Any = None, hephaestus: Any = None,
+        apollo: Any = None, artemis: Any = None, prometheus: Any = None,
         pluto: Any = None, classifier: Any = None, hermes: Any = None,
     ) -> HestiaHeartbeat:
         """Diagnostics powers the nightly low-confidence review; optional, so a heartbeat built without one
@@ -1140,16 +1252,18 @@ class HestiaBuilder:
 
         Args:
             mnemosyne (MnemosyneEngine): The Mnemosyne memory engine.
-            diagnostics (Any): The diagnostics. Optional.
+            diagnostics (Any): Keeps the figures for the status page. Optional.
             apollo (Any): The Apollo health engine. Optional.
             artemis (Any): The Artemis habit engine. Optional.
-            hephaestus (Any): The Hephaestus engineering engine. Optional.
+            prometheus (Any): The Prometheus web engine. Optional.
             pluto (Any): The Pluto finance engine. Optional.
-            classifier (Any): The classifier. Optional.
+            classifier (Any): The fast classifier. Optional.
             hermes (Any): The Hermes email and calendar engine. Optional.
 
         Returns:
-            HestiaHeartbeat: The heartbeat.
+            HestiaHeartbeat: Diagnostics powers the nightly low-confidence review; optional, so a
+                heartbeat built without one just never runs that job, same as every other
+                diagnostics-gated feature.
         """
         maintenance = None
         maint_cfg = self.config.get("maintenance") or {}
@@ -1180,7 +1294,7 @@ class HestiaBuilder:
         return HestiaHeartbeat(
             interval=1800, mnemosyne=mnemosyne, diagnostics=diagnostics,
             apollo=apollo, maintenance=maintenance, artemis=artemis,
-            hephaestus=hephaestus, pluto=pluto, classifier=classifier,
+            prometheus=prometheus, pluto=pluto, classifier=classifier,
             hermes=hermes, backup=backup, metrics_dir=metrics_dir,
             logs_dir=Path(logging_cfg.get("dir", "logs")),
             log_retention_days=int(logging_cfg.get("retention_days", 30)),
@@ -1203,28 +1317,30 @@ class HestiaBuilder:
         process_traced_fn=None,
         config_path: Optional[Path] = None,
         stream_fn=None,
+        devices: Optional[Any] = None,
     ) -> Optional[Any]:
-        """Build web ui.
+        """Build the web app and start it.
 
         Args:
             mnemosyne (MnemosyneEngine): The Mnemosyne memory engine.
-            process_fn: Callback for process.
+            process_fn: Answers a request.
             apollo (Optional[ApolloEngine]): The Apollo health engine.
             pluto (Optional[Any]): The Pluto finance engine. Optional.
             artemis (Optional[Any]): The Artemis habit engine. Optional.
             chronos (Optional[Any]): The Chronos time engine. Optional.
             athena (Optional[Any]): The Athena research engine. Optional.
-            skill_loader (Optional[Any]): The skill loader. Optional.
-            stt (Optional[HestiaSTT]): The stt. Optional.
-            tts (Optional[HestiaTTS]): The tts. Optional.
-            voice_state (Optional[Any]): The voice state. Optional.
+            skill_loader (Optional[Any]): Loads added modules. Optional.
+            stt (Optional[HestiaSTT]): Turns speech into text. Optional.
+            tts (Optional[HestiaTTS]): Turns text into speech. Optional.
+            voice_state (Optional[Any]): Shows whether Hestia listens or speaks. Optional.
             iris (Optional[Any]): The Iris vision engine. Optional.
-            process_traced_fn: Callback for process traced. Optional.
-            config_path (Optional[Path]): Path of the config. Optional.
-            stream_fn: Callback for stream. Optional.
+            process_traced_fn: Answers a request and says how it was understood. Optional.
+            config_path (Optional[Path]): The settings file. Optional.
+            stream_fn: Gives an answer piece by piece while it is written. Optional.
+            devices (Optional[Any]): The device hub. Optional.
 
         Returns:
-            Optional[Any]: The web ui.
+            Optional[Any]: The web app, already running. None if ``Exception`` is caught.
         """
         try:
             from web_ui import HestiaWebUI
@@ -1258,6 +1374,7 @@ class HestiaBuilder:
                 process_traced_fn=process_traced_fn,
                 config_path=config_path,
                 stream_fn=stream_fn,
+                devices=devices,
             )
             web_ui.start()
             logger.info("Web UI started.")
@@ -1312,21 +1429,21 @@ class HestiaBuilder:
         ``snooze_minutes``.
 
         Args:
-            process_fn: Callback for process.
-            stt (Optional[HestiaSTT]): The stt.
+            process_fn: Answers a request.
+            stt (Optional[HestiaSTT]): Turns speech into text.
             memory (Optional[Any]): Memory engine to use. Optional.
-            classify_fn: Callback for classify. Optional.
-            pending_fn: Callback for pending. Optional.
-            snooze_fn: Callback for snooze. Optional.
-            ingest_photo_fn: Callback for ingest photo. Optional.
-            ingest_document_fn: Callback for ingest document. Optional.
-            should_push_fn: Callback for should push. Optional.
-            tts: The tts. Optional.
-            stream_fn: Callback for stream. Optional.
-            identify_photo_fn: Callback for identify photo. Optional.
+            classify_fn: Names the intent of a request. Optional.
+            pending_fn: Says whether something waits for your yes. Optional.
+            snooze_fn: Puts the last reminder off. Optional.
+            ingest_photo_fn: Takes in a photo. Optional.
+            ingest_document_fn: Takes in a document. Optional.
+            should_push_fn: Says whether a message may be sent now. Optional.
+            tts: Turns text into speech. Optional.
+            stream_fn: Gives an answer piece by piece while it is written. Optional.
+            identify_photo_fn: Says what is on a photo. Optional.
 
         Returns:
-            Optional[Any]: The telegram bot.
+            Optional[Any]: The bot, already running. None when there is nothing to give.
         """
         telegram_cfg = self.config.get("telegram", {})
         if not telegram_cfg.get("enabled", False):
@@ -1383,12 +1500,12 @@ class HestiaBuilder:
         diagnostics: Any = None,
         nlu: Any = None,
     ) -> None:
-        """Start sync api.
+        """Start the interface for syncing with other devices, if it is switched on.
 
         Args:
             mnemosyne (MnemosyneEngine): The Mnemosyne memory engine.
-            diagnostics (Any): The diagnostics. Optional.
-            nlu (Any): The nlu. Optional.
+            diagnostics (Any): Keeps the figures for the status page. Optional.
+            nlu (Any): The part that understands requests. Optional.
         """
         if not self.sync_cfg.get("enabled", False):
             return
@@ -1429,7 +1546,7 @@ class HestiaBuilder:
             sync_app.state.memory = mnemosyne
 
             def _run() -> None:
-                """Run."""
+                """Serve the sync interface."""
                 uvicorn.run(sync_app, host=host, port=port, log_level="warning")
 
             threading.Thread(target=_run, daemon=True, name="SyncAPI").start()
@@ -1476,7 +1593,7 @@ class Hestia:
         on instances built without running __init__.
 
         Returns:
-            VoiceState: The voice state.
+            VoiceState: Shared listening-state + do-not-disturb holder (see core/voice_state.py).
         """
         vs = self.__dict__.get("_voice_state")
         if vs is None:
@@ -1491,19 +1608,22 @@ class Hestia:
     _queue: Optional[EventQueue] = None
 
     def __init__(self, config_path: str | Path = _DEFAULT_CONFIG, headed: bool = False,
-                 role: str = "all") -> None:
+                 role: str = "all", headless: bool = False) -> None:
         """Initialise the ``Hestia``.
 
         Args:
-            config_path (str | Path): Path of the config. Defaults to ``_DEFAULT_CONFIG``.
-            headed (bool): If True, headed. Defaults to ``False``.
-            role (str): The role. Defaults to ``'all'``.
+            config_path (str | Path): The settings file. Defaults to ``_DEFAULT_CONFIG``.
+            headed (bool): Whether browser windows are shown. Defaults to ``False``.
+            role (str): Which part of Hestia this program is. Defaults to ``'all'``.
+            headless (bool): Leave out the wake word and everything that keeps the microphone open. Defaults to ``False``.
         """
         logger.info("Initialising Hestia…")
         # Process role. "all" is the original single process; "core"
         # and "jobs" build only their half (see core/process_split.py).
         self.role: str = role
         self.profile: RoleProfile = profile_for(role)
+        if headless:
+            self.profile = dataclasses.replace(self.profile, wake_word=False, barge_in=False)
         self._queue: Optional[EventQueue] = None
         self._bridge: Optional[EventBridge] = None
         self._query_server: Optional[CoreQueryServer] = None
@@ -1554,6 +1674,11 @@ class Hestia:
         # is bound afterwards (chicken-and-egg: modules_status needs the
         # orchestrator, the orchestrator's CoreModule needs Diagnostics).
         self.diagnostics = Diagnostics()
+
+        from core import packages
+        lacking = packages.sentence(packages.missing())
+        if lacking:
+            logger.warning("%s. Some abilities won't work until you run: %s", lacking, packages.HOW)
 
         optional_modules = builder.build_optional_modules(self.llm)
         self.athena        = optional_modules["athena"]
@@ -1612,16 +1737,20 @@ class Hestia:
         self._init_event_bus()
 
         self.hephaestus = getattr(self.orchestrator, "_modules", {}).get("hephaestus")
+        self.prometheus = getattr(self.orchestrator, "_modules", {}).get("prometheus")
         self.hermes = getattr(self.orchestrator, "_modules", {}).get("hermes")
         self.heartbeat = builder.build_heartbeat(
             self.mnemosyne, diagnostics=self.diagnostics, apollo=self.apollo,
-            artemis=self.artemis, hephaestus=self.hephaestus, pluto=self.pluto,
+            artemis=self.artemis, prometheus=self.prometheus, pluto=self.pluto,
             classifier=self.classifier, hermes=self.hermes,
         )
         # Modules with their own scheduled work (core/heartbeat.py runs run_background_jobs on each).
         self.heartbeat.background_modules = [
             m for m in (self.athena, self.hermes, self.artemis, self.chronos, self.pluto,
-                        getattr(self.orchestrator, "_modules", {}).get("oracle"))
+                        self.prometheus, getattr(self.orchestrator, "_modules", {}).get("oracle"),
+                        getattr(self.orchestrator, "_modules", {}).get("charon"),
+                        getattr(self.orchestrator, "_modules", {}).get("demeter"),
+                        getattr(self.orchestrator, "_modules", {}).get("tethys"))
             if m is not None and callable(getattr(m, "run_background_jobs", None))]
         self.heartbeat.reminder_store = getattr(self.chronos, "_store", None)
         # Pluto's alerts are published as alert.raised; the attention engine decides how to deliver them.
@@ -1646,10 +1775,16 @@ class Hestia:
             self.heartbeat.self_check = self._self_check_fn
         if prof.heartbeat:
             self.heartbeat.start()
+            aeolus = getattr(self.orchestrator, "_modules", {}).get("aeolus")
+            if aeolus is not None:
+                aeolus.start()                              # watches the house and runs its automations
+            soteria = getattr(self.orchestrator, "_modules", {}).get("soteria")
+            if soteria is not None:
+                soteria.start()                             # goes on with the filter and the watch, if you switched them on
             logger.info("Heartbeat started (interval=1800 s).")
             # Background work runs only in the process that owns the heartbeat, so a second Hestia process
             # (voice, sync) never starts a duplicate.
-            starter = getattr(self.hephaestus, "start_background_tasks", None)
+            starter = getattr(self.prometheus, "start_background_tasks", None)
             if callable(starter):
                 starter()       # recurring web briefs and agent tasks resume after a restart
             athena_bg = getattr(self.athena, "start_background_tasks", None) if self.athena is not None else None
@@ -1661,6 +1796,14 @@ class Hestia:
         else:
             logger.info("Heartbeat not started in the %s process.", role)
 
+        self.devices = self._build_devices() if prof.web_ui else None
+        core_module = getattr(self.orchestrator, "_modules", {}).get("core")
+        self.platform = self._build_platform(core_module) if prof.web_ui else None
+        keeper = getattr(self.orchestrator, "_modules", {}).get("soteria")
+        if keeper is not None and self.platform is not None:
+            keeper.phrase = self.platform.phrase                    # opens the safe box with copies of your documents
+        if core_module is not None:
+            core_module.devices = self.devices
         self.web_ui = None if not prof.web_ui else builder.build_web_ui(
             self.mnemosyne,
             self.process_text,
@@ -1678,7 +1821,23 @@ class Hestia:
             process_traced_fn=self.process_text_traced,
             config_path=self._config_path,
             stream_fn=self.process_text_stream,
+            devices=self.devices,
         )
+        if self.web_ui is not None:
+            self.web_ui.pending_fn = self._has_pending_confirmation
+            self.web_ui.aeolus = getattr(self.orchestrator, "_modules", {}).get("aeolus")
+            self.web_ui.soteria = getattr(self.orchestrator, "_modules", {}).get("soteria")
+            self.web_ui.demeter = getattr(self.orchestrator, "_modules", {}).get("demeter")
+            self.web_ui.charon = getattr(self.orchestrator, "_modules", {}).get("charon")
+            self.web_ui.dionysus = getattr(self.orchestrator, "_modules", {}).get("dionysus")
+            self.web_ui.orpheus = getattr(self.orchestrator, "_modules", {}).get("orpheus")
+            self.web_ui.modules_on = lambda: set(getattr(self.orchestrator, "_modules", {}))
+            self.web_ui.platform = self.platform
+            self.web_ui.team, self.web_ui.teacher = getattr(core_module, "team_lead", None), getattr(core_module, "teacher", None)
+
+        self.alexa = self._build_alexa() if prof.web_ui else None
+        if core_module is not None:
+            core_module.alexa = self.alexa
 
         self.telegram_bot = None if not prof.telegram else builder.build_telegram_bot(
             self.process_text, self.stt, self.mnemosyne,
@@ -1724,7 +1883,9 @@ class Hestia:
         Nothing here is required: a failure is logged and Hestia runs exactly as before.
 
         Returns:
-            The self improvement.
+            Learning from corrections (core/self_improve.py) and the daily self-check
+                (core/self_check.py). None if ``Exception`` is caught or ``cfg.get('enabled', True)
+                is False``.
         """
         try:
             from core.self_improve import Rectifier
@@ -1735,19 +1896,19 @@ class Hestia:
         nlu, classifier, orchestrator = self.nlu, self.classifier, self.orchestrator
 
         def _route(text: str):
-            """Route.
+            """Say how a sentence would be understood.
 
             Args:
                 text (str): The text to work on.
 
             Returns:
-                The result of route.
+                The value of ``(res.get('intent'), float(res.get('confidence') or 0.0))``.
             """
             res = nlu.understand(text) or {}
             return res.get("intent"), float(res.get("confidence") or 0.0)
 
         def _aliases_changed():
-            """Helper used by ``_build_self_improvement``: aliases changed."""
+            """Read the learned phrases again."""
             n = nlu.reload_aliases()
             logger.info("Alias layer reloaded after learning (%d phrases).", n)
 
@@ -1761,10 +1922,10 @@ class Hestia:
         self.diagnostics.attach_rectifier(rect)
 
         def _run_check():
-            """Run check.
+            """Run the nightly self-check.
 
             Returns:
-                The result of run check.
+                The result of the check.
             """
             return self_check.run(orchestrator=orchestrator, classifier=classifier, rectifier=rect)
 
@@ -1821,6 +1982,242 @@ class Hestia:
         if core is not None and hasattr(core, "attach_platform"):
             core.attach_platform(plans=lambda: self.orchestrator.plans, rules=self.rules,
                                  attention=self.attention, classify=lambda text: self.nlu.understand(text, {}))
+            core.agent = self._build_agent()
+
+    def _build_platform(self, core_module: Any) -> Any:
+        """Jobs, workflows, rules, the log and the rest of ``core/platform.py``.
+
+        Args:
+            core_module (Any): Hestia's core module, which gets the words for them.
+
+        Returns:
+            Any: A ``core.platform.Platform``, or None when it can't be built.
+        """
+        try:
+            from core import telemetry
+            from core.platform import Platform
+            from modules.hecate.intent_registry import module_for_intent, risk_for, strip_module_prefix
+
+            def call(intent: str, entities: dict, role: str) -> Optional[dict]:
+                """Carry out an intent for the background.
+
+                Args:
+                    intent (str): What the request is about, such as ``chronos_set_reminder``.
+                    entities (dict): Its details.
+                    role (str): ``agent`` or ``job``.
+
+                Returns:
+                    Optional[dict]: The answer.
+                """
+                return self.orchestrator.call_module(module_for_intent(intent) or "core", strip_module_prefix(intent), entities, {"origin": role})
+            p = Platform(self.config, understand=lambda t: self.nlu.understand(t, {}), call=call, risk=risk_for, tell=lambda text: bus.emit("speak", {"text": text[:2000]}))
+            telemetry.setup(self.config.get("telemetry"))
+            self.orchestrator.policy, self.orchestrator.ledger = p.policy, p.ledger
+            aeolus = getattr(self.orchestrator, "_modules", {}).get("aeolus")
+            if aeolus is not None:
+                self.orchestrator._guest = lambda user: bool(user) and any(m["chat"] == user for m in aeolus.store.members().values())
+                from core import request_origin
+                request_origin.guest_check = self.orchestrator._guest
+            if self.apollo is not None:
+                from core.resources import idle
+                from modules.apollo.care_skills import nudge
+                p.minutely.append(lambda: nudge(self.apollo, idle=idle()))
+            if self.hephaestus is not None:
+                self.hephaestus._sandbox_weak = bool((self.config.get("sandbox") or {}).get("allow_weak"))
+            from core.platform_web import helpers
+            p.models.hosts = lambda: helpers(self.devices, (self.config.get("devices") or {}).get("compute"))
+            p.agent = getattr(core_module, "agent", None)
+            if p.agent is not None:
+                p.agent.halted = lambda: p.policy.stopped
+            if core_module is not None:
+                core_module.platform = p
+            self._attach_team(p, core_module)
+            self._attach_studio(p)
+            bus.on("*", lambda data=None: p.event(str(data["topic"])) if isinstance(data, dict) and data.get("topic") else None)
+            p.start()
+            return p
+        except Exception:
+            logger.exception("The background services aren't available.")
+            return None
+
+    def _attach_team(self, p: Any, core_module: Any) -> None:
+        """Let Hecate lead the modules as one team (``team:`` in the config).
+
+        Args:
+            p (Any): The platform.
+            core_module (Any): Hestia's core module, which gets the words for it.
+        """
+        cfg = self.config.get("team") or {}
+        if not cfg.get("enabled", True) or core_module is None:
+            return
+        try:
+            from core import creative
+            from core.request_origin import request_user
+            from modules.hecate import lesson
+            from modules.hecate.conductor import Conductor
+            from modules.hecate.intent_registry import module_for_intent, strip_module_prefix
+            from modules.hecate.toolbox import Toolbox
+            orch, agent = self.orchestrator, getattr(core_module, "agent", None)
+
+            def call(intent: str, entities: dict) -> Optional[dict]:
+                """Run one ability for the team. Whoever has access to only part of the house keeps these limits.
+
+                Args:
+                    intent (str): The ability.
+                    entities (dict): Its details.
+
+                Returns:
+                    Optional[dict]: The module's response.
+                """
+                return orch.call_module(module_for_intent(intent) or "core", strip_module_prefix(intent), entities, {} if orch._guest(request_user()) else {"origin": "agent"})
+
+            def think(prompt: str, private: bool, want_json: bool) -> str:
+                """Ask a language model: a free one on the internet when nothing in the prompt is yours, else the one on this computer.
+
+                Args:
+                    prompt (str): What the language model is asked.
+                    private (bool): Whether it holds something about you.
+                    want_json (bool): Whether JSON is wanted.
+
+                Returns:
+                    str: The reply; empty when none answers.
+                """
+                try:
+                    if not private and self.config.get("creative", {}).get("cloud", True):
+                        return creative.write(prompt, want_json=want_json, most=1500)[0]
+                    return p.models.ask(prompt, fmt="json" if want_json else None, hard=True, private=True, timeout=float(cfg.get("think_seconds", 90)), options={"temperature": 0.2, "num_ctx": 8192})
+                except (ValueError, RuntimeError):
+                    return ""
+            box = agent.toolbox if agent is not None else Toolbox(path="data/hecate/toolbox.json")
+            c = Conductor(box, call, lambda text: self.nlu.understand(text, {}), think, lambda: orch.plans, p.book, config={"experience_file": "data/hecate/team.json", **cfg}, there=lambda name: name in orch._modules)
+            c.halted, c.tell = (lambda: p.policy.stopped), (lambda text: bus.emit("speak", {"text": text[:1500]}))
+            p.policy.on_stop(c.stop)
+            orch.conductor = core_module.team_lead = c
+            lesson.teacher = core_module.teacher = lesson.Teacher(c)
+        except Exception:
+            logger.warning("Hecate can't lead the team.", exc_info=True)
+
+    def _attach_studio(self, p: Any) -> None:
+        """Give Orpheus's studio the queue for the background, and both writers the model on this computer for when no free one answers.
+
+        Args:
+            p (Any): The platform.
+        """
+        from core import creative
+        from core.ollama_client import generate
+        creative.configure(self.config.get("creative"))
+        o = self._ollama_cfg or {}
+        creative.local = lambda prompt, want_json: generate(prompt, model=o.get("model", "mistral"), host=o.get("host", "127.0.0.1"), port=o.get("port", 11434), fmt="json" if want_json else None, timeout=300)
+        orpheus = getattr(self.orchestrator, "_modules", {}).get("orpheus")
+        if orpheus is not None:
+            orpheus.studio.attach(p.jobs)
+
+    def _build_devices(self) -> Any:
+        """The hub for your phone, tablet, TV and other computers (``devices:`` in the config).
+
+        Returns:
+            Any: A ``core.devices.DeviceHub``, or None when it is switched off or can't be built.
+        """
+        cfg = self.config.get("devices") or {}
+        if not cfg.get("enabled", True):
+            return None
+        try:
+            from core import device_words
+            from core.device_links import connect
+            from core.devices import DeviceHub
+            folder, push = str(cfg.get("data_dir") or "data/devices"), None
+            if cfg.get("push", True):
+                try:
+                    from core.web_push import WebPush
+                    push = WebPush(str(Path(folder) / "push.key"), contact=str(cfg.get("contact") or "mailto:hestia@localhost.invalid"))
+                except Exception:
+                    logger.warning("Notifications to other devices aren't available.", exc_info=True)
+            hub = DeviceHub(folder, cfg, push)
+            try:
+                import psutil
+                device_words.hub("laptop" if psutil.sensors_battery() else "desktop")
+            except Exception:
+                logger.debug("No battery information.", exc_info=True)      # "my laptop" then keeps meaning this computer
+            connect(hub, memory=self.mnemosyne, apollo=self.apollo, iris=self.iris, chronos=self.chronos,
+                    ask=lambda module, intent, entities: self.orchestrator.call_module(module, intent, entities, {"origin": "devices"}))
+            wcfg = self.config.get("webui") or {}
+            if cfg.get("address") or str(wcfg.get("host") or "127.0.0.1") not in ("127.0.0.1", "localhost", "::1"):
+                from core.device_web import home_address
+                hub.address = str(cfg.get("address") or f"http://{home_address()}:{int(wcfg.get('port') or 5000)}").rstrip("/")
+            hub.tell = lambda text: bus.emit("speak", {"text": text[:900]})
+            hub.quiet = lambda: bool(self.voice_state is not None and self.voice_state.dnd_active())
+            aeolus = getattr(self.orchestrator, "_modules", {}).get("aeolus")
+            if aeolus is not None:                          # people you gave some of the house to may not reach your devices
+                hub.limited = lambda user: any(m["chat"] == user for m in aeolus.store.members().values())
+            soteria = getattr(self.orchestrator, "_modules", {}).get("soteria")
+            if soteria is not None:
+                soteria.devices, hub.on_join = hub, soteria.joined
+            demeter = getattr(self.orchestrator, "_modules", {}).get("demeter")
+            if demeter is not None:
+                demeter.devices = hub                       # recipes on the TV
+            dionysus = getattr(self.orchestrator, "_modules", {}).get("dionysus")
+            if dionysus is not None:
+                dionysus.devices = hub                      # the party on the TV
+            bus.on("speak", hub.on_speak)
+            return hub
+        except Exception:
+            logger.exception("The device hub isn't available.")
+            return None
+
+    def _build_agent(self) -> Any:
+        """The agent that works towards a goal with every module (``agent:`` in the config).
+
+        Returns:
+            Any: A ``core.agent.Agent``, or None when it is switched off or can't be built.
+        """
+        cfg = self.config.get("agent") or {}
+        if not cfg.get("enabled", True):
+            return None
+        try:
+            from core.agent import Agent
+            from core.ollama_client import generate
+            from modules.hecate.intent_registry import module_for_intent, strip_module_prefix
+            from modules.hecate.toolbox import Toolbox
+            ollama = self.config.get("ollama") or {}
+
+            def think(prompt: str) -> Optional[str]:
+                """Ask the local language model for one step.
+
+                Args:
+                    prompt (str): What the language model is asked.
+
+                Returns:
+                    Optional[str]: Its reply, or None when it can't be reached.
+                """
+                p = getattr(self, "platform", None)
+                try:
+                    if p is not None and not cfg.get("model") and (p.models.cfg or p.models.hosts()):       # several models or computers to choose from
+                        return p.models.ask(prompt, fmt="json", hard=True, timeout=float(cfg.get("step_seconds", 90)), options={"temperature": 0.1, "num_ctx": int(cfg.get("num_ctx", 8192))})
+                    return generate(prompt, model=cfg.get("model") or ollama.get("model", "mistral"), host=ollama.get("host", "127.0.0.1"), port=int(ollama.get("port", 11434)),
+                                    fmt="json", timeout=float(cfg.get("step_seconds", 90)), options={"temperature": 0.1, "num_ctx": int(cfg.get("num_ctx", 8192))})
+                except Exception:
+                    logger.warning("The agent couldn't reach the language model.", exc_info=True)
+                    return None
+
+            def run(intent: str, entities: dict) -> Optional[dict]:
+                """Run one read-only step through the orchestrator's circuit breakers.
+
+                Args:
+                    intent (str): Registry intent.
+                    entities (dict): Its entities.
+
+                Returns:
+                    Optional[dict]: The module's response.
+                """
+                return self.orchestrator.call_module(module_for_intent(intent) or "core", strip_module_prefix(intent), entities, {"origin": "agent"})
+            box = Toolbox(path=str(cfg.get("experience_file", "data/hecate/toolbox.json")), web=bool(cfg.get("web", False)))
+            agent = Agent(think, lambda text: self.nlu.understand(text, {}), run, box, lambda: self.orchestrator.plans, box.risk,
+                          max_steps=int(cfg.get("max_steps", 8)), max_seconds=float(cfg.get("max_seconds", 300)))
+            agent.tell = lambda text: bus.emit("speak", {"text": text[:900]})
+            return agent
+        except Exception:
+            logger.warning("The agent isn't available.", exc_info=True)
+            return None
 
     def _init_event_bus(self) -> None:
         """
@@ -1831,6 +2228,7 @@ class Hestia:
         """
         # Persist every interaction to memory
         mn = self.mnemosyne
+        mn.summarise_when_quiet = True
 
         def _on_interaction(data: dict) -> None:
             """React to interaction.
@@ -1968,7 +2366,7 @@ class Hestia:
 
         Args:
             text (str): The text to work on.
-            voice (Optional[str]): The voice. Optional.
+            voice (Optional[str]): Which voice speaks. Optional.
         """
         if self.role == "jobs":
             bus.emit("speak", {"text": text, "voice": voice} if voice else {"text": text})
@@ -1993,7 +2391,8 @@ class Hestia:
                 None (= the base voice).
 
         Returns:
-            Optional[str]: The voice profile for module.
+            Optional[str]: Voice profile configured for *module*, else the ``default`` mapping, else
+                None (= the base voice).
         """
         tts_cfg = (getattr(self, "config", None) or {}).get("tts") or {}
         mapping = tts_cfg.get("voice_by_module") or {}
@@ -2016,7 +2415,7 @@ class Hestia:
             intent (Optional[str]): Intent name.
 
         Returns:
-            Optional[str]: The voice profile for intent.
+            Optional[str]: An NLU intent to its owning module.
         """
         if not intent:
             return self._voice_profile_for_module(None)
@@ -2030,7 +2429,7 @@ class Hestia:
         utterance ("" if DND is still on or nothing was held).
 
         Returns:
-            str: The held notifications digest.
+            str: The text.
         """
         vs = self.voice_state
         if vs.dnd_active():
@@ -2062,6 +2461,21 @@ class Hestia:
     # give it the bits of Hestia it needs without it importing main.
     # ------------------------------------------------------------------
 
+    def _build_alexa(self) -> Optional[Any]:
+        """Open the address for your Echo, if ``alexa.enabled`` is set. Alexa is never needed for anything else.
+
+        Returns:
+            Optional[Any]: The skill; None when it couldn't be set up.
+        """
+        try:
+            from core.alexa import AlexaSkill
+            skill = AlexaSkill(self.config.get("alexa"), self.process_text, pending=self._has_pending_confirmation)
+            skill.start()
+            return skill
+        except Exception:
+            logger.exception("Alexa couldn't be set up.")
+            return None
+
     def _classify_for_telegram(self, text: str) -> list[str]:
         """Every intent *text* could trigger, so a restricted chat's role can be
         enforced before anything runs. Mirrors process_text: the whole
@@ -2071,11 +2485,11 @@ class Hestia:
         reported as an unregistered intent and a restricted chat is refused.
 
         Args:
-            text (str): Every intent *text* could trigger, so a restricted chat's role can be enforced before
-                anything runs.
+            text (str): The message.
 
         Returns:
-            list[str]: The result of classify for telegram.
+            list[str]: Every intent *text* could trigger, so a restricted chat's role can be
+                enforced before anything runs.
         """
         cleaned = _clean_input(text)
         if not cleaned:
@@ -2095,7 +2509,7 @@ class Hestia:
         raised them).
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         return getattr(self.orchestrator, "_pending", None) is not None
 
@@ -2107,7 +2521,7 @@ class Hestia:
             minutes (int): Duration in minutes.
 
         Returns:
-            str: The telegram snooze.
+            str: The text.
         """
         result = self.chronos.handle(
             "snooze_reminder",
@@ -2117,13 +2531,13 @@ class Hestia:
         return (result or {}).get("response") or "I couldn't snooze that reminder."
 
     def _telegram_inbox(self, name: str) -> Path:
-        """Return the telegram inbox.
+        """A place for a file that arrived by Telegram.
 
         Args:
             name (str): Name to use.
 
         Returns:
-            Path: The telegram inbox.
+            Path: A place for a file that arrived by Telegram.
         """
         path = Path(__file__).resolve().parent / "data" / "telegram_inbox" / name
         path.mkdir(parents=True, exist_ok=True)
@@ -2139,7 +2553,8 @@ class Hestia:
             note (str): Note text. Defaults to ``''``.
 
         Returns:
-            str: The result of identify photo.
+            str: A photo someone asked about ("what is this?", "calculate everything about this
+                part"): Iris identifies it and, for a part, Hephaestus works it out.
         """
         if self.iris is None:
             return "Photo identification isn't available right now (Iris is off)."
@@ -2161,7 +2576,7 @@ class Hestia:
             filename (str): Name of the file.
 
         Returns:
-            str: The telegram ingest photo.
+            str: A photo (or image sent as a file) from Telegram → Iris.
         """
         if self.iris is None:
             return "Photo filing isn't available right now (Iris is off)."
@@ -2190,7 +2605,7 @@ class Hestia:
             filename (str): Name of the file.
 
         Returns:
-            str: The telegram ingest document.
+            str: A PDF from Telegram → Athena's document index under a "Telegram" subject.
         """
         if self.athena is None:
             return "Document filing isn't available right now (Athena is off)."
@@ -2221,10 +2636,11 @@ class Hestia:
 
         Args:
             cleaned (str): Returns the spoken reply, or None if *cleaned* is an ordinary query.
-            voice_turn (bool): If True, voice turn.
+            voice_turn (bool): Whether you spoke instead of typing.
 
         Returns:
-            Optional[str]: The result of try local command.
+            Optional[str]: The spoken reply, or None if *cleaned* is an ordinary query. None if
+                ``cmd is None``.
         """
         cmd = parse_voice_command(cleaned)
         if cmd is None:
@@ -2260,10 +2676,10 @@ class Hestia:
         """Carry out *cmd* and return the sentence to say back.
 
         Args:
-            cmd (VoiceCommand): Carry out *cmd* and return the sentence to say back.
+            cmd (VoiceCommand): What you said, already recognised as a command to the voice itself.
 
         Returns:
-            str: The result of run voice command.
+            str: The text.
         """
         vs = self.voice_state
 
@@ -2342,7 +2758,7 @@ class Hestia:
             text (str): The text to work on.
 
         Returns:
-            str: The result of process text.
+            str: The text.
         """
         self._trace_local.trace = None
         cleaned = _clean_input(text)
@@ -2439,11 +2855,11 @@ class Hestia:
         """'/name args' (or "run my standup shortcut") -> run the saved requests one after another (core/shortcuts.py).
 
         Args:
-            cleaned (str): The cleaned.
-            run: The run.
+            cleaned (str): The request without the wake word.
+            run: Answers a request.
 
         Returns:
-            Optional[str]: The result of run shortcut.
+            Optional[str]: The text. None if ``not text.lstrip().startswith('/')``.
         """
         m = re.match(r"^\s*(?:run|use|do|start)\s+(?:my\s+|the\s+)?(?:shortcut\s+/?([\w-]+)|/?([\w-]+)\s+shortcut)\b\s*(.*)$",
                      cleaned, re.I | re.S)
@@ -2541,7 +2957,8 @@ class Hestia:
         """How this thread's last turn was routed (set by process_text and process_text_stream).
 
         Returns:
-            Optional[dict]: The last trace.
+            Optional[dict]: How this thread's last turn was routed (set by process_text and
+                process_text_stream).
         """
         return getattr(self._trace_local, "trace", None)
 
@@ -2557,7 +2974,7 @@ class Hestia:
             text (str): The text to work on.
 
         Returns:
-            tuple[str, Optional[dict]]: The result of process text traced.
+            tuple[str, Optional[dict]]: The values, in a fixed order: ``str``, ``Optional[dict]``.
         """
         response = self.process_text(text)
         return response, getattr(self._trace_local, "trace", None)
@@ -2590,13 +3007,36 @@ class Hestia:
         same as before this feature existed.
 
         Args:
-            cleaned (str): The cleaned.
+            cleaned (str): The request without the wake word.
 
         Returns:
-            Optional[tuple[str, dict]]: The result of try multi intent.
+            Optional[tuple[str, dict]]: The text to say, and the data behind it. None when there is
+                nothing to give.
         """
         segments = candidate_segments(cleaned)
         if len(segments) != 2:
+            return None
+        # A whole request that belongs to one ability ("plan my week: gym 1 hour and report 2 hours") is never cut in two.
+        try:
+            from core.skills import classify as _skill
+            if _skill(cleaned):
+                return None
+        except Exception:
+            logger.debug("skill check failed", exc_info=True)
+        # "Restart the print spooler service and clear the DNS cache" is one plan with one confirmation, and so is
+        # "plan a trip to Paris and Rome" or "turn off the fan and close the curtains".
+        for area in ("tethys", "charon", "aeolus"):
+            try:
+                if importlib.import_module(f"modules.{area}.route").classify(cleaned):
+                    return None
+            except Exception:
+                logger.debug("%s request check failed", area, exc_info=True)
+
+        # A request Hestia knows as a whole, and "log a meal: dal and rice", where the "and" stands in the content.
+        known = getattr(self.nlu, "_from_examples", None)
+        if callable(known) and isinstance(known(cleaned), dict):
+            return None
+        if re.match(r"[^:]{3,40}:\s", cleaned) and " and " in cleaned.split(":", 1)[1] and not asks_for_action(segments[1]):
             return None
 
         results: list[dict] = []
@@ -2803,7 +3243,7 @@ class Hestia:
         )
 
     def _stop_hot_reload_watchers(self) -> None:
-        """Stop hot reload watchers."""
+        """Stop watching the config and other files."""
         for watcher in getattr(self, "_hot_reload_watchers", []):
             try:
                 watcher.stop()
@@ -2825,11 +3265,11 @@ class Hestia:
 
         Args:
             query (str): The user's query.
-            nlu_result (dict): The nlu result.
-            latency_ms (float): The latency ms.
+            nlu_result (dict): What was understood of the request.
+            latency_ms (float): How long it took, in milliseconds.
 
         Returns:
-            dict: The result of log routing.
+            dict: A dictionary with the details.
         """
         decision = self.orchestrator.last_decision or {}
         return self.diagnostics.record_classification(
@@ -2859,7 +3299,9 @@ class Hestia:
             text (str): The text to work on.
 
         Returns:
-            dict: The result of resolve only.
+            dict: A dictionary; the first of its keys are ``query``, ``request_id``, ``intent``,
+                ``entities``, ``confidence``, ``nlu_source``, ``nlu_latency_ms``,
+                ``registry_module``, ``primary`` and ``secondary``.
         """
         cleaned = _clean_input(text)
         if not cleaned:
@@ -2983,14 +3425,14 @@ class Hestia:
             return
 
         def _handle(signum, _frame) -> None:
-            """Handle.
+            """Shut down in order when the computer or you end the program.
 
             Args:
-                signum: The signum.
-                _frame: The frame.
+                signum: The number of the signal.
+                _frame: The interrupted code; not used.
 
             Raises:
-                SystemExit: When this point is reached.
+                SystemExit: With the message "0".
             """
             name = signal.Signals(signum).name
             logger.info("Received %s — shutting down gracefully.", name)
@@ -3029,7 +3471,7 @@ class Hestia:
             text (str): The text to work on.
 
         Returns:
-            str: The result of process voice turn.
+            str: The text.
         """
         cleaned = _clean_input(text)
         if not cleaned:
@@ -3117,15 +3559,15 @@ class Hestia:
 
         Args:
             chunks: Text chunks.
-            voice (Optional[str]): The voice. Optional.
+            voice (Optional[str]): Which voice speaks. Optional.
 
         Returns:
-            str: The result of speak streaming.
+            str: The text.
         """
         parts: list[str] = []
 
         def _tap():
-            """Helper used by ``_speak_streaming``: tap.
+            """Keep a copy of the answer while it is being spoken.
 
             Yields:
                 Each item in turn.
@@ -3151,7 +3593,7 @@ class Hestia:
 
         Args:
             response (str): Response to inspect.
-            voice (Optional[str]): The voice. Optional.
+            voice (Optional[str]): Which voice speaks. Optional.
         """
         self._with_barge_in(lambda: self._speak(response, voice))
 
@@ -3165,7 +3607,7 @@ class Hestia:
         docstring).
 
         Args:
-            speak_fn: Callback for speak.
+            speak_fn: Speaks the answer.
         """
         vs = self.voice_state
         vs.set_state(STATE_SPEAKING)
@@ -3212,6 +3654,13 @@ class Hestia:
         fired but for some reason didn't end up with usable audio (e.g.
         it hit max_capture_seconds with nothing but noise).
         """
+        if self.stt is not None and hasattr(self.stt, "load"):
+            try:
+                self.stt.load()
+            except Exception as exc:
+                self._voice_io_errors["stt"] = str(exc) or exc.__class__.__name__
+                logger.warning("Speech-to-text unavailable: %s", self._voice_io_errors["stt"])
+                self.stt = None
         if self.stt is None or self.wake_detector is None:
             missing = [k for k in ("stt", "wake_word") if k in self._voice_io_errors]
             detail = "; ".join(f"{k}: {self._voice_io_errors[k]}" for k in missing)
@@ -3326,7 +3775,8 @@ class Hestia:
 
     def _identify_speaker(self) -> None:
         """Work out who just spoke. Does nothing unless
-        ``speaker_id.enabled``. Missing or unusable audio means guest."""
+        ``speaker_id.enabled``. Missing or unusable audio means guest.
+        """
         self._speaker_identity = None
         gate = self.speaker_id
         if gate is None:
@@ -3345,10 +3795,10 @@ class Hestia:
                     "" if ident.distance is None else f" distance={ident.distance:.2f}")
 
     def _speaker_may_repeat(self) -> bool:
-        """Return the speaker may repeat.
+        """Whether the present speaker may have the last answer repeated.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if the present speaker may have the last answer repeated, otherwise False.
         """
         if self.speaker_id is None or self._speaker_identity is None:
             return True
@@ -3357,7 +3807,8 @@ class Hestia:
     def _speak_held_notifications(self) -> None:
         """Read out notifications held during a do-not-disturb that has since
         run out (a timed DND ends silently, so the voice loop checks for
-        leftovers each idle cycle)."""
+        leftovers each idle cycle).
+        """
         try:
             digest = self._held_notifications_digest()
             if digest:
@@ -3372,7 +3823,7 @@ class Hestia:
         Replies are still spoken if a speech engine works.
 
         Args:
-            reason (str): The reason.
+            reason (str): Why speaking isn't possible.
         """
         self.voice_state.set_state(STATE_TYPED, detail=reason)
         logger.warning("%s — falling back to typed input.", reason)
@@ -3395,7 +3846,8 @@ class Hestia:
     def run_headless(self) -> None:
         """Run without a terminal or microphone (the core and jobs roles):
         stay alive until SIGTERM/SIGINT, which ``install_signal_handlers`` turns
-        into a clean shutdown."""
+        into a clean shutdown.
+        """
         logger.info("Running headless as the %s process; waiting for work.", self.role)
         try:
             while True:
@@ -3455,8 +3907,10 @@ class Hestia:
             self.heartbeat.stop()
         except Exception:
             logger.debug("heartbeat.stop() raised; ignoring.")
+        if getattr(self, "platform", None) is not None:
+            self.platform.stop()
 
-        for part in (getattr(self, "_query_server", None), getattr(self, "_bridge", None)):
+        for part in (getattr(self, "_query_server", None), getattr(self, "_bridge", None), (getattr(getattr(self, "orchestrator", None), "_modules", None) or {}).get("soteria")):
             try:
                 if part is not None:
                     part.stop()
@@ -3466,11 +3920,11 @@ class Hestia:
         # Close the browsers (and the monitor worker thread) so no Chromium
         # process outlives Hestia.
         try:
-            hephaestus = getattr(self, "hephaestus", None)
-            if hephaestus is not None and callable(getattr(hephaestus, "close", None)):
-                hephaestus.close()
+            prometheus = getattr(self, "prometheus", None)
+            if prometheus is not None and callable(getattr(prometheus, "close", None)):
+                prometheus.close()
         except Exception:
-            logger.debug("hephaestus.close() raised; ignoring.")
+            logger.debug("prometheus.close() raised; ignoring.")
         try:
             browser_agent = getattr(self, "browser_agent", None)
             if browser_agent is not None:
@@ -3509,7 +3963,7 @@ def _load_config(path: Path) -> dict[str, Any]:
         path (Path): Filesystem path to work on.
 
     Returns:
-        dict[str, Any]: The config.
+        dict[str, Any]: What was collected, with ``str`` keys.
 
     Raises:
         ValueError: If ``not isinstance(cfg, dict)``.
@@ -3536,6 +3990,21 @@ def _load_config(path: Path) -> dict[str, Any]:
     return cfg
 
 
+def _not_started(who: str, exc: Exception) -> str:
+    """Why a module isn't there, for the reply to a request it would have answered.
+
+    Args:
+        who (str): The module and what it does.
+        exc (Exception): What went wrong while it started.
+
+    Returns:
+        str: The sentence.
+    """
+    how = "In Hestia's folder, with its environment active, run: pip install -r requirements.txt. Then restart me." \
+        if isinstance(exc, ImportError) else "The log of the start has the details."
+    return f"{who}, didn't start, so I can't answer that ({type(exc).__name__}: {str(exc)[:160]}). {how}"
+
+
 def _clean_input(text: str) -> str:
     """Sanitise raw user input.
 
@@ -3550,6 +4019,7 @@ def _clean_input(text: str) -> str:
         str: The cleaned input.
     """
     stripped = text.strip()
+    remember_typed(stripped)                                # some modules need the capitals (core/request_origin.py)
     if not stripped:
         return ""
     lowered = stripped.lower()
@@ -3567,7 +4037,8 @@ def _postprocess(response: str) -> str:
             object does not contain a ``response`` key.
 
     Returns:
-        str: The postprocess.
+        str: The original string unchanged when it is not valid JSON or when the parsed object does
+            not contain a ``response`` key.
     """
     if not response:
         return "Done."
@@ -3612,6 +4083,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "  python main.py --check-config               # validate config and exit\n"
             "  python main.py --calibrate-mic              # tune barge-in / VAD for this mic\n"
             "  python main.py --headed                     # watch the browser automation work\n"
+            "  python main.py --try prompts.txt            # ask every request in a file\n"
             "  python main.py --quiet                      # warnings only\n"
             "  python main.py --verbose                    # full debug trace\n"
         ),
@@ -3677,6 +4149,14 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     # Process roles.
     parser.add_argument(
+        "--headless",
+        action="store_true",
+        help=(
+            "Run everything without the terminal and without listening for the wake word, for a "
+            "computer that serves your other devices (scripts/always_on.py starts it like this)."
+        ),
+    )
+    parser.add_argument(
         "--role",
         choices=["all", "core", "voice", "jobs", "supervisor"],
         default="all",
@@ -3708,6 +4188,20 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Print how each shadow-mode candidate handler compares with the current one, then exit.",
     )
+    parser.add_argument(
+        "--try",
+        dest="try_file",
+        metavar="FILE",
+        help=(
+            "Ask every request in FILE (one a line), write the answers to hestia_answers.txt, and exit. "
+            "A run that was stopped goes on where it was."
+        ),
+    )
+    parser.add_argument(
+        "--again",
+        action="store_true",
+        help="With --try: start from the beginning.",
+    )
     verbosity = parser.add_mutually_exclusive_group()
     verbosity.add_argument(
         "--verbose", "-v",
@@ -3729,7 +4223,7 @@ def _verbosity_from_args(args: argparse.Namespace) -> str:
         args (argparse.Namespace): Parsed command-line arguments.
 
     Returns:
-        str: The verbosity from args.
+        str: The text.
     """
     if getattr(args, "verbose", False):
         return "verbose"
@@ -3749,7 +4243,7 @@ def _run_check_config(path: str) -> int:
         path (str): Filesystem path to work on.
 
     Returns:
-        int: The result of run check config.
+        int: The exit code: 0 when all went well.
     """
     config_path = Path(path)
     if not config_path.exists():
@@ -3783,7 +4277,7 @@ def _run_enroll_voice(path: str, name: str) -> int:
         name (str): Name to use.
 
     Returns:
-        int: The result of run enroll voice.
+        int: The exit code: 0 when all went well.
     """
     cfg = {}
     config_path = Path(path)
@@ -3810,7 +4304,7 @@ def _run_forget_voice(path: str, name: str) -> int:
         name (str): Name to use.
 
     Returns:
-        int: The result of run forget voice.
+        int: The exit code: 0 when all went well.
     """
     cfg = {}
     config_path = Path(path)
@@ -3834,7 +4328,7 @@ def _run_calibrate_mic(path: str) -> int:
         path (str): Filesystem path to work on.
 
     Returns:
-        int: The result of run calibrate mic.
+        int: The exit code: 0 when all went well.
     """
     tts = None
     config_path = Path(path)
@@ -3875,7 +4369,7 @@ def _run_train_classifier(path: str) -> int:
         path (str): Filesystem path to work on.
 
     Returns:
-        int: The result of run train classifier.
+        int: The exit code: 0 when all went well.
     """
     from core.classifier_data import evaluate_on_golden
     from modules.hecate.intent_registry import ALL_INTENTS
@@ -3917,14 +4411,14 @@ def _run_train_classifier(path: str) -> int:
 
 
 def _run_label(query: str, intent: str) -> int:
-    """Run label.
+    """Record the right intent for a sentence, from the command line.
 
     Args:
         query (str): The user's query.
         intent (str): Intent name.
 
     Returns:
-        int: The result of run label.
+        int: The exit code: 0 when all went well.
     """
     from core.classifier_data import add_label
     if add_label(query, intent):
@@ -3936,13 +4430,13 @@ def _run_label(query: str, intent: str) -> int:
 
 
 def _run_shadow_report(path: str) -> int:
-    """Run shadow report.
+    """Print how the compared answers did.
 
     Args:
         path (str): Filesystem path to work on.
 
     Returns:
-        int: The result of run shadow report.
+        int: The exit code: 0 when all went well.
     """
     try:
         cfg = _load_config(Path(path))
@@ -3961,7 +4455,7 @@ def _run_voice_role(path: str) -> int:
         path (str): Filesystem path to work on.
 
     Returns:
-        int: The result of run voice role.
+        int: The exit code: 0 when all went well.
     """
     try:
         cfg = _load_config(Path(path))
@@ -3974,14 +4468,14 @@ def _run_voice_role(path: str) -> int:
     frontend = VoiceFrontend(stt, tts, wake, barge, queue)
 
     def _term(signum, _frame):
-        """Helper used by ``_run_voice_role``: term.
+        """End the voice process.
 
         Args:
-            signum: The signum.
-            _frame: The frame.
+            signum: The number of the signal.
+            _frame: The interrupted code; not used.
 
         Raises:
-            SystemExit: When this point is reached.
+            SystemExit: With the message "0".
         """
         frontend.stop()
         raise SystemExit(0)
@@ -3999,13 +4493,13 @@ def _run_voice_role(path: str) -> int:
 
 
 def _run_supervisor(args: argparse.Namespace) -> int:
-    """Run supervisor.
+    """Start voice and thinking as separate processes and look after both.
 
     Args:
         args (argparse.Namespace): Parsed command-line arguments.
 
     Returns:
-        int: The result of run supervisor.
+        int: The exit code: 0 when all went well.
     """
     try:
         cfg = _load_config(Path(args.config))
@@ -4024,14 +4518,17 @@ def _run_supervisor(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Return the main.
+    """Start Hestia as the command line asks.
 
     Args:
         argv (list[str] | None): Command-line arguments (defaults to ``sys.argv``).
 
     Returns:
-        int: The main.
+        int: The exit code: 0 when all went well.
     """
+    for stream in (sys.stdout, sys.stderr):                 # on Windows, output sent to a file can't hold every character
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     args = _parse_args(argv)
 
     global logger
@@ -4064,7 +4561,7 @@ def main(argv: list[str] | None = None) -> int:
         return _run_voice_role(args.config)
 
     try:
-        hestia = Hestia(config_path=args.config, headed=args.headed, role=args.role)
+        hestia = Hestia(config_path=args.config, headed=args.headed, role=args.role, headless=args.headless)
     except ConfigError as exc:
         # Already fully formatted by the validator; a traceback here would
         # bury the one thing the user needs to read.
@@ -4079,7 +4576,22 @@ def main(argv: list[str] | None = None) -> int:
         hestia._shutdown()
         return 0
 
-    if args.role in ("core", "jobs"):
+    if args.try_file:
+        from core.try_prompts import run as try_prompts
+        source = Path(args.try_file)
+        if not source.exists():
+            print(f"There is no file {source}.", file=sys.stderr)
+            hestia._shutdown()
+            return 1
+        hestia.tts = NullTTS()                          # hundreds of answers read aloud would take hours
+        result = try_prompts(hestia, source, Path("hestia_answers.txt"), again=args.again)
+        hestia._shutdown()
+        return 130 if result["stopped"] else 0
+
+    if args.headless and (hestia.config.get("devices") or {}).get("keep_awake", False):
+        from core.awake import keep_awake
+        hestia.awake = keep_awake()
+    if args.headless or args.role in ("core", "jobs"):
         hestia.run_headless()
     elif args.voice:
         hestia.run_voice_loop()

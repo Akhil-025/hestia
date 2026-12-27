@@ -75,7 +75,8 @@ class FileWatcher:
             path (str | Path): Filesystem path to work on.
             on_change (Callable[[], None]): Polls one file's mtime on a daemon thread and calls *on_change*
                 when it changes.
-            poll_seconds (float): The poll seconds. Defaults to ``_DEFAULT_POLL_SECONDS``.
+            poll_seconds (float): How many seconds between two looks at the file. Defaults to
+                ``_DEFAULT_POLL_SECONDS``.
         """
         self.path = Path(path)
         self._on_change = on_change
@@ -85,10 +86,10 @@ class FileWatcher:
         self._thread: Optional[threading.Thread] = None
 
     def _current_mtime(self) -> Optional[float]:
-        """Return the current mtime.
+        """Read when the watched file last changed.
 
         Returns:
-            Optional[float]: The current mtime.
+            Optional[float]: When the watched file last changed. None if ``OSError`` is caught.
         """
         try:
             return self.path.stat().st_mtime
@@ -106,7 +107,7 @@ class FileWatcher:
         self._thread.start()
 
     def stop(self, timeout: float = 2.0) -> None:
-        """Stop the ``FileWatcher``.
+        """Stop watching the file.
 
         Args:
             timeout (float): Timeout in seconds. Defaults to ``2.0``.
@@ -116,7 +117,7 @@ class FileWatcher:
             self._thread.join(timeout=timeout)
 
     def _run(self) -> None:
-        """Run the ``FileWatcher``."""
+        """Look at the file again and again until told to stop."""
         while not self._stop_event.is_set():
             self._stop_event.wait(self._poll_seconds)
             if self._stop_event.is_set():
@@ -132,7 +133,7 @@ class FileWatcher:
         background thread against a sleep.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True for yes, False for no.
         """
         mtime = self._current_mtime()
         if mtime is None:

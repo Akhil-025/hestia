@@ -177,10 +177,10 @@ class TestLogSetup:
         now = time.time()
         for i in range(6):
             p = tmp_path / f"test_run_2026010{i}.log"
-            p.write_text("x")
+            p.write_text("x", encoding="utf-8")
             os.utime(p, (now - (40 + i) * 86400,) * 2)
         fresh = tmp_path / "hestia.log"
-        fresh.write_text("x")
+        fresh.write_text("x", encoding="utf-8")
         sub = tmp_path / "keep_dir"
         sub.mkdir()
         assert len(prune_logs(tmp_path, keep_days=30, keep_min=3, dry_run=True)) == 3

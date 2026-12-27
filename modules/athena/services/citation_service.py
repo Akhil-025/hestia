@@ -37,7 +37,7 @@ class Citation:
         """The file name without its extension, used as a title stand-in.
 
         Returns:
-            str: The title guess.
+            str: The file name without its extension, used as a title stand-in.
         """
         return Path(self.file_name).stem.replace("_", " ").replace("-", " ")
 
@@ -50,7 +50,7 @@ class Citation:
             key (str): Lookup key.
 
         Returns:
-            str: The value as bibtex.
+            str: The BibTeX text.
         """
         pages = f", pages = {{{min(self.pages)}--{max(self.pages)}}}" if self.pages else ""
         return (
@@ -104,7 +104,7 @@ class CitationRegistry:
             citation.pages.add(int(page))
 
     def add_sources(self, sources: list[dict[str, Any]]) -> None:
-        """Add sources.
+        """Add several sources.
 
         Args:
             sources (list[dict[str, Any]]): The sources.
@@ -113,18 +113,18 @@ class CitationRegistry:
             self.add_source(s)
 
     def citations(self) -> list[Citation]:
-        """Return the citations.
+        """The citations, by file name.
 
         Returns:
-            list[Citation]: The citations.
+            list[Citation]: The citations, by file name.
         """
         return sorted(self._citations.values(), key=lambda c: c.file_name)
 
     def to_bibtex(self) -> str:
-        """Convert to bibtex.
+        """Write the sources as BibTeX entries.
 
         Returns:
-            str: The value as bibtex.
+            str: The BibTeX text.
         """
         entries = []
         for i, citation in enumerate(self.citations(), start=1):

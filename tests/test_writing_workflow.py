@@ -326,7 +326,7 @@ class TestExportHelpers:
         """
         a = text_export.write_export(tmp_path, "poem", "md", "1")
         b = text_export.write_export(tmp_path, "poem", "md", "2")
-        assert a != b and a.read_text() == "1" and b.read_text() == "2"
+        assert a != b and a.read_text(encoding="utf-8") == "1" and b.read_text(encoding="utf-8") == "2"
 
     def test_unknown_format_falls_back_to_markdown(self):
         """Check behaviour with unknown format falls back to markdown."""

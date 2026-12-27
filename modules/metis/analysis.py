@@ -37,16 +37,16 @@ def words(text: str) -> list[str]:
     """Return the word tokens in *text* (apostrophes/hyphens kept inside a word).
 
     Args:
-        text (str): Return the word tokens in *text* (apostrophes/hyphens kept inside a word).
+        text (str): Your text.
 
     Returns:
-        list[str]: The words.
+        list[str]: The word tokens in *text* (apostrophes/hyphens kept inside a word).
     """
     return _WORD_RE.findall(text or "")
 
 
 def count_words(text: str) -> int:
-    """Count words.
+    """Count the words.
 
     Args:
         text (str): The text to work on.
@@ -64,7 +64,7 @@ def split_sentences(text: str) -> list[str]:
         text (str): The text to work on.
 
     Returns:
-        list[str]: The result of split sentences.
+        list[str]: The parts.
     """
     parts = _SENTENCE_SPLIT_RE.split(text or "")
     return [p.strip() for p in parts if p and p.strip()]
@@ -99,7 +99,7 @@ def count_syllables(word: str) -> int:
 # ---------------------------------------------------------------------------
 
 def flesch_reading_ease(n_words: int, n_sentences: int, n_syllables: int) -> float:
-    """Return the flesch reading ease.
+    """Rate how easy a text is to read; higher is easier.
 
     Args:
         n_words (int): Number of words.
@@ -107,7 +107,7 @@ def flesch_reading_ease(n_words: int, n_sentences: int, n_syllables: int) -> flo
         n_syllables (int): Number of syllables.
 
     Returns:
-        float: The flesch reading ease.
+        float: The rating.
     """
     if n_words == 0 or n_sentences == 0:
         return 0.0
@@ -115,7 +115,7 @@ def flesch_reading_ease(n_words: int, n_sentences: int, n_syllables: int) -> flo
 
 
 def flesch_kincaid_grade(n_words: int, n_sentences: int, n_syllables: int) -> float:
-    """Return the flesch kincaid grade.
+    """The school grade for which a text is easy enough.
 
     Args:
         n_words (int): Number of words.
@@ -123,7 +123,7 @@ def flesch_kincaid_grade(n_words: int, n_sentences: int, n_syllables: int) -> fl
         n_syllables (int): Number of syllables.
 
     Returns:
-        float: The flesch kincaid grade.
+        float: The school grade for which a text is easy enough.
     """
     if n_words == 0 or n_sentences == 0:
         return 0.0
@@ -135,11 +135,11 @@ def text_metrics(text: str) -> dict[str, Any]:
     word, Flesch reading ease and Flesch-Kincaid grade. All zeros when empty.
 
     Args:
-        text (str): Measure *text*: words, sentences, average sentence length, syllables per word, Flesch
-            reading ease and Flesch-Kincaid grade.
+        text (str): Your text.
 
     Returns:
-        dict[str, Any]: The text metrics.
+        dict[str, Any]: A dictionary with ``words``, ``sentences``, ``avg_sentence_words``,
+            ``syllables_per_word``, ``reading_ease`` and ``grade``.
     """
     toks = words(text)
     n_words = len(toks)
@@ -162,10 +162,10 @@ def ease_label(score: float) -> str:
     """Plain-English band for a Flesch reading-ease score.
 
     Args:
-        score (float): The score.
+        score (float): The score to name.
 
     Returns:
-        str: The ease label.
+        str: The text.
     """
     if score >= 80:
         return "very easy"
@@ -216,7 +216,7 @@ class LengthTarget:
         """Whether set.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if set, otherwise False.
         """
         return any(v is not None for v in
                    (self.target_words, self.min_words, self.max_words, self.grade))
@@ -225,7 +225,7 @@ class LengthTarget:
         """Effective (low, high) word limits, combining all word settings.
 
         Returns:
-            tuple[Optional[int], Optional[int]]: The word bounds.
+            tuple[Optional[int], Optional[int]]: In this order: ``lo`` and ``hi``.
         """
         lo, hi = self.min_words, self.max_words
         if self.target_words is not None:
@@ -236,10 +236,10 @@ class LengthTarget:
         return lo, hi
 
     def as_dict(self) -> dict[str, Any]:
-        """Return the as dict.
+        """The limits that are set.
 
         Returns:
-            dict[str, Any]: The as dict.
+            dict[str, Any]: The limits that are set.
         """
         return {k: v for k, v in (
             ("target_words", self.target_words), ("min_words", self.min_words),
@@ -251,7 +251,7 @@ class LengthTarget:
         """Prompt text stating the target; empty string when nothing is set.
 
         Returns:
-            str: The instructions.
+            str: Prompt text stating the target; empty string when nothing is set.
         """
         if not self.is_set:
             return ""
@@ -279,10 +279,10 @@ class LengthTarget:
         """Describe how *text* misses the target, or "" if it meets it.
 
         Args:
-            text (str): Describe how *text* misses the target, or "" if it meets it.
+            text (str): Your text.
 
         Returns:
-            str: The violation.
+            str: How *text* misses the target.
         """
         n = count_words(text)
         lo, hi = self.word_bounds()
@@ -342,14 +342,14 @@ def _parse_number(value: Any) -> Optional[float]:
 
 
 def _first_present(entities: dict, keys: tuple[str, ...]) -> tuple[bool, Any]:
-    """Return the first present.
+    """The first of several details that is there.
 
     Args:
         entities (dict): Entities the NLU extracted for this request.
-        keys (tuple[str, ...]): The keys.
+        keys (tuple[str, ...]): The names of the details to try, in this order.
 
     Returns:
-        tuple[bool, Any]: The first present.
+        tuple[bool, Any]: The first of several details that is there.
     """
     for key in keys:
         if key in entities and entities[key] not in (None, ""):
@@ -477,7 +477,7 @@ def describe_style_stats(stats: dict[str, Any]) -> list[str]:
     """Turn measured habits into short, prompt-ready statements about the voice.
 
     Args:
-        stats (dict[str, Any]): The stats.
+        stats (dict[str, Any]): The figures.
 
     Returns:
         list[str]: The text.
@@ -562,13 +562,13 @@ def normalise_for_match(text: str) -> str:
 
 
 def _window_score(tokens: list[str]) -> float:
-    """Return the window score.
+    """Rate how much some words look like instructions to Hestia instead of text to work on.
 
     Args:
-        tokens (list[str]): The tokens.
+        tokens (list[str]): The words.
 
     Returns:
-        float: The window score.
+        float: The rating.
     """
     score = 0.0
     for i, tok in enumerate(tokens):
@@ -600,7 +600,7 @@ def distinctive_phrases(text: str, k: int = 4, min_words: int = 8,
         max_words (int): Maximum words. Defaults to ``12``.
 
     Returns:
-        list[str]: The distinctive phrases.
+        list[str]: The entries, each a ``str``.
     """
     sentences = [s for s in split_sentences(text) if count_words(s) >= min_words]
     if not sentences:

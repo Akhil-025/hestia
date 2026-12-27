@@ -51,7 +51,7 @@ class AgendaItem:
         """Untimed items first (they're "today, any time"), then by clock.
 
         Returns:
-            tuple: The result of sort key.
+            tuple: Untimed items first (they're "today, any time"), then by clock.
         """
         return (
             0 if self.when is None else 1,
@@ -61,10 +61,10 @@ class AgendaItem:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        """Convert to dict.
+        """Write it as a plain dictionary, so that it can be saved or sent.
 
         Returns:
-            dict[str, Any]: The value as dict.
+            dict[str, Any]: The fields by name.
         """
         return {
             "when": self.when.isoformat() if self.when else None,
@@ -88,14 +88,14 @@ class Agenda:
 
 
 def _day_bounds(day: date, tz: Any) -> tuple[datetime, datetime]:
-    """Return the day bounds.
+    """The first moment of a day and of the next.
 
     Args:
         day (date): The day to use.
         tz (Any): Time zone to use.
 
     Returns:
-        tuple[datetime, datetime]: The day bounds.
+        tuple[datetime, datetime]: The first moment of a day and of the next.
     """
     start = datetime.combine(day, dtime.min).replace(tzinfo=tz)
     return start, start + timedelta(days=1)
@@ -108,13 +108,13 @@ def reminder_items(
     recurring one). Returns ``(items, skipped_for_holiday)``.
 
     Args:
-        service (ReminderService): The service.
-        day (date): Pending Chronos reminders that fall on *day* (every occurrence of a recurring one).
+        service (ReminderService): Keeps your reminders.
+        day (date): The day it is about.
         tz (Any): Time zone to use.
         now (datetime): Current time (injectable for tests).
 
     Returns:
-        tuple[list[AgendaItem], int]: The reminder items.
+        tuple[list[AgendaItem], int]: In this order: ``items`` and ``skipped``.
     """
     start, end = _day_bounds(day, tz)
     # "Overdue" only means something for *today*: a reminder still pending from
@@ -163,7 +163,7 @@ def reminder_items(
 
 
 def _parse_event_time(value: Any, tz: Any) -> tuple[Optional[datetime], bool]:
-    """Parse event time.
+    """Read when an event is, and whether it takes the whole day.
 
     Gives (aware datetime or None, is_all_day).
 
@@ -197,12 +197,12 @@ def calendar_items(
 
     Args:
         hermes (Any): The Hermes email and calendar engine.
-        day (date): Calendar events on *day* via a Hermes-shaped module.
+        day (date): The day it is about.
         tz (Any): Time zone to use.
         today (date): Today's date (injectable for tests).
 
     Returns:
-        tuple[list[AgendaItem], Optional[str]]: The calendar items.
+        tuple[list[AgendaItem], Optional[str]]: Calendar events on *day* via a Hermes-shaped module.
     """
     if hermes is None:
         return [], None
@@ -236,11 +236,11 @@ def goal_items(artemis: Any, day: date) -> list[AgendaItem]:
 
     Args:
         artemis (Any): The Artemis habit engine.
-        day (date): Active Artemis goals due on/before *day* (overdue ones flagged) plus a heads-up for goals
-            due within a week that are under half done.
+        day (date): The day it is about.
 
     Returns:
-        list[AgendaItem]: The goal items.
+        list[AgendaItem]: Active Artemis goals due on/before *day* (overdue ones flagged) plus a
+            heads-up for goals due within a week that are under half done.
     """
     tracker = getattr(artemis, "tracker", None)
     if tracker is None:
@@ -286,7 +286,7 @@ def build_agenda(
     Args:
         service (Optional[ReminderService]): *service* may be ``None`` (no memory module): calendar events and
             goals still work.
-        day (date): Merge every available source for *day*.
+        day (date): The day it is about.
         tz (Any): Time zone to use.
         now (datetime): Current time (injectable for tests).
         hermes (Any): The Hermes email and calendar engine. Optional.
@@ -294,7 +294,7 @@ def build_agenda(
         blocks (Any): Chronos's time blocks (modules/chronos/blocks.py). Optional.
 
     Returns:
-        Agenda: The agenda.
+        Agenda: The ``Agenda``.
     """
     agenda = Agenda(day=day, holiday=service.holiday_label(day) if service else None)
     if service is not None:
@@ -319,14 +319,14 @@ def build_agenda(
 
 
 def day_label(day: date, today: date) -> str:
-    """Return the day label.
+    """Name a day as "today", "tomorrow" or by its date.
 
     Args:
         day (date): The day to use.
         today (date): Today's date (injectable for tests).
 
     Returns:
-        str: The day label.
+        str: A day as "today", "tomorrow" or by its date.
     """
     delta = (day - today).days
     if delta == 0:
@@ -339,13 +339,13 @@ def day_label(day: date, today: date) -> str:
 
 
 def format_agenda(agenda: Agenda, today: date, tz: Any, *, spoken_limit: int = 8) -> str:
-    """Format agenda as text.
+    """Write a day as sentences.
 
     Args:
-        agenda (Agenda): The agenda.
+        agenda (Agenda): The day to write out.
         today (date): Today's date (injectable for tests).
         tz (Any): Time zone to use.
-        spoken_limit (int): The spoken limit. Defaults to ``8``.
+        spoken_limit (int): How many to read out. Defaults to ``8``.
 
     Returns:
         str: The formatted agenda.
@@ -373,7 +373,7 @@ def format_agenda(agenda: Agenda, today: date, tz: Any, *, spoken_limit: int = 8
 
 
 def _format_item(item: AgendaItem, tz: Any) -> str:
-    """Format item as text.
+    """Write one entry of the day.
 
     Args:
         item (AgendaItem): The item to work on.
@@ -429,7 +429,7 @@ def is_outdoor(text: str) -> bool:
         text (str): The text to work on.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if outdoor, otherwise False.
     """
     return bool(_OUTDOOR_RE.search(text or ""))
 
@@ -443,10 +443,10 @@ class WeatherConcern:
     window: str
 
     def to_dict(self) -> dict[str, Any]:
-        """Convert to dict.
+        """Write it as a plain dictionary, so that it can be saved or sent.
 
         Returns:
-            dict[str, Any]: The value as dict.
+            dict[str, Any]: The fields by name.
         """
         return {
             "item": self.item.to_dict(), "probability": self.probability,
@@ -459,11 +459,11 @@ def _hourly_slots(forecast: dict[str, Any], tz: Any) -> list[tuple[datetime, int
     -> [(aware hour start, precipitation probability %, weather code)].
 
     Args:
-        forecast (dict[str, Any]): The forecast.
+        forecast (dict[str, Any]): The weather forecast.
         tz (Any): Time zone to use.
 
     Returns:
-        list[tuple[datetime, int, int]]: The hourly slots.
+        list[tuple[datetime, int, int]]: The entries, each a ``tuple``.
     """
     times = forecast.get("time") or []
     probs = forecast.get("precipitation_probability") or []
@@ -489,13 +489,13 @@ def rain_outlook(forecast: dict[str, Any], day: date, tz: Any) -> Optional[tuple
     happens, or ``None`` when the forecast doesn't cover that day.
 
     Args:
-        forecast (dict[str, Any]): The forecast.
-        day (date): Peak rain probability between 08:00 and 20:00 on *day* and the hour it happens, or
-            ``None`` when the forecast doesn't cover that day.
+        forecast (dict[str, Any]): The weather forecast.
+        day (date): The day it is about.
         tz (Any): Time zone to use.
 
     Returns:
-        Optional[tuple[int, str]]: The rain outlook.
+        Optional[tuple[int, str]]: Peak rain probability between 08:00 and 20:00 on *day* and the
+            hour it happens, or ``None`` when the forecast doesn't cover that day.
     """
     best: Optional[tuple[int, datetime]] = None
     for start, prob, code in _hourly_slots(forecast, tz):
@@ -514,12 +514,13 @@ def assess_item(item: AgendaItem, forecast: dict[str, Any], tz: Any) -> Optional
     """Return a concern if rain/snow/storm is likely while *item* takes place.
 
     Args:
-        item (AgendaItem): Return a concern if rain/snow/storm is likely while *item* takes place.
-        forecast (dict[str, Any]): The forecast.
+        item (AgendaItem): The entry.
+        forecast (dict[str, Any]): The weather forecast.
         tz (Any): Time zone to use.
 
     Returns:
-        Optional[WeatherConcern]: The assess item.
+        Optional[WeatherConcern]: A concern if rain/snow/storm is likely while *item* takes place.
+            None when there is nothing to give.
     """
     slots = _hourly_slots(forecast, tz)
     if not slots:
@@ -546,15 +547,15 @@ def assess_item(item: AgendaItem, forecast: dict[str, Any], tz: Any) -> Optional
 
 
 def assess_agenda(items: list[AgendaItem], forecast: dict[str, Any], tz: Any) -> list[WeatherConcern]:
-    """Return the assess agenda.
+    """Find outdoor plans that the weather could spoil.
 
     Args:
         items (list[AgendaItem]): Items to work on.
-        forecast (dict[str, Any]): The forecast.
+        forecast (dict[str, Any]): The weather forecast.
         tz (Any): Time zone to use.
 
     Returns:
-        list[WeatherConcern]: The assess agenda.
+        list[WeatherConcern]: The entries, each a ``WeatherConcern``.
     """
     concerns = []
     for item in items:
@@ -567,10 +568,10 @@ def assess_agenda(items: list[AgendaItem], forecast: dict[str, Any], tz: Any) ->
 
 
 def format_concerns(concerns: list[WeatherConcern], tz: Any) -> str:
-    """Format concerns as text.
+    """Say what the weather would spoil.
 
     Args:
-        concerns (list[WeatherConcern]): The concerns.
+        concerns (list[WeatherConcern]): What the weather would spoil.
         tz (Any): Time zone to use.
 
     Returns:
@@ -630,10 +631,10 @@ class FocusItem:
     open_days: Optional[int] = None
 
     def to_dict(self) -> dict[str, Any]:
-        """Convert to dict.
+        """Write it as a plain dictionary, so that it can be saved or sent.
 
         Returns:
-            dict[str, Any]: The value as dict.
+            dict[str, Any]: The fields by name.
         """
         return {
             "score": round(self.score, 1), "source": self.source, "text": self.text,
@@ -664,7 +665,7 @@ def _events_in_window(
         days (int): Number of days.
 
     Returns:
-        The events in window.
+        Calendar events across the window as ``(start, end, all_day, title)``.
     """
     if hermes is None:
         return [], None
@@ -693,10 +694,11 @@ def _busy_days(events: list, today: date, window_end: date) -> set[date]:
     Args:
         events (list): Events to work on.
         today (date): Today's date (injectable for tests).
-        window_end (date): The window end.
+        window_end (date): The last day to look at.
 
     Returns:
-        set[date]: The busy days.
+        set[date]: Days in [today, window_end] too full to count as open: an all-day event, or timed
+            events adding up to _BUSY_DAY_HOURS or more.
     """
     hours: dict[date, float] = {}
     busy: set[date] = set()
@@ -727,16 +729,16 @@ def build_week_focus(
     missing or fails just contributes a note; the rest still answer.
 
     Args:
-        service (Optional[ReminderService]): The service.
+        service (Optional[ReminderService]): Keeps your reminders.
         tz (Any): Time zone to use.
         now (datetime): Current time (injectable for tests).
         hermes (Any): The Hermes email and calendar engine. Optional.
         artemis (Any): The Artemis habit engine. Optional.
-        days (int): Rank what needs attention over the next *days* days. Defaults to ``_FOCUS_WINDOW_DAYS``.
+        days (int): How many days to look at. Defaults to ``_FOCUS_WINDOW_DAYS``.
         limit (int): Maximum number of items to return. Defaults to ``_FOCUS_LIMIT``.
 
     Returns:
-        WeekFocus: The week focus.
+        WeekFocus: The ``WeekFocus``.
     """
     days = max(1, min(14, int(days)))
     today = now.astimezone(tz).date()
@@ -841,10 +843,10 @@ def build_week_focus(
 
 
 def format_week_focus(focus: WeekFocus) -> str:
-    """Format week focus as text.
+    """Say what matters most this week.
 
     Args:
-        focus (WeekFocus): The focus.
+        focus (WeekFocus): What matters this week.
 
     Returns:
         str: The formatted week focus.

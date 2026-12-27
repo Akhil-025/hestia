@@ -35,13 +35,13 @@ _OBJECT_WORDS = frozenset({
 
 
 def _query_from(text: str) -> str:
-    """Query from.
+    """Take the subject out of a request: what follows "about", "for" or "of".
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        str: The from.
+        str: The subject.
     """
     m = re.search(r"\b(?:about|for|of)\s+(.+)$", text or "", re.I)
     return (m.group(1) if m else text or "").strip(" .?!")
@@ -49,7 +49,7 @@ def _query_from(text: str) -> str:
 
 def apply_guards(intent: str, entities: Dict[str, Any], text: str
                  ) -> Tuple[str, Dict[str, Any]]:
-    """Apply guards.
+    """Correct intents that a language model is known to mistake, by the words of the request.
 
     Args:
         intent (str): Intent name.
@@ -57,7 +57,7 @@ def apply_guards(intent: str, entities: Dict[str, Any], text: str
         text (str): The text to work on.
 
     Returns:
-        Tuple[str, Dict[str, Any]]: The result of apply guards.
+        Tuple[str, Dict[str, Any]]: In this order: ``intent`` and ``ents``.
     """
     ents = dict(entities or {})
     text = text or ""
@@ -76,10 +76,10 @@ def apply_guards(intent: str, entities: Dict[str, Any], text: str
         return "orpheus_creative_prompt", {"topic": _query_from(text)}
 
     # 3. search split by source
-    if intent in ("athena_search", "hephaestus_search_web", "iris_search") \
+    if intent in ("athena_search", "prometheus_search_web", "iris_search") \
             and _SEARCH_VERB_RE.search(text):
-        if _WEB_RE.search(text) and intent != "hephaestus_search_web":
-            return "hephaestus_search_web", {"query": _query_from(text)}
+        if _WEB_RE.search(text) and intent != "prometheus_search_web":
+            return "prometheus_search_web", {"query": _query_from(text)}
         if _PHOTO_RE.search(text) and intent != "iris_search" \
                 and not _DOC_RE.search(text):
             return "iris_search", {"query": _query_from(text)}

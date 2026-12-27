@@ -73,7 +73,7 @@ def test_the_checker_itself_catches_the_pattern(tmp_path):
     """
     bad = tmp_path / "bad.py"
     bad.write_text("try:\n    1/0\nexcept Exception:\n    pass\ntry:\n    1/0\nexcept:\n    pass\n"
-                   "try:\n    1/0\nexcept ValueError:\n    pass\ntry:\n    1/0\nexcept Exception:\n    log()\n")
+                   "try:\n    1/0\nexcept ValueError:\n    pass\ntry:\n    1/0\nexcept Exception:\n    log()\n", encoding="utf-8")
     assert silent_broad_handlers(str(bad)) == [3, 7]
 
 

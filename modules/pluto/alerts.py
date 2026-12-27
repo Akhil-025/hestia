@@ -50,13 +50,13 @@ _OFF = {"off", "stop", "disable", "none", "clear"}
 
 
 def _name_ok(raw: Any) -> Optional[str]:
-    """Name ok.
+    """Tidy a name; None when nothing is left of it.
 
     Args:
-        raw (Any): The raw.
+        raw (Any): The name to check.
 
     Returns:
-        Optional[str]: The result of name ok.
+        Optional[str]: The tidied value.
     """
     text = re.sub(r"[^A-Za-z0-9&.\-_ ]", "", str(raw or "")).strip()[:30]
     return text or None
@@ -72,9 +72,10 @@ class PriceAlerts:
 
         Args:
             db (Any): Database handle.
-            history_fn (Callable): Callback for history. Defaults to ``fetch_price_history``.
-            news_fn (Optional[Callable[[str], list]]): Callback for news. Optional.
-            now_fn (Callable[[], datetime]): Callback for now. Defaults to ``datetime.now``.
+            history_fn (Callable): Fetches past prices. Defaults to ``fetch_price_history``.
+            news_fn (Optional[Callable[[str], list]]): Fetches headlines. Optional.
+            now_fn (Callable[[], datetime]): Gives the present time; for tests. Defaults to
+                ``datetime.now``.
             clock (Callable[[], float]): Clock function returning the current time. Defaults to
                 ``time.monotonic``.
         """
@@ -85,10 +86,10 @@ class PriceAlerts:
     # -- settings ----------------------------------------------------------------
 
     def _threshold(self) -> Optional[float]:
-        """Return the threshold.
+        """The daily change that is worth a message; None when that is off.
 
         Returns:
-            Optional[float]: The threshold.
+            Optional[float]: The daily change that is worth a message; None when that is off.
         """
         raw = self.db.get_setting(THRESHOLD_KEY)
         try:
@@ -98,10 +99,10 @@ class PriceAlerts:
         return v if v and v > 0 else None
 
     def _watch(self) -> list[str]:
-        """Watch the ``PriceAlerts``.
+        """The shares you follow.
 
         Returns:
-            list[str]: The result of watch.
+            list[str]: The shares you follow.
         """
         try:
             data = json.loads(self.db.get_setting(WATCH_KEY) or "[]")
@@ -154,13 +155,13 @@ class PriceAlerts:
                                                    "news": self.db.get_setting(NEWS_KEY) != "off"})
 
     def _status(self, changed: list) -> str:
-        """Return the status.
+        """Say which alerts are on.
 
         Args:
-            changed (list): The changed.
+            changed (list): The signals that changed.
 
         Returns:
-            str: The status.
+            str: The finished text.
         """
         thr = self._threshold()
         head = ("Updated: " + ", ".join(changed) + ". ") if changed else ""
@@ -175,10 +176,10 @@ class PriceAlerts:
     # -- names to look at ------------------------------------------------------------
 
     def _names(self) -> list[str]:
-        """Return the names.
+        """The shares to watch: what you hold and what you follow.
 
         Returns:
-            list[str]: The names.
+            list[str]: The shares to watch: what you hold and what you follow.
         """
         seen, out = set(), []
         held = [r["name"] for r in self.db.get_investments() if (r.get("type") or "stock") == "stock"]
@@ -192,10 +193,10 @@ class PriceAlerts:
     # -- heartbeat ---------------------------------------------------------------------
 
     def check(self) -> Optional[str]:
-        """Check the ``PriceAlerts``.
+        """Look whether a price moved enough to tell you.
 
         Returns:
-            Optional[str]: The result of check.
+            Optional[str]: The text. None when there is nothing to give.
         """
         thr = self._threshold()
         if thr is None:
@@ -238,14 +239,14 @@ class PriceAlerts:
         return "Heads up: " + "; ".join(t for _, t in items) + "."
 
     def _news_items(self, names: list[str], now: datetime) -> list[tuple[str, str]]:
-        """Return the news items.
+        """Turn fresh headlines into alerts.
 
         Args:
             names (list[str]): The names.
             now (datetime): Current time (injectable for tests).
 
         Returns:
-            list[tuple[str, str]]: The news items.
+            list[tuple[str, str]]: The entries, each a ``tuple``.
         """
         out = []
         for sym in names:
@@ -273,11 +274,11 @@ class PriceAlerts:
 
 
 def _reply(text: str, confidence: float = 0.9, data: Optional[dict] = None) -> dict:
-    """Reply.
+    """Build an answer.
 
     Args:
         text (str): The text to work on.
-        confidence (float): The confidence. Defaults to ``0.9``.
+        confidence (float): How sure the answer is, from 0 to 1. Defaults to ``0.9``.
         data (Optional[dict]): Input data. Optional.
 
     Returns:

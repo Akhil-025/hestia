@@ -82,6 +82,7 @@ _MODULE_DISPLAY_MAP: dict[str, str] = {
     "Mnemosyne": "mnemosyne",
     "Hermes": "hermes",
     "Hephaestus": "hephaestus",
+    "Prometheus": "prometheus",
     "Chronos": "chronos",
     "Athena": "athena",
     "Iris": "iris",
@@ -120,7 +121,7 @@ def _build_unprefixed_lookup() -> dict[str, str]:
     meant.
 
     Returns:
-        dict[str, str]: The unprefixed lookup.
+        dict[str, str]: What was collected, with ``str`` keys.
     """
     grouped: dict[str, list[str]] = {}
     for intent in ALL_INTENTS:
@@ -139,7 +140,7 @@ def _resolve_intent(name: str) -> str:
         name (str): Name to use.
 
     Returns:
-        str: The result of resolve intent.
+        str: A bare intent name to its registered form.
     """
     if name in ALL_INTENTS:
         return name
@@ -174,28 +175,28 @@ class EvalReport:
 
     @property
     def scored(self) -> list[CaseResult]:
-        """The scored.
+        """The sentences that were judged by the program.
 
         Returns:
-            list[CaseResult]: The scored.
+            list[CaseResult]: The sentences that were judged by the program.
         """
         return [r for r in self.results if r.passed is not None]
 
     @property
     def manual(self) -> list[CaseResult]:
-        """The manual.
+        """The sentences that a person has to judge.
 
         Returns:
-            list[CaseResult]: The manual.
+            list[CaseResult]: The sentences that a person has to judge.
         """
         return [r for r in self.results if r.passed is None]
 
     @property
     def accuracy(self) -> float:
-        """The accuracy.
+        """The share of right answers.
 
         Returns:
-            float: The accuracy.
+            float: The share of right answers.
         """
         scored = self.scored
         if not scored:
@@ -206,7 +207,7 @@ class EvalReport:
         """{expected: {actual: count}} over intent-level cases only.
 
         Returns:
-            dict[str, dict[str, int]]: The confusion.
+            dict[str, dict[str, int]]: What was collected, with ``str`` keys.
         """
         matrix: dict[str, dict[str, int]] = {}
         for r in self.results:
@@ -217,7 +218,7 @@ class EvalReport:
         return matrix
 
     def format(self) -> str:
-        """Format the value as text.
+        """Write how many requests were understood.
 
         Returns:
             str: The formatted text.
@@ -341,13 +342,13 @@ def run_eval(nlu, hecate, cases: list[EvalCase], active_modules: list[str]) -> E
     so this can be driven by a fake in tests without booting Ollama.
 
     Args:
-        nlu: The nlu.
-        hecate: The hecate.
-        cases (list[EvalCase]): The cases.
-        active_modules (list[str]): The active modules.
+        nlu: The part that understands requests.
+        hecate: Hecate, who decides which module answers.
+        cases (list[EvalCase]): The test sentences.
+        active_modules (list[str]): The modules that are switched on.
 
     Returns:
-        EvalReport: The result of run eval.
+        EvalReport: The group it belongs to.
     """
     report = EvalReport()
     for case in cases:
@@ -389,13 +390,13 @@ def run_eval(nlu, hecate, cases: list[EvalCase], active_modules: list[str]) -> E
 # ---------------------------------------------------------------------------
 
 def _main(argv: Optional[list[str]] = None) -> int:
-    """Return the main.
+    """Test the understanding of requests from the command line.
 
     Args:
         argv (Optional[list[str]]): Command-line arguments (defaults to ``sys.argv``).
 
     Returns:
-        int: The main.
+        int: The exit code: 0 when all went well.
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", default=str(_DEFAULT_DATASET))

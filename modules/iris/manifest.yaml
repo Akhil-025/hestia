@@ -42,10 +42,12 @@ health_checks:
 intents:
 - iris_analyse
 - iris_ask_photo
+- iris_best_shots
 - iris_check_circuit
 - iris_compare_photos
 - iris_correct_caption
 - iris_detect_objects
+- iris_explain_picture
 - iris_find_duplicates
 - iris_find_person
 - iris_find_similar
@@ -53,16 +55,24 @@ intents:
 - iris_identify
 - iris_ingest
 - iris_list_people
+- iris_media_search
 - iris_name_person
 - iris_organize_albums
+- iris_photo_events
 - iris_query
+- iris_read_drawing
+- iris_read_handwriting
+- iris_read_table
 - iris_read_text
 - iris_reindex
 - iris_resolve_places
 - iris_scan_faces
 - iris_scan_text
+- iris_screen
 - iris_search
 - iris_status
+- iris_transcribe
+- iris_watch_video
 publishes:
 - food.detected
 - part.detected
@@ -75,23 +85,33 @@ autonomy_defaults:
   - iris_analyse
   - iris_correct_caption
   - iris_detect_objects
+  - iris_explain_picture
   - iris_identify
   - iris_ingest
   - iris_name_person
   - iris_organize_albums
+  - iris_read_table
   - iris_read_text
   - iris_reindex
   - iris_resolve_places
   - iris_scan_faces
   - iris_scan_text
+  - iris_transcribe
   L3 silent:
   - iris_ask_photo
+  - iris_best_shots
   - iris_check_circuit
   - iris_compare_photos
   - iris_find_duplicates
   - iris_find_person
   - iris_find_similar
   - iris_list_people
+  - iris_media_search
+  - iris_photo_events
   - iris_query
+  - iris_read_drawing
+  - iris_read_handwriting
+  - iris_screen
   - iris_search
   - iris_status
+  - iris_watch_video

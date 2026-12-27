@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f1e6d3">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/img/app-apple.png">
+<link rel="icon" href="/static/img/app-192.png">
+<link rel="stylesheet" href="/static/fonts.css">
+<title>Soteria - Hestia</title>
+<script>try{const t=localStorage.getItem('hestia_theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="stylesheet" href="/static/page.css">
+<script src="/static/app.js"></script>
+<style>
+.cols{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:28px;align-items:start}
+@media (max-width:820px){.cols{grid-template-columns:minmax(0,1fr)}}
+#tabs{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:14px}
+#tabs button{display:grid;text-align:left;gap:2px;min-width:132px}
+#tabs button[aria-pressed=true]{background:var(--on);border-color:var(--on);color:var(--on-text)}
+#tabs b{font:400 24px/1.1 'DM Serif Display',Georgia,serif}
+#tabs small{font-size:13px;max-width:170px;overflow:hidden;text-overflow:ellipsis}
+.pt{display:grid;grid-template-columns:34px minmax(0,1fr);gap:4px 8px;padding:12px 0;border-top:1px solid var(--border)}
+.pt input{width:22px;height:22px;min-height:0;margin:2px 0 0;accent-color:var(--on)}
+.pt .mark{font-size:18px;line-height:26px;text-align:center}
+.pt p+p{margin-top:2px}
+.ok{color:var(--good)}.open{color:var(--accent)}
+.bar{position:sticky;bottom:0;background:var(--bg);padding:12px 0 calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--border);display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.nums{display:flex;flex-wrap:wrap;gap:6px 26px;margin:8px 0}.nums b{display:block;font:400 26px/1.2 'DM Serif Display',Georgia,serif}
+#levels{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:14px 0 8px}#levels button{min-height:56px;text-align:left}#levels button[aria-pressed=true]{background:var(--on);border-color:var(--on);color:var(--on-text)}
+#layers{display:grid;grid-template-columns:repeat(auto-fill,minmax(255px,1fr));gap:0 28px;margin:14px 0}#layers>div{border-top:1px solid var(--border);padding:10px 0;display:grid;grid-template-columns:26px minmax(0,1fr);gap:4px}#layers small{display:block;color:var(--muted);font-size:14px}
+.alarm{border:1px solid var(--border);border-left-width:4px;border-radius:8px;padding:10px 12px;margin:8px 0}.alarm.urgent{border-color:var(--bad,#b3261e)}#tools textarea{flex:1 1 100%;min-height:80px}
+details summary{cursor:pointer;min-height:44px;line-height:44px}
+.steps{white-space:pre-line}
+#qr svg{width:min(100%,320px);height:auto;border-radius:8px;display:block;margin:10px 0}
+form{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}form input{flex:1;min-width:150px}
+  #fort ul { padding-left: 20px; margin: 6px 0 14px; } #fort summary { line-height: 1.4; padding: 10px 0; }
+</style>
+</head>
+<body>
+<main>
+<header><h1>Soteria</h1><a href="/">Back to Hestia</a></header>
+<p class="muted" id="top" style="margin-bottom:14px">Nothing is changed until you choose it here or say yes. No device is unhackable; this closes the ways in that attackers use.</p>
+<section class="sec" id="fort"><div class="top"><h2 id="fTitle">The fortress</h2><div class="acts" id="fActs" style="margin:0"></div></div>
+<div id="alarms"></div>
+<div id="levels" role="group" aria-label="Strength of the wall"></div><p class="muted" id="lSay"></p>
+<div id="layers"></div>
+<details id="tools"><summary>Is this message a scam? Is my password safe?</summary>
+<form id="scam"><textarea id="scamText" rows="3" maxlength="5000" aria-label="The message" placeholder="Paste the message here. It is judged on your own computer."></textarea><button class="main">Judge it</button></form><div id="scamSay" aria-live="polite"></div>
+<form id="pass" autocomplete="off"><input id="passText" type="password" maxlength="200" autocomplete="off" aria-label="A password" placeholder="A password, to check it"><button class="main">Check</button><button type="button" id="passNew">Make a new one</button></form><p id="passSay" aria-live="polite"></p><p class="muted">Nothing you type here is kept. Five characters of the password's fingerprint go to Pwned Passwords, never the password.</p>
+<form id="mail"><input id="mailText" type="email" maxlength="200" aria-label="An e-mail address" placeholder="An e-mail address, to watch it for leaks"><button class="main">Watch it</button></form><p class="muted">The address goes to XposedOrNot once a day.</p><div id="mails"></div></details>
+</section>
+<div id="tabs" role="group" aria-label="Devices"></div>
+<div class="cols">
+<section class="sec" id="dev" aria-live="polite"></section>
+<div>
+<section class="sec"><div class="top"><h2>Filter</h2><button id="fSwitch"></button></div><div id="filter"></div></section>
+<section class="sec"><div class="top"><h2>Home network</h2><button id="scan">Look now</button></div><div id="net"></div></section>
+<section class="sec"><div class="top"><h2>Private network</h2><button id="vSwitch"></button></div><div id="vpn"></div></section>
+<section class="sec" id="held" hidden><h2>Quarantine</h2><div id="heldList"></div></section>
+<section class="sec" id="log" hidden><details><summary>What Soteria changed</summary><div id="logList"></div></details></section>
+</div>
+</div>
+</main>
+<div id="say" role="status" hidden></div>
+<script>
+{% raw %}
+(() => {
+  const $ = id => document.getElementById(id), json = HestiaApp.json;
+  const el = (t, text, cls) => { const e = document.createElement(t); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+  const btn = (t, go, cls) => { const b = el('button', t, cls); b.type = 'button'; b.onclick = async () => { b.disabled = true; try { await go(); } catch (e) { say(e.message); } finally { b.disabled = false; } }; return b; };
+  let data, at = 'here', timer, showOk = false;
+  const picks = {}, dirty = new Set();
+  const say = t => { $('say').textContent = t; $('say').hidden = false; clearTimeout(timer); timer = setTimeout(() => { $('say').hidden = true; }, 7000); };
+  const post = body => json('/api/soteria', 'POST', body);
+  const slow = async (body, done) => { const r = await post(body); say(r.waiting ? 'Answer the question on the screen of that computer. Hestia tells you when it is done.' : typeof done === 'function' ? done(r.result) : done); if (r.waiting) setTimeout(load, 30000); await load(); };
+  const when = t => t ? new Date(t * 1000).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'never';
+  const n = x => Number(x || 0).toLocaleString();
+
+  function tabs() {
+    const box = $('tabs'); box.textContent = '';
+    for (const d of data.devices) {
+      const b = el('button'); b.type = 'button'; b.setAttribute('aria-pressed', d.id === at);
+      const open = d.rows.filter(r => r.state === 'open' && !r.strict).length;
+      b.append(el('b', d.score === null ? '–' : d.score + ' / 100'), el('small', d.name), el('small', d.score === null ? 'not checked' : open ? open + ' open' : 'all fine'));
+      b.onclick = () => { at = d.id; tabs(); device(); };
+      box.append(b);
+    }
+  }
+
+  function device() {
+    const d = data.devices.find(x => x.id === at) || data.devices[0], box = $('dev'); at = d.id; box.textContent = '';
+    const head = el('div', undefined, 'top'), acts = el('div', undefined, 'acts'); acts.style.margin = 0;
+    head.append(el('h2', d.name));
+    if (d.can || d.id === 'home') acts.append(btn(d.at ? 'Check again' : 'Check now', async () => { say('Looking. This changes nothing.'); await post({ do: 'look', device: d.id }); $('say').hidden = true; await load(); }, d.at ? '' : 'main'));
+    if (d.id === 'here' && d.system === 'windows' && data.may_change && d.at) acts.append(btn('Check everything', async () => { say('Windows asks for permission, to read what it hides.'); await post({ do: 'look', device: d.id, full: true }); await load(); }));
+    head.append(acts); box.append(head);
+    box.append(el('p', d.can || d.id === 'home' ? 'Last check: ' + when(d.at) + '.' : d.kind === 'phone' || d.kind === 'tablet' ? 'No program may change these settings on a phone or tablet. Set them yourself and tick them off.' + (/android/.test(d.system) ? ' In Hestia\'s Android app, switch on "Let Hestia check this phone\'s security" and it finds most of them by itself.' : '') : 'Set these yourself and tick them off.', 'muted'));
+    if (d.can && !d.at) { box.append(el('p', 'Check this device first. Then you choose what to change.')); return; }
+    const pick = picks[d.id] = picks[d.id] || new Set(), can = r => r.state === 'open' && r.auto && d.can && data.may_change;
+    if (!dirty.has(d.id)) { pick.clear(); for (const r of d.rows) if (can(r) && !r.strict) pick.add(r.id); }
+    for (const id of [...pick]) if (!d.rows.some(r => r.id === id && can(r))) pick.delete(id);
+    const row = r => {
+      const p = el('div', undefined, 'pt'), t = el('div'), byHand = !r.auto && ['open', 'ask', 'unknown'].includes(r.state) || r.ticked;
+      if (can(r) || byHand && data.may_change) {
+        const c = el('input'); c.type = 'checkbox'; c.setAttribute('aria-label', r.title);
+        c.checked = can(r) ? pick.has(r.id) : r.ticked;
+        c.onchange = async () => { if (can(r)) { dirty.add(d.id); c.checked ? pick.add(r.id) : pick.delete(r.id); go(); } else { try { await post({ do: 'tick', device: d.id, id: r.id, done: c.checked }); await load(); } catch (e) { c.checked = !c.checked; say(e.message); } } };
+        p.append(c);
+      } else p.append(el('span', r.state === 'ok' ? '✓' : r.state === 'open' ? '!' : '–', 'mark ' + r.state));
+      t.append(el('p', r.title + (r.strict ? ' (strict)' : '')));
+      if (r.state === 'skip') t.append(el('p', String(r.value), 'muted'));
+      else if (r.state === 'ok' && !r.ticked) { /* a tick says enough */ }
+      else {
+        t.append(el('p', r.why + (r.note ? ' ' + r.note : ''), 'muted'));
+        if (!r.auto && r.how) t.append(el('p', r.how, 'muted'));
+        if (!r.auto && r.state === 'open' && typeof r.value === 'string' && r.value) t.append(el('p', 'Found: ' + r.value, 'open'));
+        if (d.system === 'android' && d.can && r.state !== 'ok') { const a = el('div', undefined, 'acts'); a.append(btn('Open on the phone', async () => { await post({ do: 'open', device: d.id, id: r.id }); say('Look at the phone.'); })); t.append(a); }
+        if (r.state === 'unknown') t.append(el('p', 'Couldn\'t be read' + (r.value ? ': ' + r.value : '') + '.', 'muted'));
+      }
+      p.append(t); return p;
+    };
+    const part = (title, rows) => { if (!rows.length) return; box.append(el('h3', title)); box.lastChild.style.marginTop = '18px'; if (title !== 'Soteria can change this' && data.may_change) box.append(el('p', 'Tick what you have done, or what you know and is fine.', 'muted')); rows.sort((a, b) => a.strict - b.strict || b.weight - a.weight).forEach(r => box.append(row(r))); };
+    const left = d.rows.filter(r => r.state !== 'ok' && r.state !== 'skip' || r.ticked && !r.auto && !d.can);
+    part('Soteria can change this', left.filter(can));
+    part(d.can ? 'Only you can do this' : 'To do yourself', left.filter(r => !can(r)));
+    const good = d.rows.filter(r => !left.includes(r));
+    if (good.length) { const x = el('details'); x.open = showOk; x.ontoggle = () => { showOk = x.open; }; x.append(el('summary', good.length + ' in order')); good.forEach(r => x.append(row(r))); box.append(x); }
+    if (left.some(can)) {
+      const bar = el('div', undefined, 'bar'), b = btn('', async () => {
+        const rows = d.rows.filter(r => pick.has(r.id)), notes = rows.filter(r => r.note).map(r => '• ' + r.title + ': ' + r.note);
+        if (!confirm('Change ' + rows.length + (rows.length === 1 ? ' setting' : ' settings') + ' on ' + d.name + '? Each can be undone.' + (notes.length ? '\n\nGood to know:\n' + notes.join('\n') : ''))) return;
+        say(d.id === 'here' ? 'Working. If this computer asks for permission, say yes there.' : 'Asking the person at ' + d.name + '.');
+        dirty.delete(d.id);
+        await slow({ do: 'fix', device: d.id, ids: [...pick] }, rows => { const bad = rows.filter(r => !r.done); return rows.filter(r => r.ok).length + ' of ' + rows.length + ' changes are in force.' + (bad.length && bad[0].error ? ' ' + bad[0].error : ''); });
+      }, 'main'); b.id = 'go';
+      bar.append(b, btn('Add the strict ones', () => { dirty.add(d.id); d.rows.filter(can).forEach(r => pick.add(r.id)); device(); }), btn('None', () => { dirty.add(d.id); pick.clear(); device(); })); box.append(bar);
+    } else if (!data.may_change && d.can && d.rows.some(r => r.state === 'open' && r.auto)) box.append(el('p', 'Changes are made at the computer Hestia runs on, or from a device you trust (Devices page).', 'muted'));
+    function go() { const b = $('go'); if (b) { b.textContent = 'Change ' + pick.size + (pick.size === 1 ? ' setting' : ' settings'); b.disabled = !pick.size; } }
+    go();
+  }
+
+  function filter() {
+    const f = data.filter, box = $('filter'), sw = $('fSwitch'); box.textContent = '';
+    sw.textContent = f.on ? 'Switch off' : 'Switch on'; sw.className = f.on ? '' : 'main'; sw.hidden = !data.may_change;
+    sw.onclick = async () => {
+      if (!confirm(f.on ? 'Switch the filter off? Devices whose DNS points here have no internet until you set the router\'s DNS back to automatic.' : 'Start a filter on this computer? It downloads block lists from the HaGeZi project on GitHub, now and once a day, and opens port 53 in this computer\'s firewall for your home network only.')) return;
+      sw.disabled = true; say(f.on ? 'Switching off.' : 'Fetching the lists. If Windows asks for permission, that is for the firewall.');
+      try { if (f.on) { await post({ do: 'filter', on: false }); say('The filter is off.'); await load(); } else await slow({ do: 'filter', on: true }, r => 'The filter runs and blocks ' + n(r.size) + ' sites. Now set the router.'); } catch (e) { say(e.message); } finally { sw.disabled = false; }
+    };
+    if (!f.on) box.append(el('p', f.wanted ? 'The filter should run but doesn\'t. Another program may have port 53; the log says more.' : 'Keeps ads, trackers, telemetry and malware sites away from every device in the house.', f.wanted ? 'open' : 'muted'));
+    if (f.on || f.week.asked) {
+      const t = f.today, x = el('div', undefined, 'nums'); const num = (v, l) => { const s = el('span', undefined, 'muted'), b = el('b', v); b.style.color = 'var(--text)'; s.append(b, l); return s; };
+      x.append(num(n(t.blocked), 'blocked today'), num(t.asked ? Math.round(100 * t.blocked / t.asked) + '%' : '–', 'of ' + n(t.asked) + ' requests'), num(n(f.week.blocked), 'this week')); box.append(x);
+      if (f.week.names.length) { const d = el('details'); d.append(el('summary', 'Most blocked this week')); for (const [a, c] of f.week.names) d.append(el('p', a + '  ' + n(c), 'muted')); for (const [a, c] of Object.entries(f.week.by).slice(0, 8)) d.append(el('p', a + ': ' + n(c.blocked) + ' of ' + n(c.asked), 'muted')); box.append(d); }
+    }
+    if (f.around.length) box.append(el('p', 'These go around the filter: ' + f.around.join(', ') + '.', 'open'));
+    if (f.on && data.may_change) { const a = el('div', undefined, 'acts'); a.append(f.paused ? btn('Block again (paused for ' + Math.ceil(f.paused / 60) + ' min)', async () => { await post({ do: 'pause', minutes: 0 }); await load(); }) : btn('Pause for 10 minutes', async () => { await post({ do: 'pause', minutes: 10 }); await load(); })); box.append(a); }
+    const d = el('details'); d.append(el('summary', 'Set up the router')); d.append(el('p', data.steps, 'steps')); if (f.on && !f.week.asked) d.open = true; box.append(d);
+    if (data.may_change) {
+      const r = el('details'); r.append(el('summary', 'Your own rules' + (f.allow.length + f.block.length ? ' (' + (f.allow.length + f.block.length) + ')' : '')));
+      const form = el('form'), i = el('input'); i.placeholder = 'example.com'; i.setAttribute('aria-label', 'Site'); i.autocapitalize = 'off'; form.onsubmit = e => e.preventDefault();
+      const rule = w => async () => { const x = await post({ do: 'site', rule: w, site: i.value }); say(x.site + (w === 'allow' ? ' is let through.' : ' is blocked.')); await load(); };
+      form.append(i, btn('Allow', rule('allow')), btn('Block', rule('block'))); r.append(form); if (open.rules) r.open = true; r.ontoggle = () => { open.rules = r.open; };
+      for (const [w, l] of [['Allowed', f.allow], ['Blocked', f.block]]) for (const s of l) { const x = el('div', undefined, 'top'); x.append(el('span', w + ': ' + s), btn('Remove', async () => { await post({ do: 'site', rule: 'forget', site: s }); await load(); })); r.append(x); }
+      box.append(r);
+    }
+  }
+  const open = {};
+
+  function net() {
+    const w = data.network, box = $('net'); box.textContent = '';
+    if (w.wifi.name) box.append(el('p', w.wifi.name + (w.wifi.lock ? ', ' + w.wifi.lock : ''), w.wifi.good === false ? 'open' : 'muted'));
+    if (data.may_change) { const a = el('div', undefined, 'acts'); a.append(btn(data.watch ? 'Stop watching' : 'Watch and warn me', async () => { if (!data.watch && !confirm('Look every ten minutes who is on your network, every six hours whether this computer\'s protection still stands, and once a day whether something new starts by itself?')) return; await post({ do: 'watch', on: !data.watch }); await load(); })); box.append(a); }
+    if (!w.members.length) { box.append(el('p', 'Nobody has been seen yet.', 'muted')); return; }
+    const d = el('details'); d.append(el('summary', w.members.length + ' devices')); d.open = open.net; d.ontoggle = () => { open.net = d.open; };
+    for (const m of w.members) {
+      const r = el('div', undefined, 'row'); r.append(el('p', m.name), el('p', [m.name !== m.ip && m.ip, 'seen ' + when(m.last), m.cut && 'cut off', m.free && 'not filtered'].filter(Boolean).join(', '), 'muted'));
+      if (data.may_change) {
+        const a = el('div', undefined, 'acts');
+        a.append(btn('Rename', async () => { const v = prompt('What is this device called?', m.name === m.ip ? '' : m.name); if (v === null) return; await post({ do: 'member', mac: m.mac, label: v }); await load(); }));
+        if (m.name !== 'Router' && data.filter.on) a.append(btn(m.cut ? 'Let back on' : 'Cut off', async () => { if (!m.cut && !confirm(m.name + ' gets no addresses any more, so its apps and websites stop working. This holds only while it uses the filter; to throw a stranger out, change the Wi-Fi password. Go on?')) return; await post({ do: 'member', mac: m.mac, cut: !m.cut }); await load(); }), btn(m.free ? 'Filter' : 'Don\'t filter', async () => { await post({ do: 'member', mac: m.mac, free: !m.free }); await load(); }));
+        r.append(a);
+      }
+      d.append(r);
+    }
+    box.append(d);
+  }
+
+  function vpn() {
+    const v = data.vpn, box = $('vpn'), sw = $('vSwitch'); box.textContent = '';
+    sw.hidden = !data.may_change || !v.installed; sw.textContent = v.on ? 'Switch off' : v.set_up ? 'Switch on' : 'Set up'; sw.className = v.on ? '' : 'main';
+    sw.onclick = async () => {
+      let address = '';
+      if (!v.on) { address = prompt('How do your devices reach your home from outside? A dynamic DNS name or your internet address. Leave it empty and Hestia asks api.ipify.org for it, once.', v.address); if (address === null) return; }
+      else if (!confirm('Switch the private network off? Your devices keep their keys but can\'t connect.')) return;
+      sw.disabled = true; say('If Windows asks for permission, say yes there.');
+      try { await slow({ do: 'vpn', on: !v.on, address }, v.on ? 'The private network is off.' : 'The private network runs. Now forward its port in the router.'); } catch (e) { say(e.message); } finally { sw.disabled = false; }
+    };
+    if (!v.installed) box.append(el('p', 'Uses WireGuard, which isn\'t installed on this computer yet: wireguard.com/install', 'muted'));
+    else if (!v.set_up) box.append(el('p', 'Your own VPN: your phone reaches Hestia and the filter from anywhere, and foreign Wi-Fi can\'t read along.', 'muted'));
+    else box.append(el('p', (v.on ? 'On. ' : 'Off. ') + 'Devices look for it at ' + v.address + '. In the router, forward UDP port ' + v.port + ' to ' + data.filter.address + '. If the router\'s status page shows another internet address than ' + v.address + ', your provider shares one among customers and this can\'t work from outside; use Tailscale then.', 'muted'));
+    if (data.shown) {
+      const q = el('div', undefined, 'paper'); q.id = 'qr'; q.style.marginTop = '12px';
+      q.append(el('h3', 'Code for ' + data.shown.name), el('p', 'In the WireGuard app: plus, Scan from QR code. It holds a private key, so don\'t photograph or send it. It disappears after ten minutes.', 'muted'));
+      const pic = el('div'); pic.innerHTML = data.shown.qr; q.append(pic);
+      const v = pic.querySelector('svg'); if (v && !v.getAttribute('viewBox')) v.setAttribute('viewBox', '0 0 ' + parseFloat(v.getAttribute('width')) + ' ' + parseFloat(v.getAttribute('height')));   // so that it shrinks instead of being cut off
+      const a = el('a', 'Save as a file'); a.href = URL.createObjectURL(new Blob([data.shown.conf], { type: 'text/plain' })); a.download = 'hestia.conf'; q.append(a); box.append(q);
+    }
+    for (const p of v.peers) { const r = el('div', undefined, 'row top'); const t = el('div'); t.append(el('p', p.name), el('p', (p.way === 'all' ? 'all traffic' : 'Hestia and the filter') + (p.seen ? ', seen ' + when(p.seen) : ''), 'muted')); r.append(t); if (data.may_change) r.append(btn('Remove', async () => { if (confirm('Take the key of ' + p.name + ' away? It can\'t connect any more.')) await slow({ do: 'vpn_device', name: p.name, out: true }, p.name + ' is out.'); })); box.append(r); }
+    if (v.set_up && data.may_change) {
+      const f = el('form'), i = el('input'), s = el('select'); i.placeholder = 'Such as OnePlus 13R'; i.setAttribute('aria-label', 'Name of the device'); s.setAttribute('aria-label', 'What goes through it');
+      for (const [a, b] of [['', 'Hestia and the filter'], ['1', 'All its traffic']]) { const o = el('option', b); o.value = a; s.append(o); }
+      f.onsubmit = e => e.preventDefault(); f.append(i, s, btn('Add device', async () => { if (!i.value.trim()) throw new Error('Give the device a name.'); await slow({ do: 'vpn_device', name: i.value, everything: !!s.value }, 'Scan the code with the WireGuard app.'); })); box.append(f);
+    }
+  }
+
+  function rest() {
+    $('held').hidden = !data.quarantine.length; $('heldList').textContent = '';
+    for (const q of data.quarantine) { const r = el('div', undefined, 'row'); r.append(el('p', q.path), el('p', when(q.at), 'muted')); if (data.may_change) { const a = el('div', undefined, 'acts'); a.append(btn('Put back', async () => { if (confirm('Put ' + q.path + ' back, where it can run again?')) { await post({ do: 'release', id: q.id }); await load(); } })); r.append(a); } $('heldList').append(r); }
+    $('log').hidden = !data.changes.length; $('logList').textContent = '';
+    for (const c of data.changes) { const r = el('div', undefined, 'row top'), t = el('div'); t.append(el('p', c.title), el('p', c.device + ', ' + when(c.at), 'muted')); r.append(t); if (data.may_change) r.append(btn('Undo', async () => { if (confirm('Put this back? "' + c.title + '" is then no longer so.')) await slow({ do: 'undo', numbers: [c.id] }, x => x.every(y => y.done) ? 'Put back.' : x[0].error || 'That didn\'t work.'); })); $('logList').append(r); }
+  }
+  function fort() {
+    const f = data.fortress, up = f.layers.filter(l => l.up).length, all = f.layers.filter(l => l.up !== null).length, may = data.may_change, b = f.bubble;
+    $('fTitle').textContent = 'The fortress: ' + up + ' of ' + all + ' layers up';
+    const acts = $('fActs'); acts.textContent = '';
+    const off = f.guards.filter(g => !g.on), names = off.map(g => '• ' + g.name).join('\n');
+    if (may && off.length) acts.append(btn(off.length === f.guards.length ? 'Post the guards' : 'Post the other guards', async () => { if (!confirm('Post these guards?\n' + names + '\n\nFour hidden files each go into Documents, Desktop and Pictures. If a program changes them, it is frozen and you are told; nothing is ended or deleted.')) return; const r = await post({ do: 'guard', on: true, ids: off.map(g => g.id) }); say(r.notes.join(' ') || 'The guards stand.'); await load(); }, 'main'));
+    if (may && off.length < f.guards.length) acts.append(btn('Stand down', async () => { if (confirm('Take all guards and their false papers away?')) { await post({ do: 'guard', on: false, ids: f.guards.map(g => g.id) }); await load(); } }));
+    const al = $('alarms'); al.textContent = '';
+    if (f.frozen.length) { const x = el('div', undefined, 'alarm urgent'); x.append(el('p', 'Frozen: ' + f.frozen.join(', '))); if (may) { const a = el('div', undefined, 'acts'); a.append(btn('End it', async () => { if (confirm('End ' + f.frozen.join(', ') + '? What it hasn\'t saved is lost.')) { await post({ do: 'frozen', end: true }); await load(); } }, 'main'), btn('Let it go on', async () => { if (confirm('Only if you know this program. Let it go on?')) { await post({ do: 'frozen' }); await load(); } })); x.append(a); } al.append(x); }
+    const recent = f.alarms.filter(a => Date.now() / 1000 - a.at < 7 * 86400);
+    recent.slice(0, 2).forEach(a => { const x = el('div', undefined, 'alarm' + (a.urgent ? ' urgent' : '')); x.append(el('p', a.text), el('p', when(a.at), 'muted')); al.append(x); });
+    if (f.alarms.length > 2) { const d = el('details'); d.append(el('summary', 'All reports')); f.alarms.forEach(a => d.append(el('p', when(a.at) + ': ' + a.text, 'muted'))); al.append(d); }
+    const lv = $('levels'); lv.textContent = '';
+    const cap = s => s[0].toUpperCase() + s.slice(1), ask = { guard: 0, tunnel: 0, lockdown: 0, isolation: 30 };
+    for (const [id, name, text] of [['', 'open', 'The firewall works as the system set it.'], ...f.levels]) {
+      const x = btn(cap(name.replace(/^the /, '')), async () => {
+        if (id === b.level) return;
+        const trial = id === 'tunnel' || id === 'lockdown', msg = id ? text + (trial ? '\n\nIt is on trial for 5 minutes. If you don\'t press Keep by then, the system takes it back by itself.' : id === 'isolation' ? '\n\nIt ends by itself after 30 minutes. This page won\'t answer on other devices until then.' : '') : 'Open the wall and put the firewall back as it was before?';
+        if (!confirm(msg)) return; say('If this computer asks for permission, say yes there.');
+        await slow({ do: 'bubble', level: id, minutes: ask[id] || 0 }, id ? cap(name) + ' is up.' : 'The firewall is as it was before.');
+      }); x.setAttribute('aria-pressed', id === b.level); x.disabled = !may; lv.append(x);
+    }
+    $('lSay').textContent = (b.level ? f.levels.find(l => l[0] === b.level)[2] : 'Four strengths of wall round this computer. Each can be opened again.') + (b.until ? ' Until ' + when(b.until) + '.' : '');
+    if (b.trial && may) $('lSay').append(' ', btn('Keep', () => slow({ do: 'bubble', keep: true }, 'Kept until you open it.'), 'main'));
+    const box = $('layers'); box.textContent = '';
+    for (const l of f.layers.filter(l => l.up !== null)) { const r = el('div'), t = el('div'); t.append(el('span', l.name), el('small', l.up ? l.more : 'Say "' + l.say + '"')); r.append(el('span', l.up ? '✓' : '–', 'mark ' + (l.up ? 'ok' : 'open')), t); r.title = l.more; box.append(r); }
+    const m = $('mails'); m.textContent = '';
+    for (const x of f.mails) { const r = el('div', undefined, 'row top'); r.append(el('p', x.mail + ': ' + (x.leaks ? 'in ' + x.leaks + (x.leaks === 1 ? ' leak' : ' leaks') : 'in no known leak'))); if (may) r.append(btn('Stop', async () => { await post({ do: 'mail', mail: x.mail, off: true }); await load(); })); m.append(r); }
+  }
+  $('scam').onsubmit = async e => { e.preventDefault(); const out = $('scamSay'); out.textContent = ''; if (!$('scamText').value.trim()) return; try { const r = await post({ do: 'scam', text: $('scamText').value }); out.append(el('p', { scam: 'Almost certainly a scam. Don\'t answer, don\'t pay.', careful: 'Be careful: it has signs of a scam.', none: 'None of the usual tricks. That is no proof: if it wants money or a code, call the sender on a number you already know.' }[r.level])); const u = el('ul'); r.why.forEach(w => u.append(el('li', w))); out.append(u); } catch (x) { say(x.message); } };
+  $('pass').onsubmit = async e => { e.preventDefault(); const p = $('passText').value; if (!p) return; try { const r = await post({ do: 'password', password: p }); $('passSay').textContent = (r.seen ? 'Seen ' + n(r.seen) + ' times in leaked lists. Never use it again. ' : 'Not in the leaked lists. ') + (r.bits < 45 ? 'It is weak' : r.bits < 60 ? 'It is middling' : 'It is strong') + (r.why ? ': ' + r.why + '.' : '.'); } catch (x) { say(x.message); } $('passText').value = ''; };
+  $('passNew').onclick = async () => { try { const r = await post({ do: 'password', new: 'signs' }); $('passSay').textContent = r.password; } catch (x) { say(x.message); } };
+  $('mail').onsubmit = async e => { e.preventDefault(); const v = $('mailText').value.trim(); if (!v) return; try { const r = await post({ do: 'mail', mail: v }); say(r.leaks.length ? v + ' stands in ' + r.leaks.length + (r.leaks.length === 1 ? ' leak' : ' leaks') + ': ' + r.leaks.slice(0, 5).map(x => x.name).join(', ') + '. Change those passwords.' : v + ' stands in no known leak.'); $('mailText').value = ''; await load(); } catch (x) { say(x.message); } };
+  async function load() { data = await json('/api/soteria'); fort(); tabs(); device(); filter(); net(); vpn(); rest(); }
+  $('scan').onclick = async () => { const b = $('scan'); b.disabled = true; b.textContent = 'Looking'; try { await post({ do: 'network' }); open.net = true; await load(); } catch (e) { say(e.message); } finally { b.disabled = false; b.textContent = 'Look now'; } };
+  load().catch(e => { $('top').textContent = e.message; });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !/INPUT|SELECT/.test((document.activeElement || {}).tagName || '')) load().catch(() => {}); });
+})();
+{% endraw %}
+</script>
+</body>
+</html>

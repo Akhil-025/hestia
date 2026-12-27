@@ -59,10 +59,10 @@ def detect_script(text: str) -> str:
       script this function doesn't specifically recognise.
 
     Args:
-        text (str): Classify *text* as "devanagari", "latin", "mixed", or "other".
+        text (str): The text.
 
     Returns:
-        str: The result of detect script.
+        str: The group it belongs to.
     """
     if not text:
         return "other"

@@ -344,7 +344,7 @@ def test_pdf_signature_changes_once_so_old_pdfs_get_reprocessed(tmp_path, monkey
     f = tmp_path / "a.pdf"
     f.write_bytes(b"%PDF-1.4")
     t = tmp_path / "a.txt"
-    t.write_text("x")
+    t.write_text("x", encoding="utf-8")
     assert _file_signature(str(f)).endswith(":s1")
     assert not _file_signature(str(t)).endswith(":s1")
     monkeypatch.setattr(get_config(), "extract_tables", False, raising=False)

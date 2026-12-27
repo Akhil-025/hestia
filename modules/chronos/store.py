@@ -19,6 +19,7 @@ import sqlite3
 import threading
 from pathlib import Path
 from typing import Optional
+from core.safe_sqlite import SafeConnection
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +94,7 @@ class ChronosStore:
             Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self.db_path = db_path
         self._lock = threading.Lock()
-        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        self._conn = sqlite3.connect(db_path, check_same_thread=False, factory=SafeConnection)
         self._conn.row_factory = sqlite3.Row
         with self._conn:
             if db_path != ":memory:":
@@ -116,10 +117,10 @@ class ChronosStore:
 
         Args:
             text: The text to work on.
-            due_time: The due time.
+            due_time: When the reminder is due.
 
         Returns:
-            The result of add reminder.
+            The number of the new entry.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -149,21 +150,22 @@ class ChronosStore:
 
         Args:
             text: The text to work on.
-            due_time: The due time.
-            recurrence: The recurrence. Optional.
+            due_time: When the reminder is due.
+            recurrence: The rule for repeating. Optional.
             tz: Time zone to use. Optional.
-            skip_holidays (bool): If True, skip holidays. Defaults to ``False``.
-            place_label: The place label. Optional.
-            place_lat: The place lat. Optional.
-            place_lon: The place lon. Optional.
-            radius_m: The radius m. Optional.
-            armed (bool): If True, armed. Defaults to ``False``.
-            snooze_of: The snooze of. Optional.
-            snooze_count (int): The snooze count. Defaults to ``0``.
-            ics_uid: The ics uid. Optional.
+            skip_holidays (bool): Whether to move on to the next day when it is a holiday. Defaults
+                to ``False``.
+            place_label: The place's name. Optional.
+            place_lat: How far north the place is. Optional.
+            place_lon: How far east the place is. Optional.
+            radius_m: How close you must be, in metres. Optional.
+            armed (bool): Whether it is ready to go off. Defaults to ``False``.
+            snooze_of: The reminder that was put off. Optional.
+            snooze_count (int): How often it was put off. Defaults to ``0``.
+            ics_uid: The mark that the calendar gave the entry. Optional.
 
         Returns:
-            int: The result of add reminder full.
+            int: The number of the new entry.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -183,13 +185,13 @@ class ChronosStore:
             return cur.lastrowid
 
     def get_reminder(self, reminder_id):
-        """Return the reminder.
+        """Read one reminder.
 
         Args:
             reminder_id: Identifier of the reminder.
 
         Returns:
-            The reminder.
+            One reminder.
         """
         row = self._conn.execute(
             "SELECT * FROM reminders WHERE id = ?", (reminder_id,)
@@ -201,10 +203,11 @@ class ChronosStore:
         first; location-only reminders (no due time) sort last.
 
         Args:
-            status (str): Status value. Defaults to ``'pending'``.
+            status (str): The state to look for or to set. Defaults to ``'pending'``.
 
         Returns:
-            The reminders.
+            Reminders with the given status (None = every status), soonest first; location-only
+                reminders (no due time) sort last.
         """
         if status is None:
             cur = self._conn.execute(
@@ -228,10 +231,11 @@ class ChronosStore:
         scheduler (``get_due_reminders_full`` + ``advance_reminder``).
 
         Args:
-            now_iso: The now iso. Optional.
+            now_iso: The present time as text. Optional.
 
         Returns:
-            The due reminders.
+            Legacy view for callers that only understand ``(id, text)`` pairs (the
+                pre-Chronos-scheduler heartbeat path).
         """
         if now_iso is None:
             from datetime import datetime, timezone
@@ -250,10 +254,10 @@ class ChronosStore:
         oldest due first.
 
         Args:
-            now_iso: The now iso. Optional.
+            now_iso: The present time as text. Optional.
 
         Returns:
-            The due reminders full.
+            Every pending time-based reminder that is due, as full row dicts, oldest due first.
         """
         if now_iso is None:
             from datetime import datetime, timezone
@@ -271,7 +275,7 @@ class ChronosStore:
         """Pending reminders triggered by arriving somewhere.
 
         Returns:
-            The location reminders.
+            Pending reminders triggered by arriving somewhere.
         """
         cur = self._conn.execute(
             "SELECT * FROM reminders WHERE status = 'pending' AND place_lat IS NOT NULL "
@@ -280,11 +284,11 @@ class ChronosStore:
         return [dict(r) for r in cur.fetchall()]
 
     def mark_reminder_done(self, reminder_id, fired_at=None):
-        """Mark reminder done.
+        """Mark a reminder as done.
 
         Args:
             reminder_id: Identifier of the reminder.
-            fired_at: The fired at. Optional.
+            fired_at: When the reminder was given. Optional.
         """
         from datetime import datetime, timezone
         fired_at = fired_at or datetime.now(timezone.utc).isoformat()
@@ -303,11 +307,11 @@ class ChronosStore:
 
         Args:
             reminder_id: Identifier of the reminder.
-            fired_at: The fired at.
-            missed (bool): If True, missed. Defaults to ``False``.
+            fired_at: When the reminder was given.
+            missed (bool): Whether it came too late. Defaults to ``False``.
 
         Returns:
-            The claim reminder.
+            How many entries were changed.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -330,17 +334,17 @@ class ChronosStore:
 
         Args:
             reminder_id: Identifier of the reminder.
-            expected_due: The expected due.
-            new_due: The new due.
-            new_recurrence: The new recurrence.
+            expected_due: When it was due; the change is only made when that is still so.
+            new_due: When it is due next.
+            new_recurrence: The rule from now on.
             fired_at: ``fired=False`` is used when an occurrence was skipped (holiday) rather than spoken, so
                 ``fired_at`` is left as it was.
-            skipped (int): The skipped. Defaults to ``0``.
-            fired (bool): If True, fired. Defaults to ``True``.
-            missed (bool): If True, missed. Defaults to ``False``.
+            skipped (int): Whether it was passed over instead of given. Defaults to ``0``.
+            fired (bool): Whether the reminder was really given. Defaults to ``True``.
+            missed (bool): Whether it came too late. Defaults to ``False``.
 
         Returns:
-            The result of advance reminder.
+            How many entries were changed.
         """
         status = "pending" if new_due is not None else "done"
         with self._lock, self._conn:
@@ -367,11 +371,11 @@ class ChronosStore:
 
         Args:
             reminder_id: Identifier of the reminder.
-            due_time: The due time.
-            skipped (int): The skipped. Defaults to ``0``.
+            due_time: When the reminder is due.
+            skipped (int): Whether it was passed over instead of given. Defaults to ``0``.
 
         Returns:
-            The result of reschedule reminder.
+            How many entries were changed.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -382,14 +386,14 @@ class ChronosStore:
             return cur.rowcount == 1
 
     def set_reminder_status(self, reminder_id, status):
-        """Set reminder status.
+        """Change a reminder's state.
 
         Args:
             reminder_id: Identifier of the reminder.
-            status: Status value.
+            status: The state to look for or to set.
 
         Returns:
-            The result of set reminder status.
+            How many entries were changed.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -398,11 +402,11 @@ class ChronosStore:
             return cur.rowcount == 1
 
     def set_reminder_armed(self, reminder_id, armed=True):
-        """Set reminder armed.
+        """Note whether a reminder is waiting for its time.
 
         Args:
             reminder_id: Identifier of the reminder.
-            armed (bool): If True, armed. Defaults to ``True``.
+            armed (bool): Whether it is ready to go off. Defaults to ``True``.
         """
         with self._lock, self._conn:
             self._conn.execute(
@@ -415,10 +419,10 @@ class ChronosStore:
 
         Args:
             reminder_id: Identifier of the reminder.
-            fired_at: The fired at.
+            fired_at: When the reminder was given.
 
         Returns:
-            The claim location reminder.
+            How many entries were changed.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -433,11 +437,11 @@ class ChronosStore:
         *since_iso*) - what "snooze it" refers to.
 
         Args:
-            since_iso: The reminder that fired most recently (optionally not before *since_iso*) - what
-                "snooze it" refers to.
+            since_iso: Only from this time on, as text. Optional.
 
         Returns:
-            The most recent fired reminder.
+            The reminder that fired most recently (optionally not before *since_iso*) - what "snooze
+                it" refers to.
         """
         if since_iso:
             row = self._conn.execute(
@@ -454,14 +458,14 @@ class ChronosStore:
         return dict(row) if row else None
 
     def find_reminders_by_text(self, needle, status="pending"):
-        """Find reminders by text.
+        """Find reminders by their words.
 
         Args:
-            needle: The needle.
-            status (str): Status value. Defaults to ``'pending'``.
+            needle: The words to look for.
+            status (str): The state to look for or to set. Defaults to ``'pending'``.
 
         Returns:
-            The reminders by text.
+            The value of ``[dict(r) for r in cur.fetchall()]``.
         """
         like = "%" + str(needle).strip().lower().replace("%", "").replace("_", "") + "%"
         if status is None:
@@ -477,13 +481,13 @@ class ChronosStore:
         return [dict(r) for r in cur.fetchall()]
 
     def find_reminder_by_ics_uid(self, uid):
-        """Find reminder by ics uid.
+        """Find the reminder that came from a calendar entry.
 
         Args:
-            uid: The uid.
+            uid: The mark that the calendar gave the entry.
 
         Returns:
-            The reminder by ics uid.
+            The reminder that came from a calendar entry.
         """
         row = self._conn.execute(
             "SELECT * FROM reminders WHERE ics_uid = ? ORDER BY id DESC LIMIT 1", (uid,)
@@ -495,10 +499,10 @@ class ChronosStore:
 
         Args:
             text: The text to work on.
-            due_time: The due time.
+            due_time: When the reminder is due.
 
         Returns:
-            The reminder exists.
+            True if a *pending* reminder with this text and the same instant exists.
         """
         row = self._conn.execute(
             "SELECT 1 FROM reminders WHERE status = 'pending' AND lower(text) = lower(?) "
@@ -512,11 +516,11 @@ class ChronosStore:
         label is refreshed either way).
 
         Args:
-            day_iso: The day iso.
+            day_iso: The day as ``YYYY-MM-DD``.
             label: Label text. Optional.
 
         Returns:
-            The result of add holiday.
+            True if newly added, False if it was already marked (the label is refreshed either way).
         """
         with self._lock, self._conn:
             existing = self._conn.execute(
@@ -530,13 +534,13 @@ class ChronosStore:
             return existing is None
 
     def remove_holiday(self, day_iso):
-        """Remove holiday.
+        """Remove a holiday of yours.
 
         Args:
-            day_iso: The day iso.
+            day_iso: The day as ``YYYY-MM-DD``.
 
         Returns:
-            The result of remove holiday.
+            How many entries were changed.
         """
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -545,13 +549,13 @@ class ChronosStore:
             return cur.rowcount == 1
 
     def list_holidays(self, from_day=None):
-        """List holidays.
+        """Your own holidays, perhaps only the coming ones.
 
         Args:
-            from_day: The from day. Optional.
+            from_day: Only from this day on. Optional.
 
         Returns:
-            The holidays.
+            Your own holidays, perhaps only the coming ones.
         """
         if from_day:
             cur = self._conn.execute(
@@ -567,10 +571,10 @@ class ChronosStore:
         None if it isn't marked.
 
         Args:
-            day_iso: The user's label for *day_iso* ("" if marked without one), or None if it isn't marked.
+            day_iso: The day as ``YYYY-MM-DD``.
 
         Returns:
-            The holiday.
+            The user's label for *day_iso* ("" if marked without one), or None if it isn't marked.
         """
         row = self._conn.execute(
             "SELECT label FROM user_holidays WHERE day = ?", (day_iso,)
@@ -580,7 +584,7 @@ class ChronosStore:
         return row["label"] or ""
 
     def set_place(self, label, lat, lon):
-        """Set place.
+        """Save a place with its coordinates.
 
         Args:
             label: Label text.
@@ -597,13 +601,13 @@ class ChronosStore:
             )
 
     def get_place(self, label):
-        """Return the place.
+        """Read a place you saved.
 
         Args:
             label: Label text.
 
         Returns:
-            The place.
+            A place you saved.
         """
         row = self._conn.execute(
             "SELECT label, lat, lon FROM places WHERE label = ?",
@@ -612,10 +616,10 @@ class ChronosStore:
         return dict(row) if row else None
 
     def list_places(self):
-        """List places.
+        """The places you saved.
 
         Returns:
-            The places.
+            The places you saved.
         """
         cur = self._conn.execute("SELECT label, lat, lon FROM places ORDER BY label")
         return [dict(r) for r in cur.fetchall()]

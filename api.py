@@ -1,3 +1,10 @@
+"""A small web interface (FastAPI) that keeps the memory of several devices in step.
+
+``/sync/pull`` gives new entries and ``/sync/push`` takes them; both need the key in the header
+``X-API-Key``. ``/health`` says whether Hestia is well. Each caller may only ask so many times a minute.
+The large web app with pages and chat is in ``web_ui.py``.
+"""
+
 # api.py
 
 import hmac
@@ -39,7 +46,7 @@ router = APIRouter()
 # ---------------------------------------------------------------------------
 
 class Interaction(BaseModel):
-    """Interaction."""
+    """One turn of a conversation, as another device or program sends it to be remembered."""
     query: str = Field(..., min_length=1, max_length=4096)
     response: str = Field(..., min_length=1, max_length=32768)
     intent: str = Field(..., min_length=1, max_length=256)
@@ -48,10 +55,10 @@ class Interaction(BaseModel):
     @field_validator("query", "response", "intent", mode="before")
     @classmethod
     def strip_whitespace(cls, v: str) -> str:
-        """Strip whitespace.
+        """Remove spaces around text fields before they are checked.
 
         Args:
-            v (str): The v.
+            v (str): The text.
 
         Returns:
             str: The cleaned whitespace.
@@ -138,7 +145,7 @@ class StatusResponse(BaseModel):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Lifespan.
+    """Log the start and the stop of the API server.
 
     Args:
         app (FastAPI): The application object.
@@ -184,7 +191,7 @@ def create_app(
         turns it off. Over the limit the API answers 429 with Retry-After.
 
     Args:
-        device_name (str): The device name. Defaults to ``'laptop'``.
+        device_name (str): The name under which this computer is known. Defaults to ``'laptop'``.
         api_key (Optional[str]): Optional shared secret required (via X-API-Key header or ?api_key= query
             param) on every /sync/* request. If unset, /sync/* is unauthenticated — the caller (main.py's
             start_sync_api) is responsible for only allowing that when the server is bound to loopback, the
@@ -203,7 +210,7 @@ def create_app(
             Retry-After. Defaults to ``120``.
 
     Returns:
-        FastAPI: The app.
+        FastAPI: The ``FastAPI``.
     """
     application = FastAPI(
         title="Memory Sync API",
@@ -237,13 +244,13 @@ def create_app(
 # ---------------------------------------------------------------------------
 
 def get_memory(request: Request):
-    """Return the memory.
+    """Hand the running memory store to a route, or answer 503 while there is none.
 
     Args:
         request (Request): The incoming request.
 
     Returns:
-        The memory.
+        The memory store.
 
     Raises:
         HTTPException: If ``memory is None``.
@@ -265,8 +272,10 @@ def require_api_key(
 
     Args:
         request (Request): The incoming request.
-        x_api_key (Optional[str]): The x api key. Defaults to ``Header(default=None, alias='X-API-Key')``.
-        api_key (Optional[str]): The api key. Defaults to ``Query(default=None)``.
+        x_api_key (Optional[str]): The key that came with the request. Defaults to
+            ``Header(default=None, alias='X-API-Key')``.
+        api_key (Optional[str]): The key that requests must carry; None allows none. Defaults to
+            ``Query(default=None)``.
 
     Raises:
         HTTPException: If ``not supplied or not hmac.compare_digest(str(supplied).encode('utf-8...``.
@@ -317,7 +326,7 @@ class RateLimiter:
             client (str): Test or API client.
 
         Returns:
-            float: The result of check.
+            float: The number.
         """
         now = self._clock()
         with self._lock:
@@ -346,16 +355,16 @@ def _install_middleware(application: FastAPI) -> None:
     create_app() so every instance gets both.
 
     Args:
-        application (FastAPI): The application.
+        application (FastAPI): The web server to set up.
     """
 
     @application.middleware("http")
     async def rate_limit(request: Request, call_next):
-        """Rate limit.
+        """Refuse a client that asks too often, with the seconds after which it may try again.
 
         Args:
             request (Request): The incoming request.
-            call_next: The call next.
+            call_next: Passes the request on and gives the answer.
 
         Returns:
             HTTP response for the client.
@@ -372,14 +381,14 @@ def _install_middleware(application: FastAPI) -> None:
 
     @application.middleware("http")
     async def request_logging(request: Request, call_next):
-        """Request logging.
+        """Log each request with its status and duration.
 
         Args:
             request (Request): The incoming request.
-            call_next: The call next.
+            call_next: Passes the request on and gives the answer.
 
         Returns:
-            The result of request logging.
+            The answer to the request.
         """
         start = time.perf_counter()
         response = await call_next(request)
@@ -395,7 +404,7 @@ def _install_middleware(application: FastAPI) -> None:
 
     @application.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception):
-        """Helper used by ``_install_middleware``: unhandled exception handler.
+        """Log an unexpected error and answer with a plain 500, so that no detail leaks out.
 
         Args:
             request (Request): The incoming request.
@@ -573,7 +582,7 @@ async def sync_pull(
     """Handle ``GET /sync/pull``.
 
     Args:
-        since (Optional[str]): The since.
+        since (Optional[str]): Only from this time on.
         limit (int): Maximum number of items to return. Defaults to ``Query(default=100, ge=1, le=1000)``.
         memory: Memory engine to use. Defaults to ``Depends(get_memory)``.
 

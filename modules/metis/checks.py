@@ -22,29 +22,29 @@ class Issue:
 
 
 def _line_of(text: str, pos: int) -> int:
-    """Return the line of.
+    """The line number of a position.
 
     Args:
         text (str): The text to work on.
-        pos (int): The pos.
+        pos (int): The place in the text.
 
     Returns:
-        int: The line of.
+        int: The line number of a position.
     """
     return text.count("\n", 0, pos) + 1
 
 
 def _excerpt(text: str, a: int, b: int, pad: int = 25) -> str:
-    """Return the excerpt.
+    """A short piece around a finding.
 
     Args:
         text (str): The text to work on.
-        a (int): The a.
-        b (int): The b.
-        pad (int): The pad. Defaults to ``25``.
+        a (int): Where the part begins.
+        b (int): Where the part ends.
+        pad (int): How many characters to show around it. Defaults to ``25``.
 
     Returns:
-        str: The excerpt.
+        str: A short piece around a finding.
     """
     s, e = max(0, a - pad), min(len(text), b + pad)
     return ("…" if s else "") + text[s:e].replace("\n", " ") + ("…" if e < len(text) else "")
@@ -84,18 +84,18 @@ def fix_units(text: str) -> tuple[str, int]:
         text (str): The text to work on.
 
     Returns:
-        tuple[str, int]: The result of fix units.
+        tuple[str, int]: In this order: ``out`` and ``n``.
     """
     n = 0
 
     def case(m):
-        """Helper used by ``fix_units``: case.
+        """Correct a symbol.
 
         Args:
-            m: The m.
+            m: What was found in the text.
 
         Returns:
-            The case.
+            The value of ``f'{m.group(1)} {_UNIT_FIXES[m.group(3)]}'``.
         """
         nonlocal n
         n += 1
@@ -103,13 +103,13 @@ def fix_units(text: str) -> tuple[str, int]:
     out = _UNIT_FIX_RE.sub(case, text)
 
     def space(m):
-        """Helper used by ``fix_units``: space.
+        """Put a space before a unit.
 
         Args:
-            m: The m.
+            m: What was found in the text.
 
         Returns:
-            The space.
+            The value of ``f'{m.group(1)} {m.group(2)}'``.
         """
         nonlocal n
         n += 1
@@ -119,13 +119,13 @@ def fix_units(text: str) -> tuple[str, int]:
 
 
 def unit_issues(text: str) -> list[Issue]:
-    """Return the unit issues.
+    """Find missing spaces and wrong symbols in units, and figures with too many digits.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        list[Issue]: The unit issues.
+        list[Issue]: The entries, each a ``Issue``.
     """
     out = []
     for m in _UNIT_FIX_RE.finditer(text):
@@ -167,13 +167,13 @@ _ACR = re.compile(r"(?<![\w-])([A-Z][A-Z0-9]{1,7})s?(?![\w-])")
 
 
 def acronym_issues(text: str) -> list[Issue]:
-    """Return the acronym issues.
+    """Find acronyms that aren't explained, or explained and never used.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        list[Issue]: The acronym issues.
+        list[Issue]: The entries, each a ``Issue``.
     """
     out: list[Issue] = []
     first_use: dict[str, int] = {}
@@ -220,7 +220,7 @@ def acronym_issues(text: str) -> list[Issue]:
 
 
 def _lines(text: str):
-    """Lines.
+    """Go through a text line by line with the position of each.
 
     Args:
         text (str): The text to work on.
@@ -240,26 +240,26 @@ _REF = re.compile(r"\b(Fig(?:ure)?s?\.?|Tables?|Eq(?:uation)?s?\.?)\s*\(?(\d+)\)
 
 
 def _kind(word: str) -> str:
-    """Return the kind.
+    """Name what a reference points to: figure, table or equation.
 
     Args:
         word (str): The word to work on.
 
     Returns:
-        str: The kind.
+        str: What a reference points to.
     """
     w = word.lower()
     return "figure" if w.startswith("fig") else "table" if w.startswith("tab") else "equation"
 
 
 def reference_issues(text: str) -> list[Issue]:
-    """Return the reference issues.
+    """Find figures and tables that are never mentioned, and mentions of ones that don't exist.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        list[Issue]: The reference issues.
+        list[Issue]: The entries, each a ``Issue``.
     """
     out: list[Issue] = []
     caps: dict[str, list[tuple[int, int]]] = defaultdict(list)
@@ -311,13 +311,13 @@ _CITE_AY = re.compile(r"\(([A-Z][A-Za-z'\-]+(?: et al\.?| and [A-Z][A-Za-z'\-]+)
 
 
 def _expand(spec: str) -> list[int]:
-    """Expand.
+    """Write out ``3-5, 8`` as single numbers.
 
     Args:
-        spec (str): The spec.
+        spec (str): What the part should look like.
 
     Returns:
-        list[int]: The result of expand.
+        list[int]: The entries, each a ``int``.
     """
     out = []
     for part in re.split(r"\s*,\s*", spec):
@@ -330,13 +330,13 @@ def _expand(spec: str) -> list[int]:
 
 
 def citation_issues(text: str) -> list[Issue]:
-    """Return the citation issues.
+    """Find citations without an entry, and entries that are never cited.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        list[Issue]: The citation issues.
+        list[Issue]: The entries, each a ``Issue``.
     """
     out: list[Issue] = []
     refsec = re.search(r"^\s*#*\s*(?:references|bibliography|works cited)\s*:?\s*$", text, re.I | re.M)
@@ -388,13 +388,13 @@ _NO_BREAK = re.compile(r"(?:\b(?:Fig|Figs|Eq|Eqs|Ref|Refs|Sec|Tab|No|Nos|vs|appr
 
 
 def split_sentences(text: str) -> list[tuple[int, str]]:
-    """Split sentences.
+    """Split a text into sentences with their positions.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        list[tuple[int, str]]: The result of split sentences.
+        list[tuple[int, str]]: The parts.
     """
     out, start = [], 0
     for m in re.finditer(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])|\n", text):
@@ -411,14 +411,14 @@ def split_sentences(text: str) -> list[tuple[int, str]]:
 
 
 def style_issues(text: str, formal: bool = True) -> list[Issue]:
-    """Return the style issues.
+    """Find long sentences, doubled words and too casual wording.
 
     Args:
         text (str): The text to work on.
-        formal (bool): If True, formal. Defaults to ``True``.
+        formal (bool): Whether to also mark short forms such as "don't". Defaults to ``True``.
 
     Returns:
-        list[Issue]: The style issues.
+        list[Issue]: The entries, each a ``Issue``.
     """
     out: list[Issue] = []
     sents = split_sentences(text)
@@ -488,10 +488,10 @@ _AMBIGUOUS = {"cheque", "programme", "tyre", "kerb", "storey", "draught", "judge
 
 
 def _pairs() -> dict[str, str]:
-    """Return the pairs.
+    """Build the list of British and American spellings with their endings.
 
     Returns:
-        dict[str, str]: The pairs.
+        dict[str, str]: The list of British and American spellings with their endings.
     """
     uk_us = {}
     for item in _PAIRS_RAW.replace("\n", "").split("|"):
@@ -531,14 +531,14 @@ US_UK = {v: k for k, v in UK_US.items()}
 
 
 def _match_case(src: str, word: str) -> str:
-    """Match case.
+    """Give a word the capitals of another.
 
     Args:
         src (str): Source path or text.
         word (str): The word to work on.
 
     Returns:
-        str: The result of match case.
+        str: A word the capitals of another.
     """
     if src.isupper():
         return word.upper()
@@ -548,14 +548,14 @@ def _match_case(src: str, word: str) -> str:
 
 
 def convert_spelling(text: str, to: str = "uk") -> tuple[str, list[tuple[str, str]]]:
-    """Convert spelling.
+    """Change British spelling to American or the other way round.
 
     Args:
         text (str): The text to work on.
-        to (str): The to. Defaults to ``'uk'``.
+        to (str): The kind of English, ``british`` or ``american``. Defaults to ``'uk'``.
 
     Returns:
-        tuple[str, list[tuple[str, str]]]: The result of convert spelling.
+        tuple[str, list[tuple[str, str]]]: In this order: ``out`` and ``changes``.
     """
     table = US_UK if to == "uk" else UK_US
     changes: list[tuple[str, str]] = []
@@ -563,13 +563,13 @@ def convert_spelling(text: str, to: str = "uk") -> tuple[str, list[tuple[str, st
     rx = re.compile(r"(?<![\w-])(" + "|".join(map(re.escape, keys)) + r")(?![\w-])", re.I)
 
     def sub(m):
-        """Helper used by ``convert_spelling``: sub.
+        """Replace one word and note it.
 
         Args:
-            m: The m.
+            m: What was found in the text.
 
         Returns:
-            The sub.
+            The word to put there.
         """
         word = m.group(0)
         target = table.get(word.lower())
@@ -582,13 +582,13 @@ def convert_spelling(text: str, to: str = "uk") -> tuple[str, list[tuple[str, st
     protected = []
 
     def hold(m):
-        """Hold.
+        """Set code and names aside, so that they stay as they are.
 
         Args:
-            m: The m.
+            m: What was found in the text.
 
         Returns:
-            The result of hold.
+            The text to put there.
         """
         protected.append(m.group(0))
         return f"\x00{len(protected) - 1}\x00"
@@ -605,7 +605,7 @@ def spelling_mix(text: str) -> dict:
         text (str): The text to work on.
 
     Returns:
-        dict: The spelling mix.
+        dict: A dictionary with ``uk``, ``us``, ``uk_n`` and ``us_n``.
     """
     uk = Counter(w.lower() for w in re.findall(r"[A-Za-z]+", text) if w.lower() in UK_US)
     us = Counter(w.lower() for w in re.findall(r"[A-Za-z]+", text) if w.lower() in US_UK)
@@ -613,13 +613,13 @@ def spelling_mix(text: str) -> dict:
 
 
 def spelling_issues(text: str) -> list[Issue]:
-    """Return the spelling issues.
+    """Say which spelling is in the minority when both are mixed.
 
     Args:
         text (str): The text to work on.
 
     Returns:
-        list[Issue]: The spelling issues.
+        list[Issue]: The entries, each a ``Issue``.
     """
     mix = spelling_mix(text)
     if mix["uk_n"] and mix["us_n"]:
@@ -639,14 +639,14 @@ TITLES = {"units": "Units", "numbers": "Numbers", "acronyms": "Acronyms", "refer
 
 
 def technical_check(text: str, formal: bool = True) -> list[Issue]:
-    """Return the technical check.
+    """Run all checks for technical writing.
 
     Args:
         text (str): The text to work on.
-        formal (bool): If True, formal. Defaults to ``True``.
+        formal (bool): Whether to also mark short forms such as "don't". Defaults to ``True``.
 
     Returns:
-        list[Issue]: The technical check.
+        list[Issue]: The entries, each a ``Issue``.
     """
     issues = (unit_issues(text) + acronym_issues(text) + reference_issues(text) + citation_issues(text)
               + spelling_issues(text) + style_issues(text, formal))
@@ -654,11 +654,11 @@ def technical_check(text: str, formal: bool = True) -> list[Issue]:
 
 
 def format_report(issues: list[Issue], limit_per_kind: int = 8) -> str:
-    """Format report as text.
+    """Write what is wrong with a technical text.
 
     Args:
-        issues (list[Issue]): The issues.
-        limit_per_kind (int): The limit per kind. Defaults to ``8``.
+        issues (list[Issue]): What was found.
+        limit_per_kind (int): How many of each kind to show. Defaults to ``8``.
 
     Returns:
         str: The formatted report.
@@ -689,14 +689,13 @@ def word_diff(before: str, after: str, limit: int = 40) -> list[dict]:
     """The real word-level changes from *before* to *after* (not the model's description of them).
 
     Args:
-        before (str): The real word-level changes from *before* to *after* (not the model's description of
-            them).
-        after (str): The real word-level changes from *before* to *after* (not the model's description of
-            them).
+        before (str): The text before the correction.
+        after (str): The corrected text.
         limit (int): Maximum number of items to return. Defaults to ``40``.
 
     Returns:
-        list[dict]: The word diff.
+        list[dict]: The real word-level changes from *before* to *after* (not the model's
+            description of them).
     """
     a, b = re.findall(r"\S+|\n", before), re.findall(r"\S+|\n", after)
     out = []
@@ -711,10 +710,10 @@ def word_diff(before: str, after: str, limit: int = 40) -> list[dict]:
 
 
 def format_diff(changes: list[dict], limit: int = 12) -> str:
-    """Format diff as text.
+    """Write which words were changed.
 
     Args:
-        changes (list[dict]): The changes.
+        changes (list[dict]): The changes that were made.
         limit (int): Maximum number of items to return. Defaults to ``12``.
 
     Returns:

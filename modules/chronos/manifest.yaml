@@ -48,18 +48,27 @@ health_checks:
 intents:
 - cancel_reminder
 - chronos_air_quality
+- chronos_air_station
 - chronos_block_done
 - chronos_block_time
 - chronos_convert_time
 - chronos_countdown
 - chronos_date_math
+- chronos_disaster_alerts
+- chronos_earthquakes
 - chronos_extend_block
 - chronos_find_free_time
+- chronos_forecasts_agree
 - chronos_meeting_planner
+- chronos_on_this_day
 - chronos_plan_backward
+- chronos_plan_week
+- chronos_replan_missed
 - chronos_smart_snooze
+- chronos_space
 - chronos_stopwatch
 - chronos_sun_times
+- chronos_time_audit
 - chronos_timer
 - export_calendar
 - get_agenda
@@ -91,6 +100,8 @@ autonomy_defaults:
   - chronos_countdown
   - chronos_extend_block
   - chronos_plan_backward
+  - chronos_plan_week
+  - chronos_replan_missed
   - chronos_smart_snooze
   - chronos_stopwatch
   - chronos_timer
@@ -104,11 +115,18 @@ autonomy_defaults:
   - weekly_focus
   L3 silent:
   - chronos_air_quality
+  - chronos_air_station
   - chronos_convert_time
   - chronos_date_math
+  - chronos_disaster_alerts
+  - chronos_earthquakes
   - chronos_find_free_time
+  - chronos_forecasts_agree
   - chronos_meeting_planner
+  - chronos_on_this_day
+  - chronos_space
   - chronos_sun_times
+  - chronos_time_audit
   - get_agenda
   - get_date
   - get_holiday

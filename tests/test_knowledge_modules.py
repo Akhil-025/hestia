@@ -64,7 +64,7 @@ class TestCitations:
 
     def test_web_answer_engine_uses_it(self):
         """Check that web answer engine uses it."""
-        from modules.hephaestus.nav import answer
+        from modules.prometheus.nav import answer
         import inspect
         assert "citations" in inspect.getsource(answer.AnswerEngine.verify)
 
@@ -486,7 +486,9 @@ class TestMnemosyne:
         from modules.hestia.core_module import CoreModule
         c = CoreModule.__new__(CoreModule)
         c._memory = None
-        assert c._chat_prompt("hi") == "You are Hestia. Answer concisely in 1-2 sentences.\n\nQuestion: hi"
+        prompt = c._chat_prompt("hi")
+        assert prompt.startswith("You are Hestia. Answer concisely in 1-2 sentences.") and prompt.endswith("\n\nQuestion: hi")
+        assert "never say that you did" in prompt       # chat can't search or save, so it must not claim to
 
 
 # ---------------------------------------------------------------- Iris

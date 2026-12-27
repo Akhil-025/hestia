@@ -29,7 +29,8 @@ forecast kind that keeps missing is shown as low confidence.
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone, tzinfo
+from zoneinfo import ZoneInfo
 from typing import Any, Optional
 
 from modules.base import BaseModule
@@ -59,7 +60,9 @@ def _ok(response: str, data: Optional[dict] = None, confidence: float = 0.9) -> 
 
 
 class OracleEngine(BaseModule):
-    """Cross-domain foresight: collisions, pace forecasts, correlations, burnout risk and the weekly report."""
+    """Cross-domain foresight: collisions, pace forecasts, correlations, burnout risk and the weekly report.
+    """
+    SKILLS = "modules.oracle.skills"
 
     name = "oracle"
     _INTENTS = frozenset({
@@ -74,12 +77,16 @@ class OracleEngine(BaseModule):
             store (Optional[OracleStore]): Where snapshots, forecasts and insights are kept; in memory when omitted.
                 Optional.
             config (Optional[dict]): The ``oracle`` settings (``use_health``, ``use_spending``, ``use_bill_dates``,
-                ``min_sample``, ``weekly_weekday``). Optional.
+                ``min_sample``, ``weekly_weekday``, ``timezone``). Optional.
             clock: Function returning the current aware time. Defaults to UTC now.
         """
         self.store = store or OracleStore()
         self.config = dict(config or {})
         self._clock = clock
+        try:
+            self._tz: tzinfo = ZoneInfo(str(self.config["timezone"])) if self.config.get("timezone") else timezone.utc
+        except Exception:
+            self._tz = timezone.utc
         self._last_weekly: Optional[str] = None
 
     # ------------------------------------------------------------------ routing
@@ -90,7 +97,7 @@ class OracleEngine(BaseModule):
             intent (str): Intent name, with or without the ``oracle_`` prefix.
 
         Returns:
-            bool: True if so, otherwise False.
+            bool: True if this module handles *intent*, otherwise False.
         """
         return self._canon(intent) in self._INTENTS
 
@@ -143,12 +150,12 @@ class OracleEngine(BaseModule):
 
     # ------------------------------------------------------------------ helpers
     def _today(self) -> date:
-        """Today's UTC date.
+        """Today's date where you are, matching habit and mood dates.
 
         Returns:
-            date: Today.
+            date: Today's date where you are, matching habit and mood dates.
         """
-        return self._clock().astimezone(timezone.utc).date()
+        return self._clock().astimezone(self._tz).date()
 
     def _flag(self, key: str, default: bool) -> bool:
         """Read an on/off setting.
@@ -181,6 +188,8 @@ class OracleEngine(BaseModule):
     # ------------------------------------------------------------------ habit vs mood
     def _habit_mood_correlation(self, entities: dict) -> dict:
         """How often each habit was kept on high-mood versus low-mood days (Artemis habits, Apollo mood).
+
+        Say, for example: "which habits help my mood".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -302,6 +311,8 @@ class OracleEngine(BaseModule):
     def _burnout_risk(self, entities: dict) -> dict:
         """Answer "am I heading for burnout?" across health, habits and (opt-in) spending.
 
+        Say, for example: "am I heading for burnout across everything".
+
         Args:
             entities (dict): Entities the NLU extracted for this request.
 
@@ -387,6 +398,8 @@ class OracleEngine(BaseModule):
     def _collisions(self, entities: dict) -> dict:
         """Answer "what's going to pile up?".
 
+        Say, for example: "what is going to pile up in the next two weeks".
+
         Args:
             entities (dict): May hold ``days`` (how far ahead).
 
@@ -463,6 +476,8 @@ class OracleEngine(BaseModule):
     def _pace_forecast(self, entities: dict) -> dict:
         """Answer "will I finish on time?".
 
+        Say, for example: "will I finish my thesis on time at this pace".
+
         Args:
             entities (dict): May hold ``goal`` to forecast one goal only.
 
@@ -498,6 +513,8 @@ class OracleEngine(BaseModule):
 
     def _calibration(self, entities: dict) -> dict:
         """Report how accurate the Oracle's own forecasts have been.
+
+        Say, for example: "how accurate have your forecasts been".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -557,6 +574,8 @@ class OracleEngine(BaseModule):
 
     def _weekly_foresight(self, entities: dict) -> dict:
         """Answer "what should I watch out for in the next two weeks?".
+
+        Say, for example: "what should I watch out for in the next two weeks".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.

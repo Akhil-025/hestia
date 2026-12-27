@@ -25,7 +25,7 @@ class IngestionProgress:
         self._reset_locked()
 
     def _reset_locked(self) -> None:
-        """Reset locked."""
+        """Set the counters back to the beginning."""
         self.running = False
         self.total = 0
         self.done = 0
@@ -39,10 +39,10 @@ class IngestionProgress:
     # -- writer side (the ingest loop) -----------------------------------
 
     def start(self, total: int) -> None:
-        """Start the ``IngestionProgress``.
+        """Note that reading has begun.
 
         Args:
-            total (int): The total.
+            total (int): How many steps there are.
         """
         with self._lock:
             self._reset_locked()
@@ -51,7 +51,7 @@ class IngestionProgress:
             self.started_at = time.time()
 
     def begin_file(self, name: str) -> None:
-        """Begin file.
+        """Say which file is being read.
 
         Args:
             name (str): Name to use.
@@ -60,11 +60,11 @@ class IngestionProgress:
             self.current = name
 
     def file_done(self, name: str, status: str) -> None:
-        """File done.
+        """Count a file as read or failed.
 
         Args:
             name (str): Name to use.
-            status (str): Status value.
+            status (str): The state to look for or to set.
         """
         with self._lock:
             self.done += 1
@@ -72,11 +72,11 @@ class IngestionProgress:
                 self.failed.append(name)
 
     def finish(self, result: Optional[dict] = None, error: Optional[str] = None) -> None:
-        """Finish the ``IngestionProgress``.
+        """Note that reading has ended.
 
         Args:
             result (Optional[dict]): Result to inspect. Optional.
-            error (Optional[str]): The error. Optional.
+            error (Optional[str]): What went wrong; None when all went well.
         """
         with self._lock:
             self.running = False
@@ -91,7 +91,9 @@ class IngestionProgress:
         """A consistent copy, safe to JSON-encode.
 
         Returns:
-            dict[str, Any]: The result of snapshot.
+            dict[str, Any]: A dictionary with ``running``, ``total``, ``done``, ``percent``,
+                ``current``, ``failed``, ``elapsed_seconds``, ``eta_seconds``, ``error`` and
+                ``result``.
         """
         with self._lock:
             now = time.time()

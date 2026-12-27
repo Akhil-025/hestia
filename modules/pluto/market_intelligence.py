@@ -40,10 +40,10 @@ class MarketIntelligenceManager:
 
         Args:
             config (PlutoConfig): Configuration mapping.
-            db_manager (Optional[DatabaseManager]): The db manager. Optional.
-            kimi_client (Optional[Any]): The kimi client. Optional.
-            llm_client (Optional[LLMClient]): The llm client. Optional.
-            metrics (Optional[MetricsCollector]): The metrics. Optional.
+            db_manager (Optional[DatabaseManager]): The money database. Optional.
+            kimi_client (Optional[Any]): The language model in the cloud, if you have one. Optional.
+            llm_client (Optional[LLMClient]): The language model. Optional.
+            metrics (Optional[MetricsCollector]): Counts and times the calls. Optional.
         """
         self.config = config
         self.db_manager = db_manager or DatabaseManager(config)
@@ -71,7 +71,7 @@ class MarketIntelligenceManager:
         """The LangGraph agent workflow, created lazily on first access.
 
         Returns:
-            Any: The orchestrator.
+            Any: The LangGraph agent workflow, created lazily on first access.
         """
         if self._orchestrator is None:
             from .agents import LangGraphOrchestrator
@@ -99,7 +99,7 @@ class MarketIntelligenceManager:
         any data.
 
         Returns:
-            Optional[xgb.Booster]: The model.
+            Optional[xgb.Booster]: The value of ``self._model``.
         """
         if not self._model_loaded:
             self._model_loaded = True
@@ -134,10 +134,10 @@ class MarketIntelligenceManager:
 
         Args:
             ticker (str): Ticker symbol.
-            days_back (int): The days back. Defaults to ``30``.
+            days_back (int): How many days to look back. Defaults to ``30``.
 
         Returns:
-            pl.DataFrame: The market data.
+            pl.DataFrame: One row for each day.
         """
         # psycopg2 uses "%s" placeholders (not asyncpg-style "$1"/"$2"), and a
         # bind parameter can't be substituted *inside* a quoted string literal
@@ -187,7 +187,7 @@ class MarketIntelligenceManager:
             ticker (str): Ticker symbol.
 
         Returns:
-            pl.DataFrame: The market data yahoo.
+            pl.DataFrame: The same frame shape from Yahoo daily closes (no database needed).
         """
         import polars as pl
         from .market_data import fetch_price_history
@@ -304,12 +304,13 @@ class MarketIntelligenceManager:
 
         Args:
             model (Any): Name of the model to use.
-            dmatrix (Any): The dmatrix.
+            dmatrix (Any): The class that holds the data for the model, passed in.
             row (Any): Database row.
-            columns (list): The columns.
+            columns (list): The names of the figures.
 
         Returns:
-            Optional[Dict[str, Any]]: The ml breakdown.
+            Optional[Dict[str, Any]]: A dictionary with ``base``, ``components`` and ``note``. None
+                if ``len(contribs) != len(columns) + 1`` or ``Exception`` is caught.
         """
         try:
             contribs = model.predict(dmatrix, pred_contribs=True)[0]
@@ -345,11 +346,12 @@ class MarketIntelligenceManager:
         such in the returned "method" field on purpose.
 
         Args:
-            features (pl.DataFrame): The features.
-            reliability (float): The reliability.
+            features (pl.DataFrame): The figures of each day.
+            reliability (float): How far the data can be trusted, from 0 to 1.
 
         Returns:
-            Dict[str, Any]: The technical heuristic score.
+            Dict[str, Any]: A dictionary with ``score``, ``method``, ``reliability`` and
+                ``breakdown``.
         """
         latest = features.row(-1, named=True)
 
@@ -398,7 +400,8 @@ class MarketIntelligenceManager:
             key: Lookup key.
 
         Returns:
-            The result of cache get.
+            Redis is an optional cache: a miss or outage must never fail the analysis. None if
+                ``Exception`` is caught.
         """
         try:
             return self.redis.get(key) if self.redis is not None else None
@@ -409,7 +412,7 @@ class MarketIntelligenceManager:
             return None
 
     def _cache_set(self, key, value):
-        """Cache set.
+        """Remember a value for a while, if Redis is there.
 
         Args:
             key: Lookup key.
@@ -426,10 +429,11 @@ class MarketIntelligenceManager:
 
         Args:
             ticker (str): Ticker symbol.
-            force_refresh (bool): If True, force refresh. Defaults to ``False``.
+            force_refresh (bool): Whether to work it out again instead of using the stored result.
+                Defaults to ``False``.
 
         Returns:
-            dict: The result of analyze asset.
+            dict: Main pipeline: check cache, then fetch data, ML, agent, and cache result.
         """
         ticker = ticker.upper().strip()
         cache_key = f"analysis:{ticker}"
@@ -451,7 +455,9 @@ class MarketIntelligenceManager:
         self.metrics.record_quant_score(ticker, quant_score)
 
         # 3. Agent workflow
-        recommendation = self.orchestrator.run_analysis(ticker, quant_score)
+        recommendation = self.orchestrator.run_analysis(
+            ticker, quant_score, facts=self._price_facts(market_df), headlines=self._headlines(ticker))
+        recommendation += f"\n\nScore: {quant_score:.2f} out of 1 (HOLD between 0.40 and 0.60). This isn't investment advice."
         if quant["method"] == "technical_heuristic":
             recommendation += (
                 "\n\n(Note: this reading comes from a technical-indicator "
@@ -485,6 +491,51 @@ class MarketIntelligenceManager:
         logger.info("Analysis completed for %s with score %.3f", ticker, quant_score)
         return result
 
+    @staticmethod
+    def _price_facts(df: Any) -> str:
+        """Figures the agents may quote, worked out from the price history.
+
+        Args:
+            df (Any): Price history with ``close`` prices, oldest first.
+
+        Returns:
+            str: One figure per line, or "" when there is too little history.
+        """
+        try:
+            col = next(c for c in df.columns if c.lower() in ("close", "close_price", "adj_close"))
+            closes = [float(v) for v in df[col].to_list() if v is not None and float(v) > 0]
+        except Exception:
+            return ""
+        if len(closes) < 2:
+            return ""
+        peak, worst = closes[0], 0.0
+        for c in closes:
+            peak = max(peak, c)
+            worst = min(worst, c / peak - 1)
+        lines = [f"- Last close: {closes[-1]:,.2f}",
+                 f"- Change over the {len(closes)} sessions checked: {closes[-1] / closes[0] - 1:+.1%}",
+                 f"- Worst fall from a peak in that period: {worst:.1%}"]
+        if len(closes) > 21:
+            lines.append(f"- Change over the last 21 sessions: {closes[-1] / closes[-22] - 1:+.1%}")
+        return "\n".join(lines)
+
+    @staticmethod
+    def _headlines(ticker: str) -> str:
+        """Recent headlines for the news step. Best effort: "" when they can't be fetched.
+
+        Args:
+            ticker (str): Ticker symbol.
+
+        Returns:
+            str: One headline per line.
+        """
+        try:
+            from .holding_explainer import fetch_news
+            return "\n".join(f"- {n['title']}" for n in fetch_news(ticker)[:6] if n.get("title"))
+        except Exception:
+            logger.info("No headlines for %s; the news step will say so.", ticker)
+            return ""
+
     def explain_quant_score(self, ticker: str) -> dict:
         """Score ``ticker`` and explain the number.
 
@@ -493,7 +544,7 @@ class MarketIntelligenceManager:
         Returns the engine's usual ``{response, data, confidence}`` shape.
 
         Args:
-            ticker (str): Score ``ticker`` and explain the number.
+            ticker (str): The share's short name.
 
         Returns:
             dict: Response dict with the reply text under ``response``.
@@ -517,7 +568,7 @@ class MarketIntelligenceManager:
         model download by itself.
 
         Returns:
-            The embedder.
+            The value of ``self._embedder``.
         """
         if self._embedder is None:
             from core.shared_models import get_sentence_transformer
@@ -529,7 +580,7 @@ class MarketIntelligenceManager:
         """Create the configured Qdrant collection if it doesn't exist yet.
 
         Args:
-            vector_size (int): The vector size.
+            vector_size (int): How many numbers describe one entry.
         """
         from qdrant_client.models import Distance, VectorParams
 
@@ -619,7 +670,7 @@ class MarketIntelligenceManager:
             top_k (int): How many top-ranked items to return. Defaults to ``5``.
 
         Returns:
-            list[dict]: The similar analyses.
+            list[dict]: Semantic search over past analyses stored via _store_in_qdrant.
         """
         try:
             embedder = self._get_embedder()

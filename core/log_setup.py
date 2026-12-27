@@ -33,10 +33,11 @@ _STANDARD = set(vars(logging.LogRecord("x", 0, "", 0, "", (), None))) | {"messag
 
 class JsonFormatter(logging.Formatter):
     """One JSON object per record: time (UTC, ISO 8601), level, logger, request id, message, plus any ``extra=``
-    fields and the formatted exception. Never raises on odd values (they are stringified)."""
+    fields and the formatted exception. Never raises on odd values (they are stringified).
+    """
 
     def format(self, record: logging.LogRecord) -> str:
-        """Format the value as text.
+        """Write a log line as JSON.
 
         Args:
             record (logging.LogRecord): The record to work on.
@@ -60,13 +61,13 @@ class JsonFormatter(logging.Formatter):
 
 
 def formatter_from_env(env: Optional[dict] = None) -> logging.Formatter:
-    """Return the formatter from env.
+    """Choose readable or JSON log lines by the ``HESTIA_LOG_FORMAT`` setting.
 
     Args:
-        env (Optional[dict]): The env. Optional.
+        env (Optional[dict]): The environment variables; the real ones when left out.
 
     Returns:
-        logging.Formatter: The formatter from env.
+        logging.Formatter: The writer for log lines.
     """
     env = os.environ if env is None else env
     if str(env.get("HESTIA_LOG_FORMAT", "")).strip().lower() == "json":
@@ -78,11 +79,11 @@ def file_handler_from_env(env: Optional[dict] = None, root: Optional[Path] = Non
     """A rotating file handler when HESTIA_LOG_FILE is set, else None. A relative path is under the project root.
 
     Args:
-        env (Optional[dict]): The env. Optional.
+        env (Optional[dict]): The environment variables; the real ones when left out.
         root (Optional[Path]): Root directory to start from. Optional.
 
     Returns:
-        Optional[logging.Handler]: The file handler from env.
+        Optional[logging.Handler]: A rotating file handler when HESTIA_LOG_FILE is set, else None.
     """
     env = os.environ if env is None else env
     target = str(env.get("HESTIA_LOG_FILE", "")).strip()
@@ -111,9 +112,9 @@ def apply(env: Optional[dict] = None, root: Optional[Path] = None, filters: tupl
     Safe to call again (the file handler is not added twice).
 
     Args:
-        env (Optional[dict]): The env. Optional.
+        env (Optional[dict]): The environment variables; the real ones when left out.
         root (Optional[Path]): Root directory to start from. Optional.
-        filters (tuple): The filters. Defaults to ``()``.
+        filters (tuple): What is done with each line before it is written. Defaults to ``()``.
     """
     root_logger = logging.getLogger()
     fmt = formatter_from_env(env)
@@ -138,7 +139,8 @@ def _family(name: str) -> str:
         name (str): Name to use.
 
     Returns:
-        str: The family.
+        str: Files that rotate together: 'hestia.log.3' and 'hestia.log' are one family;
+            'test_run_2026...' another.
     """
     base = name.split(".log")[0] if ".log" in name else Path(name).stem
     return base.rstrip("0123456789-_") or base
@@ -150,17 +152,14 @@ def prune_logs(logs_dir: Path, keep_days: int = 30, keep_min: int = 3, dry_run: 
     of each family. Returns what was (or would be) deleted. Missing folder: nothing to do.
 
     Args:
-        logs_dir (Path): Delete regular files in *logs_dir* (not subfolders) older than *keep_days*, but keep
-            the newest *keep_min* of each family.
-        keep_days (int): Delete regular files in *logs_dir* (not subfolders) older than *keep_days*, but keep
-            the newest *keep_min* of each family. Defaults to ``30``.
-        keep_min (int): Delete regular files in *logs_dir* (not subfolders) older than *keep_days*, but keep
-            the newest *keep_min* of each family. Defaults to ``3``.
+        logs_dir (Path): The folder with the logs.
+        keep_days (int): How many days to keep. Defaults to ``30``.
+        keep_min (int): How many files to keep in any case. Defaults to ``3``.
         dry_run (bool): Report what would happen without changing anything. Defaults to ``False``.
         now (Optional[float]): Current time (injectable for tests). Optional.
 
     Returns:
-        list[Path]: The result of prune logs.
+        list[Path]: The entries, each a ``Path``.
     """
     logs_dir = Path(logs_dir)
     if keep_days <= 0 or not logs_dir.is_dir():
@@ -187,13 +186,13 @@ def prune_logs(logs_dir: Path, keep_days: int = 30, keep_min: int = 3, dry_run: 
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    """Return the main.
+    """Tidy up old log files from the command line.
 
     Args:
         argv (Optional[list[str]]): Command-line arguments (defaults to ``sys.argv``).
 
     Returns:
-        int: The main.
+        int: The tidied value.
     """
     ap = argparse.ArgumentParser(description="Hestia log housekeeping.")
     sub = ap.add_subparsers(dest="cmd", required=True)

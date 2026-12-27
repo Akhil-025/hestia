@@ -47,6 +47,10 @@ queries_exposed:
 - name: budget_left
   description: What is left this month in your budgets, for other modules through the Query Port.
   version: 1
+- name: daily_spending
+  description: Spending per day, for other modules through the Query Port (the Oracle, when you allow it to use
+    spending).
+  version: 1
 - name: month_spending
   description: Spending for a month by category.
   version: 1
@@ -76,6 +80,7 @@ intents:
 - pluto_backtest_strategy
 - pluto_backtest_sweep
 - pluto_balance_sheet
+- pluto_bank_branch
 - pluto_behaviour_check
 - pluto_beneish_m
 - pluto_bill_paid
@@ -88,7 +93,9 @@ intents:
 - pluto_can_i_afford
 - pluto_capital_gains_other
 - pluto_capital_gains_tax
+- pluto_cash_flow
 - pluto_cointegration_check
+- pluto_company
 - pluto_company_lookup
 - pluto_comparable_valuation
 - pluto_compare_post_tax_yield
@@ -97,9 +104,12 @@ intents:
 - pluto_convert_currency
 - pluto_correlation_check
 - pluto_counterfactual
+- pluto_country_figures
 - pluto_credit_card_cost
 - pluto_credit_loss
+- pluto_crypto_price
 - pluto_ctc_to_inhand
+- pluto_dashboard
 - pluto_data_source_status
 - pluto_dcf_valuation
 - pluto_debt_payoff
@@ -124,7 +134,9 @@ intents:
 - pluto_financial_review
 - pluto_fire_number
 - pluto_forecast_spending
+- pluto_fund_nav
 - pluto_get_budget_summary
+- pluto_gold_rate
 - pluto_gratuity
 - pluto_hra_exemption
 - pluto_human_capital
@@ -142,6 +154,7 @@ intents:
 - pluto_log_expense
 - pluto_log_receipt
 - pluto_loss_setoff
+- pluto_mandi_price
 - pluto_market_regime
 - pluto_monte_carlo
 - pluto_net_worth
@@ -158,6 +171,7 @@ intents:
 - pluto_rate_shock
 - pluto_real_return
 - pluto_rebalance_portfolio
+- pluto_reconcile
 - pluto_recovery_time
 - pluto_recurring_expenses
 - pluto_reinvestment_relief
@@ -182,6 +196,7 @@ intents:
 - pluto_set_budget
 - pluto_set_holding_currency
 - pluto_set_income
+- pluto_set_pay_day
 - pluto_set_price_alert
 - pluto_set_profile
 - pluto_set_risk_limits
@@ -190,8 +205,10 @@ intents:
 - pluto_sip_vs_lumpsum
 - pluto_spending_report
 - pluto_split_bill
+- pluto_split_savings
 - pluto_step_up_sip
 - pluto_stress_test
+- pluto_subscriptions
 - pluto_suggest_budgets
 - pluto_swp_plan
 - pluto_sync_broker
@@ -224,6 +241,7 @@ autonomy_defaults:
   - pluto_remove_loan
   - pluto_remove_target
   - pluto_rent_vs_buy
+  - pluto_set_pay_day
   - pluto_sync_broker
   - pluto_tax_aware_sell
   L2 act and tell:
@@ -307,6 +325,7 @@ autonomy_defaults:
   - pluto_rate_shock
   - pluto_real_return
   - pluto_rebalance_portfolio
+  - pluto_reconcile
   - pluto_recovery_time
   - pluto_recurring_expenses
   - pluto_reinvestment_relief
@@ -352,18 +371,29 @@ autonomy_defaults:
   - pluto_yield_curve
   L3 silent:
   - pluto_autopilot_review
+  - pluto_bank_branch
   - pluto_budget_status
+  - pluto_cash_flow
+  - pluto_company
   - pluto_company_lookup
   - pluto_compare_post_tax_yield
   - pluto_compare_tax_regimes
+  - pluto_country_figures
+  - pluto_crypto_price
+  - pluto_dashboard
   - pluto_data_source_status
   - pluto_explain_holding
   - pluto_explain_quant_score
+  - pluto_fund_nav
   - pluto_get_budget_summary
+  - pluto_gold_rate
   - pluto_list_bills
   - pluto_list_bonds
   - pluto_list_ious
   - pluto_list_loans
+  - pluto_mandi_price
   - pluto_risk_report
   - pluto_spending_report
+  - pluto_split_savings
+  - pluto_subscriptions
   - pluto_target_status

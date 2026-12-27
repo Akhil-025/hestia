@@ -22,10 +22,10 @@ TEXTUAL = re.compile(r"\b(?:screenshot|screen|document|page|paper|text|sign|sign
 
 
 def tesseract_available() -> bool:
-    """Return the tesseract available.
+    """Whether Tesseract is installed.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if Tesseract is installed, otherwise False.
     """
     try:
         import pytesseract
@@ -41,22 +41,22 @@ def tesseract_available() -> bool:
 
 
 def looks_textual(caption: str = "", tags: str = "", path: str = "") -> bool:
-    """Return whether it looks textual.
+    """Whether a picture shows mainly text, such as a bill or a screen.
 
     Args:
-        caption (str): The caption. Defaults to ``''``.
+        caption (str): What the picture shows. Defaults to ``''``.
         tags (str): Tags to attach. Defaults to ``''``.
         path (str): Filesystem path to work on. Defaults to ``''``.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if a picture shows mainly text, such as a bill or a screen, otherwise False.
     """
     name = Path(path).name.lower() if path else ""
     return bool(TEXTUAL.search(f"{caption} {tags}")) or bool(re.search(r"screenshot|screen ?shot|scan|whatsapp image|img-\d+-wa", name))
 
 
 def clean(text: str) -> str:
-    """Clean.
+    """Tidy text that was read in a picture.
 
     Args:
         text (str): The text to work on.
@@ -71,17 +71,19 @@ def clean(text: str) -> str:
 
 
 def tesseract_text(path: str, lang: str = "eng") -> str:
-    """Return the tesseract text.
+    """Read the text of a picture with Tesseract.
 
     Args:
         path (str): Filesystem path to work on.
         lang (str): Language code. Defaults to ``'eng'``.
 
     Returns:
-        str: The tesseract text.
+        str: The text of a picture with Tesseract.
     """
     import pytesseract
     from PIL import Image, ImageOps
+    from core.image_formats import enable_heic
+    enable_heic()
     with Image.open(path) as im:
         im = ImageOps.exif_transpose(im).convert("L")
         if im.width < 1200:
@@ -100,11 +102,11 @@ def read_text(path: str, vision: Optional[Callable[[str, str], str]] = None, lan
 
     Args:
         path (str): Filesystem path to work on.
-        vision (Optional[Callable[[str, str], str]]): The vision. Optional.
+        vision (Optional[Callable[[str, str], str]]): Asks a model that can see. Optional.
         lang (str): Language code. Defaults to ``'eng'``.
 
     Returns:
-        tuple[str, str]: The text.
+        tuple[str, str]: (text, engine) where engine is 'tesseract', 'vision' or ''.
     """
     if tesseract_available():
         try:
@@ -133,6 +135,7 @@ def looks_like_receipt(text: str) -> bool:
         text (str): Text read from an image.
 
     Returns:
-        bool: True if so, otherwise False.
+        bool: True if OCR text reads like a receipt or bill (a "Total" line with an amount),
+            otherwise False.
     """
     return bool(text) and bool(_RECEIPT_TOTAL.search(text))
