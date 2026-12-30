@@ -204,6 +204,29 @@ class NetWorth:
 
     # -- the aggregate ---------------------------------------------------------
 
+    def _rest(self) -> dict[str, float]:
+        """What counts besides investments, as far as you told Pluto.
+
+        Returns:
+            dict[str, float]: ``savings``, ``other`` assets, ``loans`` and what you have ``owed`` to people.
+        """
+        def one(fn: Callable[[], Any]) -> float:
+            """A figure, or 0 when it isn't there.
+
+            Args:
+                fn (Callable[[], Any]): Reads it.
+
+            Returns:
+                float: The figure.
+            """
+            try:
+                return max(0.0, float(fn() or 0))
+            except (AttributeError, TypeError, ValueError, KeyError):
+                return 0.0
+        return {"savings": one(lambda: self.db.get_setting("liquid_savings")), "other": one(lambda: self.db.get_setting("other_assets")),
+                "loans": one(lambda: sum(x["balance"] for x in self.db.get_loans())),
+                "owed": one(lambda: -sum(min(0.0, float(x["net"])) for x in self.db.get_iou_totals()))}
+
     def net_worth(self, entities: Optional[dict] = None) -> dict:
         """Work out what you own at today's prices, in your currency.
 
@@ -214,8 +237,12 @@ class NetWorth:
             dict: Response dict with the reply text under ``response``.
         """
         held = aggregate_lots(self.db.get_investments())
+        bare = [h["name"] for h in held.values() if h["quantity"] <= 0]                # tracked by name only: there is nothing to value
         held = {k: h for k, h in held.items() if h["quantity"] > 0}
-        if not held:
+        rest = self._rest()
+        if not held and not any(rest.values()):
+            if bare:
+                return _reply(f"You track {', '.join(bare[:5])}, but I don't know how much you hold. Say, for example, \"track investment {bare[0]}, 10 units at 500\". Savings and loans count too, once you tell me them.", 0.6)
             return _reply("You haven't tracked any investments yet, so there is no net worth to add up.", 0.6)
         mapping = self._load()
         rates: dict = {}
@@ -264,14 +291,23 @@ class NetWorth:
             rows.append({"name": h["name"], "currency": value_ccy, "value": value,
                          "value_base": base_value, "basis": basis})
         rows.sort(key=lambda r: -r["value_base"])
-        lines = [f"Net worth (investments only): {self.symbol}{total:,.0f}"
+        from .fpwm import indian_money
+        from functools import partial
+        cash = partial(indian_money, symbol=self.symbol)
+        whole = total + rest["savings"] + rest["other"] - rest["loans"] - rest["owed"]
+        known = any(rest.values())
+        lines = [(f"Net worth: {'-' if whole < 0 else ''}{cash(abs(whole))}" if known else f"Net worth (investments only): {cash(total)}")
                  + (" at least" if skipped else "") + f" in {self.base}."]
+        if known:
+            lines.append("That is " + ", ".join([f"investments {cash(total)}"] + [f"{sign}{label} {cash(rest[k])}" for k, label, sign in (("savings", "savings", ""), ("other", "other assets", ""), ("loans", "loans", "less "), ("owed", "owed to people", "less ")) if rest[k]]) + ".")
+        if bare:
+            lines.append(f"Not counted, because I don't know how much you hold: {', '.join(bare[:5])}.")
         if len(per_ccy) > 1 or (per_ccy and self.base not in per_ccy):
             lines.append("By currency: " + ", ".join(
                 f"{c} {v:,.0f}" for c, v in sorted(per_ccy.items())) + ".")
         for r in rows[:MAX_HOLDINGS_SHOWN]:
             native = "" if r["currency"] == self.base else f" ({r['currency']} {r['value']:,.0f})"
-            lines.append(f"  {r['name']}: {self.symbol}{r['value_base']:,.0f}{native}"
+            lines.append(f"  {r['name']}: {cash(r['value_base'])}{native}"
                          + ("  [at cost]" if r["basis"] == "cost" else ""))
         if len(rows) > MAX_HOLDINGS_SHOWN:
             lines.append(f"  ...and {len(rows) - MAX_HOLDINGS_SHOWN} more.")
@@ -283,9 +319,9 @@ class NetWorth:
                          "say 'my X holding is in USD' to fix that.")
         if at_cost:
             lines.append(f"{at_cost} holding(s) valued at what you paid because no live price was available.")
-        lines.append("Rates are today's. No cash, property or loans are included.")
+        lines.append("Rates are today's." + (" Property and gold count only if you told me (my other assets are ...)." if known else " No cash, property or loans are included."))
         return _reply("\n".join(lines), 0.8 if not skipped else 0.5, {
-            "total": total, "base": self.base, "by_currency": per_ccy, "holdings": rows,
+            "total": total, "net_worth": whole, **{f"part_{k}": v for k, v in rest.items()}, "base": self.base, "by_currency": per_ccy, "holdings": rows,
             "skipped": skipped, "assumed_currency": assumed, "at_cost": at_cost})
 
 

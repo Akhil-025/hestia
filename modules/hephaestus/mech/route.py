@@ -23,7 +23,7 @@ def classify(text: str) -> Optional[str]:
         Optional[str]: An engineering request by its words. None when there is nothing to give.
     """
     t = (text or "").strip()
-    if len(t) < 6:
+    if len(t) < 6 or re.match(r"(?:show|give me|search with) (?:the |me the )?scores\b", t, re.I):       # that is about finding documents
         return None
     low = t.lower()
     if re.search(r"\b(?:nodes?|joints?)\s*(?:[:=]|\s[a-z]\d? -?\d)", low) and re.search(r"\b(?:members?|elements?|bars?)\s*(?:[:=]|\s[a-z]\d?\s?-\s?[a-z])", low):

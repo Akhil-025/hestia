@@ -1074,7 +1074,7 @@ class ApolloEngine(BaseModule):
             kcal = per100["kcal"] * grams / 100.0
             if protein is None and per100.get("protein") is not None:
                 protein = per100["protein"] * grams / 100.0
-            estimated, source = True, "Open Food Facts"
+            estimated, source = True, per100.get("source") or "Open Food Facts"
 
         try:
             self.db.log_meal(
@@ -1090,10 +1090,10 @@ class ApolloEngine(BaseModule):
 
         if estimated:
             head = (
-                f"Logged {name}: about {kcal:.0f} kcal — an estimate from Open Food "
-                f"Facts for {grams:g} g"
+                f"Logged {name}: about {kcal:.0f} kcal — an estimate from "
+                f"{'my own food table' if source == 'built-in table' else source} for {grams:g} g"
                 + (" (I assumed 100 g)" if assumed else "")
-                + "; packaged-food data varies, so treat it as rough."
+                + ("; packaged-food data varies, so treat it as rough." if source != "built-in table" else "; treat it as rough.")
             )
         else:
             head = f"Logged {name}: {kcal:.0f} kcal (as you entered it)."
@@ -1123,6 +1123,12 @@ class ApolloEngine(BaseModule):
             Optional[dict[str, Any]]: A dictionary with ``kcal`` and ``protein``. None when there is
                 nothing to give.
         """
+        from core import foods
+        plain = foods.ingredient(f"100 g {re.sub(r'^[0-9.]+ ?(?:g|grams?|gm|kg)? ?(?:of )?', '', name.strip(), flags=re.I)}")
+        if plain.get("food"):                                           # the table that knows its protein knows its calories, without the internet
+            got = foods.nutrients([{**plain, "grams": 100.0}])
+            if got.get("kcal"):
+                return {"kcal": float(got["kcal"]), "protein": float(got.get("protein") or 0), "source": "built-in table"}
         try:
             results = self._food_lookup(name, limit=3)
         except Exception:
@@ -2383,18 +2389,8 @@ class ApolloEngine(BaseModule):
         Raises:
             LLMError: If the LLM returns an empty string.
         """
-        if self._llm_instance is not None:
-            result = self._llm_instance.generate(prompt)
-        else:
-            result = generate(
-                prompt,
-                model=self._cfg.model,
-                host=self._cfg.host,
-                port=self._cfg.port,
-            )
-        if not result or not result.strip():
-            raise LLMError("LLM returned an empty response.")
-        return result.strip()
+        from core.repair_shared import shared_llm
+        return shared_llm(self, prompt, generate, LLMError)
 
     # ------------------------------------------------------------------
     # Private – intent handlers
@@ -2469,6 +2465,24 @@ class ApolloEngine(BaseModule):
             confidence=0.95,
         )
 
+    def _drop_last_night(self) -> Optional[float]:
+        """Take out what was already logged for the same night, so that a correction isn't counted as a second night.
+
+        Returns:
+            Optional[float]: The hours that were there, or None.
+        """
+        today, had = self._now(None).date(), None
+        for r in self.db.get_sleep(2):
+            try:
+                at = datetime.fromisoformat(str(r["logged_at"]).replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            at = at.replace(tzinfo=timezone.utc) if at.tzinfo is None else at
+            if at.astimezone().date() == today and not re.search(r"\bnap", str(r.get("notes") or ""), re.I):
+                had = float(r["hours"])
+                self.db.delete_sleep(int(r["id"]))
+        return had
+
     def _track_sleep(self, entities: dict) -> dict:
         """Validate and persist a sleep entry, or — when no hours were given
         and the phrasing reads as a question ("how did I sleep last
@@ -2499,7 +2513,7 @@ class ApolloEngine(BaseModule):
         raw_hours = entities.get("hours") or entities.get("duration")
         if raw_hours is None and raw_query:
             # Alias-routed requests carry no entities: "track my sleep: 7 hours".
-            mh = re.search(r"(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hours?)\b", raw_query, re.I)
+            mh = re.search(r"(?<![\d.])(-?\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hours?)\b", raw_query, re.I)
             if mh and not (bed and wake):
                 raw_hours = mh.group(1)
         if raw_hours is None and bed and wake:
@@ -2520,7 +2534,10 @@ class ApolloEngine(BaseModule):
         notes: str = (entities.get("notes") or raw_query).strip()
         rating = _parse_rating(entities.get("rating"))
 
+        replaced = None
         try:
+            if not re.search(r"\bnap(?:ped)?\b|\b(?:also|another|more|again|afternoon|extra)\b", raw_query, re.I):         # one night, one entry
+                replaced = self._drop_last_night()
             self.db.log_sleep(
                 hours, quality, notes,
                 bed_time=bed, wake_time=wake, rating=rating,
@@ -2532,6 +2549,8 @@ class ApolloEngine(BaseModule):
             return _err("I couldn't save your sleep data right now.")
 
         comment = _sleep_comment(hours)
+        if replaced is not None and abs(replaced - hours) > 0.01:
+            comment = f"That replaces the {replaced:g} hours I had for last night. {comment}"
         avg_str = f" Your {_HEALTH_SUMMARY_DAYS}-day average is {avg:.1f} hours." if avg else ""
         score = self._score_latest(recent_asc)
 

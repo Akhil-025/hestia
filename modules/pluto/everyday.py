@@ -83,7 +83,8 @@ def next_due(due_day: int, paid_month: Optional[str], today: date) -> dict:
     this_cycle = today.strftime("%Y-%m")
     paid_now = bool(paid_month) and paid_month >= this_cycle
     if paid_now:
-        y, m = (today.year + 1, 1) if today.month == 12 else (today.year, today.month + 1)
+        y, m = (int(x) for x in str(paid_month).split("-")[:2])                   # the month after the last one paid, which may be the next already
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
         due = _clamp_day(y, m, due_day)
         return {"due": due, "days": (due - today).days, "status": "paid", "cycle": due.strftime("%Y-%m"), "paid_this_month": True}
     due = _clamp_day(today.year, today.month, due_day)
@@ -819,6 +820,8 @@ class EverydayManager:
         for r in rows:
             if r["status"] == "overdue":
                 when = f"overdue by {-r['days']} day(s)"
+            elif r["status"] == "paid" and r["days"] <= 7:
+                when = f"due {r['due'].strftime('%d %b')} (in {r['days']} day{'s' if r['days'] != 1 else ''})"
             elif r["status"] == "paid":
                 when = f"paid; next {r['due'].strftime('%d %b')}"
             elif r["days"] == 0:
@@ -828,7 +831,9 @@ class EverydayManager:
             lines.append(f"{r['name']}: {self._m(r['amount'])}, {when}")
         total = sum(b["amount"] for b in bills)
         unpaid = sum(r["amount"] for r in rows if r["status"] != "paid")
-        text = f"{len(bills)} bill(s) totalling {self._m(total)} a month; {self._m(unpaid)} still to pay this month.\n" + "\n".join(lines)
+        near = sum(r["amount"] for r in rows if r["days"] <= 7 and r["status"] != "overdue")
+        soon = f", {self._m(near)} due within a week" if near else ""
+        text = f"{len(bills)} bill(s) totalling {self._m(total)} a month; {self._m(unpaid)} still to pay this month{soon}.\n" + "\n".join(lines)
         inc = self._setting("monthly_income")
         if inc:
             text += f"\nBills are {total / inc:.0%} of your income."
@@ -870,7 +875,7 @@ class EverydayManager:
         n = next_due(bill["due_day"], bill["paid_month"], today)
         if n["paid_this_month"]:                 # already paid this month: this payment is for next month's cycle
             cycle = n["cycle"]
-            note = " (counted for next month, since this month's was already paid)"
+            note = " (counted for next month: this month's was already paid, or due before you added the bill)"
         else:
             cycle = today.strftime("%Y-%m")
             note = ""
@@ -904,7 +909,7 @@ class EverydayManager:
                 k = f"bill:{key}:{n['cycle']}:overdue"
                 if not self.db.alert_already_sent(k):
                     found.append((k, f"{b['name']} ({self._m(b['amount'])}) is overdue by {-n['days']} day(s)"))
-            elif n["status"] == "due_soon":
+            elif n["status"] == "due_soon" or n["status"] == "paid" and n["days"] <= 3:                    # the 1st of next month is near too
                 k = f"bill:{key}:{n['cycle']}:soon"
                 if not self.db.alert_already_sent(k):
                     when = "due today" if n["days"] == 0 else f"due in {n['days']} day(s)"

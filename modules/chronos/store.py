@@ -467,18 +467,8 @@ class ChronosStore:
         Returns:
             The value of ``[dict(r) for r in cur.fetchall()]``.
         """
-        like = "%" + str(needle).strip().lower().replace("%", "").replace("_", "") + "%"
-        if status is None:
-            cur = self._conn.execute(
-                "SELECT * FROM reminders WHERE lower(text) LIKE ? "
-                "ORDER BY julianday(fired_at) DESC, id DESC", (like,))
-        else:
-            cur = self._conn.execute(
-                "SELECT * FROM reminders WHERE status = ? AND lower(text) LIKE ? "
-                "ORDER BY due_time IS NULL, julianday(due_time), id",
-                (status, like),
-            )
-        return [dict(r) for r in cur.fetchall()]
+        from core.repair_shared import shared_find_reminders_by_text
+        return shared_find_reminders_by_text(self, needle, status)
 
     def find_reminder_by_ics_uid(self, uid):
         """Find the reminder that came from a calendar entry.

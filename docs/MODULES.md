@@ -77,7 +77,7 @@ Every fact you tell Hestia is kept with where it came from. Facts, talks and not
 
 - Not its business: document contents (Athena); goals (Artemis); reminders (Chronos); paper discovery (Athena)
 - Keeps in `data/`: `hestia.db`, `chroma/`
-- Others may ask: `allergies`, `context_facts`, `device_location`, `diet`, `last_answer`, `location_label`, `preference`, `recall`, `recent_notes`
+- Others may ask: `allergies`, `context_facts`, `device_location`, `diet`, `last_answer`, `location_label`, `preference`, `recall`, `recent_notes`, `study_topics`
 - Tells others: `location.changed`
 - Listens to: `fact.observed`, `paper.discovered`, `topic.followed`, `topic.unfollowed`
 
@@ -97,7 +97,7 @@ Athena reads your documents, cuts them into passages and finds passages by words
 
 - Not its business: web pages not yet ingested (Prometheus); learning state (Mnemosyne); writing (Metis)
 - Keeps in `data/`: `athena/`
-- Others may ask: `find_file`, `library_documents`, `passages`, `reference_for`
+- Others may ask: `evidence_bundle`, `find_file`, `library_documents`, `passages`, `reference_for`
 - Tells others: `document.ingested`, `paper.discovered`, `topic.followed`, `topic.unfollowed`
 
 ## Iris, who sees
@@ -115,7 +115,7 @@ Iris takes in photos and videos, describes them with a vision model on this comp
 
 - Not its business: what content means for money, engineering or health
 - Keeps in `data/`: `iris/`
-- Others may ask: `image_text`, `media_index`
+- Others may ask: `export_review`, `image_text`, `media_index`
 - Tells others: `food.detected`, `part.detected`, `receipt.detected`
 
 ## Hermes, the messenger
@@ -152,7 +152,7 @@ Reminders are kept in a small database and looked at every 30 seconds, so they w
 
 - Not its business: email; outside delivery; tasks
 - Keeps in `data/`: `chronos/`
-- Others may ask: `day_load`, `due_reminders`, `free_time_today`
+- Others may ask: `coming_reminders`, `day_load`, `due_reminders`, `free_slots`, `free_time_today`
 - Tells others: `alert.raised`, `reminder.fired`
 - Listens to: `location.changed`
 
@@ -174,6 +174,7 @@ Calculations are written as small functions with named inputs in SI units; the s
 
 - Not its business: the live web (Prometheus); your library (Athena); changing Windows (Tethys)
 - Keeps in `data/`: `hephaestus/`
+- Others may ask: `calculation_review`
 - Tells others: `alert.raised`
 
 ## Prometheus, who brings the web
@@ -212,7 +213,7 @@ Expenses, bills, loans and investments are in one database. Around it are many s
 
 - Not its business: reading receipt images (Iris); goals (Artemis); decisions (Ares)
 - Keeps in `data/`: `pluto/`, `pluto.db`
-- Others may ask: `bills_due`, `budget_left`, `daily_spending`, `month_spending`, `spend_spike`
+- Others may ask: `bills_due`, `budget_left`, `daily_spending`, `month_spending`, `receipt_look`, `spend_spike`
 - Tells others: `alert.raised`, `expense.logged`
 - Listens to: `receipt.detected`
 
@@ -271,6 +272,7 @@ He recommends films, music and books that fit your taste and learns from what yo
 
 - Not its business: calendar booking (Chronos); nutrition (Apollo)
 - Keeps in `data/`: `dionysus/`
+- Others may ask: `activity_options`
 - Tells others: `item.finished`
 - Listens to: `risk.raised`
 
@@ -289,6 +291,7 @@ Ares lays out options, risks and plans. The language model finds the points, and
 
 - Not its business: executing the steps of a decision
 - Keeps in `data/`: `ares.db`
+- Others may ask: `decision_constraints`
 - Tells others: `decision.made`, `fact.observed`
 
 ## Metis, who thinks before anyone writes
@@ -346,6 +349,7 @@ Oracle has no records of her own about your days. She asks the others and looks 
 
 - Not its business: habits or goals (Artemis); health logs (Apollo); money (Pluto); reminders (Chronos)
 - Keeps in `data/`: `oracle/`
+- Others may ask: `schedule_risk`
 - Tells others: `forecast.updated`, `insight.created`, `risk.raised`
 
 ## Tethys, who looks after the laptop
@@ -365,6 +369,7 @@ Everything she can change in Windows is in a fixed catalogue with its exact comm
 
 - Not its business: machine status, large files and code tools (Hephaestus); finding and indexing documents (Athena); reminders and timers (Chronos)
 - Keeps in `data/`: `tethys/`
+- Others may ask: `desktop_capabilities`, `office_artifact_check`
 - Tells others: `alert.raised`
 
 ## Charon, the ferryman
@@ -384,6 +389,7 @@ Trips, bookings and papers are kept together. Charon notices bookings that overl
 
 - Not its business: your expenses as a whole (Pluto); outings near home (Dionysus); the weather where you are (Chronos); your email and calendar (Hermes)
 - Keeps in `data/`: `charon/`
+- Others may ask: `itinerary_constraints`
 - Tells others: `alert.raised`
 
 ## Aeolus, who runs the house
@@ -403,6 +409,7 @@ Aeolus talks to Home Assistant on your own network, which talks to lamps, locks 
 
 - Not its business: this laptop (Tethys); the weather outside (Chronos); the electricity bill as an expense (Pluto)
 - Keeps in `data/`: `aeolus/`
+- Others may ask: `endpoint_capabilities`
 - Tells others: `alert.raised`
 
 ## Soteria, who keeps you safe
@@ -422,6 +429,7 @@ Soteria checks devices point by point and repairs what you allow; each change ca
 
 - Not its business: single settings of this laptop you name yourself (Tethys); locks, alarms and cameras of the house (Aeolus); API keys and passwords of Hestia (the vault)
 - Keeps in `data/`: `soteria/`
+- Others may ask: `destination_review`
 - Tells others: `alert.raised`
 
 ## Demeter, who feeds you
@@ -441,5 +449,5 @@ Demeter knows what is in the pantry and when it runs out, suggests dishes from i
 
 - Not its business: allergies, conditions, medicines, calorie goals and logged meals (Apollo); restaurants, outings and an idea without a recipe (Dionysus); what groceries cost (Pluto); timers outside the kitchen (Chronos); opening web pages (Prometheus)
 - Keeps in `data/`: `demeter/`
-- Others may ask: `dinner_today`
+- Others may ask: `dinner_today`, `pantry_availability`
 - Tells others: `alert.raised`

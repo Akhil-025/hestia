@@ -35,7 +35,7 @@ What a running job uses to save its progress.
 ### Step.__init__
 
 ```python
-__init__(jobs: 'Jobs', number: int, data: dict) -> None
+__init__(jobs: 'Jobs', number: int, data: dict, turn: Optional[int]=None) -> None
 ```
 
 Belong to a job.
@@ -45,6 +45,7 @@ Belong to a job.
 - `jobs` (`Jobs`): The queue.
 - `number` (`int`): The job.
 - `data` (`dict`): Its details.
+- `turn` (`Optional[int]`): Which attempt this is. When another worker has taken the job over, this one's results are refused. Optional.
 
 ### Step.alive
 
@@ -56,7 +57,23 @@ Say that the job is still being worked on.
 
 **Raises**
 
-- `Halted`: When it was cancelled in the meantime.
+- `Halted`: When it was cancelled or taken over in the meantime.
+
+### Step.begin
+
+```python
+begin(name: str) -> None
+```
+
+Note that something which must not happen twice is about to start.
+
+**Arguments**
+
+- `name` (`str`): The step's name.
+
+**Raises**
+
+- `GiveUp`: When it was started before and no result was saved, so it may already have happened.
 
 ### Step.once
 
@@ -234,7 +251,7 @@ Try a failed or cancelled job again; its finished steps are kept.
 ### Jobs._beat
 
 ```python
-_beat(number: int) -> bool
+_beat(number: int, turn: Optional[int]=None) -> bool
 ```
 
 Renew a job's lease.
@@ -242,6 +259,7 @@ Renew a job's lease.
 **Arguments**
 
 - `number` (`int`): The job.
+- `turn` (`Optional[int]`): The attempt that asks; any when omitted. Optional.
 
 **Returns**
 
@@ -267,7 +285,7 @@ The saved result of a step.
 ### Jobs._save
 
 ```python
-_save(number: int, name: str, result: Any) -> None
+_save(number: int, name: str, result: Any, turn: Optional[int]=None) -> None
 ```
 
 Save a step.
@@ -277,6 +295,11 @@ Save a step.
 - `number` (`int`): The job.
 - `name` (`str`): The step.
 - `result` (`Any`): Its result.
+- `turn` (`Optional[int]`): The attempt that saves; any when omitted. Optional.
+
+**Raises**
+
+- `Halted`: When another worker has taken the job over, so this result is too late.
 
 ### Jobs.recover
 
@@ -317,7 +340,7 @@ Do the next job in this thread.
 ### Jobs._end
 
 ```python
-_end(number: int, state: str, result: Any=None, error: str='') -> None
+_end(number: int, state: str, result: Any=None, error: str='', turn: Optional[int]=None) -> bool
 ```
 
 Finish a job.
@@ -328,6 +351,11 @@ Finish a job.
 - `state` (`str`): How.
 - `result` (`Any`): What came of it.
 - `error` (`str`): What went wrong. Defaults to ``''``.
+- `turn` (`Optional[int]`): The attempt that ends it; any when omitted. Optional.
+
+**Returns**
+
+- `bool`: Whether it was still this attempt's to end.
 
 ### Jobs.start
 

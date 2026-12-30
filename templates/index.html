@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="hestia-auth" content="{{ auth_mode }}">
-  <meta name="theme-color" content="#f1e6d3">
+  <meta name="theme-color" content="#1b4f5e">
   <title>Hestia</title>
   <script>
     // Apply the saved theme before first paint so a dark-mode user does not see a light flash.
@@ -16,6 +16,7 @@
   <link rel="icon" href="/static/img/app-192.png">
   <meta name="apple-mobile-web-app-title" content="Hestia">
   <script src="/static/app.js"></script>
+  <script src="/static/gods.js" defer></script>
   <script src="/static/hearth.js" defer></script>
   <link rel="stylesheet" href="/static/fonts.css">
   <script src="/static/vendor/chart.min.js"></script>
@@ -69,7 +70,7 @@
       height: 100%;
       background: var(--bg);
       color: var(--text);
-      font-family: 'DM Sans', sans-serif;
+      font-family: Mukta, sans-serif;
       font-size: 15px;
       overflow: hidden;
     }
@@ -177,9 +178,9 @@
     .brand-text { min-width: 0; }
 
     .brand-name {
-      font-family: 'DM Serif Display', serif;
+      font-family: Eczar, serif;
       font-size: 22px;
-      letter-spacing: 0.5px;
+      
       color: var(--text);
       line-height: 1;
       display: flex;
@@ -199,12 +200,11 @@
 
     .brand-name span {
       display: block;
-      font-family: 'DM Mono', monospace;
+      font-family: Mukta, sans-serif;
       font-size: 10px;
       font-weight: 300;
       color: var(--muted);
-      letter-spacing: 1.5px;
-      text-transform: uppercase;
+      
       margin-top: 3px;
     }
 
@@ -225,10 +225,9 @@
     }
 
     .nav-label {
-      font-family: 'DM Mono', monospace;
+      font-family: Mukta, sans-serif;
       font-size: 10px;
-      text-transform: uppercase;
-      letter-spacing: 2px;
+      
       color: var(--muted);
       padding: 0 12px;
       margin-bottom: 4px;
@@ -328,28 +327,28 @@
     }
 
     .stat-key {
-      font-family: 'DM Mono', monospace;
+      font-family: Mukta, sans-serif;
       font-size: 11px;
       color: var(--muted);
-      letter-spacing: 0.5px;
+      
     }
 
     .stat-val {
-      font-family: 'DM Mono', monospace;
+      font-family: Mukta, sans-serif;
       font-size: 13px;
       font-weight: 500;
       color: var(--accent);
     }
 
     .uptime-tag {
-      font-family: 'DM Mono', monospace;
+      font-family: Mukta, sans-serif;
       font-size: 10px;
       color: var(--muted);
       text-align: center;
       padding-top: 10px;
       border-top: 1px solid var(--border);
       margin-top: 10px;
-      letter-spacing: 0.5px;
+      
     }
 
     .main-wrap {
@@ -388,10 +387,10 @@
     }
 
     .topbar-clock {
-      font-family: 'DM Mono', monospace;
+      font-family: Mukta, sans-serif;
       font-size: 12px;
       color: var(--muted);
-      letter-spacing: 0.4px;
+      
       white-space: nowrap;
     }
 
@@ -399,10 +398,9 @@
       display: flex;
       align-items: center;
       gap: 6px;
-      font-family: 'DM Mono', monospace;
+      font-family: Mukta, sans-serif;
       font-size: 10.5px;
-      text-transform: uppercase;
-      letter-spacing: 1px;
+      
       color: var(--green);
       background: rgba(107,127,63,0.12);
       border: 1px solid rgba(107,127,63,0.28);
@@ -419,7 +417,7 @@
     .theme-toggle:hover { border-color: var(--accent3); background: var(--glow); }
 
     .cmdk-hint {
-      font-family: 'DM Sans', sans-serif;
+      font-family: Mukta, sans-serif;
       font-size: 12.5px;
       color: var(--muted);
       background: none;
@@ -430,7 +428,7 @@
       transition: border-color 0.15s, color 0.15s, background 0.15s;
     }
     .cmdk-hint kbd {
-      font-family: 'DM Mono', monospace;
+      font-family: Mukta, sans-serif;
       font-size: 10.5px;
       background: var(--surface2);
       border: 1px solid var(--border2);
@@ -525,15 +523,14 @@
 
     .hero-text { position: relative; z-index: 1; max-width: 60%; }
     .hero-eyebrow {
-      font-family: 'DM Mono', monospace;
+      font-family: Mukta, sans-serif;
       font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 2.5px;
+      
       color: rgba(245,234,214,0.65);
       margin-bottom: 10px;
     }
     .hero-title {
-      font-family: 'DM Serif Display', serif;
+      font-family: Eczar, serif;
       font-size: 2.5rem;
       line-height: 1.12;
       font-weight: 400;
@@ -685,10 +682,9 @@
     @media (max-width: 560px) { .page-figure { display: none; } }
 
     .page-eyebrow {
-      font-family: 'DM Mono', monospace;
+      font-family: Mukta, sans-serif;
       font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 2px;
+      
       color: var(--accent);
       margin-bottom: 8px;
       opacity: 0.85;
@@ -698,7 +694,7 @@
     }
 
     .page-title {
-      font-family: 'DM Serif Display', serif;
+      font-family: Eczar, serif;
       font-size: 2.4rem;
       line-height: 1.1;
       color: var(--text);
@@ -761,26 +757,24 @@
     .metric-icon img { width: 20px; height: 20px; object-fit: contain; }
 
     .metric-label {
-      font-family: 'DM Mono', monospace;
+      font-family: Mukta, sans-serif;
       font-size: 10px;
-      text-transform: uppercase;
-      letter-spacing: 1.5px;
+      
       color: var(--muted);
       margin-bottom: 6px;
     }
 
     .metric-value {
-      font-family: 'DM Serif Display', serif;
+      font-family: Eczar, serif;
       font-size: 1.8rem;
       color: var(--accent2);
       line-height: 1;
     }
 
     .section-subtitle {
-      font-family: 'DM Mono', monospace;
+      font-family: Mukta, sans-serif;
       font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 2px;
+      
       color: var(--muted);
       margin-bottom: 16px;
       display: flex;
@@ -823,11 +817,10 @@
     }
 
     .badge {
-      font-family: 'DM Mono', monospace;
+      font-family: Mukta, sans-serif;
       font-size: 10px;
       font-weight: 500;
-      text-transform: uppercase;
-      letter-spacing: 0.8px;
+      
       border-radius: 5px;
       padding: 3px 8px;
       white-space: nowrap;
@@ -842,7 +835,7 @@
     .badge-other  { background: rgba(122,106,85,0.14); color: var(--muted); border: 1px solid rgba(122,106,85,0.25); }
 
     .ts {
-      font-family: 'DM Mono', monospace;
+      font-family: Mukta, sans-serif;
       font-size: 11px;
       color: var(--muted);
       white-space: nowrap;
@@ -861,7 +854,7 @@
       border-radius: 9px;
       color: var(--text);
       font-size: 14px;
-      font-family: 'DM Sans', sans-serif;
+      font-family: Mukta, sans-serif;
       padding: 10px 14px 10px 38px;
       outline: none;
       transition: border-color 0.15s, box-shadow 0.15s;
@@ -967,7 +960,7 @@
     }
 
     .note-ts {
-      font-family: 'DM Mono', monospace;
+      font-family: Mukta, sans-serif;
       font-size: 11px;
       color: var(--muted);
       position: relative;
@@ -984,10 +977,9 @@
     }
 
     .facts-table th {
-      font-family: 'DM Mono', monospace;
+      font-family: Mukta, sans-serif;
       font-size: 10px;
-      text-transform: uppercase;
-      letter-spacing: 1.5px;
+      
       color: var(--muted);
       padding: 14px 16px;
       text-align: left;
@@ -1036,10 +1028,9 @@
     }
     .fact-detail-block { min-width: 140px; }
     .fact-detail-label {
-      font-family: 'DM Mono', monospace;
+      font-family: Mukta, sans-serif;
       font-size: 10px;
-      text-transform: uppercase;
-      letter-spacing: 1.2px;
+      
       color: var(--muted);
       margin-bottom: 5px;
     }
@@ -1048,7 +1039,7 @@
 
     .fact-key { color: var(--accent2); font-weight: 500; }
     .fact-value { color: var(--text); }
-    .fact-source { color: var(--muted); font-family: 'DM Mono', monospace; font-size: 12px; }
+    .fact-source { color: var(--muted); font-family: Mukta, sans-serif; font-size: 12px; }
 
     .conf-wrap { display: flex; align-items: center; gap: 8px; }
 
@@ -1066,7 +1057,7 @@
     .conf-low  { background: var(--red); }
 
     .conf-pct {
-      font-family: 'DM Mono', monospace;
+      font-family: Mukta, sans-serif;
       font-size: 12px;
       color: var(--muted);
     }
@@ -1108,7 +1099,7 @@
     .pip-neu { background: var(--muted); }
     .pip-neg { background: var(--red); box-shadow: 0 0 6px rgba(166,63,40,0.4); }
 
-    .mood-time { font-family: 'DM Mono', monospace; font-size: 12px; color: var(--muted); }
+    .mood-time { font-family: Mukta, sans-serif; font-size: 12px; color: var(--muted); }
     .mood-label { font-size: 14px; color: var(--text); }
 
     .skills-grid {
@@ -1169,7 +1160,7 @@
     }
 
     .skill-intent {
-      font-family: 'DM Mono', monospace;
+      font-family: Mukta, sans-serif;
       font-size: 13px;
       font-weight: 500;
       color: var(--accent);
@@ -1179,7 +1170,7 @@
     .skill-desc { font-size: 13px; color: var(--muted); line-height: 1.5; position: relative; z-index: 1; overflow-y: auto; }
 
     .skill-source {
-      font-family: 'DM Mono', monospace;
+      font-family: Mukta, sans-serif;
       font-size: 11px;
       color: var(--border2);
       position: relative; z-index: 1;
@@ -1197,10 +1188,9 @@
     .skill-flip:hover .skill-toggle { opacity: 1; }
 
     .skill-back-title {
-      font-family: 'DM Mono', monospace;
+      font-family: Mukta, sans-serif;
       font-size: 10.5px;
-      text-transform: uppercase;
-      letter-spacing: 1.2px;
+      
       color: var(--accent2);
       margin-bottom: 2px;
     }
@@ -1209,7 +1199,7 @@
       font-size: 12px;
       color: var(--muted);
       line-height: 1.8;
-      font-family: 'DM Mono', monospace;
+      font-family: Mukta, sans-serif;
     }
 
     @media (prefers-reduced-motion: reduce) { .skill-card { transition: none; } }
@@ -1324,7 +1314,7 @@
     }
 
     .bubble-ts {
-      font-family: 'DM Mono', monospace;
+      font-family: Mukta, sans-serif;
       font-size: 10px;
       color: var(--muted);
       margin-top: 4px;
@@ -1374,7 +1364,7 @@
       border-radius: 10px;
       color: var(--text);
       font-size: 14px;
-      font-family: 'DM Sans', sans-serif;
+      font-family: Mukta, sans-serif;
       padding: 11px 14px;
       outline: none;
       transition: border-color 0.15s, box-shadow 0.15s;
@@ -1389,7 +1379,7 @@
       border-radius: 10px;
       color: #faf3e6;
       font-size: 14px;
-      font-family: 'DM Sans', sans-serif;
+      font-family: Mukta, sans-serif;
       font-weight: 500;
       padding: 11px 22px;
       cursor: pointer;
@@ -1523,7 +1513,7 @@
       border: none;
       outline: none;
       color: var(--text);
-      font-family: 'DM Sans', sans-serif;
+      font-family: Mukta, sans-serif;
       font-size: 15px;
       padding: 16px 16px 16px 42px;
     }
@@ -1553,7 +1543,7 @@
       padding: 20px; margin-bottom: 16px;
     }
     .settings-block h3 {
-      font-family: 'DM Mono', monospace; font-size: 11px; text-transform: uppercase; letter-spacing: 1.5px;
+      font-family: Mukta, sans-serif; font-size: 11px; 
       color: var(--muted); margin-bottom: 12px;
     }
     .settings-block p.settings-note { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
@@ -1563,12 +1553,12 @@
       background: var(--surface2); color: var(--text); font-family: inherit; outline: none;
     }
     .settings-row input:focus { border-color: var(--accent3); box-shadow: 0 0 0 3px var(--glow); }
-    .config-kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; font-family: 'DM Mono', monospace; font-size: 12.5px; }
+    .config-kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; font-family: Mukta, sans-serif; font-size: 12.5px; }
     .config-kv dt { color: var(--muted); }
     .config-kv dd { color: var(--text); word-break: break-word; }
 
     .export-btn, .action-btn {
-      font-family: 'DM Mono', monospace; font-size: 11px; text-transform: uppercase; letter-spacing: 1px;
+      font-family: Mukta, sans-serif; font-size: 11px; 
       background: var(--surface2); border: 1px solid var(--border2); border-radius: 8px;
       padding: 8px 13px; color: var(--text); cursor: pointer; transition: border-color .15s, background .15s;
       white-space: nowrap;
@@ -1669,7 +1659,7 @@
      row keeps a minimum width and scrolls inside .hm-wrap (see loadHeatmap). */
   .hm-cells { display: flex; gap: 2px; flex: 1 1 auto; min-width: 760px; }
   .hm-cell { flex: 1 1 0; min-width: 7px; height: 11px; border-radius: 2px; background: rgba(127,127,127,0.18); }
-  .hm-cell.hm-done { background: #c1502e; }
+  .hm-cell.hm-done { background: #e0702a; }
   .hm-cell.hm-miss { background: rgba(127,127,127,0.35); }
   .hm-cell.hm-unk { background: repeating-linear-gradient(45deg, rgba(127,127,127,0.10), rgba(127,127,127,0.10) 2px, transparent 2px, transparent 4px); }
   .hm-legend { display: flex; gap: 14px; font-size: 12px; opacity: 0.8; margin: 10px 0; flex-wrap: wrap; }
@@ -1700,26 +1690,24 @@
       background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--accent);
       border-radius: 12px; padding: 18px 20px; margin-bottom: 18px; box-shadow: var(--shadow);
     }
-    .t-eyebrow { font-family: 'DM Mono', monospace; font-size: 11px; letter-spacing: 1px;
-                 text-transform: uppercase; color: var(--muted); }
-    .t-top-title { font-family: 'DM Serif Display', serif; font-size: 26px; margin: 4px 0 2px;
+    .t-eyebrow { font-family: Mukta, sans-serif; font-size: 11px;  color: var(--muted); }
+    .t-top-title { font-family: Eczar, serif; font-size: 26px; margin: 4px 0 2px;
                    overflow-wrap: anywhere; }
     .t-top-why { color: var(--muted); font-size: 14px; }
     .t-kind { display: inline-block; margin-top: 8px; padding: 2px 8px; border-radius: 999px;
-              font-family: 'DM Mono', monospace; font-size: 11px; background: var(--glow2); color: var(--accent2); }
+              font-family: Mukta, sans-serif; font-size: 11px; background: var(--glow2); color: var(--accent2); }
     .today-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 30px; }
     .t-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
               padding: 14px 16px; min-width: 0; }
-    .t-card h3 { font-family: 'DM Mono', monospace; font-size: 11px; font-weight: 500; letter-spacing: 1px;
-                 text-transform: uppercase; color: var(--muted); margin-bottom: 10px; }
+    .t-card h3 { font-family: Mukta, sans-serif; font-size: 11px; font-weight: 500;  color: var(--muted); margin-bottom: 10px; }
     .t-row { display: flex; align-items: baseline; gap: 10px; padding: 5px 0; font-size: 14px;
              border-bottom: 1px dashed var(--border); }
     .t-row:last-child { border-bottom: 0; }
-    .t-row .t-when { font-family: 'DM Mono', monospace; font-size: 12px; color: var(--muted); flex: 0 0 auto; min-width: 54px; }
+    .t-row .t-when { font-family: Mukta, sans-serif; font-size: 12px; color: var(--muted); flex: 0 0 auto; min-width: 54px; }
     .t-row .t-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
-    .t-row .t-tag { flex: 0 0 auto; font-family: 'DM Mono', monospace; font-size: 11px; color: var(--muted); }
+    .t-row .t-tag { flex: 0 0 auto; font-family: Mukta, sans-serif; font-size: 11px; color: var(--muted); }
     .t-row .t-tag.late { color: var(--red); font-weight: 500; }
-    .t-big { font-family: 'DM Serif Display', serif; font-size: 30px; line-height: 1.1; }
+    .t-big { font-family: Eczar, serif; font-size: 30px; line-height: 1.1; }
     .t-sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
     .t-bar { height: 8px; border-radius: 999px; background: var(--surface2); border: 1px solid var(--border);
              overflow: hidden; margin: 8px 0; }
@@ -1734,13 +1722,13 @@
     .ab-mod { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 10px; }
     .ab-mod summary { cursor: pointer; padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; list-style: none; }
     .ab-mod summary::-webkit-details-marker { display: none; }
-    .ab-mod summary b { font: 400 20px/1.3 'DM Serif Display', serif; }
-    .ab-mod summary .t-tag { font: 11px 'DM Mono', monospace; color: var(--muted); }
+    .ab-mod summary b { font: 600 20px/1.3 Eczar, serif; }
+    .ab-mod summary .t-tag { font: 11px Mukta, sans-serif; color: var(--muted); }
     .ab-about { flex-basis: 100%; color: var(--muted); font-size: 14px; }
     .ab-says { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 0 18px; padding: 0 16px 12px; }
     .ab-say { font: inherit; font-size: 14px; text-align: left; color: var(--text); background: none; border: 0; border-top: 1px dashed var(--border); padding: 11px 0; min-height: 44px; cursor: pointer; overflow-wrap: anywhere; }
     .ab-say:hover { color: var(--accent2); }
-    .ab-say .t-tag { display: block; font: 11px 'DM Mono', monospace; color: var(--muted); }
+    .ab-say .t-tag { display: block; font: 11px Mukta, sans-serif; color: var(--muted); }
 
     .feed-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
     .chip { padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface);
@@ -1754,7 +1742,7 @@
     .feed-head .ts { margin-left: auto; }
     .feed-q { margin-top: 6px; overflow-wrap: anywhere; }
     .feed-a { margin-top: 4px; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; white-space: pre-wrap; }
-    .mod-chip { font-family: 'DM Mono', monospace; font-size: 11px; padding: 2px 8px; border-radius: 999px;
+    .mod-chip { font-family: Mukta, sans-serif; font-size: 11px; padding: 2px 8px; border-radius: 999px;
                 border: 1px solid var(--border2); color: var(--muted); }
     .feed-item.notice { border-left: 4px solid var(--gold); }
 
@@ -1763,7 +1751,7 @@
                   padding: 10px 14px; margin-bottom: 8px; }
     .search-hit .hit-title { font-weight: 500; overflow-wrap: anywhere; }
     .search-hit .hit-snip { color: var(--muted); font-size: 14px; margin-top: 3px; overflow-wrap: anywhere; }
-    .search-hit .hit-meta { font-family: 'DM Mono', monospace; font-size: 11px; color: var(--muted); margin-top: 4px; }
+    .search-hit .hit-meta { font-family: Mukta, sans-serif; font-size: 11px; color: var(--muted); margin-top: 4px; }
     .search-err { color: var(--red); font-size: 13px; }
 
     details.explain { margin: 4px 0 0 44px; font-size: 13px; max-width: min(640px, 100%); }
@@ -1780,11 +1768,10 @@
                 border-radius: 999px; background: var(--surface2); border: 1px solid var(--border); overflow: hidden; }
     .conf-bar > i { display: block; height: 100%; background: var(--teal); }
     .explain-body ol { margin: 4px 0 0 18px; color: var(--muted); }
-    .bubble-via { font-family: 'DM Mono', monospace; font-size: 11px; color: var(--muted); }
+    .bubble-via { font-family: Mukta, sans-serif; font-size: 11px; color: var(--muted); }
 
     .pref-group { margin-bottom: 14px; }
-    .pref-group h4 { font-family: 'DM Mono', monospace; font-size: 11px; letter-spacing: 1px;
-                     text-transform: uppercase; color: var(--muted); margin: 14px 0 6px; }
+    .pref-group h4 { font-family: Mukta, sans-serif; font-size: 11px;  color: var(--muted); margin: 14px 0 6px; }
     .pref-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px dashed var(--border); }
     .pref-row label { flex: 1 1 auto; min-width: 0; font-size: 14px; }
     .pref-row .pref-help { display: block; color: var(--muted); font-size: 12px; }
@@ -1853,21 +1840,24 @@
     .vc-type input { flex: 1; background: rgba(236,223,200,.08); border: 1px solid rgba(236,223,200,.2); color: inherit;
       border-radius: 999px; padding: 9px 14px; }
   </style>
+  <link rel="stylesheet" href="/static/olympus.css">
+<link rel="stylesheet" href="/static/temple.css">
 </head>
 <body>
+{% include 'olympus.html' %}
 
 <!-- ── Sidebar ──────────────────────────────────────────── -->
 <aside class="sidebar">
   <div class="brand">
     <div class="brand-icon">
-      <img src="/static/img/gods/flame-icon.png" alt="">
+      <img src="/static/img/prints/flame.webp" alt="">
       <span class="ember e1"></span>
       <span class="ember e2"></span>
       <span class="ember e3"></span>
     </div>
     <div class="brand-text">
       <div class="brand-name">Hestia <span class="status-dot" title="Online"></span></div>
-      <span>personal ai</span>
+      <span>Mount Olympus</span>
     </div>
   </div>
 
@@ -1877,6 +1867,9 @@
     <div class="nav-label">Now</div>
     <a href="#" class="active" role="tab" aria-selected="true" data-section="today">
       <span class="nav-icon"><img src="/static/img/motifs/sun.png" alt=""></span> Today
+    </a>
+    <a href="/screen">
+      <span class="nav-icon"><img src="/static/img/motifs/torch_alt.png" alt=""></span> Big screen
     </a>
     <a href="/command">
       <span class="nav-icon"><img src="/static/img/motifs/pedestal.png" alt=""></span> Command centre
@@ -2005,14 +1998,15 @@
 <!-- ── Main ─────────────────────────────────────────────── -->
 <div class="main-wrap">
   <div class="topbar">
+    <button type="button" class="o-return" aria-label="Return to Olympus">Home</button>
     <div class="topbar-greet" id="topbar-greet">Welcome back.</div>
     <div class="topbar-right">
       <form class="topbar-search" id="globalSearchForm" role="search" autocomplete="off">
         <input type="search" id="globalSearch" placeholder="Search everything…  ( / )" aria-label="Search memory, documents and photos" maxlength="200">
       </form>
       <div class="topbar-pill" id="livePill"><span class="status-dot"></span> <span id="livePillText">Online</span></div>
-      <button class="theme-toggle" id="themeToggle" type="button" title="Toggle light/dark" aria-label="Toggle light or dark theme">🌙</button>
-      {% if auth_mode == 'password' %}<form class="signout-form" method="post" action="/logout"><button class="theme-toggle" type="submit" title="Sign out" aria-label="Sign out">⎋</button></form>{% endif %}
+      <button class="theme-toggle" id="themeToggle" type="button" title="Toggle light/dark" aria-label="Toggle light or dark theme">Dark</button>
+      {% if auth_mode == 'password' %}<form class="signout-form" method="post" action="/logout"><button class="theme-toggle" type="submit" title="Sign out" aria-label="Sign out">Sign out</button></form>{% endif %}
       <button class="cmdk-hint" id="cmdkHint" type="button" title="Jump to a section">Jump to <kbd>⌘K</kbd></button>
       <div class="topbar-clock" id="topbar-clock">—</div>
     </div>
@@ -2025,13 +2019,13 @@
       <div class="page-header">
         <div class="page-header-text">
           <div class="page-eyebrow" id="today-eyebrow">Today</div>
-          <h1 class="page-title">Your <em>Day</em></h1>
+          <h1 class="page-title">Your Day</h1>
         </div>
         <div class="page-actions">
-          <button class="export-btn" id="todayRefresh" type="button">↻ Refresh</button>
+          <button class="export-btn" id="todayRefresh" type="button">Refresh</button>
         </div>
         <div class="page-figure" aria-hidden="true">
-          <img src="/static/img/gods/hearth.png" alt="">
+          <img src="/static/img/prints/hearth.webp" alt="">
         </div>
       </div>
       <div class="today-top" id="today-top">
@@ -2053,17 +2047,17 @@
         <img class="hero-star s2" src="/static/img/motifs/star_small.png" alt="">
         <div class="hero-text">
           <div class="hero-eyebrow">Dashboard</div>
-          <h1 class="hero-title" id="hero-title">Hestia is <em>running.</em></h1>
-          <p class="hero-sub">Keeper of the hearth — quietly watching over your notes, facts, moods and skills so nothing gets lost.</p>
+          <h1 class="hero-title" id="hero-title">Hestia is running.</h1>
+          <p class="hero-sub">What she has kept and learned so far.</p>
         </div>
         <div class="hero-figure">
           <div class="flower-widget" id="heroFlower">
-            <img class="flower-widget__sizer" src="/static/img/gods/hearth.png" alt="" aria-hidden="true">
+            <img class="flower-widget__sizer" src="/static/img/prints/hearth.webp" alt="" aria-hidden="true">
             <div class="flower-widget__layer flower-widget__layer--bg" id="flowerLayerBg">
-              <img id="flowerImgFront" src="/static/img/gods/hearth.png" alt="Hestia, goddess of the hearth">
+              <img id="flowerImgFront" src="/static/img/prints/hearth.webp" alt="Hestia, goddess of the hearth">
             </div>
             <div class="flower-widget__layer flower-widget__layer--top" id="flowerLayerTop" aria-hidden="true">
-              <img id="flowerImgReveal" src="/static/img/gods/hearth.png" alt="">
+              <img id="flowerImgReveal" src="/static/img/prints/hearth.webp" alt="">
             </div>
           </div>
         </div>
@@ -2114,7 +2108,7 @@
       <div class="page-header">
         <div class="page-header-text">
           <div class="page-eyebrow">Memory</div>
-          <h1 class="page-title"><em>Interaction</em> History</h1>
+          <h1 class="page-title">Interaction History</h1>
         </div>
         <div class="page-actions">
           <div class="export-group" data-export-widget="mnemosyne" data-datasets="history" hidden></div>
@@ -2137,7 +2131,7 @@
       <div class="page-header">
         <div class="page-header-text">
           <div class="page-eyebrow">Mnemosyne</div>
-          <h1 class="page-title">Your <em>Notes</em></h1>
+          <h1 class="page-title">Your Notes</h1>
         </div>
         <div class="page-actions">
           <div class="export-group" data-export-widget="mnemosyne" data-datasets="notes" hidden></div>
@@ -2158,7 +2152,7 @@
       <div class="page-header">
         <div class="page-header-text">
           <div class="page-eyebrow">Mnemosyne</div>
-          <h1 class="page-title">Knowledge <em>Graph</em></h1>
+          <h1 class="page-title">Knowledge Graph</h1>
         </div>
         <div class="page-actions">
           <input id="graph-search" type="search" placeholder="Find a node…" aria-label="Find a node"
@@ -2182,7 +2176,7 @@
       <div class="page-header">
         <div class="page-header-text">
           <div class="page-eyebrow">Mnemosyne</div>
-          <h1 class="page-title">Known <em>Facts</em></h1>
+          <h1 class="page-title">Known Facts</h1>
         </div>
         <div class="page-actions">
           <div class="export-group" data-export-widget="mnemosyne" data-datasets="facts" hidden></div>
@@ -2212,7 +2206,7 @@
       <div class="page-header">
         <div class="page-header-text">
           <div class="page-eyebrow">Wellbeing</div>
-          <h1 class="page-title">Mood <em>Log</em></h1>
+          <h1 class="page-title">Mood Log</h1>
         </div>
         <div class="page-figure" aria-hidden="true">
           <img src="/static/img/gods/dionysus.png" alt="">
@@ -2229,10 +2223,10 @@
       <div class="page-header">
         <div class="page-header-text">
           <div class="page-eyebrow" id="ab-count">Abilities</div>
-          <h1 class="page-title">What Hestia <em>can do</em></h1>
+          <h1 class="page-title">What Hestia can do</h1>
         </div>
         <div class="page-figure" aria-hidden="true">
-          <img src="/static/img/gods/zeus.png" alt="">
+          <img src="/static/img/prints/hearth.webp" alt="">
         </div>
       </div>
       <input type="search" class="chat-input ab-find" id="ab-find" placeholder="Search, such as invoice, wifi or sleep" aria-label="Search abilities" maxlength="80">
@@ -2247,7 +2241,7 @@
       <div class="page-header">
         <div class="page-header-text">
           <div class="page-eyebrow">Apollo</div>
-          <h1 class="page-title">Health <em>Trends</em></h1>
+          <h1 class="page-title">Health Trends</h1>
         </div>
         <div class="page-actions">
           <div class="export-group" data-export-widget="apollo" hidden></div>
@@ -2277,7 +2271,7 @@
       <div class="page-header">
         <div class="page-header-text">
           <div class="page-eyebrow">Artemis</div>
-          <h1 class="page-title">Habit <em>Heatmap</em></h1>
+          <h1 class="page-title">Habit Heatmap</h1>
         </div>
         <div class="page-actions">
           <div class="export-group" data-export-widget="artemis" hidden></div>
@@ -2299,7 +2293,7 @@
       <div class="page-header">
         <div class="page-header-text">
           <div class="page-eyebrow">Pluto</div>
-          <h1 class="page-title">Finance <em>Portfolio</em></h1>
+          <h1 class="page-title">Finance Portfolio</h1>
         </div>
         <div class="page-actions">
           <div class="export-group" data-export-widget="pluto" hidden></div>
@@ -2370,7 +2364,7 @@
       <div class="page-header">
         <div class="page-header-text">
           <div class="page-eyebrow">Artemis</div>
-          <h1 class="page-title">Habits &amp; <em>Goals</em></h1>
+          <h1 class="page-title">Habits &amp; Goals</h1>
         </div>
         <div class="page-actions">
           <div class="export-group" data-export-widget="artemis" hidden></div>
@@ -2397,7 +2391,7 @@
       <div class="page-header">
         <div class="page-header-text">
           <div class="page-eyebrow">Athena</div>
-          <h1 class="page-title">Ask Your <em>Documents</em></h1>
+          <h1 class="page-title">Ask Your Documents</h1>
         </div>
         <div class="page-actions">
           <div class="export-group" data-export-widget="athena" hidden></div>
@@ -2420,7 +2414,7 @@
       </div>
       <div class="athena-ask">
         <input type="text" id="athena-input" placeholder="Ask something about your documents…">
-        <button class="send-btn" id="athena-send" type="button">Ask ↑</button>
+        <button class="send-btn" id="athena-send" type="button">Ask</button>
       </div>
       <div class="athena-result" id="athena-result" style="display:none;"></div>
       <div style="margin-top:20px;">
@@ -2435,13 +2429,13 @@
       <div class="page-header">
         <div class="page-header-text">
           <div class="page-eyebrow">Chronos</div>
-          <h1 class="page-title">Time &amp; <em>Weather</em></h1>
+          <h1 class="page-title">Time &amp; Weather</h1>
         </div>
         <div class="page-actions">
           <div class="export-group" data-export-widget="chronos" hidden></div>
         </div>
         <div class="page-figure" aria-hidden="true">
-          <img src="/static/img/gods/zeus.png" alt="">
+          <img src="/static/img/prints/hearth.webp" alt="">
         </div>
       </div>
       <div class="metric-grid" id="chronos-now">
@@ -2455,8 +2449,8 @@
     <section id="chat" class="section">
       <div class="page-header">
         <div class="page-header-text">
-          <div class="page-eyebrow">Interface</div>
-          <h1 class="page-title">Talk to <em>Hestia</em></h1>
+          <div class="page-eyebrow">Conversation</div>
+          <h1 class="page-title">Hestia</h1>
         </div>
         <div class="page-figure" aria-hidden="true">
           <img src="/static/img/gods/orpheus.png" alt="">
@@ -2470,12 +2464,12 @@
           <span class="vi-dnd" id="voice-indicator-dnd" hidden>Do not disturb</span>
         </div>
         <div class="chat-footer">
-          <input type="text" class="chat-input" id="chat-input" placeholder="Ask Hestia anything…">
+          <input type="text" class="chat-input" id="chat-input" placeholder="Write to Hestia…">
           <input type="file" id="chat-photo" accept="image/*" hidden>
-          <button class="mic-btn" id="chat-talk" type="button" title="Voice chat: talk with Hestia hands-free" aria-label="Voice chat">🎧</button>
-          <button class="mic-btn" id="chat-attach" type="button" title="Identify a photo (type a note first, e.g. 'next to a credit card')" aria-label="Identify a photo">📎</button>
-          <button class="mic-btn" id="chat-mic" type="button" title="Speak" aria-label="Speak">🎙</button>
-          <button class="send-btn" id="chat-send" type="button">Send ↑</button>
+          <button class="mic-btn" id="chat-talk" type="button" title="Voice chat: talk with Hestia hands-free" aria-label="Talk">Talk</button>
+          <button class="mic-btn" id="chat-attach" type="button" title="Identify a photo (type a note first, e.g. 'next to a credit card')" aria-label="Identify a photo">Photo</button>
+          <button class="mic-btn" id="chat-mic" type="button" title="Dictate" aria-label="Dictate">Dictate</button>
+          <button class="send-btn" id="chat-send" type="button">Send</button>
         </div>
       </div>
     </section>
@@ -2485,7 +2479,7 @@
       <div class="page-header">
         <div class="page-header-text">
           <div class="page-eyebrow" id="activity-live">Live feed</div>
-          <h1 class="page-title">Recent <em>Activity</em></h1>
+          <h1 class="page-title">Recent Activity</h1>
         </div>
         <div class="page-figure" aria-hidden="true">
           <img src="/static/img/gods/orpheus.png" alt="">
@@ -2500,8 +2494,7 @@
     <section id="search" class="section">
       <div class="page-header">
         <div class="page-header-text">
-          <div class="page-eyebrow">Mnemosyne · Athena · Iris</div>
-          <h1 class="page-title">Find <em>Everything</em></h1>
+          <h1 class="page-title">Find Everything</h1>
         </div>
         <div class="page-figure" aria-hidden="true">
           <img src="/static/img/gods/muse.png" alt="">
@@ -2516,10 +2509,10 @@
       <div class="page-header">
         <div class="page-header-text">
           <div class="page-eyebrow">System</div>
-          <h1 class="page-title">Dashboard <em>Settings</em></h1>
+          <h1 class="page-title">Dashboard Settings</h1>
         </div>
         <div class="page-figure" aria-hidden="true">
-          <img src="/static/img/gods/zeus.png" alt="">
+          <img src="/static/img/prints/hearth.webp" alt="">
         </div>
       </div>
 
@@ -2552,7 +2545,7 @@
       <div class="settings-block">
         <h3>Export Data</h3>
         <div class="settings-row">
-          <button class="action-btn" id="exportAllBtn" type="button">Export All Data ↓</button>
+          <button class="action-btn" id="exportAllBtn" type="button">Export all data</button>
         </div>
         <p class="settings-note">Or one table at a time, as CSV (opens in Excel or Sheets) or JSON:</p>
         <div class="export-list" id="export-list"></div>
@@ -2567,7 +2560,7 @@
 
       <div class="settings-block">
         <h3>Voice</h3>
-        <p class="settings-note">Tap 🎙 in Chat to speak your message (uses core/stt.py on the server), and 🔊 on any of Hestia's replies to hear it read aloud (core/tts.py). Requires microphone permission in your browser; both fall back to a friendly error if the engines aren't configured.</p>
+        <p class="settings-note">Press Dictate in Chat to speak your message (uses core/stt.py on the server), and Read aloud on any of Hestia's replies to hear it read aloud (core/tts.py). Requires microphone permission in your browser; both fall back to a friendly error if the engines aren't configured.</p>
       </div>
     </section>
 
@@ -2588,7 +2581,7 @@
 <!-- ── API key gate ─────────────────────────────────────── -->
 <div class="auth-gate" id="authGate" hidden>
   <div class="auth-gate-panel">
-    <div style="font-family:'DM Mono',monospace;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;">API key required</div>
+    <div style="font-family:Mukta,monospace;font-size:12px;color:var(--muted);">API key required</div>
     <input type="password" id="authKeyInput" placeholder="Enter API key">
     <button id="authKeySubmit" type="button">Unlock</button>
   </div>
@@ -2609,6 +2602,7 @@
   <form class="vc-type" id="vc-type"><input id="vc-type-input" placeholder="…or type and she'll answer out loud" autocomplete="off"></form>
   <div class="vc-hint" id="vc-hint">Just talk. She answers as soon as you pause, and you can interrupt her any time by speaking. Headphones work best.</div>
 </div>
+<script src="/static/voice.js"></script>
 <script>
   // ── API key + fetch wrapper (adds X-API-Key, surfaces JSON errors) ──
   let apiKey = sessionStorage.getItem('hestia_api_key') || '';
@@ -2721,9 +2715,10 @@
     const attr = document.documentElement.getAttribute('data-theme');
     const dark = attr ? attr === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
     const btn = document.getElementById('themeToggle');
-    if (btn) { btn.textContent = dark ? '☀️' : '🌙'; btn.setAttribute('aria-pressed', String(dark)); }
+    if (btn) { btn.textContent = dark ? 'Light' : 'Dark'; btn.setAttribute('aria-pressed', String(dark)); }
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = dark ? '#14201f' : '#f1e6d3';
+    if (window.Chart) { const c = getComputedStyle(document.documentElement); Chart.defaults.color = c.getPropertyValue('--muted').trim(); Chart.defaults.font.family = 'Mukta, sans-serif'; Chart.defaults.font.size = 13; }
+    if (meta) meta.content = dark ? '#0e2a33' : '#1b4f5e';
   }
   function applyTheme(t) {
     if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t);
@@ -2786,13 +2781,13 @@
   function updateGreeting() {
     const now = new Date();
     const h = now.getHours();
-    const word = h < 5 ? 'Burning quietly through the night'
+    const word = h < 5 ? 'Good night'
                : h < 12 ? 'Good morning'
                : h < 17 ? 'Good afternoon'
                : h < 22 ? 'Good evening'
-               : 'Burning quietly through the night';
+               : 'Good night';
     const greetEl = document.getElementById('topbar-greet');
-    if (greetEl) greetEl.innerHTML = `<strong>${word}.</strong> The hearth is lit.`;
+    if (greetEl) greetEl.innerHTML = `${word}`;
     const clockEl = document.getElementById('topbar-clock');
     if (clockEl) {
       clockEl.textContent = now.toLocaleString([], {
@@ -2836,6 +2831,7 @@
 
   function goTo(item) { if (item.href) location.href = item.href; else jumpTo(item.section); }
   function jumpTo(section) {
+    document.getElementById('olympus').hidden = true;
     document.querySelectorAll('.nav a, .mobile-tabbar a').forEach(l => {
       l.classList.remove('active');
       if (l.hasAttribute('role')) l.setAttribute('aria-selected', 'false');
@@ -2873,7 +2869,9 @@
     window._hCharts[id] = new Chart(c, cfg);
   }
 
+  function worded(key) { return String(key).replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()); }   // current_date -> Current date
   function metricCard(label, value, icon) {
+    label = worded(label);
     return `<div class="metric-card"><div class="metric-icon"><img src="/static/img/motifs/${icon || 'apple.png'}" alt=""></div><div><div class="metric-label">${esc(label)}</div><div class="metric-value">${esc(value)}</div></div></div>`;
   }
 
@@ -2902,14 +2900,14 @@
           labels: sleep.map(x => x.date),
           datasets: [
             { type: 'bar', label: 'Hours', data: sleep.map(x => x.hours), backgroundColor: 'rgba(193,80,46,0.55)', yAxisID: 'y' },
-            { type: 'line', label: 'Score', data: sleep.map(x => x.score), borderColor: '#4a7c8c', tension: 0.3, pointRadius: 2, yAxisID: 'y1', spanGaps: true }
+            { type: 'line', label: 'Score', data: sleep.map(x => x.score), borderColor: '#4f97a8', tension: 0.3, pointRadius: 2, yAxisID: 'y1', spanGaps: true }
           ]
         },
         options: { scales: { y: { beginAtZero: true, title: { display: true, text: 'hours' } }, y1: { position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false } } } }
       });
       chartOn('healthWeightChart', {
         type: 'line',
-        data: { labels: weight.map(x => x.date), datasets: [{ label: `Weight (${u.weight || 'kg'})`, data: weight.map(x => x.value), borderColor: '#c1502e', tension: 0.3, pointRadius: 2 }] },
+        data: { labels: weight.map(x => x.date), datasets: [{ label: `Weight (${u.weight || 'kg'})`, data: weight.map(x => x.value), borderColor: '#e0702a', tension: 0.3, pointRadius: 2 }] },
         options: { plugins: { legend: { display: false } } }
       });
       chartOn('healthWaterChart', {
@@ -2918,14 +2916,14 @@
           labels: water.map(x => x.date),
           datasets: [
             { type: 'bar', label: 'ml', data: water.map(x => x.ml), backgroundColor: 'rgba(74,124,140,0.6)' },
-            { type: 'line', label: 'Goal', data: water.map(x => x.goal_ml), borderColor: '#c1502e', borderDash: [5, 4], pointRadius: 0 }
+            { type: 'line', label: 'Goal', data: water.map(x => x.goal_ml), borderColor: '#e0702a', borderDash: [5, 4], pointRadius: 0 }
           ]
         },
         options: { scales: { y: { beginAtZero: true } } }
       });
       chartOn('healthMoodChart', {
         type: 'line',
-        data: { labels: mood.map(x => x.date), datasets: [{ label: 'Mood', data: mood.map(x => x.score), borderColor: '#c1502e', backgroundColor: 'rgba(193,80,46,0.12)', fill: true, tension: 0.35, pointRadius: 2 }] },
+        data: { labels: mood.map(x => x.date), datasets: [{ label: 'Mood', data: mood.map(x => x.score), borderColor: '#e0702a', backgroundColor: 'rgba(224,112,42,0.14)', fill: true, tension: 0.35, pointRadius: 2 }] },
         options: { plugins: { legend: { display: false } }, scales: { y: { min: -2, max: 2, ticks: { stepSize: 1, callback: v => v > 0 ? 'pos' : v < 0 ? 'neg' : 'neu' } } } }
       });
 
@@ -2971,7 +2969,7 @@
     canvas.parentElement.style.cssText += 'position:relative;height:340px;';
     chartOn('plutoCatChart', {
       type: 'doughnut',
-      data: { labels: rows.map(r => r.name), datasets: [{ data: rows.map(r => r.v), backgroundColor: ['#c1502e', '#4a7c8c', '#d9a441', '#7d5a8c', '#5b8c5a', '#a0522d', '#6a7f96', '#b0788f'] }] },
+      data: { labels: rows.map(r => r.name), datasets: [{ data: rows.map(r => r.v), backgroundColor: ['#e0702a', '#4f97a8', '#d9a441', '#7d5a8c', '#5b8c5a', '#a0522d', '#6a7f96', '#b0788f'] }] },
       options: { maintainAspectRatio: false, plugins: { legend: { position: 'right' }, title: { display: true, text: 'Spending by category' } } }
     });
     fetchJSON('/api/pluto/investments').then(inv => {
@@ -2982,7 +2980,7 @@
       c2.parentElement.style.cssText += 'position:relative;height:340px;';
       chartOn('plutoInvChart', {
         type: 'doughnut',
-        data: { labels: items.map(r => r.name), datasets: [{ data: items.map(r => r.v), backgroundColor: ['#4a7c8c', '#c1502e', '#d9a441', '#7d5a8c', '#5b8c5a', '#a0522d'] }] },
+        data: { labels: items.map(r => r.name), datasets: [{ data: items.map(r => r.v), backgroundColor: ['#4f97a8', '#e0702a', '#d9a441', '#7d5a8c', '#5b8c5a', '#a0522d'] }] },
         options: { maintainAspectRatio: false, plugins: { legend: { position: 'right' }, title: { display: true, text: 'Investment allocation (by amount)' } } }
       });
     }).catch(() => {});
@@ -2997,10 +2995,10 @@
       canvas.style.display = '';
       const labels = d.daily_predictions.map((_, i) => 'Day +' + (i + 1));
       const line = (label, data, extra) => Object.assign({ label, data, fill: false, tension: 0.25 }, extra || {});
-      const sets = [line('Predicted', d.daily_predictions, { borderColor: '#c1502e' })];
+      const sets = [line('Predicted', d.daily_predictions, { borderColor: '#e0702a' })];
       if (d.daily_upper) {
-        sets.push(line('Upper (80%)', d.daily_upper, { borderColor: '#4a7c8c', borderDash: [5, 4], pointRadius: 0 }));
-        sets.push(line('Lower (80%)', d.daily_lower, { borderColor: '#4a7c8c', borderDash: [5, 4], pointRadius: 0 }));
+        sets.push(line('Upper (80%)', d.daily_upper, { borderColor: '#4f97a8', borderDash: [5, 4], pointRadius: 0 }));
+        sets.push(line('Lower (80%)', d.daily_lower, { borderColor: '#4f97a8', borderDash: [5, 4], pointRadius: 0 }));
       }
       chartOn('plutoForecastChart', { type: 'line', data: { labels, datasets: sets },
         options: { plugins: { title: { display: true, text: 'Next 7 days of spending' } } } });
@@ -3040,8 +3038,8 @@
       if (!c) { canvas.style.display = 'none'; document.getElementById('sweep-grid').innerHTML = ''; return; }
       canvas.style.display = '';
       const sets = [{ label: 'Buy & hold', data: c.buy_and_hold, borderColor: '#7a8a99', pointRadius: 0, fill: false }];
-      if (c.best_by_return) sets.push({ label: `Best return ${c.best_by_return.fast}/${c.best_by_return.slow}`, data: c.best_by_return.equity, borderColor: '#c1502e', pointRadius: 0, fill: false });
-      if (c.best_by_sharpe) sets.push({ label: `Best Sharpe ${c.best_by_sharpe.fast}/${c.best_by_sharpe.slow}`, data: c.best_by_sharpe.equity, borderColor: '#4a7c8c', pointRadius: 0, fill: false });
+      if (c.best_by_return) sets.push({ label: `Best return ${c.best_by_return.fast}/${c.best_by_return.slow}`, data: c.best_by_return.equity, borderColor: '#e0702a', pointRadius: 0, fill: false });
+      if (c.best_by_sharpe) sets.push({ label: `Best Sharpe ${c.best_by_sharpe.fast}/${c.best_by_sharpe.slow}`, data: c.best_by_sharpe.equity, borderColor: '#4f97a8', pointRadius: 0, fill: false });
       chartOn('plutoSweepChart', { type: 'line', data: { labels: c.dates, datasets: sets },
         options: { plugins: { title: { display: true, text: 'Equity curves (starting cash = 100,000)' } }, scales: { x: { ticks: { maxTicksLimit: 8 } } } } });
       const rows = (d.grid || []).slice().sort((a, b) => b.total_return_pct - a.total_return_pct).map(g =>
@@ -3079,7 +3077,7 @@
   // ── Section loaders ──────────────────────────────────
   // ── Knowledge graph (Mnemosyne) ─────────
   const GRAPH_COLORS = {
-    person: '#c1502e', place: '#2e7d6b', organisation: '#8a5cc2', concept: '#d19a2a',
+    person: '#e0702a', place: '#2e7d6b', organisation: '#8a5cc2', concept: '#d19a2a',
     thing: '#7a8a99', tag: '#4b86c2', note: '#b85c38', paper: '#2e6f9e'
   };
 
@@ -3213,7 +3211,7 @@
         fetchJSON('/api/athena/status').then(s => {
           const el = document.getElementById('athena-status');
           const entries = Object.entries(s || {}).slice(0, 4);
-          if (entries.length) el.innerHTML = entries.map(([k, v]) => `<div class="metric-card"><div class="metric-icon"><img src="/static/img/motifs/book_man.png" alt=""></div><div><div class="metric-label">${esc(k)}</div><div class="metric-value">${esc(v)}</div></div></div>`).join('');
+          if (entries.length) el.innerHTML = entries.map(([k, v]) => `<div class="metric-card"><div class="metric-icon"><img src="/static/img/motifs/book_man.png" alt=""></div><div><div class="metric-label">${esc(worded(k))}</div><div class="metric-value">${esc(v)}</div></div></div>`).join('');
         }).catch(() => {});
       }
     }).catch(() => {});
@@ -3279,7 +3277,7 @@
           type: 'bar',
           data: {
             labels,
-            datasets: [{ label: 'Interactions', data: values, backgroundColor: '#c1502e', borderRadius: 4, maxBarThickness: 36 }]
+            datasets: [{ label: 'Interactions', data: values, backgroundColor: '#e0702a', borderRadius: 4, maxBarThickness: 36 }]
           },
           options: {
             plugins: { legend: { display: false } },
@@ -3391,7 +3389,7 @@
               type: 'line',
               data: {
                 labels: data.slice().reverse().map(m => fmt(m.timestamp)),
-                datasets: [{ label: 'Mood', data: data.slice().reverse().map(m => m.score != null ? m.score : scoreOf(m.valence)), borderColor: '#c1502e', backgroundColor: 'rgba(193,80,46,0.12)', fill: true, tension: 0.35, pointRadius: 2 }]
+                datasets: [{ label: 'Mood', data: data.slice().reverse().map(m => m.score != null ? m.score : scoreOf(m.valence)), borderColor: '#e0702a', backgroundColor: 'rgba(224,112,42,0.14)', fill: true, tension: 0.35, pointRadius: 2 }]
               },
               options: {
                 plugins: { legend: { display: false } },
@@ -3424,7 +3422,7 @@
               ${hasEx ? `
               <div class="skill-face skill-face--back">
                 <div class="skill-back-title">Example phrases</div>
-                <div class="skill-examples">${sk.examples.map(e => `<div>→ ${esc(e)}</div>`).join('')}</div>
+                <div class="skill-examples">${sk.examples.map(e => `<div>${esc(e)}</div>`).join('')}</div>
                 <div class="skill-toggle">↺ Back</div>
               </div>` : ''}
             </div>
@@ -3463,7 +3461,7 @@
       fetchJSON('/api/artemis/summary').then(s => {
         const el = document.getElementById('artemis-summary');
         const entries = Object.entries(s || {}).slice(0, 4);
-        el.innerHTML = entries.length ? entries.map(([k, v]) => `<div class="metric-card"><div class="metric-icon"><img src="/static/img/motifs/apple.png" alt=""></div><div><div class="metric-label">${esc(k)}</div><div class="metric-value">${esc(v)}</div></div></div>`).join('')
+        el.innerHTML = entries.length ? entries.map(([k, v]) => `<div class="metric-card"><div class="metric-icon"><img src="/static/img/motifs/apple.png" alt=""></div><div><div class="metric-label">${esc(worded(k))}</div><div class="metric-value">${esc(v)}</div></div></div>`).join('')
           : `${emptyState('apple.png', 'No summary yet.', false, true)}`;
       }).catch(() => { document.getElementById('artemis-summary').innerHTML = `${emptyState('apple.png', 'Artemis unavailable.', false, true)}`; });
 
@@ -3476,7 +3474,7 @@
               <div class="habit-name">${esc(h.name)}</div>
               <div class="habit-meta">Streak: ${esc(h.streak ?? 0)}${h.frequency ? ' · ' + esc(h.frequency) : ''}</div>
             </div>
-            <button class="action-btn" type="button" onclick="completeHabit('${esc(h.name).replace(/'/g, "\\'")}')">✓ Done today</button>
+            <button class="action-btn" type="button" onclick="completeHabit('${esc(h.name).replace(/'/g, "\\'")}')">Done today</button>
           </div>`).join('');
       }).catch(() => { document.getElementById('artemis-habits').innerHTML = emptyState('apple.png', 'Could not load habits.'); });
 
@@ -3492,7 +3490,7 @@
       fetchJSON('/api/athena/status').then(s => {
         const el = document.getElementById('athena-status');
         const entries = Object.entries(s || {}).slice(0, 4);
-        el.innerHTML = entries.length ? entries.map(([k, v]) => `<div class="metric-card"><div class="metric-icon"><img src="/static/img/motifs/book_man.png" alt=""></div><div><div class="metric-label">${esc(k)}</div><div class="metric-value">${esc(v)}</div></div></div>`).join('')
+        el.innerHTML = entries.length ? entries.map(([k, v]) => `<div class="metric-card"><div class="metric-icon"><img src="/static/img/motifs/book_man.png" alt=""></div><div><div class="metric-label">${esc(worded(k))}</div><div class="metric-value">${esc(v)}</div></div></div>`).join('')
           : `${emptyState('book_man.png', 'No documents indexed yet.', false, true)}`;
       }).catch(() => { document.getElementById('athena-status').innerHTML = `${emptyState('book_man.png', 'Athena unavailable.', false, true)}`; });
     }
@@ -3501,7 +3499,7 @@
       fetchJSON('/api/chronos/now').then(c => {
         const el = document.getElementById('chronos-now');
         const entries = Object.entries(c || {}).slice(0, 4);
-        el.innerHTML = entries.length ? entries.map(([k, v]) => `<div class="metric-card"><div class="metric-icon"><img src="/static/img/motifs/sun.png" alt=""></div><div><div class="metric-label">${esc(k)}</div><div class="metric-value">${esc(v)}</div></div></div>`).join('')
+        el.innerHTML = entries.length ? entries.map(([k, v]) => `<div class="metric-card"><div class="metric-icon"><img src="/static/img/motifs/sun.png" alt=""></div><div><div class="metric-label">${esc(worded(k))}</div><div class="metric-value">${esc(v)}</div></div></div>`).join('')
           : `${emptyState('sun.png', 'Chronos unavailable.', false, true)}`;
       }).catch(() => { document.getElementById('chronos-now').innerHTML = `${emptyState('sun.png', 'Chronos unavailable.', false, true)}`; });
 
@@ -3607,7 +3605,7 @@
       speakBtn.className = 'speak-btn';
       speakBtn.title = 'Read aloud';
       speakBtn.setAttribute('aria-label', 'Read aloud');
-      speakBtn.textContent = '🔊';
+      speakBtn.textContent = 'Read aloud';
       speakBtn.addEventListener('click', () => playTTS(b.dataset.raw || b.textContent, speakBtn));
       row.appendChild(speakBtn);
     }
@@ -3784,354 +3782,7 @@
     footer.addEventListener('drop', e => { e.preventDefault(); send(e.dataTransfer.files && e.dataTransfer.files[0]); });
   })();
 
-  // ── Live voice chat — talk to Hestia like a phone call ─────────────
-  // Hands-free: the page listens, notices when you start and stop talking (a voice-activity detector that adapts to
-  // your room's noise), sends what you said, and plays her reply sentence by sentence as it's written. Start talking
-  // while she's speaking and she stops and listens. Server speech recognition and voice are used when this Hestia
-  // has them; otherwise the browser's own speech recognition and voice stand in.
-  const VoiceChat = (function () {
-    const $ = id => document.getElementById(id);
-    const S = { on: false, state: 'idle', ctx: null, stream: null, node: null, src: null, analyser: null, caps: null,
-      frames: [], preroll: [], speaking: false, speechMs: 0, silenceMs: 0, floor: 0.004, muted: false, ptt: false,
-      pttDown: false, abort: null, playing: [], nextAt: 0, level: 0, outLevel: 0, turnId: 0, browserRec: null, raf: 0,
-      wake: false, awakeUntil: 0, asleep: false, checkId: 0, verdict: null, held: null, skip: false, lock: null };
-    const FRAME_MS = 20, START_MS = 120, END_MS = 750, PREROLL_MS = 400, MAX_MS = 30000, MIN_SPEECH_MS = 280,
-      CHECK_MS = 1700, AWAKE_MS = 8000;      // only this much is sent to find out whether you said "Hey Hestia"
-
-    function setState(st, label) {
-      S.state = st;
-      $('vc-state').textContent = label || ({ listening: 'Listening…', hearing: 'Hearing you…', thinking: 'Thinking…',
-        speaking: 'Speaking — talk to interrupt', muted: 'Mic muted', waiting: 'Say “Hey Hestia”', idle: '' }[st] || '');
-    }
-    const rest = () => S.muted ? 'muted' : S.wake && Date.now() >= S.awakeUntil ? 'waiting' : 'listening';
-    function stayAwake() {                    // after an answer you can go on for a while without the words
-      S.awakeUntil = Date.now() + AWAKE_MS;
-      setTimeout(() => { if (S.on && S.wake && S.state === 'listening' && Date.now() >= S.awakeUntil) setState('waiting'); }, AWAKE_MS + 50);
-    }
-    async function screenOn() {
-      try { if (S.on && S.wake && navigator.wakeLock && !document.hidden) S.lock = await navigator.wakeLock.request('screen'); } catch (_) { /* the phone decides */ }
-      if (S.ctx && S.ctx.state === 'suspended') S.ctx.resume().catch(() => {});
-    }
-    document.addEventListener('visibilitychange', () => { if (S.on && !document.hidden) screenOn(); });
-    function setWake(on) {
-      S.wake = on; S.awakeUntil = 0;
-      const b = $('vc-wake'); b.classList.toggle('active', on); b.setAttribute('aria-pressed', on);
-      try { localStorage.setItem('hestia_wake', on ? '1' : ''); } catch (_) { /* no storage */ }
-      $('vc-hint').textContent = on ? 'Say “Hey Hestia” and what you want in one breath. This works while this page is open; the screen stays on. For a phone in your pocket, see Devices, "Hey Hestia on a phone".' : 'Just talk. She answers as soon as you pause, and you can interrupt her any time by speaking.';
-      if (S.on) { setState(rest()); screenOn(); if (!on && S.lock) { S.lock.release().catch(() => {}); S.lock = null; } }
-    }
-    function chirp() {
-      if (!S.ctx) return;
-      const o = S.ctx.createOscillator(), v = S.ctx.createGain(); o.frequency.value = 880; v.gain.setValueAtTime(0.12, S.ctx.currentTime); v.gain.exponentialRampToValueAtTime(0.001, S.ctx.currentTime + 0.18);
-      o.connect(v); v.connect(S.ctx.destination); o.start(); o.stop(S.ctx.currentTime + 0.2);
-    }
-    async function check(frames) {            // is it "Hey Hestia"? Everything else is forgotten, here and there
-      const id = ++S.checkId; S.verdict = null;
-      const fd = new FormData(); fd.append('audio', encodeWav(frames, S.ctx.sampleRate), 'start.wav'); fd.append('wake', 'check');
-      let yes = false;
-      try { const r = await fetch('/api/voice/converse', { method: 'POST', body: fd, headers: headers() }); if (r.status === 401) { handleUnauthorized(); close(); return; } yes = r.ok && JSON.parse(await r.text()).t === 'awake'; } catch (_) { /* no connection */ }
-      if (id !== S.checkId || !S.on) return;
-      S.verdict = yes;
-      if (yes) { chirp(); setState('hearing', 'Go ahead…'); if (S.held) { const h = S.held; S.held = null; send({ audio: encodeWav(h, S.ctx.sampleRate), wake: true }); } }
-      else { S.held = null; if (S.speaking) { S.frames = []; S.speaking = false; S.skip = true; S.silenceMs = 0; } setState('waiting'); }
-    }
-    function headers() { return apiKey ? { 'X-API-Key': apiKey } : {}; }
-
-    async function open(opts = {}) {
-      if (S.on) return;
-      let was = false; try { was = !!localStorage.getItem('hestia_wake'); } catch (_) { /* no storage */ }
-      setWake(opts.wake === undefined ? was : opts.wake);
-      $('vc').classList.add('on');
-      S.on = true; setState('idle', 'Starting…');
-      try { S.caps = await (await fetch('/api/voice/capabilities', { headers: headers() })).json(); }
-      catch (_) { S.caps = { stt: false, tts: false, stream: true }; }
-      try {
-        S.ctx = new (window.AudioContext || window.webkitAudioContext)();
-        S.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
-      } catch (e) { setState('idle', 'Microphone access was refused.'); return; }
-      S.src = S.ctx.createMediaStreamSource(S.stream);
-      S.analyser = S.ctx.createAnalyser(); S.analyser.fftSize = 512;
-      S.out = S.ctx.createGain(); S.outAnalyser = S.ctx.createAnalyser(); S.outAnalyser.fftSize = 512;
-      S.out.connect(S.outAnalyser); S.outAnalyser.connect(S.ctx.destination);
-      S.src.connect(S.analyser);
-      const frameLen = Math.round(S.ctx.sampleRate * FRAME_MS / 1000);
-      let acc = new Float32Array(0);
-      const onSamples = data => {
-        const merged = new Float32Array(acc.length + data.length); merged.set(acc); merged.set(data, acc.length); acc = merged;
-        while (acc.length >= frameLen) { onFrame(acc.slice(0, frameLen)); acc = acc.slice(frameLen); }
-      };
-      try {
-        const code = `class Tap extends AudioWorkletProcessor { process(i) { if (i[0] && i[0][0]) this.port.postMessage(i[0][0].slice(0)); return true; } } registerProcessor('hestia-tap', Tap);`;
-        await S.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })));
-        S.node = new AudioWorkletNode(S.ctx, 'hestia-tap');
-        S.node.port.onmessage = e => onSamples(e.data);
-        S.src.connect(S.node);
-      } catch (_) {
-        S.node = S.ctx.createScriptProcessor(2048, 1, 1);
-        S.node.onaudioprocess = e => onSamples(e.inputBuffer.getChannelData(0));
-        S.src.connect(S.node); S.node.connect(S.ctx.destination);
-      }
-      if (!S.caps.stt) startBrowserRecognition();
-      setState(rest()); screenOn();
-      if (S.ctx.state === 'suspended') { setState('idle', 'Tap the circle to start'); S.ctx.onstatechange = () => { if (S.on && S.ctx.state === 'running' && S.state === 'idle') setState(rest()); }; }
-      if (!S.caps.stt && !S.browserRec) setState('idle', 'Speech recognition isn\'t available here: type below and she\'ll answer out loud.');
-      draw();
-    }
-
-    function close() {
-      if (!S.on) return;
-      S.on = false; stopPlayback(); if (S.abort) S.abort.abort();
-      S.checkId++; S.held = null; S.skip = false; if (S.lock) { S.lock.release().catch(() => {}); S.lock = null; } $('vc-do').textContent = '';
-      try { S.browserRec && S.browserRec.stop(); } catch (_) {}
-      S.browserRec = null;
-      if (S.stream) S.stream.getTracks().forEach(t => t.stop());
-      try { S.ctx && S.ctx.close(); } catch (_) {}
-      cancelAnimationFrame(S.raf);
-      Object.assign(S, { ctx: null, stream: null, node: null, frames: [], preroll: [], speaking: false });
-      $('vc').classList.remove('on'); $('vc-you').textContent = ''; $('vc-her').textContent = '';
-    }
-
-    function rms(f) { let s = 0; for (let i = 0; i < f.length; i++) s += f[i] * f[i]; return Math.sqrt(s / f.length); }
-
-    function onFrame(f) {
-      if (!S.on) return;
-      const r = rms(f);
-      S.level = S.level * 0.7 + r * 0.3;
-      const herTurn = S.state === 'speaking' || S.state === 'thinking';
-      // noise floor: follows quiet quickly, loud slowly (and not while she's talking)
-      if (!S.speaking && !herTurn) S.floor = r < S.floor ? S.floor * 0.9 + r * 0.1 : S.floor * 0.998 + r * 0.002;
-      if (S.muted || (S.ptt && !S.pttDown)) { if (S.speaking && S.ptt) endUtterance(); S.preroll = []; return; }
-      if (S.browserRec) return;            // the browser's recogniser is doing the listening
-      const thr = Math.max(0.012, S.floor * 3.2) * (herTurn ? 2.2 : 1);   // talking over her has to be clearer
-      const voiced = S.ptt ? true : r > thr;
-      if (S.skip) { S.silenceMs = voiced ? 0 : S.silenceMs + FRAME_MS; if (S.silenceMs < 450) return; S.skip = false; }   // wait for a pause before listening again
-      if (S.held) return;                        // you finished before we knew whether you meant her
-      if (!S.speaking) {
-        S.preroll.push(f); if (S.preroll.length > PREROLL_MS / FRAME_MS) S.preroll.shift();
-        S.speechMs = voiced ? S.speechMs + FRAME_MS : 0;
-        if (S.speechMs >= (herTurn ? 220 : START_MS)) {
-          if (herTurn) interrupt();
-          S.speaking = true; S.frames = S.preroll.slice(); S.preroll = []; S.silenceMs = 0;
-          S.asleep = S.wake && !herTurn && Date.now() >= S.awakeUntil; S.verdict = S.asleep ? undefined : true;
-          if (!S.asleep) setState('hearing');
-        }
-        return;
-      }
-      S.frames.push(f);
-      S.silenceMs = voiced ? 0 : S.silenceMs + FRAME_MS;
-      if (S.asleep && S.verdict === undefined && S.frames.length * FRAME_MS >= CHECK_MS) check(S.frames.slice());
-      if ((!S.ptt && S.silenceMs >= END_MS) || S.frames.length * FRAME_MS >= MAX_MS) endUtterance();
-    }
-
-    function interrupt() {
-      stopPlayback(); if (S.abort) S.abort.abort();
-      S.turnId++;
-    }
-
-    function endUtterance() {
-      const frames = S.frames; S.frames = []; S.speaking = false; S.speechMs = 0;
-      const voicedMs = frames.length * FRAME_MS - S.silenceMs;
-      if (voicedMs < MIN_SPEECH_MS) { setState(rest()); return; }
-      if (S.asleep) {
-        if (S.verdict === undefined) check(frames);
-        if (S.verdict !== true) { S.held = frames; return; }
-      }
-      send({ audio: encodeWav(frames, S.ctx.sampleRate), wake: S.asleep });
-    }
-
-    function encodeWav(frames, rate) {
-      const total = frames.reduce((n, f) => n + f.length, 0), all = new Float32Array(total);
-      let o = 0; frames.forEach(f => { all.set(f, o); o += f.length; });
-      const ratio = rate / 16000, n = Math.floor(total / ratio), pcm = new Int16Array(n);
-      for (let i = 0; i < n; i++) {               // average the samples each output sample covers (anti-alias)
-        const a = Math.floor(i * ratio), b = Math.min(total, Math.floor((i + 1) * ratio));
-        let s = 0; for (let j = a; j < b; j++) s += all[j];
-        const v = Math.max(-1, Math.min(1, s / Math.max(1, b - a))); pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
-      }
-      const buf = new ArrayBuffer(44 + pcm.length * 2), dv = new DataView(buf);
-      const str = (p, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(p + i, s.charCodeAt(i)); };
-      str(0, 'RIFF'); dv.setUint32(4, 36 + pcm.length * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
-      dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, 16000, true);
-      dv.setUint32(28, 32000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); str(36, 'data');
-      dv.setUint32(40, pcm.length * 2, true); new Int16Array(buf, 44).set(pcm);
-      return new Blob([buf], { type: 'audio/wav' });
-    }
-
-    const ENDINGS = /^(?:bye|goodbye|good ?night|end (?:the )?call|hang up|stop listening|that'?s all for now)[\s.!,]*(?:hestia)?[.!]*$/i;
-
-    async function send({ audio, text, wake }) {
-      const id = ++S.turnId;
-      setState('thinking'); $('vc-her').textContent = ''; $('vc-do').textContent = '';
-      const fd = new FormData();
-      if (audio) fd.append('audio', audio, 'utterance.wav'); else fd.append('text', text);
-      if (!S.caps.tts) fd.append('speak', '0');
-      if (wake) fd.append('wake', '1');
-      S.abort = new AbortController();
-      let resp;
-      try { resp = await fetch('/api/voice/converse', { method: 'POST', body: fd, headers: headers(), signal: S.abort.signal }); }
-      catch (e) { if (id === S.turnId) { setState(rest()); $('vc-her').textContent = 'I can\'t be reached right now.'; } return; }
-      if (resp.status === 401) { handleUnauthorized(); close(); return; }
-      if (!resp.ok || !resp.body) {
-        const j = await resp.json().catch(() => ({}));
-        if (id === S.turnId) { setState(rest()); $('vc-her').textContent = j.error || 'That didn\'t work.'; }
-        return;
-      }
-      const reader = resp.body.getReader(), dec = new TextDecoder();
-      let buf = '', reply = '', heard = '', spokenUpTo = 0, bubble = null;
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done || id !== S.turnId) break;
-          buf += dec.decode(value, { stream: true });
-          let nl;
-          while ((nl = buf.indexOf('\n')) >= 0) {
-            const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
-            if (!line.trim()) continue;
-            const ev = JSON.parse(line);
-            if (ev.t === 'heard') {
-              heard = ev.text || '';
-              if (!heard) { setState(rest()); return; }
-              $('vc-you').textContent = '“' + heard + '”';
-              addBubble('🎙 ' + heard, 'user', new Date());
-              if (S.wake && /^(?:stop|never ?mind|thanks?(?: you)?|that'?s (?:all|it)|no thanks?)[\s.!,]*(?:hestia)?[.!]*$/i.test(heard.trim())) { S.abort.abort(); S.awakeUntil = 0; setState('waiting'); return; }
-              if (ENDINGS.test(heard.trim())) { S.abort.abort(); close(); return; }
-            } else if (ev.t === 'asleep') { setState('waiting'); return;
-            } else if (ev.t === 'yes') { $('vc-her').textContent = 'Yes?'; stayAwake(); setState('listening'); return;
-            } else if (ev.t === 'do') { HestiaApp.perform(ev.do, $('vc-do'));
-            } else if (ev.t === 'text') {
-              reply += ev.delta; $('vc-her').textContent = reply.replace(/\*\*|`|#+ /g, '');
-              if (!S.caps.tts) spokenUpTo = browserSpeak(reply, spokenUpTo, false);
-            } else if (ev.t === 'audio') {
-              await playWav(ev.wav, id);
-            } else if (ev.t === 'done') {
-              reply = ev.text || reply;
-              if (!S.caps.tts) browserSpeak(reply, spokenUpTo, true);
-              bubble = addBubble('', 'hestia', new Date()); setBubbleText(bubble, reply || '…');
-            } else if (ev.t === 'error') { $('vc-her').textContent = ev.message; }
-          }
-        }
-      } catch (e) { /* interrupted */ }
-      if (id === S.turnId) whenPlaybackEnds(() => { if (id === S.turnId && S.on) { if (S.wake) stayAwake(); setState(rest()); } });
-    }
-
-    async function playWav(b64, id) {
-      if (!S.ctx || id !== S.turnId) return;
-      const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-      let audio;
-      try { audio = await S.ctx.decodeAudioData(bytes.buffer); } catch (_) { return; }
-      if (id !== S.turnId) return;
-      const node = S.ctx.createBufferSource(); node.buffer = audio; node.connect(S.out);
-      const at = Math.max(S.ctx.currentTime + 0.02, S.nextAt);
-      node.start(at); S.nextAt = at + audio.duration;
-      S.playing.push(node); setState('speaking');
-      node.onended = () => { S.playing = S.playing.filter(n => n !== node); };
-    }
-    function whenPlaybackEnds(fn) {
-      const wait = () => {
-        if (!S.on) return;
-        const busy = S.playing.length || (window.speechSynthesis && speechSynthesis.speaking);
-        if (busy) setTimeout(wait, 120); else fn();
-      };
-      wait();
-    }
-    function stopPlayback() {
-      S.playing.forEach(n => { try { n.stop(); } catch (_) {} }); S.playing = []; S.nextAt = 0;
-      if (window.speechSynthesis) speechSynthesis.cancel();
-    }
-
-    // no server voice: the browser speaks each finished sentence
-    function browserSpeak(text, from, final) {
-      if (!window.speechSynthesis) return from;
-      const rest = text.slice(from), m = final ? [rest] : rest.match(/^[\s\S]*?[.!?](?=\s)/);
-      if (!m || !m[0].trim()) return from;
-      const u = new SpeechSynthesisUtterance(m[0].replace(/\*\*|`|#+ |\[\d+\]/g, '').trim());
-      u.onstart = () => setState('speaking');
-      speechSynthesis.speak(u);
-      return from + m[0].length;
-    }
-
-    // no server speech recognition: the browser's (Chrome, Edge, Safari)
-    function startBrowserRecognition() {
-      const R = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!R) return;
-      const rec = new R(); rec.continuous = true; rec.interimResults = true; rec.lang = navigator.language || 'en-IN';
-      rec.onresult = e => {
-        const r = e.results[e.results.length - 1];
-        if (S.state === 'speaking' || S.state === 'thinking') { if (r[0].transcript.trim().length > 3) interrupt(); }
-        $('vc-you').textContent = r[0].transcript;
-        if (r.isFinal && !S.muted && r[0].transcript.trim()) send({ text: r[0].transcript.trim(), wake: S.wake && Date.now() >= S.awakeUntil });
-      };
-      rec.onend = () => { if (S.on && S.browserRec === rec) try { rec.start(); } catch (_) {} };
-      try { rec.start(); S.browserRec = rec; } catch (_) { S.browserRec = null; }
-    }
-
-    function draw() {
-      if (S.fire === undefined) S.fire = typeof Hearth !== 'undefined' ? Hearth.create($('vc-orb')) : null;     // static/hearth.js; null without WebGL 2
-      const cv = $('vc-orb'), g = S.fire ? null : cv.getContext('2d'), W = cv.width, H = cv.height;
-      const buf = new Uint8Array(256);
-      const loop = t => {
-        if (!S.on) return;
-        let out = 0;
-        if (S.outAnalyser) { S.outAnalyser.getByteTimeDomainData(buf); let s = 0; for (const v of buf) s += ((v - 128) / 128) ** 2; out = Math.sqrt(s / buf.length); }
-        S.outLevel = S.outLevel * 0.8 + out * 0.2;
-        const lvl = S.state === 'speaking' ? S.outLevel * 6 : Math.min(1, S.level * 18);
-        if (S.fire) { S.fire.draw(S.state, lvl, t); S.raf = requestAnimationFrame(loop); return; }
-        g.clearRect(0, 0, W, H);
-        const base = W * 0.26, col = { listening: [214, 103, 63], hearing: [236, 160, 90], thinking: [154, 146, 130], waiting: [92, 124, 128],
-          speaking: [224, 128, 90], muted: [90, 90, 90], idle: [120, 120, 120] }[S.state] || [214, 103, 63];
-        for (let k = 3; k >= 0; k--) {
-          const r = base * (1 + k * 0.16) + lvl * W * 0.12 * (1 + k * 0.4) + (S.state === 'thinking' ? Math.sin(t / 300 + k) * 6 : 0);
-          g.beginPath();
-          for (let a = 0; a <= Math.PI * 2 + 0.01; a += Math.PI / 48) {
-            const wob = 1 + 0.025 * Math.sin(a * 5 + t / (420 + k * 90)) + lvl * 0.05 * Math.sin(a * 9 - t / 160);
-            const x = W / 2 + Math.cos(a) * r * wob, y = H / 2 + Math.sin(a) * r * wob;
-            a === 0 ? g.moveTo(x, y) : g.lineTo(x, y);
-          }
-          g.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},${k === 0 ? 0.9 : 0.12 + 0.05 * (3 - k)})`;
-          g.fill();
-        }
-        S.raf = requestAnimationFrame(loop);
-      };
-      S.raf = requestAnimationFrame(loop);
-    }
-
-    // controls
-    document.addEventListener('DOMContentLoaded', () => {});
-    $('vc-end').addEventListener('click', close);
-    $('vc-wake').addEventListener('click', () => setWake(!S.wake));
-    $('vc').addEventListener('click', ev => { if (ev.target.id !== 'vc-orb') return; if (S.ctx && S.ctx.state === 'suspended') { S.ctx.resume().then(() => setState(rest())); return; } if (S.state === 'speaking' || S.state === 'thinking') { interrupt(); setState('listening'); } });
-    $('vc-mute').addEventListener('click', e => {
-      S.muted = !S.muted; e.target.classList.toggle('active', S.muted); e.target.setAttribute('aria-pressed', S.muted);
-      e.target.textContent = S.muted ? 'Unmute' : 'Mute mic';
-      if (S.muted && S.speaking) { S.frames = []; S.speaking = false; }
-      setState(rest());
-    });
-    const pttBtn = $('vc-ptt');
-    pttBtn.addEventListener('click', () => {
-      S.ptt = !S.ptt; pttBtn.classList.toggle('active', S.ptt); pttBtn.setAttribute('aria-pressed', S.ptt);
-      $('vc-hint').textContent = S.ptt ? 'Hold the space bar while you talk; let go to send.' :
-        'Just talk. She answers as soon as you pause, and you can interrupt her any time by speaking.';
-    });
-    document.addEventListener('keydown', e => {
-      if (!S.on) return;
-      if (e.key === 'Escape') close();
-      if (e.code === 'Space' && S.ptt && document.activeElement !== $('vc-type-input') && !S.pttDown) {
-        e.preventDefault(); S.pttDown = true;
-        if (S.state === 'speaking' || S.state === 'thinking') interrupt();
-        S.speaking = true; S.frames = S.preroll.slice(); S.preroll = []; S.silenceMs = 0; setState('hearing');
-      }
-    });
-    document.addEventListener('keyup', e => {
-      if (S.on && e.code === 'Space' && S.ptt && S.pttDown) { e.preventDefault(); S.pttDown = false; endUtterance(); }
-    });
-    $('vc-type').addEventListener('submit', e => {
-      e.preventDefault();
-      const v = $('vc-type-input').value.trim(); if (!v) return;
-      $('vc-type-input').value = ''; interrupt(); $('vc-you').textContent = '“' + v + '”';
-      send({ text: v });
-    });
-    return { open, close, _encodeWav: encodeWav };
-  })();
+  // The live voice chat is in static/voice.js; the big screen (/screen) uses the same.
   (function () {
     const btn = document.getElementById('chat-talk');
     if (btn) btn.addEventListener('click', () => VoiceChat.open());
@@ -4282,7 +3933,7 @@
     }
     isRecording = false;
     chatMic.classList.remove('recording');
-    chatMic.title = 'Speak';
+    chatMic.title = 'Dictate';
   }
 
   async function sendAudioForTranscription(blob) {
@@ -4408,6 +4059,7 @@
     { href: '/soteria', label: 'Soteria', desc: 'Security, ad filter, VPN', icon: 'warrior_diamond.png' },
     { href: '/work', label: 'Work', desc: 'Workflows and jobs', icon: 'offering_woman.png' },
     { href: '/board', label: 'Board', desc: 'List that works offline', icon: 'seated_duo.png' },
+    { href: '/screen', label: 'Big screen', desc: 'Who is at work, in moving 3D', icon: 'torch_alt.png' },
     { href: '/live', label: 'Live', desc: 'Captions and camera', icon: 'star_small.png' },
     { section: 'skills', label: 'Abilities', desc: 'Everything Hestia can do', icon: 'star8.png' },
     { section: 'overview', label: 'Overview', desc: 'Usage', icon: 'torch_alt.png' },
@@ -4566,7 +4218,7 @@
       const f = d.finance;
       const cats = f.top_categories.map(c => `<div class="t-row"><span class="t-text">${esc(c.category)}</span>
         <span class="t-tag">${c.total}</span></div>`).join('');
-      cards.push(`<div class="t-card"><h3>Spending · ${esc(f.month)}</h3>
+      cards.push(`<div class="t-card"><h3>Spending in ${esc(f.month)}</h3>
         <div class="t-big">${f.spent}</div>${cats || '<div class="t-empty">Nothing logged this month.</div>'}</div>`);
     }
     if (d.study) {
@@ -4853,7 +4505,7 @@
     if (!sets.length) return;
     const sel = sets.length > 1
       ? `<select aria-label="Table to export">${sets.map(s => `<option value="${esc(s.id)}">${esc(s.label)}</option>`).join('')}</select>` : '';
-    el.innerHTML = `${sel}<button type="button" class="export-btn" data-fmt="csv">CSV ↓</button><button type="button" class="export-btn" data-fmt="json">JSON ↓</button>`;
+    el.innerHTML = `${sel}<button type="button" class="export-btn" data-fmt="csv">CSV</button><button type="button" class="export-btn" data-fmt="json">JSON</button>`;
     el.onclick = e => {
       const b = e.target.closest('button[data-fmt]'); if (!b) return;
       const s = el.querySelector('select');
@@ -4933,7 +4585,8 @@
     if (chatMsgs.querySelector('.bubble-wrap')) return;
     rows.slice().reverse().forEach(r => { addBubble(r.query, 'user', r.timestamp); addBubble(r.response, 'hestia', r.timestamp); });
   }).catch(() => {});
-  if (location.hash === '#chat') jumpTo('chat');
+  const wanted = location.hash.slice(1);
+  if (/^[a-z]+$/.test(wanted) && document.querySelector(`[data-section="${wanted}"]`)) jumpTo(wanted);
   // "Hey Google, open Hestia", the app's shortcut, or your own choice: start listening for "Hey Hestia" at once
   try { if (/[?&]listen\b/.test(location.search)) VoiceChat.open({ wake: true }); else if (localStorage.getItem('hestia_wake') && HestiaApp.standalone) VoiceChat.open(); } catch (e) { /* no storage */ }
 
@@ -5096,5 +4749,7 @@
   }
 })();
 </script>
+<script src="/static/marks.js"></script>
+<script src="/static/olympus.js"></script>
 </body>
 </html>

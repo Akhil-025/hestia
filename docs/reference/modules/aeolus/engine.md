@@ -191,6 +191,22 @@ Whether your own device was last seen at home, for a hub that tracks nobody.
 
 - `Optional[bool]`: None when unknown.
 
+### AeolusEngine.query_endpoint_capabilities
+
+```python
+query_endpoint_capabilities(params: dict) -> dict
+```
+
+Home devices that can be seen, with their state and its age.
+
+**Arguments**
+
+- `params` (`dict`): What to ask about.
+
+**Returns**
+
+- `dict`: A state, the time and the values.
+
 ### AeolusEngine.handle
 
 ```python

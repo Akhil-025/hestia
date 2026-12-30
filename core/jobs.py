@@ -30,6 +30,7 @@ LAYOUT: tuple[Change, ...] = (
      " most INTEGER NOT NULL, due REAL NOT NULL, beat REAL NOT NULL DEFAULT 0, result TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '', once TEXT, made REAL NOT NULL, ended REAL);"
      "CREATE UNIQUE INDEX job_once ON job_queue (once) WHERE once IS NOT NULL AND state IN ('waiting', 'running');"
      "CREATE TABLE job_steps (job INTEGER NOT NULL, name TEXT NOT NULL, result TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY (job, name))", "DROP TABLE job_steps; DROP TABLE job_queue"),
+    ("job turns", "ALTER TABLE job_queue ADD COLUMN turn INTEGER NOT NULL DEFAULT 0", "ALTER TABLE job_queue DROP COLUMN turn"),
 )
 LEASE = 120.0
 
@@ -45,24 +46,38 @@ class GiveUp(Exception):
 class Step:
     """What a running job uses to save its progress."""
 
-    def __init__(self, jobs: "Jobs", number: int, data: dict) -> None:
+    def __init__(self, jobs: "Jobs", number: int, data: dict, turn: Optional[int] = None) -> None:
         """Belong to a job.
 
         Args:
             jobs (Jobs): The queue.
             number (int): The job.
             data (dict): Its details.
+            turn (Optional[int]): Which attempt this is. When another worker has taken the job over, this one's results are refused. Optional.
         """
-        self.jobs, self.number, self.data = jobs, number, data
+        self.jobs, self.number, self.data, self.turn = jobs, number, data, turn
 
     def alive(self) -> None:
         """Say that the job is still being worked on.
 
         Raises:
-            Halted: When it was cancelled in the meantime.
+            Halted: When it was cancelled or taken over in the meantime.
         """
-        if not self.jobs._beat(self.number):
+        if not self.jobs._beat(self.number, self.turn):
             raise Halted()
+
+    def begin(self, name: str) -> None:
+        """Note that something which must not happen twice is about to start.
+
+        Args:
+            name (str): The step's name.
+
+        Raises:
+            GiveUp: When it was started before and no result was saved, so it may already have happened.
+        """
+        if self.jobs._saved(self.number, name + " started") is not None:
+            raise GiveUp(f"\"{name}\" was started before and may have happened. Check it before running this again")
+        self.jobs._save(self.number, name + " started", True, self.turn)
 
     def once(self, name: str, fn: Callable[[], Any]) -> Any:
         """Do a step, or give its saved result if it was finished before.
@@ -79,7 +94,7 @@ class Step:
         if have is not None:
             return have[0]
         out = fn()
-        self.jobs._save(self.number, name, out)
+        self.jobs._save(self.number, name, out, self.turn)
         return json.loads(json.dumps(out, default=str))
 
     def together(self, parts: dict[str, Callable[[], Any]], most: int = 4) -> dict[str, Any]:
@@ -186,7 +201,7 @@ class Jobs:
         Returns:
             list[dict]: The jobs.
         """
-        names = ("id", "kind", "title", "data", "state", "tries", "most", "due", "beat", "result", "error", "made", "ended")
+        names = ("id", "kind", "title", "data", "state", "tries", "turn", "most", "due", "beat", "result", "error", "made", "ended")
         with self._lock:
             rows = self._db.execute(f"SELECT {', '.join(names)} FROM job_queue {where}", args).fetchall()
         out = [dict(zip(names, r)) for r in rows]
@@ -233,17 +248,18 @@ class Jobs:
         return bool(n)
 
     # -- progress ------------------------------------------------------------------
-    def _beat(self, number: int) -> bool:
+    def _beat(self, number: int, turn: Optional[int] = None) -> bool:
         """Renew a job's lease.
 
         Args:
             number (int): The job.
+            turn (Optional[int]): The attempt that asks; any when omitted. Optional.
 
         Returns:
             bool: Whether it is still wanted.
         """
         with self._lock, self._db:
-            return bool(self._db.execute("UPDATE job_queue SET beat=? WHERE id=? AND state='running'", (self._clock(), number)).rowcount)
+            return bool(self._db.execute("UPDATE job_queue SET beat=? WHERE id=? AND state='running' AND (? IS NULL OR turn=?)", (self._clock(), number, turn, turn)).rowcount)
 
     def _saved(self, number: int, name: str) -> Optional[tuple]:
         """The saved result of a step.
@@ -259,15 +275,22 @@ class Jobs:
             r = self._db.execute("SELECT result FROM job_steps WHERE job=? AND name=?", (number, name)).fetchone()
         return (json.loads(r[0]),) if r else None
 
-    def _save(self, number: int, name: str, result: Any) -> None:
+    def _save(self, number: int, name: str, result: Any, turn: Optional[int] = None) -> None:
         """Save a step.
 
         Args:
             number (int): The job.
             name (str): The step.
             result (Any): Its result.
+            turn (Optional[int]): The attempt that saves; any when omitted. Optional.
+
+        Raises:
+            Halted: When another worker has taken the job over, so this result is too late.
         """
         with self._lock, self._db:
+            self._db.execute("BEGIN IMMEDIATE")                       # nobody can take the job over between the check and the write
+            if turn is not None and self._db.execute("SELECT 1 FROM job_queue WHERE id=? AND turn=? AND state='running'", (number, turn)).fetchone() is None:
+                raise Halted()
             self._db.execute("INSERT OR REPLACE INTO job_steps VALUES (?,?,?,?)", (number, name, json.dumps(result, default=str), self._clock()))
 
     # -- working -------------------------------------------------------------------
@@ -291,7 +314,7 @@ class Jobs:
             return None
         with self._lock, self._db:
             r = self._db.execute(f"SELECT id FROM job_queue WHERE state='waiting' AND due<=? AND kind IN ({','.join('?' * len(kinds))}) ORDER BY due, id LIMIT 1", (now, *kinds)).fetchone()
-            if r is None or not self._db.execute("UPDATE job_queue SET state='running', tries=tries+1, beat=? WHERE id=? AND state='waiting'", (now, r[0])).rowcount:
+            if r is None or not self._db.execute("UPDATE job_queue SET state='running', tries=tries+1, turn=turn+1, beat=? WHERE id=? AND state='waiting'", (now, r[0])).rowcount:
                 return None
         return self.get(r[0])
 
@@ -307,16 +330,17 @@ class Jobs:
         job = self._take()
         if job is None:
             return None
-        n, done = job["id"], threading.Event()
+        n, turn, done = job["id"], job["turn"], threading.Event()
 
         def beat() -> None:
             """Keep the lease while one long step runs."""
             while not done.wait(LEASE / 4):
-                self._beat(n)
+                self._beat(n, turn)
         threading.Thread(target=beat, name="hestia-job-beat", daemon=True).start()
         try:
-            out = self._kinds[job["kind"]](Step(self, n, job["data"]))
-            self._end(n, "done", result=out)
+            out = self._kinds[job["kind"]](Step(self, n, job["data"], turn))
+            if not self._end(n, "done", result=out, turn=turn):
+                return n                                               # taken over or cancelled: the other worker tells you
             if isinstance(out, dict) and out.get("say"):
                 self.tell(str(out["say"]))
         except Halted:
@@ -324,17 +348,17 @@ class Jobs:
         except Exception as exc:
             logger.warning("Job %s (%s) failed: %s", n, job["title"], exc, exc_info=not isinstance(exc, GiveUp))
             if isinstance(exc, GiveUp) or job["tries"] >= job["most"]:
-                self._end(n, "failed", error=str(exc) or type(exc).__name__)
-                self.tell(f"I couldn't finish \"{job['title']}\": {str(exc) or type(exc).__name__}. Say \"try job {n} again\" to repeat it.")
+                if self._end(n, "failed", error=str(exc) or type(exc).__name__, turn=turn):
+                    self.tell(f"I couldn't finish \"{job['title']}\": {str(exc) or type(exc).__name__}. Say \"try job {n} again\" to repeat it.")
             else:
                 wait = min(3600.0, 15.0 * 2 ** (job["tries"] - 1)) * random.uniform(0.8, 1.2)
                 with self._lock, self._db:
-                    self._db.execute("UPDATE job_queue SET state='waiting', due=?, error=? WHERE id=? AND state='running'", (self._clock() + wait, str(exc)[:500], n))
+                    self._db.execute("UPDATE job_queue SET state='waiting', due=?, error=? WHERE id=? AND state='running' AND turn=?", (self._clock() + wait, str(exc)[:500], n, turn))
         finally:
             done.set()
         return n
 
-    def _end(self, number: int, state: str, result: Any = None, error: str = "") -> None:
+    def _end(self, number: int, state: str, result: Any = None, error: str = "", turn: Optional[int] = None) -> bool:
         """Finish a job.
 
         Args:
@@ -342,14 +366,19 @@ class Jobs:
             state (str): How.
             result (Any): What came of it.
             error (str): What went wrong. Defaults to ``''``.
+            turn (Optional[int]): The attempt that ends it; any when omitted. Optional.
+
+        Returns:
+            bool: Whether it was still this attempt's to end.
         """
         now = self._clock()
         with self._lock, self._db:
-            self._db.execute("UPDATE job_queue SET state=?, result=?, error=?, ended=? WHERE id=? AND state='running'", (state, json.dumps(result, default=str) if result is not None else "", error[:500], now, number))
+            mine = bool(self._db.execute("UPDATE job_queue SET state=?, result=?, error=?, ended=? WHERE id=? AND state='running' AND (? IS NULL OR turn=?)", (state, json.dumps(result, default=str) if result is not None else "", error[:500], now, number, turn, turn)).rowcount)
             old = [r[0] for r in self._db.execute("SELECT id FROM job_queue WHERE ended IS NOT NULL AND ended < ?", (now - 90 * 86400,)).fetchall()]
             for o in old:
                 self._db.execute("DELETE FROM job_steps WHERE job=?", (o,))
                 self._db.execute("DELETE FROM job_queue WHERE id=?", (o,))
+        return mine
 
     def start(self) -> None:
         """Work in the background from now on."""

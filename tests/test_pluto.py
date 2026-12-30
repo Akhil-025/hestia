@@ -206,7 +206,7 @@ class TestNormaliseTicker:
     def test_strips_common_corporate_suffixes(self):
         """Check that it strips common corporate suffixes."""
         assert normalise_ticker("Tata Motors Limited") == "TATAMOTORS.NS"
-        assert normalise_ticker("Infosys Ltd") == "INFOSYS.NS"
+        assert normalise_ticker("Infosys Ltd") == "INFY.NS"      # its real symbol
         assert normalise_ticker("Acme Industries") == "ACME.NS"
         assert normalise_ticker("Foo Corp") == "FOO.NS"
         assert normalise_ticker("Bar Inc") == "BAR.NS"
@@ -769,6 +769,26 @@ class TestStrategyBacktesterValidation:
 
 class TestStrategyBacktesterRealRun:
     """Tests for strategy backtester real run."""
+
+    @pytest.fixture(autouse=True, scope="class")
+    def _real_telegram(self):
+        """vectorbt imports telegram, so the stand-in from conftest steps aside while it loads.
+
+        LibreOffice's uno (test_calc_job) replaces the import function, and optional imports then fail with another error.
+        """
+        import builtins
+        was = builtins.__import__
+        builtins.__import__ = getattr(sys.modules.get("uno"), "_builtin_import", was)
+        fakes = {k: sys.modules.pop(k) for k in list(sys.modules) if k.split(".")[0] == "telegram"}
+        try:
+            import vectorbt  # noqa: F401
+        finally:
+            builtins.__import__ = was
+            for k in [k for k in sys.modules if k.split(".")[0] == "telegram"]:
+                del sys.modules[k]
+            sys.modules.update(fakes)
+        yield
+
     def test_real_vectorbt_backtest_produces_expected_stats_shape(self):
         """Check that real vectorbt backtest produces expected stats shape."""
         series = _make_price_series("WIGGLY.NS", n=260, trend=0.05, wiggle=4.0)

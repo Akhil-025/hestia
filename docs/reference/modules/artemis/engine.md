@@ -905,7 +905,7 @@ Active goals, for other modules through the Query Port.
 
 **Arguments**
 
-- `params` (`dict`): Unused; present for the Query Port's calling convention.
+- `params` (`dict`): Set include_completed to True for pace resolution.
 
 **Returns**
 

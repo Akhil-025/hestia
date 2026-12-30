@@ -166,6 +166,18 @@ Set in which currency a holding is priced.
 
 - `dict`: Response dict with the reply text under ``response``.
 
+### NetWorth._rest
+
+```python
+_rest() -> dict[str, float]
+```
+
+What counts besides investments, as far as you told Pluto.
+
+**Returns**
+
+- `dict[str, float]`: ``savings``, ``other`` assets, ``loans`` and what you have ``owed`` to people.
+
 ### NetWorth.net_worth
 
 ```python

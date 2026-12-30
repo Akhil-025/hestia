@@ -189,6 +189,15 @@ def register(ui: Any) -> None:
         """
         return render_template("board.html")
 
+    @app.route("/screen")
+    def screen_page() -> Any:
+        """The big screen: who is at work, in moving ASCII, with your day around it.
+
+        Returns:
+            Any: The page.
+        """
+        return render_template("screen.html")
+
     @app.route("/live")
     def live_page() -> Any:
         """Live captions and the camera.

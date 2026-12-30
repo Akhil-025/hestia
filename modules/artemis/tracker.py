@@ -519,7 +519,7 @@ class Goal:
     """In-memory representation of a single goal."""
 
     __slots__ = (
-        "name", "progress", "status", "created_at", "updated_at",
+        "name", "progress", "completed_at", "status", "created_at", "updated_at",
         "due_date", "priority", "milestones",
     )
 
@@ -535,22 +535,25 @@ class Goal:
         due_date: Optional[str] = None,
         priority: Optional[str] = None,
         milestones: Optional[list] = None,
+        completed_at: Optional[str] = None,
     ) -> None:
         """Initialise the ``Goal``.
 
         Args:
             name (str): Name to use.
-            progress (float): How far it is, from 0 to 100. Defaults to ``0.0``.
+            progress (float): How far it is, from 0 to 1. Defaults to ``0.0``.
             status (str): The state to look for or to set. Defaults to ``'active'``.
             created_at (str): When it was made. Defaults to ``''``.
             updated_at (str): When it was last changed. Defaults to ``''``.
             due_date (Optional[str]): The day by which it should be done. Optional.
             priority (Optional[str]): How urgent it is. Optional.
             milestones (Optional[list]): The steps on the way to the goal. Optional.
+            completed_at (Optional[str]): When it was reached, if that is known. Optional.
         """
         self.name = name
         self.progress = progress
         self.status = status
+        self.completed_at = completed_at if status == "completed" else None
         self.created_at = created_at or _utc_now()
         self.updated_at = updated_at or _utc_now()
         self.due_date = due_date or None      # ISO date string ("YYYY-MM-DD") or None
@@ -576,6 +579,8 @@ class Goal:
             "due_date": self.due_date,
             "priority": self.priority,
         }
+        if self.completed_at:
+            out["completed_at"] = self.completed_at
         if self.milestones:
             out["milestones"] = [dict(m) for m in self.milestones]
         return out
@@ -600,6 +605,7 @@ class Goal:
             updated_at=str(raw.get("updated_at", "")),
             due_date=raw.get("due_date") or None,
             priority=raw.get("priority") or None,
+            completed_at=raw.get("completed_at"),
         )
 
     # ------------------------------------------------------------------
@@ -610,14 +616,16 @@ class Goal:
         """Clamp *progress* to [0, 1] and update the goal.
 
         Args:
-            progress (float): How far it is, from 0 to 100.
+            progress (float): How far it is, from 0 to 1.
         """
         self.progress = max(_PROGRESS_MIN, min(_PROGRESS_MAX, progress))
         self.updated_at = _utc_now()
 
         if self.progress >= _PROGRESS_MAX:
-            self.status = "completed"
-            logger.info("Goal %r marked as completed.", self.name)
+            if self.status != "completed":
+                self.set_status("completed")
+        elif self.status == "completed":
+            self.set_status("active")
 
     def set_milestones(self, titles: list[Any]) -> None:
         """Replace the milestones (keeping "done" for titles that survive) and re-derive progress.
@@ -668,8 +676,14 @@ class Goal:
             raise ValueError(
                 f"Invalid status {status!r}. Valid: {self._VALID_STATUSES}"
             )
-        self.status = status
         self.updated_at = _utc_now()
+        if status == "completed":
+            if self.status != "completed":
+                self.completed_at = self.updated_at
+            self.progress = _PROGRESS_MAX
+        else:
+            self.completed_at = None
+        self.status = status
 
     def days_until_due(self, today: date) -> Optional[int]:
         """Days remaining until ``due_date`` (negative if overdue), or
@@ -1441,7 +1455,7 @@ class ArtemisTracker:
 
         Args:
             name (str): The name.
-            progress (float): How far it is, from 0 to 100.
+            progress (float): How far it is, from 0 to 1.
 
         Raises:
             ValueError: If *name* is empty or *progress* is not a finite number.

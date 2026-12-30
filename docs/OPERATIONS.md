@@ -232,7 +232,7 @@ Good to know:
 - Automations are checked every `aeolus.poll_seconds` and only while Hestia runs. Put one that must never be missed (a leak, a
   heater) in Home Assistant itself. An automation that runs 30 times in an hour is paused and you are told.
 - "let Riya control lights with telegram 123456789" limits that Telegram chat to lights. The number must also be in
-  `telegram.allowed_chat_ids`. A chat you never limited can control everything, but still has to say yes for locks.
+  `telegram.allowed_chat_ids`. A chat you never limited can control everything, but still has to say yes for locks. The bot starts only when at least one chat id is given.
 - Electricity and water need a meter or smart plugs that count. History starts on the day Aeolus is connected; habits need about
   a week and unusual use about two. For slab prices set `aeolus.tariff`.
 - The `/home` page of the web UI shows rooms, people, electricity, air and automations, with buttons.
@@ -669,6 +669,20 @@ Fonts, charts and the graph library are part of Hestia (`static/fonts`, `static/
 all of them work offline at home. After an update, open pages take the new version by themselves; if one looks odd, reload it once.
 The sidebar and the jump list (Ctrl+K) must name the same places, which `tests/test_soteria.py` checks. Today shows a card for the house,
 the next trip, devices and background work only when there is something to show.
+
+## The big screen (`/screen`)
+
+`templates/screen.html` with `static/gods.js` (the figures) and `static/voice.js` (the voice chat, the same as on the chat page). The orchestrator
+tells the event bus `at_work` which module began and ended; `core/web_live.py` passes that on as `work` and `voice`. A new module needs a line in
+`WHO` in `static/gods.js` with its own colour and shape; a test checks it. With "reduce motion" switched on in the system, the figures stand still.
+
+## Speed and voice
+
+- `python scripts/fast_mode.py` measures; `--apply` changes what helps; `--undo` puts back only what it changed. The last result is in `data/fast_mode.json`.
+- `python -m core.kokoro_voice say hello` gets the voice and writes `data/voice_test.wav`. Below 1.15 seconds of speech in one second Hestia uses Piper or the Windows voice.
+- She cuts you off: set `stt.smart_end: false`; then she waits for a second of silence, as before.
+- She says "On it" too often: raise `tts.acknowledge_after`, or set it to 0.
+- The graphics card is needed for something else: `ollama.keep_alive: "5m"` frees it five minutes after the last answer.
 
 ## Trying out many requests
 

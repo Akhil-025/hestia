@@ -39,17 +39,15 @@ checking the stripped name let five destructive intents skip their confirmation 
 _classify_yes_no(text: str) -> Optional[bool]
 ```
 
-Return True for an affirmative reply, False for a negative one, or None
-if *text* doesn't clearly look like either (in which case the caller
-should NOT guess — see the pending-confirmation handling in dispatch()).
+Read a short reply as yes or no. Only clear words count.
 
 **Arguments**
 
-- `text` (`str`): The text to work on.
+- `text` (`str`): The reply.
 
 **Returns**
 
-- `Optional[bool]`: True for yes, False for no.
+- `Optional[bool]`: True for yes, False for no, None for anything else.
 
 ## OrchestratorError
 
@@ -90,6 +88,18 @@ was missing before it could even form a request to confirm. The
 entire next raw query is taken verbatim as that value — see
 HestiaOrchestrator._resolve_pending_slot for why that's the right
 contract here even though it isn't for yes/no.
+
+## _who_asks
+
+```python
+_who_asks() -> tuple[str, str, str]
+```
+
+Where a request comes from, so that only the same place can answer a question it raised.
+
+**Returns**
+
+- `tuple[str, str, str]`: The channel, the person or chat, and the device; all empty at this computer.
 
 ## PendingConfirmation
 
@@ -433,6 +443,26 @@ Publish ``intent.handled`` (never raises).
 _act(mod: Any, name: str, intent: str, entities: dict, context: Optional[dict]) -> Any
 ```
 
+``_acts``, and the screen shows who is at work.
+
+**Arguments**
+
+- `mod` (`Any`): The module.
+- `name` (`str`): Its name.
+- `intent` (`str`): Intent name, with or without the module's prefix.
+- `entities` (`dict`): The details.
+- `context` (`Optional[dict]`): Conversation context.
+
+**Returns**
+
+- `Any`: The module's answer, or a refusal.
+
+### HestiaOrchestrator._acts
+
+```python
+_acts(mod: Any, name: str, intent: str, entities: dict, context: Optional[dict]) -> Any
+```
+
 Let a module answer, if your rules allow it, and note down everything that had consequences.
 
 **Arguments**
@@ -570,6 +600,26 @@ speaking before the whole thing exists.
 - A generator of text chunks for a plain conversational turn that can be streamed straight
   into TTS as it's produced.
 
+### HestiaOrchestrator._is_new_request
+
+```python
+_is_new_request(raw_query: str, nlu_result: dict[str, Any]) -> bool
+```
+
+Whether the words after a question ("What's the email address for Priya?") are another request instead of the answer.
+
+"What time is it" was taken as the address, and so was everything after it. Only a request that is certain counts:
+one that a fixed phrase or a labelled example recognised, never the language model's opinion.
+
+**Arguments**
+
+- `raw_query` (`str`): Your words.
+- `nlu_result` (`dict[str, Any]`): What was understood of them.
+
+**Returns**
+
+- `bool`: True to forget the question.
+
 ### HestiaOrchestrator._resolve_pending_slot
 
 ```python
@@ -622,7 +672,7 @@ True if a confirmation is pending and *text* is a clear yes/no.
 ### HestiaOrchestrator._resolve_pending
 
 ```python
-_resolve_pending(raw_query: str) -> Optional[str]
+_resolve_pending(raw_query: str, intent: str='chat') -> Optional[str]
 ```
 
 If a confirmation-gated action is awaiting a reply, consume this
@@ -640,6 +690,7 @@ re-ask if they actually wanted it.
 
 - `raw_query` (`str`): Returns None if there is nothing pending (or it just expired), in which case
   *raw_query* should be routed normally instead.
+- `intent` (`str`): What the words were recognised as. Defaults to ``'chat'``.
 
 **Returns**
 
@@ -822,7 +873,7 @@ Returns *primary_response* unchanged if synthesis fails.
 ### HestiaOrchestrator._chat_fallback
 
 ```python
-_chat_fallback(nlu_result: dict[str, Any]) -> str
+_chat_fallback(nlu_result: dict[str, Any], raw_query: str='') -> str
 ```
 
 Answer as in a conversation when no module can.
@@ -830,10 +881,44 @@ Answer as in a conversation when no module can.
 **Arguments**
 
 - `nlu_result` (`dict[str, Any]`): What was understood of the request.
+- `raw_query` (`str`): Your own words. Defaults to ``''``.
 
 **Returns**
 
 - `str`: The finished text.
+
+## _model_silent
+
+```python
+_model_silent(raw: Any, down: Optional[Callable[[], bool]]) -> Any
+```
+
+Name the reason when an ability failed because the language model doesn't run.
+
+**Arguments**
+
+- `raw` (`Any`): The module's reply.
+- `down` (`Optional[Callable[[], bool]]`): Says whether the model can't be reached. Optional.
+
+**Returns**
+
+- `Any`: The reply, with the reason where it is certain.
+
+## _short
+
+```python
+_short(text: Any) -> str
+```
+
+A request as a label.
+
+**Arguments**
+
+- `text` (`Any`): The request.
+
+**Returns**
+
+- `str`: At most sixty characters.
 
 ## _to_dispatch_result
 

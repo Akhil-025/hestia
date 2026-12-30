@@ -84,6 +84,11 @@ ROUTER = (
 )
 
 
+MOBILE = (
+    _p("platform", "Identify the operating system", "hardware",
+       "The settings depend on the operating system.",
+       "Open Settings and check About. Select Android, iOS or iPadOS before continuing."),
+)
 def points(kind: str, platform: str = "") -> tuple[str, tuple[dict, ...]]:
     """The guide for a device.
 
@@ -94,15 +99,17 @@ def points(kind: str, platform: str = "") -> tuple[str, tuple[dict, ...]]:
     Returns:
         tuple[str, tuple[dict, ...]]: The guide's name and its points.
     """
-    p = platform.lower()
+    p = (platform or "").lower()
     if kind == "router":
         return "router", ROUTER
     if kind == "tv":
         return "tv", TV
     if any(w in p for w in ("iphone", "ipad", "ios", "ipados")):
         return "apple", APPLE
-    if "android" in p or kind in ("phone", "tablet"):
+    if "android" in p:
         return "android", ANDROID
+    if kind in ("phone", "tablet"):
+        return "mobile", MOBILE
     return "computer", COMPUTER
 
 
@@ -115,4 +122,4 @@ def table(name: str) -> dict[str, Any]:
     Returns:
         dict[str, Any]: The points.
     """
-    return {p["id"]: p for p in {"android": ANDROID, "apple": APPLE, "tv": TV, "router": ROUTER, "computer": COMPUTER}.get(name, ())}
+    return {p["id"]: p for p in {"mobile": MOBILE, "android": ANDROID, "apple": APPLE, "tv": TV, "router": ROUTER, "computer": COMPUTER}.get(name, ())}

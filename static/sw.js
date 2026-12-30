@@ -1,13 +1,17 @@
 // Served as /sw.js, so it covers every page. It makes the app open without a connection, shows notifications while the
 // app is closed, and takes in what other apps share. Answers are always live; only today's overview, history and notes
 // are kept for reading offline, and signing out deletes them.
-const SHELL = 'hestia-shell-v13', DATA = 'hestia-data-v2';
-const PAGES = ['/', '/devices', '/home', '/tv', '/board', '/work', '/live', '/soteria', '/kitchen', '/apollo', '/party', '/studio', '/team', '/command'];
+const SHELL = 'hestia-shell-v19', DATA = 'hestia-data-v2';
+const PAGES = ['/', '/chat', '/devices', '/home', '/tv', '/board', '/work', '/live', '/soteria', '/kitchen', '/apollo', '/party', '/studio', '/team', '/command', '/screen'];
 const READABLE = ['/api/dashboard/today', '/api/history', '/api/notes', '/api/stats'];
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
-  for (const k of await caches.keys()) if (k !== SHELL && k !== DATA) await caches.delete(k);
+  for (const k of await caches.keys()) {
+    if (/^hestia-(shell|data)-v\d+$/.test(k) && k !== SHELL && k !== DATA) {
+      await caches.delete(k);
+    }
+  }
   await self.clients.claim();
 })()));
 
@@ -22,7 +26,7 @@ async function fresh(request, name, key) {
     if (kept) return kept;
     if (request.mode === 'navigate') {
       const home = await cache.match('/');
-      return home || new Response('<!doctype html><meta name="viewport" content="width=device-width"><title>Hestia</title><body style="font:17px system-ui;padding:40px;background:#f1e6d3;color:#1f3b3d"><h1>Hestia can\'t be reached</h1><p>Check that this device is online and that the computer Hestia runs on is awake.</p><button onclick="location.reload()" style="font:inherit;padding:10px 18px">Try again</button>', { status: 503, headers: { 'Content-Type': 'text/html' } });
+      return home || new Response('<!doctype html><meta name="viewport" content="width=device-width"><title>Hestia</title><body style="font:17px system-ui;padding:40px;background:#dfeae2;color:#14272d"><h1>Hestia can\'t be reached</h1><p>Check that this device is online and that the computer Hestia runs on is awake.</p><button onclick="location.reload()" style="font:inherit;padding:10px 18px">Try again</button>', { status: 503, headers: { 'Content-Type': 'text/html' } });
     }
     throw e;
   }
@@ -42,7 +46,10 @@ self.addEventListener('fetch', e => {
       return next;
     }));
   } else if (e.request.mode === 'navigate' && PAGES.includes(url.pathname)) e.respondWith(fresh(e.request, SHELL, url.pathname));
-  else if (READABLE.includes(url.pathname)) e.respondWith(fresh(e.request, DATA, url.pathname + url.search.replace(/[?&]refresh=[^&]*/, '')));
+  else if (READABLE.includes(url.pathname)) {
+    url.searchParams.delete('refresh');
+    e.respondWith(fresh(e.request, DATA, url.pathname + url.search));
+  }
 });
 
 async function shared(request) {

@@ -66,7 +66,7 @@ class TestSpeechText:
         ("## Result\nMass 91 g ⚠(number 91 not in the cited source)", "Result Mass 91 g"),
         ("Use `pip install x` then ```\ncode\n``` done", "Use pip install x then (code shown on screen) done"),
         ("Saved to C:\\Users\\a\\part.stl ok", "Saved to the file shown on screen ok"),
-        ("≈ ₹40 at 25°C", "about rupees 40 at 25 degrees C"),
+        ("≈ ₹40 at 25°C", "about 40 rupees at 25 degrees C"),
     ])
     def test_cleanup(self, text, said):
         """Test cleanup.
@@ -298,7 +298,7 @@ class TestWeb:
         Args:
             ui: The ui.
         """
-        assert ui.c.get("/api/voice/capabilities").get_json() == {"stt": True, "tts": True, "stream": True}
+        assert ui.c.get("/api/voice/capabilities").get_json() == {"stt": True, "tts": True, "stream": True, "turn": True}
 
     def test_converse_audio(self, ui):
         """Test converse audio.
@@ -372,10 +372,12 @@ class TestWeb:
     def test_page_has_voice_chat(self):
         """Check that page has voice chat."""
         html = (Path(__file__).resolve().parents[1] / "templates" / "index.html").read_text(encoding="utf-8")
-        for needle in ('id="chat-talk"', 'id="vc"', "/api/voice/converse", "function renderMarkdown",
-                       "/api/chat/stream?live=1", "echoCancellation: true"):
+        js = (Path(__file__).resolve().parents[1] / "static" / "voice.js").read_text(encoding="utf-8")
+        for needle in ('id="chat-talk"', 'id="vc"', "function renderMarkdown", "/api/chat/stream?live=1"):
             assert needle in html
-        assert html.index('id="vc"') < html.index("const VoiceChat")   # the markup exists before the script runs
+        for needle in ("/api/voice/converse", "/api/voice/turn", "echoCancellation: true", "const VoiceChat"):
+            assert needle in js
+        assert html.index('id="vc"') < html.index("/static/voice.js")   # the markup exists before the script runs
 
 
 # ================================================================= main: streaming and conversation mode

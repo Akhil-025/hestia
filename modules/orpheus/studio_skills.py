@@ -16,10 +16,10 @@ from core.skills import Skills, confirm, listed, plural
 from modules.orpheus import compose, forge, pictures, studio, voices
 
 SKILLS = Skills("orpheus")
-_MAKE = r"(?:make|create|compose|produce|generate|record|write and sing|sing|give me|do)(?: me| us)? "
+_MAKE = r"(?:make|create|prepare|compose|produce|generate|record|write and sing|sing|give me|do)(?: me| us)? "
 #: Things that are drawn from shapes and real words instead of being painted.
 _SHAPES = ("diagram", "chart", "icon", "drawing", "colouring page", "sticker", "meme", "map", "3D model", "infographic")
-_OF = r"(?: (?:about|on|of|for|from|to|with|in|that|where|called|based on|using|,)\b ?(?P<w>.+))?"
+_OF = r"(?: (?:about|on|of|for|from|to|with|in|that|explaining|showing|where|called|based on|using|,)\b ?(?P<w>.+))?"
 
 
 def _studio(orp: Any) -> studio.Studio:

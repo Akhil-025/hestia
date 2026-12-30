@@ -392,10 +392,13 @@ class IntentClassifier:
             err = (p - onehot) * w[:, None]
             gW = X.T.dot(err) + self.l2 * W
             gb = err.sum(axis=0)
-            mW = b1 * mW + (1 - b1) * gW; vW = b2 * vW + (1 - b2) * gW * gW
             mb = b1 * mb + (1 - b1) * gb; vb = b2 * vb + (1 - b2) * gb * gb
             c1, c2 = 1 - b1 ** step, 1 - b2 ** step
-            W -= lr * (mW / c1) / (np.sqrt(vW / c2) + eps)
+            for a in range(0, d, 512):                       # in slices: the same result with a few MB of working space instead of 400
+                s = slice(a, a + 512)
+                g = gW[s]
+                mW[s] = b1 * mW[s] + (1 - b1) * g; vW[s] = b2 * vW[s] + (1 - b2) * g * g
+                W[s] -= lr * (mW[s] / c1) / (np.sqrt(vW[s] / c2) + eps)
             b -= lr * (mb / c1) / (np.sqrt(vb / c2) + eps)
 
         logits = X.dot(W) + b

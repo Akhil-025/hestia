@@ -15,6 +15,7 @@ phrase; ``as_typed`` gives the capitals back.
 """
 from __future__ import annotations
 
+import re
 import contextvars
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -74,7 +75,10 @@ def as_typed(text: str) -> str:
     whole = _typed.get()
     low = whole.lower()
     i = low.find(text.lower()) if text and len(low) == len(whole) else -1
-    return whole[i:i + len(text)] if i >= 0 else text
+    if i >= 0:
+        return whole[i:i + len(text)]
+    words = {w.lower(): w for w in whole.split()} if text and whole else {}                     # a slip was repaired in between: word by word
+    return re.sub(r"\S+", lambda m: words.get(m[0].lower(), m[0]), text) if words else text
 
 
 def remote_origin() -> str:

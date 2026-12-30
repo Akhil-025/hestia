@@ -3,6 +3,7 @@ modules/iris/iris_engine.py
 
 IrisEngine: single entry point for Iris image/video/audio ingestion and search.
 """
+from core.answers import OK, UNAVAILABLE, UNKNOWN, answer, inside_data
 from modules.base import BaseModule  
 import logging
 import asyncio
@@ -97,7 +98,7 @@ class IrisEngine(BaseModule):
     """Iris engine."""
     SKILLS = "modules.iris.skills"
     name = "iris"
-    QUERIES = {"media_index": "query_media_index", "image_text": "query_image_text"}
+    QUERIES = {"export_review": "query_export_review", "media_index": "query_media_index", "image_text": "query_image_text"}
 
     def __init__(self, hestia_llm=None, embedder=None, vector_index=None,
                  face_service=None, detector=None, camera_factory=None):
@@ -211,6 +212,36 @@ class IrisEngine(BaseModule):
             # What is this (and, for parts, everything Hephaestus can calculate about it)
             "iris_identify", "identify",
         }
+
+    def query_export_review(self, params: dict) -> dict:
+        """Flags blank, tiny or unreadable page images of an export.
+
+        Args:
+            params (dict): What to ask about.
+
+        Returns:
+            dict: A state, the time and the values.
+        """
+        from PIL import Image
+        pages = []
+        for number, raw in enumerate(params.get("paths") or [], 1):
+            path, issues = inside_data(raw), []
+            if path is None:
+                pages.append({"page": number, "issues": ["not a file under data/"]})
+                continue
+            try:
+                with Image.open(path) as image:
+                    low, high = image.convert("L").getextrema()
+                    if low == high:
+                        issues.append("blank")
+                    if min(image.size) < 500:
+                        issues.append("too small to read reliably")
+            except OSError:
+                issues.append("can't be opened")
+            pages.append({"page": number, "issues": issues})
+        if not pages:
+            return answer(UNKNOWN, "No page images were given")
+        return answer(pages=pages, clipping_checked=False)
 
     def handle(self, intent: str, entities: dict, context: dict) -> dict:
         """Send a request to the method that answers it.

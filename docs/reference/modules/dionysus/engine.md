@@ -27,6 +27,22 @@ list of objects; the formatters then crashed with AttributeError / TypeError. Al
 
 - `list`: The cleaned recommendations.
 
+## _not_found
+
+```python
+_not_found(text: str) -> str
+```
+
+Say that nothing was found, or that nobody could be asked.
+
+**Arguments**
+
+- `text` (`str`): What to say when the search itself worked.
+
+**Returns**
+
+- `str`: The reply.
+
 ## DionysusEngine
 
 ```python
@@ -198,6 +214,22 @@ Return whether this module handles *intent*.
 **Returns**
 
 - `bool`: True if this module handles *intent*, otherwise False.
+
+### DionysusEngine.query_activity_options
+
+```python
+query_activity_options(params: dict) -> dict
+```
+
+Things on your open lists and what kind of activity fits now.
+
+**Arguments**
+
+- `params` (`dict`): What to ask about.
+
+**Returns**
+
+- `dict`: A state, the time and the values.
 
 ### DionysusEngine.handle
 

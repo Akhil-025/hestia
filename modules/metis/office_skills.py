@@ -238,7 +238,9 @@ def ask_table(me: Any, text: str, m: dict) -> tuple[str, dict]:
 
 
 # -- documents -----------------------------------------------------------------------------------------------------------------
-@SKILLS.add("metis_make_file", r"(?:make|create|write)(?: me)? (?:a |an |some )?(?P<k>word (?:document|file)|docx|presentation|power ?point|slides|slide deck|pptx) (?:about|on|for) (?P<t>[^\n:]+?)(?:\s*:\s*(?P<body>.+))?", r"(?:turn|convert) (?:this|the following) into (?:a |an )?(?P<k2>word (?:document|file)|docx|presentation|power ?point|slides|slide deck|pptx)\s*:\s*(?P<body2>.+)",
+@SKILLS.add("metis_make_file",
+            r"(?:make|create|write|prepare)(?: me)? (?:an? |the )?(?P<native>(?:libreoffice )?(?:writer|calc|impress|draw|odt|ods|odp|odg)(?: document| spreadsheet| presentation| drawing| file)?|libreoffice (?:report|document|spreadsheet|presentation)) (?:about|called|on|for) (?P<subject>[^:\n]+?)(?:\s*:\s*(?P<source>.+))?",
+            r"(?:make|create|write)(?: me)? (?:a |an |some )?(?P<k>word (?:document|file)|docx|presentation|power ?point|slides|slide deck|pptx) (?:about|on|for) (?P<t>[^\n:]+?)(?:\s*:\s*(?P<body>.+))?", r"(?:turn|convert) (?:this|the following) into (?:a |an )?(?P<k2>word (?:document|file)|docx|presentation|power ?point|slides|slide deck|pptx)\s*:\s*(?P<body2>.+)",
             check=lambda m: not re.search(r"\b(?:as|in) (?:an? )?(?:pdf|docx?|word|pptx?|html|markdown|latex|epub)\b|\bpages?\b", m.get("t") or "", re.I))
 def make_document(me: Any, text: str, m: dict) -> tuple[str, dict]:
     """Write a Word document or slides, from your text or about a topic.
@@ -256,6 +258,28 @@ def make_document(me: Any, text: str, m: dict) -> tuple[str, dict]:
     Raises:
         ValueError: Without a text and without a language model.
     """
+    if m.get("native") or m.get("office_format"):
+        from core.odf_tools import make, office_format
+        kind = m.get("office_format") or office_format(m["native"])
+        title = (m.get("office_title") or m.get("subject") or "Report").strip()
+        if m.get("office_format"):
+            body = m.get("office_body", "")
+            if not body:
+                raise ValueError("No successful findings to export")
+            if kind == "ods":
+                return _findings_sheet(title, body)
+        else:
+            body = text.partition(":")[2].strip()
+        generated = not body
+        if generated:
+            if kind == "ods":
+                raise ValueError("Include headers and CSV rows after the title")
+            body = me._llm_text("Write a short draft with ## section headings. Mark uncertain statements [verify]. Topic " + title)
+            if not body:
+                raise ValueError("Provide text after the title or enable a writing model")
+        receipt = make(kind, title, body)
+        note = " Check generated claims." if generated else ""
+        return f"Created and reopened {receipt['file']}." + note, receipt
     show = not re.match(r"word|docx", m.get("k") or m.get("k2") or "", re.I)
     title = (m.get("t") or "").strip(" .\"'")
     body = text.split(":", 1)[1].strip() if (m.get("body") or m.get("body2")) and ":" in text else ""
@@ -365,3 +389,23 @@ def invoice_details(me: Any, text: str, m: dict) -> tuple[str, dict]:
     lines = re.sub(r"\s*[;\n]\s*", "\n", m["d"].strip())
     book("metis").put("letterhead", "me", lines=lines)
     return "I'll put that on your invoices and quotations.", {}
+
+
+def _findings_sheet(title, body):
+    """Make a two-column workbook from findings.
+
+    Args:
+        title (str): The workbook's title.
+        body (str): Findings as "Source: text", with an empty line between them.
+
+    Returns:
+        dict: The receipt.
+    """
+    from core.odf_tools import make
+    rows = [["Source", "Finding"]]
+    for section in body.split("\n\n"):
+        if section.strip():
+            label, _, detail = section.partition(": ")
+            rows.append([label, detail.strip()])
+    receipt = make("ods", title, "", sheets={"Findings": rows})
+    return f"Created and reopened {receipt['file']}.", receipt

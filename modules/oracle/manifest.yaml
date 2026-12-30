@@ -29,7 +29,10 @@ reads_nouns:
 - reminder
 data_paths:
 - oracle/
-queries_exposed: []
+queries_exposed:
+- name: schedule_risk
+  description: Crowded weeks and recorded finish ranges, or that there is too little history.
+  version: 1
 heartbeat_jobs: []
 health_checks: []
 intents:

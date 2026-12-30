@@ -185,7 +185,8 @@ def find_disagreements(topic: str, hits: list[tuple[str, str]], llm_json: Callab
         except ValueError:
             return []
     result = []
-    for c in (out or {}).get("conflicts", []) if isinstance(out, dict) else []:
+    found = out.get("conflicts") if isinstance(out, dict) else out
+    for c in found if isinstance(found, list) else []:
         try:
             a, b = int(c["a"]) - 1, int(c["b"]) - 1
         except (KeyError, TypeError, ValueError):

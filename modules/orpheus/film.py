@@ -32,8 +32,8 @@ def encoder() -> tuple[str, ...]:
     if exe and shutil.which("nvidia-smi"):
         r = subprocess.run([exe, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=black:s=320x240:d=0.2", "-c:v", "h264_nvenc", "-f", "null", "-"], capture_output=True, timeout=60)
         if r.returncode == 0:
-            return ("-c:v", "h264_nvenc", "-preset", "p4", "-cq", "23", "-pix_fmt", "yuv420p")
-    return ("-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p")
+            return ("-c:v", "h264_nvenc", "-preset", "p4", "-cq", "23", "-color_range", "tv", "-pix_fmt", "yuv420p")
+    return ("-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-color_range", "tv", "-pix_fmt", "yuv420p")
 
 
 def font(size: int, text: str = "", bold: bool = False) -> Any:
@@ -160,7 +160,7 @@ def scene(source: Path, seconds: float, out: Path, size: tuple[int, int], *, cap
             args += ["-loop", "1", "-i", str(p)]
             at, end = max(0.0, a), min(seconds, b)
             base += f"[p{i}];[{i}:v]format=rgba,fade=in:st={at + 0.05:.2f}:d=0.25:alpha=1,fade=out:st={max(at, end - 0.25):.2f}:d=0.25:alpha=1[g{i}];[p{i}][g{i}]overlay=0:0:shortest=1:enable='between(t,{at:.2f},{end:.2f})'"
-        run([*args, "-filter_complex", base + (f",fade=in:st=0:d={fade:.2f},fade=out:st={seconds - fade:.2f}:d={fade:.2f}" if fade > 0.02 else "") + ",format=yuv420p[v]", "-map", "[v]", "-frames:v", str(n), "-r", str(FPS), "-an", *encoder(), str(out)])
+        run([*args, "-filter_complex", base + (f",fade=in:st=0:d={fade:.2f},fade=out:st={seconds - fade:.2f}:d={fade:.2f}" if fade > 0.02 else "") + ",scale=in_range=auto:out_range=tv,format=yuv420p,setparams=range=limited[v]", "-map", "[v]", "-frames:v", str(n), "-r", str(FPS), "-an", *encoder(), str(out)])
     return written
 
 

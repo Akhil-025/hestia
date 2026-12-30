@@ -355,7 +355,7 @@ def test_numbers_in_words(words, n):
 def test_spoken_expense():
     """An amount in words is logged with its description."""
     r = extract_slots("log an expense of four hundred fifty rupees on groceries")
-    assert r == {"intent": "pluto_log_expense", "entities": {"amount": "450", "description": "groceries"}}
+    assert r == {"intent": "pluto_log_expense", "entities": {"amount": "450", "description": "groceries", "currency": "INR"}}
     assert extract_slots("i spent 2k on shoes")["entities"] == {"amount": "2k", "description": "shoes"}
 
 

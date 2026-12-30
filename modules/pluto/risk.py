@@ -28,6 +28,8 @@ not a forecast or advice.
 """
 from __future__ import annotations
 
+from core.money import money as _money
+
 import copy
 import html
 import math
@@ -791,7 +793,7 @@ class RiskManager:
             from .fpwm import indian_money
             return indian_money(v, self.currency)
         except Exception:
-            return f"{self.currency}{v:,.0f}"
+            return _money(v, self.currency)
 
     @staticmethod
     def _reply(text: str, data: Optional[dict] = None, confidence: float = 0.85) -> dict:
@@ -1401,6 +1403,8 @@ class RiskManager:
         if not a["positions"]:
             return self._empty()
         cc = a["concentration"]
+        if not cc["top"]:
+            return self._reply("You have only cash so far, so no single investment can weigh too much. Log holdings with \"track investment\" and ask again.", {"top": []}, 0.8)
         top = "; ".join(f"{n} {w:.0%}" for n, w in cc["top"])
         mix = ", ".join(f"{CLASS_LABEL.get(c, c)} {w:.0%}" for c, w in a["class_weights"].items())
         text = (f"Largest investments: {top}. The top 3 are {cc['top3']:.0%} of investments, and the portfolio behaves like "

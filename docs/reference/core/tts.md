@@ -90,14 +90,14 @@ just uses the base voice.
 ### HestiaTTS.__init__
 
 ```python
-__init__(engine: str='pyttsx3', rate: int=175, volume: float=1.0, piper_model_path: str=None, voices: Optional[dict]=None, echo_reference=None)
+__init__(engine: str='pyttsx3', rate: int=175, volume: float=1.0, piper_model_path: str=None, voices: Optional[dict]=None, echo_reference=None, kokoro_voice: str='af_heart', kokoro_hindi: str='hf_alpha', kokoro=None, acknowledge: float=0.9)
 ```
 
 Initialize TTS engine.
 
 **Arguments**
 
-- `engine`: "pyttsx3" or "piper"
+- `engine`: "pyttsx3", "piper" or "kokoro"
 - `rate`: Speech rate in words per minute (pyttsx3)
 - `volume`: Volume level from 0.0 to 1.0
 - `piper_model_path`: Path to Piper TTS model
@@ -108,6 +108,10 @@ Initialize TTS engine.
 - `echo_reference`: Optional core.echo_cancel.EchoReference. When given
   (Piper only), every chunk played is also pushed to it so
   barge-in can cancel Hestia's own voice out of the mic.
+- `kokoro_voice` (`str`): The voice of the engine "kokoro". Defaults to ``af_heart``.
+- `kokoro_hindi` (`str`): Its voice for Hindi. Defaults to ``hf_alpha``.
+- `kokoro`: A ready ``KokoroVoice``. Optional.
+- `acknowledge` (`float`): After how many seconds of silence "On it" is said; 0 for never. Defaults to ``0.9``.
 
 ### HestiaTTS.engine
 
@@ -232,6 +236,31 @@ blocks on network I/O, call this from a background thread.
 - `chunks`: Text chunks.
 - `voice` (`Optional[str]`): Which voice speaks. Optional.
 
+### HestiaTTS._ahead
+
+```python
+_ahead(sentence: str, voice: Optional[str]) -> None
+```
+
+Let Kokoro begin with a sentence while the one before is being spoken.
+
+**Arguments**
+
+- `sentence` (`str`): The sentence.
+- `voice` (`Optional[str]`): The profile.
+
+### HestiaTTS.interject
+
+```python
+interject(text: str) -> None
+```
+
+Say something short in between without stopping what is being said.
+
+**Arguments**
+
+- `text` (`str`): Such as "On it."
+
 ### HestiaTTS.stop
 
 ```python
@@ -352,6 +381,44 @@ PCM at 22050Hz, same as _speak_piper's playback stream).
 
 - `RuntimeError`: If ``proc.returncode != 0``.
 
+### HestiaTTS._measure_kokoro
+
+```python
+_measure_kokoro() -> None
+```
+
+Go back to the other voice when this computer can't speak as fast as it plays.
+
+### HestiaTTS._kokoro_how
+
+```python
+_kokoro_how(voice: Optional[str]) -> dict
+```
+
+The voice and the speed for a profile.
+
+**Arguments**
+
+- `voice` (`Optional[str]`): The profile.
+
+**Returns**
+
+- `dict`: ``voice`` and ``speed``.
+
+### HestiaTTS._speak_kokoro
+
+```python
+_speak_kokoro(text: str, gen: int, voice: Optional[str]=None) -> None
+```
+
+Speak with Kokoro. The sentence was begun when it entered the queue.
+
+**Arguments**
+
+- `text` (`str`): The text to work on.
+- `gen` (`int`): The number of this speech; it stops when a newer one began.
+- `voice` (`Optional[str]`): Which voice speaks. Optional.
+
 ### HestiaTTS._bump_generation
 
 ```python
@@ -457,6 +524,18 @@ sees everything; nothing is spoken.
 
 ``available`` is False so callers that care (e.g. the web UI's /api/tts)
 can tell this apart from a working engine.
+
+### NullTTS.interject
+
+```python
+interject(text: str) -> None
+```
+
+Say nothing; used when speech is off.
+
+**Arguments**
+
+- `text` (`str`): The words.
 
 ### NullTTS.speak
 

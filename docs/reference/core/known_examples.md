@@ -166,6 +166,22 @@ Learn the words.
 
 - `texts` (`Iterable[str]`): Requests that are spelt correctly.
 
+### Speller._one_slip
+
+```python
+_one_slip(word: str) -> str
+```
+
+A common word that is one missing, extra, wrong or swapped letter away, wherever it stands.
+
+**Arguments**
+
+- `word` (`str`): One lower-case word of four letters or more.
+
+**Returns**
+
+- `str`: The word used most often, or "".
+
 ### Speller._fix
 
 ```python

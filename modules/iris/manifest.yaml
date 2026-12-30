@@ -30,6 +30,9 @@ reads_nouns: []
 data_paths:
 - iris/
 queries_exposed:
+- name: export_review
+  description: Flags blank, tiny or unreadable page images of an export.
+  version: 1
 - name: image_text
   description: The text in an image, for other modules through the Query Port (Pluto reading a receipt).
   version: 1

@@ -14,9 +14,9 @@ import re
 from datetime import datetime
 from typing import Iterable, Optional
 
-_ATTACH_RE = re.compile(r"\b(?:attached|attachment|enclosed|i'?ve attached|please find)\b", re.I)
+_ATTACH_RE = re.compile(r"\b(?:attached|attachment|enclosed|i'?ve attached)\b", re.I)
 _SECRET_RE = re.compile(
-    r"\b(?:password|passcode|pin|otp|one[- ]time code|cvv|ssn|aadhaar|pan number)\b\s*[:=is]*\s*\S+"
+    r"\b(?:password|passcode|pin|otp|one[- ]time code|cvv|ssn|aadhaar|pan number)\b(?:\s*[:=]\s*\S+|\s+is\s+\S+|\s+\d{3,}\b)"
     r"|\b(?:\d[ -]?){13,19}\b", re.I)
 
 

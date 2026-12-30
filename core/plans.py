@@ -39,6 +39,8 @@ from typing import Any, Callable, Optional
 from core import trace
 from core.safe_sqlite import SafeConnection
 
+from core.outcome import PROVEN, consequential, outcome
+
 logger = logging.getLogger(__name__)
 
 MAX_STEPS = 20
@@ -210,6 +212,7 @@ class PlanRunner:
         self.undo = undo or UNDO
         self.max_steps, self.max_seconds, self._clock = int(max_steps), float(max_seconds), clock
         self._paused: set[str] = set()
+        self._active: set = set()
         self._lock = threading.Lock()
 
     # -- creating --------------------------------------------------------------
@@ -342,8 +345,53 @@ class PlanRunner:
         plan = self.store.get(plan_id)
         if plan is None:
             raise PlanError(f"No plan {plan_id!r}.")
-        if plan.status not in ("ready", "paused"):
-            return plan
+        with self._lock:
+            if plan.status == "running" and plan_id not in self._active:
+                # Hestia stopped in the middle of a step.
+                from core.autonomy import risk_of
+                writes = plan.cursor < len(plan.steps) and risk_of(plan.steps[plan.cursor].intent) != "READ"
+                plan.status = "needs_check" if writes else "paused"
+                plan.error = _check_text(plan) if writes else ""
+                self.store.save(plan)
+            if plan.status not in ("ready", "paused") or plan_id in self._active:
+                return plan
+            self._active.add(plan_id)
+        try:
+            return self._run(plan, stop_after)
+        finally:
+            with self._lock:
+                self._active.discard(plan_id)
+
+    def settle(self, plan_id: str, happened: bool) -> Optional[Plan]:
+        """You looked: say whether the unclear step happened. Nothing runs until you approve the plan again.
+
+        Args:
+            plan_id (str): The plan's name.
+            happened (bool): Whether the step took effect.
+
+        Returns:
+            Optional[Plan]: The plan, or None when none is waiting to be checked.
+        """
+        plan = self.store.get(plan_id)
+        if plan is None or plan.status != "needs_check":
+            return None
+        if happened:
+            plan.cursor += 1
+        plan.status, plan.error = ("done" if plan.cursor >= len(plan.steps) else "paused"), ""
+        self.store.save(plan)
+        return plan
+
+    def _run(self, plan: Plan, stop_after: Optional[int]) -> Plan:
+        """Runs a claimed plan.
+
+        Args:
+            plan (Plan): The plan.
+            stop_after (Optional[int]): Pause after this many steps.
+
+        Returns:
+            Plan: The plan in its new state.
+        """
+        plan_id = plan.id
         with self._lock:
             self._paused.discard(plan_id)
         started = self._clock()
@@ -368,17 +416,23 @@ class PlanRunner:
                         and plan.cursor not in plan.approved:
                     plan.status = "awaiting_confirmation"
                     break
-                outcome = self._run_step(plan, step)
+                result = self._run_step(plan, step)
                 ran += 1
-                if outcome == "ok" or outcome == "skipped":
+                if result == "ok" or result == "skipped":
                     plan.cursor += 1
+                    self.store.save(plan)                              # a crash in the next step must not forget this one
                     continue
-                if outcome == "needs_confirmation":
+                if result == "needs_confirmation":
                     plan.status = "awaiting_confirmation"
+                    break
+                if result == "unknown":
+                    # Never skip, undo or repeat something that may have happened.
+                    plan.status, plan.error = "needs_check", _check_text(plan)
                     break
                 # failed
                 if step.on_fail == "skip":
                     plan.cursor += 1
+                    self.store.save(plan)
                     continue
                 plan.status = "failed"
                 plan.error = f"Step {plan.cursor + 1} ({step.describe()}) failed."
@@ -414,6 +468,10 @@ class PlanRunner:
         """
         res = self.undo.undo_group(plan_id)
         plan = self.store.get(plan_id)
+        final = [r["step"] + 1 for r in (plan.results if plan else []) if r.get("recovery") == "final" and r.get("state") in ("done", "unknown", "pending")]
+        if final:
+            res = {**res, "final_steps": final, "text": (str(res.get("text") or "") + " Not undone, because it can't be called back: step "
+                                                         + ", ".join(map(str, final)) + ".").strip()}
         if plan is not None and res.get("steps"):
             plan.status = "undone"
             self.store.save(plan)
@@ -444,15 +502,21 @@ class PlanRunner:
             if mod is not None:
                 pending = self.undo.begin(step.module, mod, step.intent, step.describe(),
                                           group=plan.id, track_added=True)
+        raised = False
         try:
             raw = self._execute(step.module, local_intent, dict(args), {"plan_id": plan.id})
         except Exception as exc:
             logger.exception("Plan %s step %d raised.", plan.id, plan.cursor + 1)
+            raised = True
             raw = {"response": f"{type(exc).__name__}: {exc}", "error": True}
         if pending is not None:
             self.undo.commit(pending)
-        ok = _succeeded(raw)
-        entry = {"step": plan.cursor, "ok": ok, "response": (raw or {}).get("response", "") if raw else "",
+        strict = consequential(step.intent)
+        state = outcome(raw, writes=risk_of(step.intent) != "READ", proof=step.intent in PROVEN)
+        if strict and raised:
+            state = "unknown"                   # it raised part-way: it may have gone out
+        ok = state == "done"
+        entry = {"step": plan.cursor, "state": state, "recovery": "reversible" if pending is not None else "final" if strict else "none", "ok": ok, "response": raw.get("response", "") if isinstance(raw, dict) else "",
                  "data": (raw or {}).get("data") or {} if isinstance(raw, dict) else {},
                  "confidence": float((raw or {}).get("confidence") or 0.0) if isinstance(raw, dict) else 0.0}
         if isinstance(raw, dict) and raw.get("needs_confirmation"):
@@ -460,7 +524,22 @@ class PlanRunner:
             plan.results.append(entry)
             return "needs_confirmation"
         plan.results.append(entry)
-        return "ok" if ok else "failed"
+        if ok:
+            return "ok"
+        return "unknown" if state in ("unknown", "pending") else "failed"
+
+
+def _check_text(plan: Plan) -> str:
+    """What to tell you about an unclear step.
+
+    Args:
+        plan (Plan): The plan.
+
+    Returns:
+        str: The words.
+    """
+    return (f"I can't tell whether step {plan.cursor + 1} happened. Check it, then say \"plan {plan.id[:6]} step happened\" "
+            f"or \"plan {plan.id[:6]} step did not happen\".")
 
 
 def _succeeded(raw: Any) -> bool:
@@ -470,13 +549,9 @@ def _succeeded(raw: Any) -> bool:
         raw (Any): The module's response.
 
     Returns:
-        bool: False for no response or an explicit failure flag, otherwise True.
+        bool: True only when the response shows the work is done.
     """
-    if not isinstance(raw, dict):
-        return False
-    if raw.get("error") or raw.get("success") is False or raw.get("ok") is False:
-        return False
-    return True
+    return outcome(raw) == "done"
 
 
 def _resolve(value: Any, results: list[dict]) -> Any:

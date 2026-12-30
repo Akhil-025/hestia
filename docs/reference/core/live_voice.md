@@ -86,7 +86,7 @@ only (text chat, or no TTS installed).
 ### LiveTurn.__init__
 
 ```python
-__init__(stream_fn: Callable[[str], Iterable[str]], synthesize: Optional[Callable[[str], bytes]]=None, transcribe: Optional[Callable[[object], str]]=None) -> None
+__init__(stream_fn: Callable[[str], Iterable[str]], synthesize: Optional[Callable[[str], bytes]]=None, transcribe: Optional[Callable[[object], str]]=None, acknowledge: float=0.0) -> None
 ```
 
 Initialise the ``LiveTurn``.
@@ -97,6 +97,7 @@ Initialise the ``LiveTurn``.
   written.
 - `synthesize` (`Optional[Callable[[str], bytes]]`): Turns text into sound. Optional.
 - `transcribe` (`Optional[Callable[[object], str]]`): Turns sound into text. Optional.
+- `acknowledge` (`float`): After how many seconds without an answer "On it" is said; 0 for never. Defaults to ``0.0``.
 
 ### LiveTurn.hear
 

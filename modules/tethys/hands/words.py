@@ -300,7 +300,7 @@ def plain(request: str) -> tuple[list[Step], str]:
     """
     kept: list[str] = []
     hidden = re.sub(r"[\"“][^\"“”]*[\"”]", lambda m: (kept.append(m[0]), f"\x00{len(kept) - 1}\x00")[1], request.strip().rstrip(".!"))      # quoted text is never cut
-    show = lambda s: re.sub(r"\x00(\d+)\x00", lambda m: kept[int(m[1])], s)                                                              # noqa: E731
+    show = lambda s: re.sub(r"\x00(\d+)\x00", lambda m: kept[int(m[1])] if int(m[1]) < len(kept) else "", s)                                                              # noqa: E731
     bits = _CUT.split(hidden)
     steps: list[Step] = []
     i = 0

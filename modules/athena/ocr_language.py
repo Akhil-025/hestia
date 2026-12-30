@@ -49,7 +49,8 @@ def installed_languages() -> set[str]:
         set[str]: Tesseract packs actually installed (``osd`` excluded). {"eng"} on any error.
     """
     try:
-        import pytesseract
+        from core.tesseract import reader
+        pytesseract = reader()
         langs = {l for l in pytesseract.get_languages(config="") if l and l != "osd"}
         return langs or {DEFAULT_LANG}
     except Exception:

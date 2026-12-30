@@ -39,19 +39,19 @@ def is_question(text: str) -> bool:
 
 _NOTE_RE = re.compile(
     r"^\s*(?:please\s+)?(?:take\s+(?:a\s+)?note|make\s+(?:a\s+)?note|note\s+down|"
-    r"jot\s+down|write\s+down)\s*(?:that|this|:|-)?\s*[:\-]?\s*(?P<c>\S.*?)\s*$",
+    r"jot\s+down|write\s+down)\b\s*(?:that\b|this\b|:|-)?\s*[:\-]?\s*(?P<c>\S.*?)\s*$",
     re.I | re.S,
 )
 _HABIT_RE = re.compile(
     r"^\s*(?:please\s+)?(?:add|create|start|begin|track)\s+(?:a\s+|new\s+|a\s+new\s+)?"
-    r"habit\s*(?:of|called|named|to|:|-)?\s*[:\-]?\s*(?P<n>\S.*?)\s*[.!]*\s*$",
+    r"habit\b\s*(?:of\b|called\b|named\b|to\b|:|-)?\s*[:\-]?\s*(?P<n>\S.*?)\s*[.!]*\s*$",
     re.I,
 )
 _CUR = r"(?:rs\.?|inr|rupees?|₹|\$|usd|eur|€|£)"
 _EXPENSE_RE = re.compile(
-    r"^\s*(?:please\s+)?(?:(?:log|add|record|track)\s+(?:an?\s+)?expense|"
+    r"^\s*(?:please\s+)?(?:(?:log|add|record|track)\s+(?:an?\s+)?expense|(?:log|record)(?=\s+(?:rs\.?|inr|₹)?\s*\d[\d,.]*\s*(?:rs\.?|inr|rupees?|₹)?\s*(?:for|on|towards)\b)|"
     r"i\s+(?:spent|paid)|spent|paid)\s*[:\-]?\s*(?:of\s+)?"
-    rf"(?P<cur>{_CUR})?\s*(?P<amt>\d[\d,]*(?:\.\d+)?)\s*(?P<cur2>rs\.?|inr|rupees?)?"
+    rf"(?P<cur>{_CUR})?\s*(?P<amt>\d[\d,]*(?:\.\d+)?)\s*(?P<cur2>{_CUR})?"
     r"\s*(?:for|on|towards)\s+(?P<d>\S.*?)\s*[.!]*\s*$",
     re.I,
 )
@@ -71,6 +71,8 @@ _EVENT_B_RE = re.compile(
     r"^\s*(?:please\s+)?(?:create|add|schedule|set\s+up|book|make)\s+(?:an?\s+)?"
     r"(?:event|meeting|appointment)\s+(?:called|named|titled)\s+(?P<title>.+?)\s+"
     r"(?P<when>(?:tomorrow|today|tonight|on|at|next|this)\b.+?)\s*[.!]*\s*$", re.I)
+_EVENT_DATE_FIRST = re.compile(
+    _EVENT_B_RE.pattern.replace("on|at|next|this", r"on\s+\d+|next|this"), re.I)
 _UPDATE_RE = re.compile(
     r"^\s*(?:please\s+)?(?:make it|change it to|move it to|push it to|"
     r"reschedule(?:\s+it)?\s+to)\s+(?P<t>\S.*?)\s*(?:instead)?\s*[.!]*\s*$", re.I)
@@ -95,7 +97,7 @@ _NUM_WORD = r"(?:" + "|".join([*_UNITS, *_TENS, *_SCALES]) + r")"
 _SPOKEN_EXPENSE_RE = re.compile(
     r"^\s*(?:please\s+)?(?:(?:log|add|record|track)\s+(?:an?\s+)?expense|i\s+(?:spent|paid)|spent|paid)\s*[:\-]?\s*(?:of\s+)?"
     rf"(?P<cur>{_CUR})?\s*(?P<amt>(?:an?\s+)?{_NUM_WORD}(?:[\s-]+(?:and\s+)?{_NUM_WORD})*|\d[\d,]*(?:\.\d+)?\s*(?:k|thousand|lakhs?|lac|crores?))"
-    r"\s*(?P<cur2>rs\.?|inr|rupees?|bucks)?\s+(?:for|on|towards)\s+(?P<d>\S.*?)\s*[.!]*\s*$", re.I)
+    rf"\s*(?P<cur2>{_CUR}|bucks)?\s+(?:for|on|towards)\s+(?P<d>\S.*?)\s*[.!]*\s*$", re.I)
 
 
 def words_to_number(text: str) -> Optional[float]:
@@ -128,6 +130,25 @@ def words_to_number(text: str) -> Optional[float]:
         seen = True
     return float(total + current) if seen else None
 
+
+def expense_fields(m):
+    """The amount and currency of a spoken expense.
+
+    Args:
+        m (re.Match): A match with ``amt``, ``cur`` and ``cur2``.
+
+    Returns:
+        dict: The entities, or ``invalid_expense`` when the number is written oddly.
+    """
+    aliases = {"$":"USD", "usd":"USD", "€":"EUR", "eur":"EUR", "£":"GBP",
+               "₹":"INR", "inr":"INR", "rs":"INR", "rupee":"INR", "rupees":"INR"}
+    codes = {aliases.get(x.lower().rstrip("."), "unknown") for x in m.group("cur","cur2") if x}
+    number = re.match(r"[\d,]+", m["amt"])
+    if number and not re.fullmatch(r"(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})", number[0]):
+        return {"invalid_expense": True}
+    if len(codes)>1 or "unknown" in codes:
+        return {"invalid_expense": True}
+    return {"currency": codes.pop()} if codes else {}
 
 def extract_slots(text: str) -> Optional[dict]:
     """Read a note, reminder or goal straight from its wording, without a language model; None for
@@ -163,7 +184,7 @@ def extract_slots(text: str) -> Optional[dict]:
     if m and not _SELF_TIME_RE.search(m.group("c")):
         return {"intent": "take_note", "entities": {"content": m.group("c").strip()}}
 
-    for rx in (_EVENT_A_RE, _EVENT_B_RE):
+    for rx in (_EVENT_A_RE, _EVENT_DATE_FIRST, _EVENT_B_RE):
         m = rx.match(text)
         if m and _WHEN_RE.search(m.group("when")):
             return {"intent": "create_event",
@@ -187,7 +208,7 @@ def extract_slots(text: str) -> Optional[dict]:
         desc = re.sub(r"^(?:my|the|a|an)\s+", "", m.group("d").strip(),
                       flags=re.I)
         return {"intent": "pluto_log_expense",
-                "entities": {"amount": amount, "description": desc}}
+                "entities": {"amount": amount, "description": desc, **expense_fields(m)}}
     m = _SPOKEN_EXPENSE_RE.match(text)
     if m:
         said = m.group("amt")
@@ -196,7 +217,7 @@ def extract_slots(text: str) -> Optional[dict]:
         if value or said[0].isdigit():               # "2k" and "1.5 lakh" are read by Pluto's own parser
             return {"intent": "pluto_log_expense",
                     "entities": {"amount": f"{value:g}" if value and value < 1e6 else (str(value) if value else said.replace(",", "")),
-                                 "description": desc}}
+                                 "description": desc, **expense_fields(m)}}
     return None
 
 

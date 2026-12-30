@@ -37,7 +37,10 @@ legacy_tables: {}
 reads_nouns: []
 data_paths:
 - charon/
-queries_exposed: []
+queries_exposed:
+- name: itinerary_constraints
+  description: Times when you are travelling, without booking or document numbers.
+  version: 1
 heartbeat_jobs:
 - name: travel_watch
   cadence: every heartbeat

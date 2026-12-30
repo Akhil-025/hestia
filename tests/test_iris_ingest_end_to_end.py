@@ -96,13 +96,14 @@ def test_find_duplicates_orders_path_hash_then_perceptual(tmp_path):
         tmp_path: Pytest fixture giving a temporary directory.
     """
     db = IrisDB(str(tmp_path / "iris.db"))
-    db.insert_file("/p/a.jpg", "hashA", perceptual_hash="ffff0000ffff0000", file_size=1, file_type="image",
+    from pathlib import Path
+    old, new = Path("/p/a.jpg"), Path("/p/new.jpg")                      # stored as str(Path), with backslashes on Windows
+    db.insert_file(str(old), "hashA", perceptual_hash="ffff0000ffff0000", file_size=1, file_type="image",
                    mime_type="image/jpeg")
     det = DuplicateDetector(db, perceptual_hash_threshold=12)
-    from pathlib import Path
-    assert asyncio.run(det.find_duplicates(Path("/p/a.jpg"), "zzz")) == [(0, "/p/a.jpg", 1.0)]
-    assert asyncio.run(det.find_duplicates(Path("/p/new.jpg"), "hashA")) == [(0, "/p/new.jpg", 1.0)]
-    assert asyncio.run(det.find_duplicates(Path("/p/new.jpg"), "other", None)) == []
+    assert asyncio.run(det.find_duplicates(old, "zzz")) == [(0, str(old), 1.0)]
+    assert asyncio.run(det.find_duplicates(new, "hashA")) == [(0, str(new), 1.0)]
+    assert asyncio.run(det.find_duplicates(new, "other", None)) == []
 
 
 def test_athena_keeps_same_named_files_in_different_folders_apart():

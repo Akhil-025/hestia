@@ -46,8 +46,12 @@ def expected_fraction(now_min: int, wake_min: int, sleep_min: int) -> float:
         float: Fraction of the daily target expected by *now_min* (linear over the waking window; 0
             before waking, 1 after bedtime).
     """
-    if sleep_min <= wake_min:
-        return 1.0
+    if sleep_min == wake_min:
+        raise ValueError("Wake and bed times must differ")
+    if sleep_min < wake_min:
+        if now_min <= sleep_min:
+            now_min += 1440
+        sleep_min += 1440
     if now_min <= wake_min:
         return 0.0
     if now_min >= sleep_min:
@@ -71,10 +75,8 @@ def hydration_status(
         dict[str, Any]: A dictionary with ``total_ml``, ``goal_ml``, ``expected_ml``, ``behind_ml``,
             ``ahead_ml``, ``fraction_of_day`` and ``phase``.
     """
-    if now_min < wake_min or now_min >= sleep_min:
-        phase = "quiet"
-    else:
-        phase = "active"
+    duration = (sleep_min - wake_min) % 1440
+    phase = "active" if (now_min - wake_min) % 1440 < duration else "quiet"
     frac = expected_fraction(now_min, wake_min, sleep_min)
     expected = goal_ml * frac
     return {

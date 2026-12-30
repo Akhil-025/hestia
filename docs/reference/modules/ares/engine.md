@@ -120,6 +120,22 @@ Return whether this module handles *intent*.
 
 - `bool`: True if this module handles *intent*, otherwise False.
 
+### AresEngine.query_decision_constraints
+
+```python
+query_decision_constraints(params: dict) -> dict
+```
+
+Which options break a limit, and whether the ranking holds when weights move.
+
+**Arguments**
+
+- `params` (`dict`): What to ask about.
+
+**Returns**
+
+- `dict`: A state, the time and the values.
+
 ### AresEngine.handle
 
 ```python

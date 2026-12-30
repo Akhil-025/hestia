@@ -537,8 +537,12 @@ def max_sharpe(mu: np.ndarray, S: np.ndarray, rf: float, lo: float = 0.0, hi: fl
         np.ndarray: The values, as an array.
     """
     best = None
+    previous = None
     for ra in np.geomspace(0.25, 200, 40):
-        w = mean_variance(mu, S, ra, lo, hi)
+        w = mean_variance(mu, S, ra, lo, hi, w0=previous, cost=0.0)
+        if not np.isfinite(w).all() or abs(w.sum()-1) > 1e-7 or np.any(w < lo-1e-7) or np.any(w > hi+1e-7):
+            raise ValueError("Infeasible allocation")
+        previous = w.copy()
         vol = math.sqrt(max(float(w @ S @ w), 1e-18))
         s = (float(w @ mu) - rf) / vol
         if best is None or s > best[0]:

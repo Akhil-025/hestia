@@ -85,8 +85,7 @@ def suggest_kind(c: dict) -> str:
     Returns:
         str: ``rest``, ``at_home``, ``short_outing`` or ``outing``.
     """
-    money = c.get("budget_left") or {}
-    broke = bool(money) and all(v <= 0 for v in money.values())
+    broke = budget_cap(c) == 0
     if c.get("short_sleep") and c.get("longest_free", 999) < 120:
         return "rest"
     if c.get("longest_free", 999) < 90 or broke:

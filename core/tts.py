@@ -116,8 +116,15 @@ def split_speakable(buffer: str) -> tuple[list[str], str]:
     start = 0
     for m in _BOUNDARY_RE.finditer(buffer):
         if m.group(1) is not None:
-            if m.group(1) == "." and _is_abbreviation(buffer[start:m.start(1)]):
-                continue
+            if m.group(1) == ".":
+                end = m.start(1)
+                i = end
+                while i > start and buffer[i-1].isspace():
+                    i -= 1
+                while i > start and not buffer[i-1].isspace():
+                    i -= 1
+                if _is_abbreviation(buffer[i:end]):
+                    continue
         piece = buffer[start:m.end()].strip()
         if piece:
             sentences.append(piece)
@@ -168,12 +175,16 @@ class HestiaTTS:
         piper_model_path: str = None,
         voices: Optional[dict] = None,
         echo_reference=None,
+        kokoro_voice: str = "af_heart",
+        kokoro_hindi: str = "hf_alpha",
+        kokoro=None,
+        acknowledge: float = 0.9,
     ):
         """
         Initialize TTS engine.
 
         Args:
-            engine: "pyttsx3" or "piper"
+            engine: "pyttsx3", "piper" or "kokoro"
             rate: Speech rate in words per minute (pyttsx3)
             volume: Volume level from 0.0 to 1.0
             piper_model_path: Path to Piper TTS model
@@ -184,7 +195,12 @@ class HestiaTTS:
             echo_reference: Optional core.echo_cancel.EchoReference. When given
                 (Piper only), every chunk played is also pushed to it so
                 barge-in can cancel Hestia's own voice out of the mic.
+            kokoro_voice (str): The voice of the engine "kokoro". Defaults to ``af_heart``.
+            kokoro_hindi (str): Its voice for Hindi. Defaults to ``hf_alpha``.
+            kokoro: A ready ``KokoroVoice``. Optional.
+            acknowledge (float): After how many seconds of silence "On it" is said; 0 for never. Defaults to ``0.9``.
         """
+        self.acknowledge = max(0.0, float(acknowledge or 0))
         _require_voice_libraries("HestiaTTS")
 
         self.rate = rate
@@ -258,8 +274,22 @@ class HestiaTTS:
         # Optional Piper engine
         # --------------------------------------------------------------
 
-        if (
-            engine == "piper"
+        self._kokoro = None
+        if engine == "kokoro":
+            try:
+                from core.kokoro_voice import KokoroVoice
+                self._kokoro = kokoro if kokoro is not None else KokoroVoice(voice=kokoro_voice, hindi=kokoro_hindi)
+            except Exception as e:
+                print(f"Kokoro isn't available ({e}); using another voice", file=sys.stderr)
+
+        if self._kokoro is not None:
+            self._engine = "kokoro"
+            self._piper_model_path = piper_model_path if piper_model_path and os.path.exists(piper_model_path) else None
+            print("TTS engine: kokoro")
+            threading.Thread(target=self._measure_kokoro, daemon=True, name="KokoroWarmUp").start()
+
+        elif (
+            engine in ("piper", "kokoro")
             and piper_model_path
             and os.path.exists(piper_model_path)
         ):
@@ -384,6 +414,7 @@ class HestiaTTS:
             profiles[str(name)] = {
                 "voice_id": voice_id,
                 "piper_model_path": piper_path,
+                "kokoro_voice": str(spec["kokoro_voice"]) if spec.get("kokoro_voice") else None,
                 "rate": int(rate) if isinstance(rate, (int, float)) else None,
                 "volume": (
                     max(0.0, min(float(volume), 1.0))
@@ -423,6 +454,13 @@ class HestiaTTS:
 
         self._drain_queue()
 
+        if self._engine == "kokoro":                          # sentence by sentence, so that the first one is heard early
+            ready, rest = split_speakable(text + " ")
+            for sentence in [*ready, rest.strip()]:
+                if sentence:
+                    self._ahead(sentence, voice)
+                    self._queue.put((gen, sentence, voice))
+            return
         self._queue.put((gen, text, voice))
 
     def speak_stream(self, chunks, voice: Optional[str] = None) -> None:
@@ -473,13 +511,35 @@ class HestiaTTS:
             ready, buffer = split_speakable(buffer)
 
             for sentence in ready:
+                self._ahead(sentence, voice)
                 self._queue.put((gen, sentence, voice))
 
         # Speak remaining text.
         buffer = buffer.strip()
 
         if buffer and gen == self._current_generation():
+            self._ahead(buffer, voice)
             self._queue.put((gen, buffer, voice))
+
+    def _ahead(self, sentence: str, voice: Optional[str]) -> None:
+        """Let Kokoro begin with a sentence while the one before is being spoken.
+
+        Args:
+            sentence (str): The sentence.
+            voice (Optional[str]): The profile.
+        """
+        if self._engine == "kokoro":
+            from core.live_voice import speech_text
+            self._kokoro.prepare(speech_text(sentence), **self._kokoro_how(voice))
+
+    def interject(self, text: str) -> None:
+        """Say something short in between without stopping what is being said.
+
+        Args:
+            text (str): Such as "On it."
+        """
+        if text and text.strip():
+            self._queue.put((self._current_generation(), text, None))
 
     def stop(self) -> None:
         """
@@ -503,6 +563,8 @@ class HestiaTTS:
 
         # Remove anything waiting in queue.
         self._drain_queue()
+        if self._kokoro is not None:
+            self._kokoro.forget()
 
         # Stop active pyttsx3 speech.
         engine = self._active_pyttsx3_engine
@@ -572,7 +634,13 @@ class HestiaTTS:
         if not text or not text.strip():
             return b""
 
-        if self._engine == "piper":
+        if self._engine == "kokoro":
+            try:
+                return self._kokoro.wav(text, **self._kokoro_how(voice))
+            except Exception as e:
+                print(f"Kokoro synth failed: {e}, using another voice", file=sys.stderr)
+
+        if self._engine == "piper" or self._engine == "kokoro" and self._piper_model_path:
             try:
                 return self._synthesize_piper_wav(text, voice)
             except Exception as e:
@@ -667,6 +735,67 @@ class HestiaTTS:
         return buf.getvalue()
 
     # ==================================================================
+    # KOKORO
+    # ==================================================================
+
+    def _measure_kokoro(self) -> None:
+        """Go back to the other voice when this computer can't speak as fast as it plays."""
+        from core.kokoro_voice import ENOUGH
+        try:
+            fast = self._kokoro.warm_up()
+        except Exception as e:
+            fast = 0.0
+            print(f"Kokoro failed: {e}", file=sys.stderr)
+        if fast < ENOUGH:
+            self._engine = "piper" if self._piper_model_path else "pyttsx3"
+            print(f"Kokoro makes {fast:.1f} seconds of speech in one second here, which is too slow. Using {self._engine}.", file=sys.stderr)
+
+    def _kokoro_how(self, voice: Optional[str]) -> dict:
+        """The voice and the speed for a profile.
+
+        Args:
+            voice (Optional[str]): The profile.
+
+        Returns:
+            dict: ``voice`` and ``speed``.
+        """
+        prof = self._profile(voice)
+        return {"voice": prof.get("kokoro_voice"), "speed": max(0.7, min(1.4, (prof.get("rate") or self.rate) / 175))}
+
+    def _speak_kokoro(self, text: str, gen: int, voice: Optional[str] = None) -> None:
+        """Speak with Kokoro. The sentence was begun when it entered the queue.
+
+        Args:
+            text (str): The text to work on.
+            gen (int): The number of this speech; it stops when a newer one began.
+            voice (Optional[str]): Which voice speaks. Optional.
+        """
+        stream, prof = None, self._profile(voice)
+        loud = prof["volume"] if prof.get("volume") is not None else self.volume
+        try:
+            for part in self._kokoro.sound(text, **self._kokoro_how(voice)):
+                if stream is None:
+                    stream = sd.RawOutputStream(samplerate=24000, channels=1, dtype="int16", blocksize=1200)
+                    stream.start()
+                if loud < 0.999:
+                    part = (part * loud).astype("int16")
+                for i in range(0, len(part), 1200):                       # 50 ms at a time, so that you can interrupt
+                    if gen != self._current_generation():
+                        stream.abort()
+                        return
+                    chunk = part[i:i + 1200].tobytes()
+                    stream.write(chunk)
+                    if self._echo_reference is not None:
+                        self._echo_reference.push(chunk, 24000)
+        finally:
+            if stream is not None:
+                try:
+                    stream.stop()
+                    stream.close()
+                except Exception:
+                    logging.getLogger(__name__).debug("ignored error in _speak_kokoro", exc_info=True)
+
+    # ==================================================================
     # GENERATION / CANCELLATION
     # ==================================================================
 
@@ -759,8 +888,19 @@ class HestiaTTS:
             gen (int): The number of this speech; it stops when a newer one began.
             voice (Optional[str]): Which voice speaks. Optional.
         """
+        from core.live_voice import speech_text
+        text = speech_text(text)                                  # "1,000 rupees" and no stars, links or file paths
+        if not text:
+            return
 
-        if self._engine == "piper":
+        if self._engine == "kokoro":
+            try:
+                self._speak_kokoro(text, gen, voice)
+                return
+            except Exception as e:
+                print(f"Kokoro TTS failed: {e}, using another voice", file=sys.stderr)
+
+        if self._engine == "piper" or self._engine == "kokoro" and self._piper_model_path:
 
             try:
 
@@ -995,7 +1135,16 @@ class NullTTS:
     """
 
     available = False
+    acknowledge = 0.0
     voice_profiles: list = []
+
+    def interject(self, text: str) -> None:
+        """Say nothing; used when speech is off.
+
+        Args:
+            text (str): The words.
+        """
+        return None
 
     def speak(self, text: str, voice: Optional[str] = None) -> None:
         """Say nothing; used when speech is off.

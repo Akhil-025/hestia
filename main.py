@@ -122,6 +122,7 @@ logger = _configure_logging()
 
 import yaml
 
+from core import gpu
 from core.barge_in import BargeInListener
 from core.echo_cancel import EchoReference, NLMSEchoCanceller
 from core.mic_calibration import (
@@ -131,6 +132,7 @@ from core.mic_calibration import (
     run_calibration,
     save_calibration,
 )
+from core.politeness import bare
 from core.voice_commands import (
     DND_OFF,
     DND_ON,
@@ -140,6 +142,7 @@ from core.voice_commands import (
     VoiceCommand,
     parse_voice_command,
 )
+from core.ack import Ack
 from core.voice_state import (
     STATE_INACTIVE,
     STATE_LISTENING,
@@ -341,6 +344,9 @@ class HestiaBuilder:
         Returns:
             OllamaManager: The connection to Ollama.
         """
+        from core import ollama_client
+        keep = self.ollama_cfg.get("keep_alive")
+        ollama_client.KEEP_ALIVE = str(keep) if keep not in (None, "") else None
         manager = OllamaManager(
             host=self.ollama_cfg.get("host", "localhost"),
             port=self.ollama_cfg.get("port", 11434),
@@ -461,8 +467,7 @@ class HestiaBuilder:
             host=nlu_cfg.get("host") or self.ollama_cfg.get("host", "127.0.0.1"),
             port=nlu_cfg.get("port") or self.ollama_cfg.get("port", 11434),
             prompt_path=nlu_cfg.get("prompt_path"),
-            # /2 knobs; every default = legacy behaviour.
-            prompt_mode=nlu_cfg.get("prompt_mode", "legacy"),
+            prompt_mode=nlu_cfg.get("prompt_mode", "retrieval"),       # "legacy" sends the whole prompt file, more than a small model can hold
             examples_path=nlu_cfg.get("examples_path", "config/nlu_examples.yaml"),
             top_k_examples=nlu_cfg.get("top_k_examples", 8),
             candidate_k=nlu_cfg.get("candidate_k", 30),
@@ -685,6 +690,8 @@ class HestiaBuilder:
         )
         orchestrator.register_hecate(HecateEngine())
         orchestrator.unavailable = self.unavailable
+        from core.ollama_client import silent
+        orchestrator.model_down = lambda: silent(self.ollama_cfg.get("host", "127.0.0.1"), self.ollama_cfg.get("port", 11434))
         self._configure_error_alerts()
         self._configure_undo()
 
@@ -813,6 +820,8 @@ class HestiaBuilder:
                 store_path=hermes_cfg.get("store_path", "data/hermes/hermes.db"),
             )
             orchestrator.register(hermes)
+        else:
+            self.unavailable.setdefault("hermes", "Your mail and calendar aren't connected, so I can't see or change them. docs/OPERATIONS.md shows how to connect Gmail and Google Calendar.")
 
         # Prometheus (the web) and Hephaestus (engineering). Every key is optional; see config/laptop_config.example.yaml.
         web_cfg = _web_options(self.config)
@@ -1138,6 +1147,8 @@ class HestiaBuilder:
                 vad_aggressiveness=stt_cfg.get("vad_aggressiveness", calib_vad),
                 language=str(stt_cfg.get("language", "en")),
                 lazy=True,
+                languages=stt_cfg.get("languages"),
+                smart_end=bool(stt_cfg.get("smart_end", True)),
             )
         except _Skipped:
             pass
@@ -1150,11 +1161,11 @@ class HestiaBuilder:
         ec_cfg = barge_in_cfg.get("echo_cancel") or {}
         echo_reference = None
         if ec_cfg.get("enabled", False):
-            if tts_cfg.get("engine", "pyttsx3") == "piper":
+            if tts_cfg.get("engine", "pyttsx3") in ("piper", "kokoro"):
                 echo_reference = EchoReference()
             else:
                 logger.warning(
-                    "barge_in.echo_cancel.enabled needs tts.engine: piper "
+                    "barge_in.echo_cancel.enabled needs tts.engine: piper or kokoro "
                     "(pyttsx3 plays through the OS, so there is no playback "
                     "reference to cancel); leaving echo cancellation off."
                 )
@@ -1169,6 +1180,9 @@ class HestiaBuilder:
                 piper_model_path=tts_cfg.get("piper_model_path"),
                 voices=tts_cfg.get("voices"),
                 echo_reference=echo_reference,
+                kokoro_voice=str(tts_cfg.get("kokoro_voice") or "af_heart"),
+                kokoro_hindi=str(tts_cfg.get("kokoro_hindi_voice") or "hf_alpha"),
+                acknowledge=float(tts_cfg.get("acknowledge_after", 0.9) or 0),
             )
         except _Skipped:
             tts = NullTTS()
@@ -1177,9 +1191,9 @@ class HestiaBuilder:
             self.io_errors["tts"] = str(exc) or exc.__class__.__name__
             logger.warning("Text-to-speech unavailable: %s", self.io_errors["tts"])
 
-        if echo_reference is not None and getattr(tts, "engine", None) != "piper":
+        if echo_reference is not None and getattr(tts, "engine", None) not in ("piper", "kokoro"):
             logger.warning(
-                "Piper isn't the active TTS engine (model missing?); "
+                "Piper or Kokoro isn't the active TTS engine (model missing?); "
                 "echo cancellation is off."
             )
             echo_reference = None
@@ -1462,12 +1476,17 @@ class HestiaBuilder:
             )
             return None
 
+        ids = [i for i in (telegram_cfg.get("allowed_chat_ids") or []) if str(i) != "123456789"]      # that one stood in the example configuration
+        if not ids and not telegram_cfg.get("roles"):
+            logger.warning("Telegram is off: put your own chat id under telegram.allowed_chat_ids in the config (message @userinfobot to get it). Without one, anybody could use the bot.")
+            return None
+
         try:
             from core.telegram_bot import HestiaTelegramBot
             bot = HestiaTelegramBot(
                 token=token,
                 process_fn=process_fn,
-                allowed_chat_ids=telegram_cfg.get("allowed_chat_ids"),
+                allowed_chat_ids=ids,
                 stt=stt,
                 memory=memory,
                 roles=telegram_cfg.get("roles"),
@@ -1876,6 +1895,7 @@ class Hestia:
 
         self._start_hot_reload_watchers()
 
+        gpu.preload_soon(self.config.get("ollama"))
         logger.info("Hestia is ready.")
 
     # ------------------------------------------------------------------
@@ -1960,6 +1980,10 @@ class Hestia:
             inbox_store = get_store((self.config.get("inbox") or {}).get("db_path", "data/inbox.db"))
         except Exception:
             logger.debug("inbox unavailable for the attention engine", exc_info=True)
+        if inbox_store is not None:
+            self.orchestrator.deliver = lambda asked, text: inbox_store.add("hestia", f"later:{time.time():.0f}", f"Finished: {asked}", kind="result", detail=text[:4000], priority=1)
+        self.orchestrator.on_work = lambda god, intent, on: bus.emit("at_work", {"god": god, "doing": intent.replace("_", " "), "on": on})
+        self.voice_state.on_change = lambda state: bus.emit("at_work", {"type": "voice", "state": state})
         self.attention = AttentionEngine(lambda d: bus.emit("speak", d), inbox=inbox_store, config=att_cfg,
                                          state_path=att_cfg.get("state_path", "data/attention.json"))
         self.rules = RuleStore(rules_cfg.get("path", "data/event_rules.json"))
@@ -2773,6 +2797,10 @@ class Hestia:
         if not cleaned:
             return ""
 
+        early, cleaned = self._before(cleaned)
+        if early is not None:
+            return early
+
         # "repeat that" / "do not disturb" / "I'm in a noisy room": controls
         # for the voice pipeline itself, answered before NLU.
         local = self._try_local_command(cleaned, voice_turn=False)
@@ -2859,6 +2887,35 @@ class Hestia:
 
         return response
 
+    def _before(self, cleaned: str) -> tuple[Optional[str], str]:
+        """What is settled before a request is understood: what a guest may ask, and corrections of the last entry.
+
+        Args:
+            cleaned (str): The request.
+
+        Returns:
+            tuple[Optional[str], str]: A reply, or None and the request to go on with.
+        """
+        from core.policy import guest_may
+        from core.request_origin import is_guest
+        if is_guest():
+            segments = candidate_segments(cleaned)
+            intents = [str(self.nlu.understand(c, []).get("intent") or "chat") for c in [cleaned, *(segments if len(segments) == 2 else [])]]
+            answering = self.orchestrator.is_pending_reply(cleaned)
+            if parse_voice_command(cleaned) is not None or cleaned.startswith("/") or not (answering or guest_may(intents[0]) or len(intents) == 3 and all(guest_may(i) for i in intents[1:])):
+                return "I can help you with the house you were given access to, the time, the weather and first aid. Everything else belongs to the owner.", cleaned
+            return None, cleaned
+        from core.undo import UNDO, correction
+        fixed = correction(cleaned, UNDO.available())
+        if fixed is None:
+            return None, cleaned
+        entry, again = fixed
+        done = UNDO.undo(entry)
+        if not done["ok"] or not again:
+            return done["text"], cleaned
+        remember_typed(again)
+        return None, again
+
     def _run_shortcut(self, cleaned: str, run) -> Optional[str]:
         """'/name args' (or "run my standup shortcut") -> run the saved requests one after another (core/shortcuts.py).
 
@@ -2902,6 +2959,10 @@ class Hestia:
         self._trace_local.trace = None
         cleaned = _clean_input(text)
         if not cleaned:
+            return
+        early, cleaned = self._before(cleaned)
+        if early is not None:
+            yield early
             return
         local = self._try_local_command(cleaned, voice_turn=False)
         if local is not None:
@@ -3023,6 +3084,9 @@ class Hestia:
         """
         segments = candidate_segments(cleaned)
         if len(segments) != 2:
+            return None
+        from core import stance, urgent
+        if stance.of(cleaned) or urgent.emergency(cleaned):              # the second half of "don't log it and don't tell her" has lost its "don't"
             return None
         # A whole request that belongs to one ability ("plan my week: gym 1 hour and report 2 hours") is never cut in two.
         try:
@@ -3494,6 +3558,7 @@ class Hestia:
 
         logger.info("You: %s", cleaned)
         self.voice_state.set_state(STATE_THINKING)
+        ack = Ack(self.tts.interject, float(getattr(self.tts, "acknowledge", 0) or 0))
 
         speaker = self._speaker_identity if self.speaker_id is not None else None
         try:
@@ -3509,6 +3574,7 @@ class Hestia:
             refusal = self.speaker_id.refusal_for(speaker, nlu_result.get("intent") or "chat")
             if refusal:
                 logger.info("Hestia: %s", refusal)
+                self._answers(ack)
                 self._speak_with_barge_in(refusal)
                 try:
                     self.wake_detector.flush_audio_queue()
@@ -3529,7 +3595,7 @@ class Hestia:
             stream = None
 
         if stream is not None:
-            response = self._speak_streaming(stream, voice)
+            response = self._speak_streaming(self._calling_off(ack, stream), voice)
         else:
             try:
                 response = self.orchestrator.dispatch(cleaned, nlu_result)
@@ -3539,6 +3605,7 @@ class Hestia:
 
             response = _postprocess(response)
             logger.info("Hestia: %s", response)
+            self._answers(ack)
             self._speak_with_barge_in(response, voice)
 
         self._last_spoken = response
@@ -3558,6 +3625,34 @@ class Hestia:
         )
 
         return response
+
+    def _answers(self, ack: Ack) -> None:
+        """The answer is there: call "On it" off, or let it finish.
+
+        Args:
+            ack (Ack): The one of this turn.
+        """
+        if ack.off():
+            self.tts.wait_until_done()
+
+    @staticmethod
+    def _calling_off(ack: Ack, chunks: Any) -> Any:
+        """Call "On it" off as soon as the first words arrive.
+
+        Args:
+            ack (Ack): The one of this turn.
+            chunks (Any): The answer as it is written.
+
+        Yields:
+            Any: The same.
+        """
+        try:
+            for c in chunks:
+                if c:
+                    ack.off()
+                yield c
+        finally:
+            ack.off()
 
     def _speak_streaming(self, chunks, voice: Optional[str] = None) -> str:
         """Feed a generator of streamed text chunks into HestiaTTS.speak_stream
@@ -3718,6 +3813,7 @@ class Hestia:
                             continue
 
                         vs.set_state(STATE_SPEAKING)
+                        gpu.preload_soon((getattr(self, "config", None) or {}).get("ollama"))          # it leaves memory after some idle minutes
                         self.tts.speak("Yes?")
                         self.tts.wait_until_done()
                         vs.set_state(STATE_LISTENING)
@@ -4019,6 +4115,7 @@ def _clean_input(text: str) -> str:
     - Strip surrounding whitespace.
     - Lower-case.
     - Remove common speech fillers (uh, um, you know).
+    - Remove courtesies ("hey Hestia, could you please"), see core/politeness.py.
 
     Args:
         text (str): The text to work on.
@@ -4030,8 +4127,14 @@ def _clean_input(text: str) -> str:
     remember_typed(stripped)                                # some modules need the capitals (core/request_origin.py)
     if not stripped:
         return ""
+    if stripped.isascii() or len(stripped) < 300:
+        from core.hinglish import english
+        said = english(bare(stripped))
+        if said != bare(stripped):
+            remember_typed(said)
+            stripped = said
     lowered = stripped.lower()
-    return _FILLER_RE.sub("", lowered).strip()
+    return bare(_FILLER_RE.sub("", lowered))
 
 
 def _postprocess(response: str) -> str:
@@ -4608,5 +4711,23 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def _go_home(argv: list[str]) -> list[str]:
+    """Work in Hestia's own folder, wherever she is started from, so that all data lies in one place.
+
+    Args:
+        argv (list[str]): The arguments.
+
+    Returns:
+        list[str]: The same, with files named from the old folder in full.
+    """
+    here = Path.cwd()
+    out = []
+    for a in argv:
+        flag, eq, value = a.partition("=") if a.startswith("--") else ("", "", a)
+        out.append(f"{flag}{eq}{(here / value).resolve()}" if value and not Path(value).is_absolute() and (here / value).is_file() else a)
+    os.chdir(Path(__file__).resolve().parent)
+    return out
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(_go_home(sys.argv[1:])))

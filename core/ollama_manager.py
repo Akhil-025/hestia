@@ -3,6 +3,7 @@
 # core/ollama_manager.py
 
 import logging
+import os
 import subprocess
 import time
 
@@ -61,8 +62,10 @@ class OllamaManager:
 
         # Step 2: Start Ollama
         try:
+            from core.gpu import OLLAMA
             subprocess.Popen(
                 ["ollama", "serve"],
+                env={**OLLAMA, **os.environ},               # compact context memory, unless you set something else
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL
             )

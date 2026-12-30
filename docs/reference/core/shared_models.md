@@ -19,7 +19,7 @@ Behaviour notes
   ``sys.modules``) so a missing library still raises ``ImportError`` at the
   call site, exactly as a direct ``from sentence_transformers import ...``
   would. Callers that already wrap model loading in try/except keep working.
-* ``device=None`` auto-picks CUDA when available, else CPU.
+* ``device=None`` auto-picks CUDA when available and the card has room beside the language model (8 GB), else CPU.
 * ``clear_cache()`` drops every cached model (used by tests and available to
   callers that want to free RAM, e.g. after a long idle period).
 

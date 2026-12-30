@@ -18,13 +18,13 @@ from typing import Any, Callable, Optional
 logger = logging.getLogger(__name__)
 
 PLATFORM_INTENTS = frozenset({
-    "plans_pending", "plan_approve", "plan_cancel", "plan_undo",
+    "plans_pending", "plan_approve", "plan_cancel", "plan_undo", "plan_settle",
     "autonomy_status", "autonomy_grant", "autonomy_reset",
     "rule_add", "rule_list", "rule_delete",
     "attention_mute", "attention_unmute", "attention_top",
 })
 
-_OPEN = ("proposed", "awaiting_confirmation", "paused", "ready")
+_OPEN = ("proposed", "awaiting_confirmation", "paused", "ready", "needs_check")
 
 
 def _ok(text: str, data: Optional[dict] = None, confidence: float = 0.9) -> dict:
@@ -175,13 +175,13 @@ class PlatformIntentsMixin:
         runner = self._runner()
         if runner is None:
             return _ok("Plans aren't set up in this session.", confidence=0.3)
-        waiting = [p for st in ("proposed", "awaiting_confirmation", "paused") for p in runner.store.list(st, limit=20)]
+        waiting = [p for st in ("proposed", "awaiting_confirmation", "paused", "needs_check") for p in runner.store.list(st, limit=20)]
         if not waiting:
             return _ok("Nothing is waiting for you: no proposed or paused plans.", {"plans": []})
         waiting.sort(key=lambda p: p.updated, reverse=True)
         lines = []
         for p in waiting[:8]:
-            what = {"proposed": "proposed", "awaiting_confirmation": "waiting for a yes", "paused": "paused"}[p.status]
+            what = {"proposed": "proposed", "awaiting_confirmation": "waiting for a yes", "paused": "paused", "needs_check": "needs you to check a step"}[p.status]
             lines.append(f"- {p.id[:6]}: {p.title} ({what}, {len(p.steps)} step{'s' if len(p.steps) != 1 else ''})")
         return _ok(f"{len(waiting)} plan{'s' if len(waiting) != 1 else ''} waiting:\n" + "\n".join(lines)
                    + "\nSay \"approve plan <id>\", \"show plan <id>\" or \"cancel plan <id>\".",
@@ -208,10 +208,29 @@ class PlatformIntentsMixin:
         done = runner.run(plan.id)
         tail = {"done": "Done.", "awaiting_confirmation": "It stopped at a step that needs your yes as well.",
                 "paused": "It paused; say \"approve plan\" again to carry on.",
-                "failed": f"It didn't finish: {done.error}"}.get(done.status, f"It is {done.status}.")
+                "failed": f"It didn't finish: {done.error}", "needs_check": done.error}.get(done.status, f"It is {done.status}.")
         last = next((r.get("response") for r in reversed(done.results or []) if r.get("response")), "")
         return _ok(f"Running \"{done.title}\". {tail}" + (f"\n{last}" if last else ""),
                    {"plan_id": done.id, "status": done.status})
+
+    def _pf_plan_settle(self, entities: dict, raw: str) -> dict:
+        """Record whether an unclear step happened.
+
+        Args:
+            entities (dict): ``plan_id``. Optional.
+            raw (str): The user's words.
+
+        Returns:
+            dict: Response dict.
+        """
+        runner = self._runner()
+        plan = self._find_plan(entities, raw, ("needs_check",))
+        if runner is None or plan is None:
+            return _ok("No plan is waiting for you to check a step.", confidence=0.6)
+        happened = not re.search(r"\b(?:not|didn't|never)\b", raw or "", re.I)
+        done = runner.settle(plan.id, happened)
+        next_ = "It is finished." if done.status == "done" else f"Say \"approve plan {done.id[:6]}\" to carry on."
+        return _ok(f"Noted that the step {'happened' if happened else 'did not happen'}. {next_}", {"plan_id": done.id, "status": done.status})
 
     def _pf_plan_cancel(self, entities: dict, raw: str) -> dict:
         """Cancel a plan that hasn't finished.

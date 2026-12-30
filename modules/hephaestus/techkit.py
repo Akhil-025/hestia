@@ -667,7 +667,8 @@ def _b64decode(s: str) -> bytes:
     Returns:
         bytes: The data, as bytes.
     """
-    s = s.strip()
+    s = re.sub(r"^(?:this|the|that)?\s*(?:base ?64)?\s*(?:string|text|code)?\s*:?\s+(?=\S)", "", s.strip().lstrip(":"), flags=re.I)
+    s = re.sub(r"\s+", "", s.strip().strip("\"'`"))
     s += "=" * (-len(s) % 4)
     try:
         return base64.b64decode(s, validate=True)

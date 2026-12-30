@@ -240,6 +240,8 @@ class ModuleActions:
             last = plan.results[-1]
             return {"response": last.get("response", ""), "data": last.get("data") or {},
                     "confidence": last.get("confidence", 0.0), "plan_id": plan.id}
+        if plan.status == "needs_check":
+            return {"proposed": plan.id, "status": plan.status, "response": plan.error}
         if plan.status in ("failed", "undone", "cancelled"):
             return None
         return {"proposed": plan.id, "status": plan.status,

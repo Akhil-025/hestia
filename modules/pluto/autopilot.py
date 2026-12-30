@@ -21,6 +21,8 @@ Each proposal is made once (remembered in Pluto's alert log).
 """
 from __future__ import annotations
 
+from core.money import money as _money
+
 from datetime import date, timedelta
 from typing import Any
 
@@ -78,8 +80,8 @@ def proposals(engine: Any, today: date) -> list[dict]:
                     name = sorted(behind)[0][1]
                     amount = round(surplus / 100) * 100
                     out.append({"key": f"autopilot:sweep:{start[:7]}",
-                                "title": f"Put last month's unspent {amount:,.0f} towards {name}",
-                                "why": f"Your budgets ended {start[:7]} with about {amount:,.0f} unspent.",
+                                "title": f"Put last month's unspent {_money(amount)} towards {name}",
+                                "why": f"Your budgets ended {start[:7]} with about {_money(amount)} unspent.",
                                 "steps": [{"intent": "pluto_target_contribute",
                                            "args": {"name": name, "amount": amount}}]})
     # 2. A reminder the day before each bill due soon.
@@ -105,7 +107,7 @@ def proposals(engine: Any, today: date) -> list[dict]:
             when = today + timedelta(days=1)
             out.append({"key": f"autopilot:price:{str(r.get('description')).lower()}:{r.get('latest_amount')}",
                         "title": f"Review the {r['description']} subscription",
-                        "why": f"It went up to {r['latest_amount']:,.0f} from about {r['typical_amount']:,.0f}.",
+                        "why": f"It went up to {_money(r['latest_amount'])} from about {_money(r['typical_amount'])}.",
                         "steps": [{"intent": "set_reminder",
                                    "args": {"task": f"review the {r['description']} subscription (price went up)",
                                             "due": f"{when.isoformat()}T18:00:00"}}]})

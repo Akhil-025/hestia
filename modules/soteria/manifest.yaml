@@ -19,7 +19,10 @@ legacy_tables: {}
 reads_nouns: []
 data_paths:
 - soteria/
-queries_exposed: []
+queries_exposed:
+- name: destination_review
+  description: Whether something of a given kind needs a look before it goes somewhere.
+  version: 1
 heartbeat_jobs:
 - name: security_watch
   cadence: 30s

@@ -139,13 +139,43 @@ class Policy:
             logger.warning("couldn't save agent policy", exc_info=True)
 
 
-def classify_action(action: dict, el: Optional[dict], page_url: str) -> tuple[str, str]:
+#: Search pages, whose address holds what you look for.
+_SEARCH_HOSTS = re.compile(r"(?:^|\.)(?:duckduckgo|google|bing|yahoo|startpage|brave|ecosia|wikipedia|youtube|amazon|flipkart|github|stackoverflow)\.[a-z.]+$", re.I)
+
+
+def carries_data(url: str, page_url: str, goal: str) -> bool:
+    """Whether an address could take something from the page you are on to another site.
+
+    A page can tell a language model to open ``evil.example/?x=<what it sees>``. A plain address, a search, a link on the same
+    site and words of your own request are fine; a long or coded part that you never said is not.
+
+    Args:
+        url (str): Where the agent wants to go.
+        page_url (str): Where it is.
+        goal (str): Your request.
+
+    Returns:
+        bool: True when you should be asked first.
+    """
+    u = urlparse(url if "//" in url else "https://" + url)
+    host, here = (u.hostname or "").removeprefix("www."), (urlparse(page_url).hostname or "").removeprefix("www.")
+    if not here or not host or host == here or host.endswith("." + here) or here.endswith("." + host) or _SEARCH_HOSTS.search(host):
+        return False
+    from urllib.parse import unquote_plus
+    said = set(re.findall(r"[a-z0-9]{3,}", goal.lower()))
+    query = [w for w in re.findall(r"[a-z0-9@._-]{3,}", unquote_plus(u.query + " " + u.fragment).lower()) if w.strip("._-") not in said]
+    path = [w for w in re.findall(r"[^/]+", unquote_plus(u.path)) if len(w) > 60 or "@" in w or re.search(r"\d{6,}", w)]
+    return bool(path) or len(" ".join(query)) > 24 or any("@" in w or re.search(r"\d{6,}", w) for w in query) or bool(u.username)
+
+
+def classify_action(action: dict, el: Optional[dict], page_url: str, seen: str = "") -> tuple[str, str]:
     """('ok'|'approve'|'money'|'secret'|'download', reason).
 
     Args:
         action (dict): The action to judge.
         el (Optional[dict]): The element that would be clicked.
         page_url (str): The address of the page.
+        seen (str): Your request, whose own words may stand in an address. Defaults to ``''``.
 
     Returns:
         tuple[str, str]: ('ok'|'approve'|'money'|'secret'|'download', reason).
@@ -155,6 +185,8 @@ def classify_action(action: dict, el: Optional[dict], page_url: str) -> tuple[st
         url = str(action.get("url", ""))
         if DOWNLOAD_RX.search(url):
             return "download", f"download a program ({urlparse(url).path.rsplit('/', 1)[-1]})"
+        if carries_data(url, page_url, seen):
+            return "approve", f"open {urlparse(url).hostname or url[:60]} with this in the address: {(urlparse(url).query or urlparse(url).path)[:120]}"
         return "ok", ""
     if el is None:
         return "ok", ""
@@ -370,7 +402,7 @@ class WebAgent:
                 except (StopIteration, TypeError, ValueError):
                     run.steps.append(Step(n, act, "no element with that id on this page", obs.get("url", "")))
                     continue
-            verdict, why = classify_action(act, el, obs.get("url", ""))
+            verdict, why = classify_action(act, el, obs.get("url", ""), run.goal)
             target_dom = (urlparse(act.get("url", "")).hostname or dom) if kind == "goto" else dom
             if verdict == "secret":
                 run.status = "needs_user"

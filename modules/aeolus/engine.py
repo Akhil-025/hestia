@@ -13,6 +13,7 @@ electricity still counts.
 """
 from __future__ import annotations
 
+from core.answers import OK, UNAVAILABLE, UNKNOWN, answer, inside_data
 import logging
 import re
 import secrets
@@ -78,6 +79,7 @@ class AeolusEngine(BaseModule):
     SKILLS = "modules.aeolus.skills"
 
     name = "aeolus"
+    QUERIES = {"endpoint_capabilities": "query_endpoint_capabilities"}
     _INTENTS = frozenset({"control", "status", "devices", "firmware", "automation", "automation_list", "energy", "environment", "water", "presence", "security",
                           "insights", "connection", "properties", "dashboard"})
 
@@ -238,6 +240,25 @@ class AeolusEngine(BaseModule):
         return 6_371_000 * math.hypot(dx, dy) < float(self.config.get("home_radius_m", 200))
 
     # ------------------------------------------------------------------ entry point
+    def query_endpoint_capabilities(self, params: dict) -> dict:
+        """Home devices that can be seen, with their state and its age.
+
+        Args:
+            params (dict): What to ask about.
+
+        Returns:
+            dict: A state, the time and the values.
+        """
+        try:
+            devices = self.devices()
+        except Exception:
+            return answer(UNAVAILABLE, "The home hub can't be reached")
+        if not devices:
+            return answer(UNAVAILABLE, "No home hub or hand-added device is set up")
+        now = self._clock().timestamp()
+        return answer(endpoints=[{"id": d.id, "name": d.name, "kind": d.kind, "state": d.state, "online": d.online,
+                                  "state_age_seconds": round(now - d.changed) if d.changed else None} for d in devices])
+
     def handle(self, intent: str, entities: dict, context: dict) -> dict:
         """Answer a request.
 

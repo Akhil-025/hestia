@@ -32,7 +32,7 @@ Honest limits, repeated in the replies where they matter:
 ## parse_amount
 
 ```python
-parse_amount(raw: Any) -> Optional[float]
+parse_amount(raw: Any, limit: float=MAX_AMOUNT) -> Optional[float]
 ```
 
 A positive, finite amount from whatever the NLU handed over.
@@ -44,6 +44,7 @@ bools, or anything above ``MAX_AMOUNT``. Never raises.
 **Arguments**
 
 - `raw` (`Any`): The value as you said it.
+- `limit` (`float`): The largest value that can be meant. Defaults to ``MAX_AMOUNT``.
 
 **Returns**
 

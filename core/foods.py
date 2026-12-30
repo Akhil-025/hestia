@@ -241,7 +241,10 @@ def number(t: str) -> Optional[float]:
     """
     t = t.lower().strip()
     if re.fullmatch(_AMOUNT, t):
-        return float(sum(Fraction(x) for x in t.split()))
+        try:
+            return float(sum(Fraction(x) for x in t.split()))
+        except ZeroDivisionError:                # "1/0"
+            return 0.0
     found = [_WORDS[w] for w in t.split() if w in _WORDS]
     return float(min(found) if 0.5 in found or 0.25 in found else max(found)) if found else None
 

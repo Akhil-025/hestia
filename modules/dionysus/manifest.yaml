@@ -21,7 +21,10 @@ legacy_tables: {}
 reads_nouns: []
 data_paths:
 - dionysus/
-queries_exposed: []
+queries_exposed:
+- name: activity_options
+  description: Things on your open lists and what kind of activity fits now.
+  version: 1
 heartbeat_jobs: []
 health_checks: []
 intents:

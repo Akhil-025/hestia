@@ -518,4 +518,6 @@ def domain_ideas(engine: Any, text: str, m: dict) -> tuple[str, dict]:
     with ThreadPoolExecutor(3) as pool:
         got = list(pool.map(ask, dict.fromkeys(names)))
     free = [n for n, f in got if f]
+    if all(f is None for _, f in got):
+        raise ValueError("I can't reach the register of domain names right now, so I don't know which are free. These would fit: " + ", ".join(n for n, _ in got[:6]))
     return ("Probably free: " + ", ".join(free) + "." if free else "All of those are taken.") + (" Taken: " + ", ".join(n for n, f in got if f is False) + "." if any(f is False for _, f in got) else "") + " A registrar has the last word, and some names cost extra.", {"free": free}

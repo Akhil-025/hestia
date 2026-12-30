@@ -488,7 +488,7 @@ def _on_screen(text: str) -> bool:
         bool: True for named steps, for a program with something to do in it, and for routines she has learned.
     """
     t = re.sub(r"^(?:hey |ok )?(?:hestia[, ]+)?(?:please )?", "", text.strip(), flags=re.I)
-    if not t or len(t) > 1500:
+    if not t or len(t) > 1500 or re.search(r"\b(?:on|of|at) (?:the |my )?(?:\w+ )?(?:tv|television|bravia)$", t.rstrip(" .!?"), re.I):   # Aeolus has the television
         return False
     t, named = place(t)
     named = named if device_words.KINDS.get(named) not in ("computer", device_words.hub_kind()) else ""
@@ -512,7 +512,10 @@ def _on_screen(text: str) -> bool:
     if len(steps) >= 2:
         return bool(acts) and (steps[0].do in ("open", "use", "click", "press") or t.lower().startswith(("type", "scroll"))) and not re.match(r"(?:choose|select|tap)\b", t, re.I)
     if opens:                                                                    # one program: only what this computer really has
-        return not remote_origin() and opens[0].text.lower() in _installed
+        name = opens[0].text.lower()
+        if named:                                                                 # a phone also when it isn't connected, to say so; "my desktop" may be this computer
+            return words.SITE.fullmatch(name) is None and (device_words.means(named, errand=True) or device_words.KINDS.get(named) == "phone")
+        return not remote_origin() and bool(_installed) and (name in _installed or name in words.PROGRAMS)
     s = steps[0]
     if s.do == "type":
         return s.how != "answer" and (re.search(r"[\"“]", t) is not None or len(t.split()) <= 13 and re.match(r"type (?:\d|i{1,3}\b|[ab]\b|of\b|one\b|two\b)", t, re.I) is None)

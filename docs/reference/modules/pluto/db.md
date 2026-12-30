@@ -91,7 +91,7 @@ The connection to Redis, if there is one.
 ### DatabaseManager.get_qdrant_client
 
 ```python
-get_qdrant_client() -> QdrantClient
+get_qdrant_client() -> 'QdrantClient'
 ```
 
 The connection to Qdrant, if there is one.

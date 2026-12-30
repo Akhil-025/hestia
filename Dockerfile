@@ -8,6 +8,7 @@ RUN pip install --no-cache-dir -r requirements-hub.txt
 COPY --chown=hestia . .
 RUN mkdir -p data logs && chown hestia data logs
 USER hestia
+RUN python -m pip check && python -c "from modules.pluto import PlutoEngine"
 EXPOSE 5000
 HEALTHCHECK --interval=60s --timeout=5s --start-period=90s CMD curl -fsS http://127.0.0.1:5000/api/auth/status || exit 1
 CMD ["python", "main.py", "--headless"]

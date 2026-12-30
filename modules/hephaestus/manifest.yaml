@@ -17,7 +17,10 @@ legacy_tables: {}
 reads_nouns: []
 data_paths:
 - hephaestus/
-queries_exposed: []
+queries_exposed:
+- name: calculation_review
+  description: Separates values that meet their tolerance from those that don't.
+  version: 1
 heartbeat_jobs: []
 health_checks:
 - workshop answers

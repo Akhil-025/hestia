@@ -704,7 +704,9 @@ class Workshop:
         if not want and re.search(r"\b(?:all|every|list)\b.*\bdesigns?\b|^\s*(?:my )?designs\??\s*$", raw or "", re.I):
             return _ok("Your designs: " + "; ".join(f"{n} ({len(self.designs.versions(n))} versions)" for n in names[:15]),
                        {"designs": names})
-        design = self.designs.find(want or raw)
+        design = self.designs.find(f"of {want}" if want else raw)
+        if design is None:
+            return _ok(self.designs.unknown(raw or ""), {"designs": names}, 0.6)
         vs = self.designs.versions(design)
         lines = [f"v{v['v']} ({v['at'][:10]}): {v['desc']}" for v in vs[-10:]]
         return _ok(f"{design}:\n" + "\n".join(lines), {"design": design, "versions": [
@@ -721,7 +723,7 @@ class Workshop:
             dict: Response dict with the reply text under ``response``.
         """
         from .designs import compare
-        design = self.designs.find(str(entities.get("design") or "") or raw)
+        design = self.designs.find(f"of {entities['design']}" if entities.get("design") else raw)
         vs = self.designs.versions(design) if design else []
         if len(vs) < 2:
             return _ok(f"{design or 'That design'} has only one version so far." if vs else "No designs yet.", {}, 0.7)
@@ -744,10 +746,10 @@ class Workshop:
         Returns:
             dict: Response dict with the reply text under ``response``.
         """
-        design = self.designs.find(str(entities.get("design") or "") or raw)
+        design = self.designs.find(f"of {entities['design']}" if entities.get("design") else raw)
         vs = self.designs.versions(design) if design else []
         if not vs:
-            return _ok("No designs yet.", {}, 0.7)
+            return _ok(self.designs.unknown(raw or ""), {}, 0.6)
         m = re.search(r"\bv(?:ersion)?\s*(\d+)", raw or "", re.I)
         v = int(entities.get("version") or (m.group(1) if m else max(1, len(vs) - 1)))
         if not 1 <= v <= len(vs):

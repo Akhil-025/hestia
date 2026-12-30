@@ -1,0 +1,8 @@
+{
+  "include": ["."],
+  "exclude": ["**/node_modules", "**/__pycache__", "**/.*", "data", "logs", "models"],
+  "extraPaths": ["companion"],
+  "venvPath": ".",
+  "venv": ".venv",
+  "typeCheckingMode": "off"
+}

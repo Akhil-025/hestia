@@ -1385,7 +1385,10 @@ class MnemosyneExtensionsMixin:
         if len(hits) > 1:
             return None, hits[:5]
         keys = [f["key"] for f in self.db.get_all_facts(limit=1000)]
-        close = difflib.get_close_matches(norm, keys, n=3, cutoff=0.6)
+        # "passport number" and "locker number" look alike, so the word that tells them apart has to be there too.
+        words_ = [w for w in re.findall(r"[a-z]{3,}", norm.lower().replace("_", " ")) if w not in ("number", "name", "code", "date", "address", "the", "and", "for")]
+        close = [k for k in difflib.get_close_matches(norm, keys, n=3, cutoff=0.6)
+                 if not words_ or any(difflib.get_close_matches(w, re.findall(r"[a-z]{3,}", k.lower().replace("_", " ")), n=1, cutoff=0.8) for w in words_)]
         return (close[0], []) if len(close) == 1 else (None, close)
 
     def _importance_intent(self, entities: dict, raw: str) -> dict:

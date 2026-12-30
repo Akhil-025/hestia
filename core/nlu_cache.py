@@ -33,6 +33,7 @@ Design
 """
 from __future__ import annotations
 
+from copy import deepcopy
 import hashlib
 import json
 import threading
@@ -151,7 +152,7 @@ class NLUCache:
             # Copy: callers mutate the result (entity normalisation,
             # learn_fact repair), and a mutated dict must not leak back
             # into the cache.
-            return dict(result)
+            return deepcopy(result)
 
     def put(
         self,
@@ -177,7 +178,7 @@ class NLUCache:
 
         key = self.make_key(text, context)
         with self._lock:
-            self._store[key] = (time.monotonic(), dict(result))
+            self._store[key] = (time.monotonic(), deepcopy(result))
             self._store.move_to_end(key)
             while len(self._store) > self.max_entries:
                 self._store.popitem(last=False)  # evict least-recently-used

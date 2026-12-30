@@ -59,7 +59,7 @@ def laptop(tmp_path, monkeypatch):
     usb.mkdir()
     (usb / "old_lab.txt").write_text("Lab 3 tensile test: yield strength of 6061-T6 was 276 MPa.", encoding="utf-8")
     (usb / "copy_notes.md").write_text((docs / "notes.md").read_text(encoding="utf-8"), encoding="utf-8")
-    cfg = sc.ScoutConfig(db_path=str(tmp_path / "idx.db"), throttle_s=0, pause_on_battery=False)
+    cfg = sc.ScoutConfig(cpu_busy_percent=101.0, db_path=str(tmp_path / "idx.db"), throttle_s=0, pause_on_battery=False)
     roots = [(str(home), "home"), (str(usb), "removable")]
     s = sc.Scout(cfg, roots_fn=lambda c: [r for r in roots if os.path.exists(r[0])])
     yield SimpleNamespace(scout=s, home=home, usb=usb, tmp=tmp_path)

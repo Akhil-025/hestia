@@ -170,6 +170,23 @@ Approve a plan (the newest waiting one when no id is given) and run it.
 
 - `dict`: Response dict.
 
+### PlatformIntentsMixin._pf_plan_settle
+
+```python
+_pf_plan_settle(entities: dict, raw: str) -> dict
+```
+
+Record whether an unclear step happened.
+
+**Arguments**
+
+- `entities` (`dict`): ``plan_id``. Optional.
+- `raw` (`str`): The user's words.
+
+**Returns**
+
+- `dict`: Response dict.
+
 ### PlatformIntentsMixin._pf_plan_cancel
 
 ```python

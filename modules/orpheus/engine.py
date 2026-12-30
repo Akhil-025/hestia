@@ -37,6 +37,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Optional
 
+from core.llm_shape import fit, shape_of
 from core.ollama_client import generate
 from core.text_export import (
     DEFAULT_EXPORT_DIR,
@@ -830,24 +831,8 @@ class OrpheusEngine(BaseModule):
         Raises:
             LLMResponseError: If the LLM returns an empty string or invalid JSON.
         """
-        if self._llm_instance is not None:
-            raw = self._llm_instance.generate(prompt, fmt="json")
-        else:
-            raw = generate(
-                prompt,
-                model=self._cfg.model,
-                host=self._cfg.host,
-                port=self._cfg.port,
-                fmt="json",
-            )
-        if not raw or not raw.strip():
-            raise LLMResponseError("LLM returned an empty JSON response.")
-        try:
-            return json.loads(raw)
-        except json.JSONDecodeError as exc:
-            raise LLMResponseError(
-                f"LLM response is not valid JSON: {exc}"
-            ) from exc
+        from core.repair_shared import shared_llm_json
+        return shared_llm_json(self, prompt, generate, LLMResponseError, fit, shape_of)
 
     # ------------------------------------------------------------------
     # Memory persistence (private)

@@ -41,6 +41,24 @@ The call's options with the context size filled in.
 
 - `dict`: The options to send.
 
+## steady
+
+```python
+steady(body)
+```
+
+A request that keeps the model in memory and gets the answer without a hidden train of thought.
+
+Newer small models think silently first unless they are told not to, which takes many seconds. Older ones ignore the word.
+
+**Arguments**
+
+- `body` (`dict`): What will be sent to Ollama.
+
+**Returns**
+
+- `dict`: The same, completed.
+
 ## why
 
 ```python
@@ -137,3 +155,21 @@ failure (possibly nothing), never an exception.
 **Yields**
 
 - Each item in turn.
+
+## silent
+
+```python
+silent(host='127.0.0.1', port=11434, remember=10.0)
+```
+
+Whether Ollama doesn't answer at all.
+
+**Arguments**
+
+- `host`: The computer it runs on.
+- `port`: Its port.
+- `remember`: How many seconds an answer stays valid.
+
+**Returns**
+
+- `bool`: True when nothing answers there.

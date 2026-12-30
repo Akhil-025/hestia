@@ -485,7 +485,8 @@ def grid(path: str) -> list[list[str]]:
         list[list[str]]: Rows of text; empty when there is no lined table.
     """
     import cv2
-    import pytesseract
+    from core.tesseract import reader
+    pytesseract = reader()
     im = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
     if im is None:
         return []
@@ -671,7 +672,7 @@ def media_search(ir: Any, text: str, m: dict) -> tuple[str, dict]:
         ValueError: When nothing was written down yet, or nothing fits.
     """
     from core.text_rank import stem, terms
-    q = m.get("q") or m.get("q2") or ""
+    q = re.sub(r"^(?:we|they|he|she|i|someone) (?:talks?|speaks?|say|says|mentions?|discuss(?:es)?) (?:about |of )?", "", m.get("q") or m.get("q2") or "", flags=re.I)
     want, hits = {stem(w) for w in terms(q)}, []
     rows = book("iris").all("transcript")
     for r in rows:

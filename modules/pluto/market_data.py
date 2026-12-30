@@ -152,6 +152,16 @@ class PriceSeries:
         ]
 
 
+#: Shares whose symbol isn't their name: how people say it -> how the exchange writes it.
+_LISTED = {"infosys": "INFY.NS", "state bank": "SBIN.NS", "state bank of india": "SBIN.NS", "sbi": "SBIN.NS", "larsen": "LT.NS", "larsen and toubro": "LT.NS", "larsen toubro": "LT.NS", "l&t": "LT.NS", "l t": "LT.NS", "hul": "HINDUNILVR.NS", "hindustan unilever": "HINDUNILVR.NS",
+           "airtel": "BHARTIARTL.NS", "bharti airtel": "BHARTIARTL.NS", "asian paints": "ASIANPAINT.NS", "maruti suzuki": "MARUTI.NS", "tata consultancy services": "TCS.NS", "kotak": "KOTAKBANK.NS", "kotak mahindra bank": "KOTAKBANK.NS", "hdfc": "HDFCBANK.NS", "icici": "ICICIBANK.NS",
+           "axis": "AXISBANK.NS", "sun pharma": "SUNPHARMA.NS", "mahindra": "M&M.NS", "mahindra and mahindra": "M&M.NS", "hcl": "HCLTECH.NS", "hcl tech": "HCLTECH.NS", "tech mahindra": "TECHM.NS", "power grid": "POWERGRID.NS", "ultratech": "ULTRACEMCO.NS", "ultratech cement": "ULTRACEMCO.NS",
+           "bajaj": "BAJFINANCE.NS", "adani enterprises": "ADANIENT.NS", "adani ports": "ADANIPORTS.NS", "zomato": "ETERNAL.NS", "eternal": "ETERNAL.NS", "dr reddy": "DRREDDY.NS", "nifty": "^NSEI", "nifty 50": "^NSEI", "sensex": "^BSESN",
+           "apple": "AAPL", "microsoft": "MSFT", "google": "GOOGL", "alphabet": "GOOGL", "amazon": "AMZN", "tesla": "TSLA", "nvidia": "NVDA", "meta": "META", "facebook": "META", "netflix": "NFLX", "intel": "INTC", "amd": "AMD", "berkshire hathaway": "BRK-B", "coca cola": "KO", "boeing": "BA", "disney": "DIS", "nike": "NKE", "walmart": "WMT", "visa": "V", "jpmorgan": "JPM"}
+#: Symbols of American exchanges that no Indian share uses.
+_US = frozenset("AAPL MSFT GOOGL GOOG AMZN TSLA NVDA META NFLX INTC AMD ORCL IBM CSCO ADBE CRM QCOM AVGO TXN PYPL UBER ABNB SHOP PLTR SNOW COIN BRK-A BRK-B JPM BAC GS MS WFC KO PEP MCD SBUX NKE WMT TGT HD LOW DIS BA CAT GE GM F XOM CVX JNJ PFE MRK UNH LLY ABBV SPY QQQ VOO VTI SMCI ARM ASML TSM MU".split())
+
+
 def normalise_ticker(name: str) -> str:
     """Mirror PersonalFinanceManager._fetch_yahoo_price's ticker normalisation
     so a name typed the same way ("HDFC Bank") resolves to the same symbol
@@ -163,10 +173,15 @@ def normalise_ticker(name: str) -> str:
     Returns:
         str: The cleaned ticker.
     """
+    known = _LISTED.get(re.sub(r"[^a-z0-9&]+", " ", re.sub(r"\b(?:industries|limited|ltd|inc|corp(?:oration)?|company|co|shares?|stock)\b", "", name.lower())).strip())
+    if known:
+        return known
     ticker = name.upper()
     ticker = re.sub(r"\b(INDUSTRIES|LIMITED|LTD|INC|CORP)\b", "", ticker, flags=re.I)
     ticker = re.sub(r"\s+", "", ticker)
     ticker = ticker.strip(".-_")
+    if ticker in _US:
+        return ticker
     if not any(ch in ticker for ch in (".", "^")):
         ticker = ticker + ".NS"
     return ticker

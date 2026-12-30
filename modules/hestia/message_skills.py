@@ -72,8 +72,11 @@ def post_channel(core: Any, text: str, m: dict) -> Any:
         raise ValueError(f"{s.env[0]} doesn't hold an address of {s.name}")
     # A channel must not be woken by a message that holds @everyone by accident.
     body = {"content": said[:1900], "allowed_mentions": {"parse": []}} if where == "discord" else {"text": said[:3000]}
-    hub.get(where, url, body=body, ttl=0, kind="text")
-    return f"Posted to {s.name}.", {"sent": True}
+    try:
+        hub.get(where, url, body=body, ttl=0, kind="text")
+    except Exception:
+        return f"I couldn't confirm the post. Look at {s.name} before posting again.", {"status": "unknown"}
+    return f"Posted to {s.name}.", {"sent": True, "status": "sent"}
 
 
 def _title(page: dict) -> str:

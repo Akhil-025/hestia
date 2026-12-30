@@ -15,7 +15,7 @@ from modules.hecate.strengths import STRENGTHS, called_for
 #: Words that make a subject yours; it is then never sent to a service on the internet.
 PRIVATE = re.compile(r"\b(?:my|mine|me|our|us|i|i'm|i've|salary|bank|account|password|diagnos\w+|medicines?|doctor|wife|husband|girlfriend|boyfriend|mother|father|mom|mum|dad|son|daughter|sister|brother)\b|\b\d{10,}\b|[\w.]+@[\w.]+", re.I)
 _MAKE = r"(?:make|write|create|prepare|build|design|produce|draft|give me|put together|turn (?:it|that|this|them|the results?) into)"
-_THING = r"(?:presentation|slides?|deck|report|document|pdf|summary|poster|quiz|flash ?cards?|table|spreadsheet|mind ?map|diagram|infographic|podcast|video|film|song|comic|web ?site|web ?page|hand ?out|brochure|leaflet|one[- ]pager|essay|article|blog post|timeline|chart|audio ?book)"
+_THING = r"(?:odt|ods|odp|odg|presentation|slides?|deck|report|document|pdf|summary|poster|quiz|flash ?cards?|table|spreadsheet|mind ?map|diagram|infographic|podcast|video|film|song|comic|web ?site|web ?page|hand ?out|brochure|leaflet|one[- ]pager|essay|article|blog post|timeline|chart|audio ?book)"
 _BUSINESS = r"(?:business|start-?up|company|shop|store|stall|caf[eé]|restaurant|channel|blog|newsletter|podcast|club|brand|agency|community|workshop|service|bakery|studio|gym|tuition|coaching|canteen|food truck|farm)"
 
 

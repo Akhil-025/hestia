@@ -13,6 +13,7 @@ to do each day, which papers you need, what it costs, and what to do when someth
 """
 from __future__ import annotations
 
+from core.answers import OK, UNAVAILABLE, UNKNOWN, answer, inside_data
 import logging
 import re
 from datetime import date, datetime, timedelta
@@ -38,6 +39,7 @@ class CharonEngine(Papers, Planning, Bookings, BaseModule):
     SKILLS = "modules.charon.skills"
 
     name = "charon"
+    QUERIES = {"itinerary_constraints": "query_itinerary_constraints"}
     _INTENTS = frozenset({"trip", "trips", "booking", "bookings", "search", "itinerary", "visa", "document", "trip_money", "destination", "companion", "disruption", "loyalty", "travel_prefs", "travel_stats"})
 
     def __init__(self, store: Optional[TripStore] = None, info: Optional[Info] = None, config: Optional[dict] = None, clock: Callable[[], datetime] = datetime.now,
@@ -73,6 +75,19 @@ class CharonEngine(Papers, Planning, Bookings, BaseModule):
             bool: True if so.
         """
         return intent.removeprefix("charon_") in self._INTENTS
+
+    def query_itinerary_constraints(self, params: dict) -> dict:
+        """Times when you are travelling, without booking or document numbers.
+
+        Args:
+            params (dict): What to ask about.
+
+        Returns:
+            dict: A state, the time and the values.
+        """
+        busy = [{"starts": b["starts"], "ends": b["ends"] or b["starts"], "kind": b["kind"]}
+                for b in self.store.rows("trip_bookings") if b["status"] == "booked" and b["starts"]]
+        return answer(unavailable=sorted(busy, key=lambda b: b["starts"]), timezone="as entered with each booking")
 
     def handle(self, intent: str, entities: dict, context: dict) -> dict:
         """Answer a request.

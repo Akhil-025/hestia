@@ -153,6 +153,18 @@ Save a night, with bed and wake times where known.
 
 - `int`: The number of the new entry.
 
+### ApolloDB.delete_sleep
+
+```python
+delete_sleep(entry: int) -> None
+```
+
+Remove one night.
+
+**Arguments**
+
+- `entry` (`int`): The number of the entry.
+
 ### ApolloDB.get_sleep
 
 ```python

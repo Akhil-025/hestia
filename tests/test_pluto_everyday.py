@@ -712,7 +712,7 @@ class TestBills:
         ask(eng, "add_bill", name="Rent", amount="25000", due_day="1")
         ask(eng, "bill_paid", name="Rent")
         r = ask(eng, "bill_paid", name="Rent")
-        assert "counted for next month" in r["response"] and eng.fpwm.db.get_bills()[0]["paid_month"] == "2026-10"
+        assert "counted for next month" in r["response"] and eng.fpwm.db.get_bills()[0]["paid_month"] == "2026-11"
 
     def test_paying_for_an_unknown_bill(self, eng):
         """Check that paying for an unknown bill.

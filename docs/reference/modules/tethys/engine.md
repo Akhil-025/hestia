@@ -146,6 +146,38 @@ Whether this module has the intent.
 
 - `bool`: True if so.
 
+### TethysEngine.query_desktop_capabilities
+
+```python
+query_desktop_capabilities(params: dict) -> dict
+```
+
+Which office tools are here and what can be edited.
+
+**Arguments**
+
+- `params` (`dict`): What to ask about.
+
+**Returns**
+
+- `dict`: A state, the time and the values.
+
+### TethysEngine.query_office_artifact_check
+
+```python
+query_office_artifact_check(params: dict) -> dict
+```
+
+Reopens a file Hestia made and counts its sheets or pages and formula errors.
+
+**Arguments**
+
+- `params` (`dict`): What to ask about.
+
+**Returns**
+
+- `dict`: A state, the time and the values.
+
 ### TethysEngine.handle
 
 ```python

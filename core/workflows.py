@@ -30,6 +30,7 @@ from typing import Any, Callable, Optional
 
 import yaml
 
+from core.outcome import PROVEN, consequential, outcome
 from core.jobs import GiveUp, Step
 
 logger = logging.getLogger(__name__)
@@ -438,7 +439,7 @@ class Workflows:
             out = []
             for i, item in enumerate(items):
                 here = {**have, "item": item} if item is not None else have
-                out.append(str(step.once(f"{key} {i}", lambda here=here: self._act(name, s, here, row["approved"], allow))))
+                out.append(str(step.once(f"{key} {i}", lambda here=here, mark=f"{key} {i}": self._act(name, s, here, row["approved"], allow, lambda: step.begin(mark)))))
             return "\n".join(out)
 
         for i, s in enumerate(doc["steps"], 1):
@@ -464,7 +465,7 @@ class Workflows:
         self._save()
         return {"results": have}
 
-    def _act(self, name: str, s: dict, have: dict, approved: bool, allow: set) -> str:
+    def _act(self, name: str, s: dict, have: dict, approved: bool, allow: set, begin: Callable[[], None] = lambda: None) -> str:
         """Carry out a request.
 
         Args:
@@ -473,6 +474,7 @@ class Workflows:
             have (dict): Earlier results.
             approved (bool): Whether you approved this text.
             allow (set): Risks the file allows.
+            begin (Callable[[], None]): Called just before something that must not be repeated.
 
         Returns:
             str: The answer.
@@ -493,9 +495,23 @@ class Workflows:
             raise GiveUp(f"it wants to change something. Say \"approve workflow {name}\" first")
         if risk in ("EXTERNAL", "DESTRUCTIVE") and risk not in allow:
             raise GiveUp(f"it wants to {'send something out' if risk == 'EXTERNAL' else 'delete something'}, and the file doesn't allow {risk}")
+        strict = risk != "READ" and consequential(intent)
+        if strict:
+            begin()
+            try:
+                out = self._run(intent, entities) or {}
+            except Exception as exc:
+                raise GiveUp(f"\"{s.get('do') or intent}\" stopped part-way and may have happened. Check before repeating it") from exc
+            if out.get("needs_confirmation"):
+                raise GiveUp(f"\"{s.get('do') or intent}\" needs your own yes each time")
+            if outcome(out, writes=True, proof=intent in PROVEN) != "done":
+                raise GiveUp(f"I can't confirm that \"{s.get('do') or intent}\" happened. Check before repeating it")
+            return str(out.get("response") or "Done.")
         out = self._run(intent, entities) or {}
         if out.get("error") or not out.get("response"):
             raise ValueError(str(out.get("error") or "no answer"))
         if out.get("needs_confirmation"):
             raise GiveUp(f"\"{s.get('do') or intent}\" needs your own yes each time")
+        if risk != "READ" and outcome(out, writes=True) == "failed":
+            raise ValueError(str(out["response"])[:300])                 # nothing was changed, so the steps after it have nothing to build on
         return str(out["response"])

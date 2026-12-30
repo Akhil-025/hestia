@@ -402,7 +402,7 @@ def test_a_models_plan_is_checked_kept_and_used_again(team):
     Args:
         team: Builds a conductor.
     """
-    plan = {"tasks": [{"id": "a", "who": "goals", "about": "thesis", "after": ["z"]}, {"id": "b", "who": "nonsense", "after": []}, {"id": "c", "who": "body", "about": "rest", "after": ["a"]}, {"who": "money"}], "must": ["a"]}
+    plan = {"tasks": [{"id": "a", "who": "goals", "about": "thesis", "after": []}, {"id": "b", "who": "nonsense", "after": []}, {"id": "c", "who": "body", "about": "rest", "after": ["a"]}, {"who": "money"}], "must": ["a"]}
     c = team(think=[plan, {"missing": [{"who": "load", "about": "this week"}, {"who": "file"}]}, "Slow down; the thesis is 12% behind."])
     goal = "hecate: work out how I finish the thesis and still rest"
     run = c.start(goal, wait=20)
@@ -725,3 +725,62 @@ def test_a_run_can_be_shown(team):
     c = team()
     run = c.start("help me decide whether to buy a car", wait=20)
     assert json.loads(json.dumps(run.shown()))["sort"] == "decide" and Run(aims.Aim("open", "x")).score() == 0.0 and c.book.all("team_run")[0]["goal"].startswith("help me decide")
+
+
+@pytest.mark.parametrize("links", [{"a":["b"],"b":["a"]}, {"a":["absent"],"b":[]}])
+def test_invalid_graph_starts_no_workers(team, links):
+    from modules.hecate.conductor import Task
+    c = team()
+    run = Run(aims.Aim("open","test"), [Task(k,k,after=v) for k,v in links.items()])
+    c.work(run)
+    assert run.state == "failed" and not c.ran
+    assert {t.id:t.after for t in run.tasks} == links
+
+
+def test_missing_model_reference_is_not_discarded(team):
+    c = team(think=[{"tasks":[{"id":"a","who":"goals","after":["z"]}], "must":["a"]}])
+    r = c.start("hecate: work out how I finish the thesis and still rest", wait=10)
+    assert not c.ran and "Missing dependency z" in r.answer
+
+
+def test_required_file_dependencies_and_alternatives(team):
+    from modules.hecate.conductor import Task
+    c = team()
+    tasks = [Task("a","a",state="failed"), Task("b","b",state="done"),
+             Task("c","c","file",after=["a","b"]), Task("d","d",after=["c"]),
+             Task("e","e",alternatives=[["a","b"]],optional=["a"])]
+    run = Run(aims.Aim("open","test"), tasks)
+    called = []
+    def do(run,task):
+        called.append(task.id)
+        task.state = "done"
+    c._do = do
+    c.work(run)
+    assert called == ["e"] and tasks[2].state == tasks[3].state == "skipped"
+
+
+def test_late_completion_does_not_publish(team):
+    from modules.hecate.conductor import Task
+    c = team()
+    run = Run(aims.Aim("open","test"), [Task("late","late")])
+    finished = threading.Event()
+    def do(run,task):
+        time.sleep(.15)
+        task.state = "done"
+        finished.set()
+    c._do = do
+    c.carry_out(run, time.monotonic()+.08)
+    assert finished.wait(1) and run.tasks[0].state == "failed"
+
+
+@pytest.mark.parametrize("ext", ["odt","ods","odp","odg"])
+def test_native_team_delivery(team,tmp_path,monkeypatch,ext):
+    from modules.metis.office_skills import SKILLS
+    from odf.opendocument import load
+    monkeypatch.chdir(tmp_path)
+    c = team({"metis_make_file":lambda e: SKILLS.handle(None,"metis_make_file",e)})
+    r = c.start(f"research entropy and make an {ext} about it",wait=10)
+    f = r.get("file")
+    assert f and f.state=="done" and f.data["verified"] and f.files[0].endswith("."+ext), r.answer
+    assert load(f.files[0]).body.childNodes
+    assert "orpheus_make_any" not in used(c)

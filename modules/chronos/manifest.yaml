@@ -27,11 +27,17 @@ reads_nouns: []
 data_paths:
 - chronos/
 queries_exposed:
+- name: coming_reminders
+  description: Open reminders with a time in the coming days, for a joint look at your deadlines.
+  version: 1
 - name: day_load
   description: How many pending reminders fall on each coming day, for the Oracle's collision check.
   version: 1
 - name: due_reminders
   description: Reminders that are due now and not yet done, for other modules through the Query Port.
+  version: 1
+- name: free_slots
+  description: Your free stretches on the coming days, without saying what fills the rest.
   version: 1
 - name: free_time_today
   description: Free time left today, from your reminders, calendar and time blocks, for other modules.

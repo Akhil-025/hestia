@@ -3,6 +3,7 @@ modules/athena/engine.py
 
 AthenaEngine — the single public entry point Hestia calls.
 """
+from core.answers import OK, UNAVAILABLE, UNKNOWN, answer, inside_data
 import json
 import logging
 import os
@@ -62,7 +63,7 @@ class AthenaEngine(BaseModule):
     """Athena engine."""
     SKILLS = "modules.athena.skills"
     name = "athena"
-    QUERIES = {"library_documents": "query_library_documents", "passages": "query_passages",
+    QUERIES = {"evidence_bundle": "query_evidence_bundle", "library_documents": "query_library_documents", "passages": "query_passages",
                "reference_for": "query_reference_for",
                "find_file": "query_find_file"}
 
@@ -168,6 +169,29 @@ class AthenaEngine(BaseModule):
             bool: True if this module handles *intent*, otherwise False.
         """
         return intent in self._INTENTS
+
+    def query_evidence_bundle(self, params: dict) -> dict:
+        """Passages on a topic with their document and page.
+
+        Args:
+            params (dict): What to ask about.
+
+        Returns:
+            dict: A state, the time and the values.
+        """
+        topic = str(params.get("query") or "").strip()
+        if not topic:
+            return answer(UNKNOWN, "No topic was given")
+        try:
+            found = self.rag.search(topic, n_results=int(params.get("n") or 5))
+        except Exception:
+            return answer(UNAVAILABLE, "The library can't be searched now")
+        items = []
+        for number, (text, meta) in enumerate(zip(getattr(found, "documents", []) or [], getattr(found, "metadatas", []) or []), 1):
+            meta = meta or {}
+            items.append({"id": f"E{number}", "document": meta.get("file_name") or meta.get("source"), "page": meta.get("page"), "excerpt": str(text)[:600]})
+        items = [i for i in items if i["document"]]
+        return answer(items=items) if items else answer(UNKNOWN, "No passage with a known document", items=[])
 
     def handle(self, intent: str, entities: dict, context: dict) -> dict:
         """Normalise: accept both the "athena_"-prefixed intent (as emitted by the NLU / used by Hecate's
@@ -820,7 +844,10 @@ class AthenaEngine(BaseModule):
         Returns:
             dict: Response dict with the reply text under ``response``.
         """
-        subject = (entities.get("subject") or entities.get("topic") or "").strip()
+        subject = str(entities.get("subject") or entities.get("topic") or "").strip()
+        if not subject:
+            named = re.search(r"\breview (?:of the literature )?(?:on|about|of|for) (.+?)[?.! ]*$", str(entities.get("raw_query") or entities.get("query") or ""), re.I)
+            subject = named[1].strip() if named else ""
         if not subject:
             return {"response": "Which subject should I review?", "data": {}, "confidence": 0.0}
         try:
@@ -1262,7 +1289,9 @@ class AthenaEngine(BaseModule):
             }
         # Athena finds the text; translating it is writing, which is Metis's (metis_translate_text).
         try:
-            chunks = self.rag.get_chunks_for_file(file_name, subject=entities.get("subject"), limit=60)
+            chunks = self.rag.get_chunks_for_file(file_name, subject=entities.get("subject"), limit=60, strict=True)
+        except ValueError as exc:
+            return {"response": str(exc), "data": {}, "confidence": 0.0}
         except Exception:
             logger.exception("translate_document: could not read %r", file_name)
             chunks = []

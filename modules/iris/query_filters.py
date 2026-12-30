@@ -19,7 +19,7 @@ _CAMERAS = ("canon", "nikon", "sony", "fujifilm", "fuji", "apple", "iphone", "sa
             "oneplus", "xiaomi", "huawei", "motorola")
 _CAM_RE = re.compile(
     r"\b(?:(?:taken|shot|captured|photographed|snapped)\s+(?:with|on|using|by)|(?:with|on|using|from))"
-    r"\s+(?:(?:a|an|my|the)\s+)?(" + "|".join(_CAMERAS) + r")(?:\s+([a-z0-9][\w-]*))?", re.I)
+    r"\s+(?:(?:a|an|my|the)\s+)?(" + "|".join(_CAMERAS) + r")(?:\s+(?!(?:today|yesterday|last|this|on|in|during|from|since|before|after|between|within|with|without)\b)([a-z0-9][\w-]*))?", re.I)
 _LOC_YES = re.compile(r"\b(?:geo-?tagged|with (?:a )?(?:location|gps)|that have (?:a )?(?:location|gps)|with locations)\b", re.I)
 _LOC_NO = re.compile(r"\b(?:without (?:a )?(?:location|gps)|no (?:location|gps)|not geo-?tagged)\b", re.I)
 _FILLER = frozenset(

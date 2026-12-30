@@ -478,6 +478,22 @@ Whether this week's spending is well above your recent weekly average (opt-in Or
 
 - `Optional[dict]`: ``spike`` (bool) and ``ratio``, or None when there isn't enough history.
 
+### PlutoEngine.query_receipt_look
+
+```python
+query_receipt_look(params: dict) -> dict
+```
+
+What a receipt's text says and whether it is logged already; saves nothing.
+
+**Arguments**
+
+- `params` (`dict`): ``text`` of the receipt.
+
+**Returns**
+
+- `dict`: As :meth:`ReceiptIngestor.look`.
+
 ### PlutoEngine.query_budget_left
 
 ```python

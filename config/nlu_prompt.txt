@@ -29,6 +29,7 @@ the input language or script:
 ---
 
 Valid intents:
+tethys_calc_edit, tethys_office_check, tethys_calc_undo,
 get_time, get_date, get_weather, set_reminder, get_holiday,
 list_reminders, cancel_reminder, update_last_event, snooze_reminder, get_agenda,
 mark_holiday, unmark_holiday, save_place, export_calendar,
@@ -270,7 +271,7 @@ metis_translate_text,
 metis_compose_email,
 plans_pending,
 plan_approve,
-plan_cancel,
+plan_cancel, plan_settle,
 plan_undo,
 autonomy_status,
 autonomy_grant,
@@ -841,6 +842,19 @@ tethys_screen_learn,
 tethys_screen_log,
 tethys_app_time,
 iris_look,
+tethys_make_folder,
+tethys_graphics_card,
+pv_project_run,
+pv_project_correct,
+pv_project_show,
+joint_study,
+joint_deadlines,
+joint_receipt,
+joint_travel_check,
+joint_meals,
+hardware_checks,
+hardware_check_set,
+aeolus_tv,
 
 ---
 
@@ -1981,7 +1995,7 @@ User: what tone does this email come across as
 {"intent": "metis_detect_tone", "entities": {}, "response": "Checking the tone.", "confidence": 0.9}
 
 User: make this sound more professional
-{"intent": "metis_detect_tone", "entities": {"target_tone": "professional"}, "response": "Adjusting the tone.", "confidence": 0.9}
+{"intent": "metis_rewrite_text", "entities": {"goal": "professional"}, "response": "Rewriting it.", "confidence": 0.9}
 
 # "rewrite"/"reword" without a specific correction ask -> rewrite_text,
 # with the requested quality as the "goal" entity.
@@ -3825,6 +3839,9 @@ User: should i open the window
 User: show me a map of my house
 {"intent": "aeolus_home_map", "entities": {}, "response": "Drawing it up.", "confidence": 0.92}
 
+User: pause the tv
+{"intent": "aeolus_tv", "entities": {"do": "pause"}, "response": "On it.", "confidence": 0.92}
+
 User: figure out whether I can afford a Goa trip in January and still finish my thesis
 {"intent": "agent_run", "entities": {}, "response": "Working on it.", "confidence": 0.92}
 
@@ -4991,6 +5008,21 @@ User: what did you do on my screen
 User: what apps did I use on my laptop today
 {"intent": "tethys_app_time", "entities": {}, "response": "Counting.", "confidence": 0.92}
 
+User: create folder called Fluids on desktop
+{"intent": "tethys_make_folder", "entities": {}, "response": "Making it.", "confidence": 0.92}
+
+User: are you using my gpu
+{"intent": "tethys_graphics_card", "entities": {}, "response": "Let me look.", "confidence": 0.92}
+
+User: in C:/lab/pv.ods sheet Data set C1 to =A1/B1
+{"intent": "tethys_calc_edit", "entities": {"f": "C:/lab/pv.ods", "s": "Data", "e": "C1 to =A1/B1"}, "response": "On it.", "confidence": 0.92}
+
+User: check the last workbook change
+{"intent": "tethys_office_check", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: undo the last workbook change
+{"intent": "tethys_calc_undo", "entities": {}, "response": "On it.", "confidence": 0.92}
+
 User: what is on my agenda today
 {"intent": "get_agenda", "entities": {"date": "today"}, "response": "On it.", "confidence": 0.92}
 
@@ -5257,3 +5289,33 @@ User: show my lessons
 
 User: is alexa connected
 {"intent": "alexa_status", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: run the pv project on C:/lab/readings.csv called Reflector test
+{"intent": "pv_project_run", "entities": {"f": "C:/lab/readings.csv", "name": "Reflector test"}, "response": "On it.", "confidence": 0.92}
+
+User: in the pv project exclude session S2
+{"intent": "pv_project_correct", "entities": {"x": "session S2"}, "response": "On it.", "confidence": 0.92}
+
+User: show the pv project
+{"intent": "pv_project_show", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: plan my study week for gate with 10 hours
+{"intent": "joint_study", "entities": {"s": "gate", "h": "10"}, "response": "On it.", "confidence": 0.92}
+
+User: sort out my deadlines: thesis 6 hours by friday; assignment 2 hours by tomorrow
+{"intent": "joint_deadlines", "entities": {"l": "thesis 6 hours by friday; assignment 2 hours by tomorrow"}, "response": "On it.", "confidence": 0.92}
+
+User: turn the receipt C:/photos/bill.jpg into an expense
+{"intent": "joint_receipt", "entities": {"f": "C:/photos/bill.jpg"}, "response": "On it.", "confidence": 0.92}
+
+User: check my trip to Pune from 10 to 12 January under 15000
+{"intent": "joint_travel_check", "entities": {"p": "Pune", "a": "10", "b": "12 January", "m": "15000"}, "response": "On it.", "confidence": 0.92}
+
+User: weekly meals and shopping within 1500 rupees
+{"intent": "joint_meals", "entities": {"m3": "1500"}, "response": "On it.", "confidence": 0.92}
+
+User: show the hardware checklist
+{"intent": "hardware_checks", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: check 9 works
+{"intent": "hardware_check_set", "entities": {"n": "9", "how": "works"}, "response": "On it.", "confidence": 0.92}

@@ -104,6 +104,23 @@ def check_rules(rules: Any) -> list[str]:
     return out
 
 
+#: What someone with access to the house may ask besides the house itself.
+_GUEST = frozenset({"get_time", "get_date", "get_weather", "chronos_convert_time", "chronos_time_convert", "get_holiday", "apollo_first_aid", "apollo_symptoms", "apollo_support"})
+
+
+def guest_may(intent: str) -> bool:
+    """Whether a guest may use an ability.
+
+    Args:
+        intent (str): The ability.
+
+    Returns:
+        bool: True for the house, the time, the weather and first aid.
+    """
+    from modules.hecate.intent_registry import INTENT_MODULE_MAP
+    return intent in _GUEST or INTENT_MODULE_MAP.get(intent) == "aeolus"
+
+
 class Policy:
     """The rules and the stop."""
 
@@ -144,6 +161,8 @@ class Policy:
         for r in self.rules:
             if not self.mistakes and _in(role, r.get("role")) and _in(risk, r.get("risk")) and _in(intent, r.get("intent")) and _in(module, r.get("module")) and _at(r.get("hours"), hour):
                 return Verdict(r["do"] == "allow", str(r.get("why") or f"Your rules don't allow that ({module}, {risk.lower()}, for {role})."))
+        if role == "guest" and module != "aeolus" and not guest_may(intent) and not guest_may(f"{module}_{intent}"):
+            return Verdict(False, "That belongs to the owner. I can help you with the house you were given access to, the time, the weather and first aid.")
         return Verdict(True)
 
     # -- the stop ------------------------------------------------------------------

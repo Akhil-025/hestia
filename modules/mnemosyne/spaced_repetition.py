@@ -130,15 +130,27 @@ def grade_recall(answer: str, expected: str) -> int:
     """
     import difflib
 
+    import re
+    from decimal import Decimal
+    x, y = [(v or "").strip().casefold().replace("−", "-") for v in (answer, expected)]
+    number = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)"
+    if re.fullmatch(number, y):
+        return 5 if re.fullmatch(number, x) and Decimal(x) == Decimal(y) else 1
+    negate = r"\b(?:not|no|never|neither|without)\b|n['’]t\b"
+    if bool(re.search(negate, x)) != bool(re.search(negate, y)):
+        return 1
     a, e = _norm(answer), _norm(expected)
     if not a or a in SKIP_WORDS or not e:
         return 1
     if a == e:
         return 5
-    if e in a.split() or e in a:
+    if " " + e + " " in " " + a + " ":
         # The answer contains the expected text ("it's Priya" vs "priya").
         return 4
     ratio = difflib.SequenceMatcher(None, a, e).ratio()
+    # "art" isn't "heart" and "incorrect" isn't "correct"; only one letter too many or too few at the end is a slip ("priyaa").
+    if (e in a or a in e) and not (abs(len(a) - len(e)) == 1 and a[:len(e)] == e[:len(a)]):
+        return 1
     if ratio >= _GOOD_RATIO:
         return 4
     if ratio >= _HARD_RATIO:

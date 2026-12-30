@@ -30,7 +30,10 @@ legacy_tables: {}
 reads_nouns: []
 data_paths:
 - aeolus/
-queries_exposed: []
+queries_exposed:
+- name: endpoint_capabilities
+  description: Home devices that can be seen, with their state and its age.
+  version: 1
 heartbeat_jobs:
 - name: house_watch
   cadence: 10s
@@ -62,6 +65,7 @@ intents:
 - aeolus_simulate
 - aeolus_solar_forecast
 - aeolus_status
+- aeolus_tv
 - aeolus_water
 publishes:
 - alert.raised
@@ -74,6 +78,7 @@ autonomy_defaults:
   - aeolus_control
   - aeolus_devices
   - aeolus_properties
+  - aeolus_tv
   L3 silent:
   - aeolus_air_advice
   - aeolus_appliance_health

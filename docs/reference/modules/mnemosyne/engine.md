@@ -277,6 +277,22 @@ Say, for example: "forget that I'm allergic to peanuts".
 
 - `dict`: Response dict with the reply text under ``response``.
 
+### MnemosyneEngine.undo_action
+
+```python
+undo_action(intent: str) -> Any
+```
+
+How "undo that" takes back what a snapshot can't see: a note is written with the conversation, after the reply.
+
+**Arguments**
+
+- `intent` (`str`): What was done.
+
+**Returns**
+
+- `Any`: Something to call that says whether it worked; None for other intents.
+
 ### MnemosyneEngine._handle_forget_matching
 
 ```python
@@ -673,6 +689,22 @@ The most useful facts about the user, as text for a prompt.
 **Returns**
 
 - `str`: One fact per line.
+
+### MnemosyneEngine.query_study_topics
+
+```python
+query_study_topics(params: dict) -> dict
+```
+
+The topics of a subject you gave a syllabus for, with how well you know each.
+
+**Arguments**
+
+- `params` (`dict`): ``subject``; the latest when empty.
+
+**Returns**
+
+- `dict`: ``subject`` and ``topics`` (``name``, ``mastery`` from 0 to 1, ``tried``, ``needs``); empty without a syllabus.
 
 ### MnemosyneEngine.query_last_answer
 

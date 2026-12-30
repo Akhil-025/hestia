@@ -328,7 +328,8 @@ class NotesModule:
             return {"response": "no", "error": True}
         cur = self.conn.execute("INSERT INTO notes (text) VALUES (?)", (str(entities.get("text")),))
         self.conn.commit()
-        return {"response": f"saved {cur.lastrowid}", "data": {"id": cur.lastrowid}}
+        data = {"id": cur.lastrowid, **({"status": "sent"} if intent == "send_email" else {})}
+        return {"response": f"saved {cur.lastrowid}", "data": data}
 
 
 @pytest.fixture

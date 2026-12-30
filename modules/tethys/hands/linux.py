@@ -54,9 +54,9 @@ class Hands:
         if not shutil.which("xdotool") or not shutil.which("xprop"):
             raise ValueError("I need xdotool and xprop here: sudo apt install xdotool x11-utils")
         try:
-            import gi
+            import gi  # pyright: ignore[reportMissingImports]
             gi.require_version("Atspi", "2.0")
-            from gi.repository import Atspi
+            from gi.repository import Atspi  # pyright: ignore[reportMissingImports]
         except (ImportError, ValueError):
             raise ValueError("I need the accessibility library here: sudo apt install python3-gi gir1.2-atspi-2.0 at-spi2-core") from None
         self.at = Atspi

@@ -123,6 +123,12 @@ from modules.hestia import api_skills, message_skills  # noqa: E402  (these file
 SKILLS.items.update(api_skills.SKILLS.items)
 SKILLS.items.update(message_skills.SKILLS.items)
 
+from modules.hestia import confirm_skills, joint_skills, project_skills  # noqa: E402  (before the team, whose phrases are wider)
+
+SKILLS.items.update(confirm_skills.SKILLS.items)
+SKILLS.items.update(joint_skills.SKILLS.items)
+SKILLS.items.update(project_skills.SKILLS.items)
+
 from modules.hestia import team_skills  # noqa: E402  (last, because its phrases are the widest)
 
 SKILLS.items.update(team_skills.SKILLS.items)

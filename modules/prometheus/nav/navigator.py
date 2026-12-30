@@ -212,7 +212,10 @@ class Navigator:
         text = self._text(entities, raw)
         if not text.strip():
             return _ask("What would you like me to find out?")
-        schedule, bg = self._schedule_and_background(text)
+        try:
+            schedule, bg = self._schedule_and_background(text)
+        except ValueError as exc:
+            return _ask(str(exc))
         if re.search(r"\bdeep research\b|\bin[- ]depth\b|\bfull report\b|\bresearch report\b|\bliterature review\b", text, re.I):
             return self.deep_research(entities, raw)
         mode = "pro" if re.search(r"\b(?:pro search|thorough|detailed|comprehensive|everything about|compare|vs\.?|versus|pros and cons)\b",
@@ -255,7 +258,10 @@ class Navigator:
         text = self._text(entities, raw)
         q = re.sub(r"^\s*(?:please\s+)?(?:do|run|start)?\s*(?:a\s+)?(?:deep research|research report|full report|in[- ]depth research)"
                    r"\s*(?:on|into|about|for)?\s*", "", text, flags=re.I).strip() or text
-        schedule, _ = self._schedule_and_background(text)
+        try:
+            schedule, _ = self._schedule_and_background(text)
+        except ValueError as exc:
+            return _ask(str(exc))
         return self._submit("research", f"deep research: {q[:80]}", {"question": q}, schedule)
 
     def fact_check(self, entities: dict, raw: str) -> dict:
@@ -630,7 +636,10 @@ class Navigator:
                       r"use the browser (?:to\s+)?|browse (?:to\s+)?)", "", text, flags=re.I).strip() or text
         if self.llm is None:
             return _ok("Web tasks need the local model (Ollama) running to plan the steps.", {}, 0.5)
-        schedule, bg = self._schedule_and_background(text)
+        try:
+            schedule, bg = self._schedule_and_background(text)
+        except ValueError as exc:
+            return _ask(str(exc))
         if schedule:
             return self._submit("agent", goal[:100], {"goal": goal}, schedule)
         t = self.tasks.submit("agent", goal[:100], {"goal": goal})

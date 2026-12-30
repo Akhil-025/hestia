@@ -4,11 +4,11 @@
 :root{color-scheme:light dark}:root[data-theme=dark]{color-scheme:dark}:root[data-theme=light]{color-scheme:light}
 *{box-sizing:border-box;margin:0;padding:0}
 [hidden]{display:none!important}
-body{background:var(--bg);color:var(--text);font:16px/1.5 'DM Sans',system-ui,sans-serif;padding:max(20px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+body{background:var(--bg);color:var(--text);font:16px/1.5 Mukta,system-ui,sans-serif;padding:max(20px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
 main{max-width:980px;margin:auto}
 header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin-bottom:18px}
-h1{font:400 32px/1.2 'DM Serif Display',Georgia,serif}
-h2{font:400 22px/1.3 'DM Serif Display',Georgia,serif}
+h1{font:600 32px/1.2 Eczar,Georgia,serif}
+h2{font:600 22px/1.3 Eczar,Georgia,serif}
 h3{font-size:16px;font-weight:600}
 a{color:var(--accent)}
 .sec{margin-bottom:30px}

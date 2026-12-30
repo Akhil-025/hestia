@@ -114,11 +114,18 @@ intents:
 - get_history
 - get_system_info
 - get_user_info
+- hardware_check_set
+- hardware_checks
 - job_cancel
 - job_estimate
 - job_list
 - job_retry
 - job_start
+- joint_deadlines
+- joint_meals
+- joint_receipt
+- joint_study
+- joint_travel_check
 - learning_report
 - model_ask
 - model_choice
@@ -130,12 +137,16 @@ intents:
 - phone_number
 - plan_approve
 - plan_cancel
+- plan_settle
 - plan_undo
 - plans_pending
 - post_channel
 - prompt_back
 - prompt_versions
 - push_phone
+- pv_project_correct
+- pv_project_run
+- pv_project_show
 - repair_apply
 - repair_propose
 - report_mistake
@@ -210,9 +221,15 @@ autonomy_defaults:
   - device_sync
   - device_wake
   - forget_learned
+  - hardware_check_set
   - job_cancel
   - job_retry
   - job_start
+  - joint_deadlines
+  - joint_meals
+  - joint_receipt
+  - joint_study
+  - joint_travel_check
   - notion_pages
   - objective_add
   - opportunity_watch
@@ -220,9 +237,12 @@ autonomy_defaults:
   - phone_number
   - plan_approve
   - plan_cancel
+  - plan_settle
   - plan_undo
   - prompt_back
   - push_phone
+  - pv_project_correct
+  - pv_project_run
   - repair_apply
   - report_mistake
   - rule_add
@@ -272,6 +292,7 @@ autonomy_defaults:
   - get_history
   - get_system_info
   - get_user_info
+  - hardware_checks
   - job_estimate
   - job_list
   - learning_report
@@ -279,6 +300,7 @@ autonomy_defaults:
   - modules_status
   - plans_pending
   - prompt_versions
+  - pv_project_show
   - repair_propose
   - resource_status
   - rule_list

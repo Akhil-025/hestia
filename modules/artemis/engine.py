@@ -431,7 +431,7 @@ class ArtemisEngine(BaseModule):
             + ")"
             for h, v in habits.items()
         ]
-        response = f"You have {len(habits)} habits: " + ", ".join(parts)
+        response = f"You have {len(habits)} habit{'' if len(habits) == 1 else 's'}: " + ", ".join(parts)
         data = {
             name: {**v.to_dict(), "consistency_pct": v.consistency_pct(today)}
             for name, v in habits.items()
@@ -1413,18 +1413,8 @@ class ArtemisEngine(BaseModule):
         Raises:
             LLMError: If the LLM returns an empty string.
         """
-        if self._llm_instance is not None:
-            result = self._llm_instance.generate(prompt)
-        else:
-            result = generate(
-                prompt,
-                model=self._cfg.model,
-                host=self._cfg.host,
-                port=self._cfg.port,
-            )
-        if not result or not result.strip():
-            raise LLMError("LLM returned an empty response.")
-        return result.strip()
+        from core.repair_shared import shared_llm
+        return shared_llm(self, prompt, generate, LLMError)
 
     # ------------------------------------------------------------------
     # Cross-module context / analysis
@@ -1653,7 +1643,7 @@ class ArtemisEngine(BaseModule):
         """Active goals, for other modules through the Query Port.
 
         Args:
-            params (dict): Unused; present for the Query Port's calling convention.
+            params (dict): Set include_completed to True for pace resolution.
 
         Returns:
             list[dict]: ``name``, ``progress`` (0 to 1), ``due_date``, ``priority`` and ``created_at`` of each
@@ -1661,6 +1651,10 @@ class ArtemisEngine(BaseModule):
         """
         out = []
         for name, g in sorted(self.tracker.get_goals().items()):
+            if params.get("include_completed") is True and g.status == "completed":
+                out.append({"name": name, "progress": 1.0,
+                            "completed_at": getattr(g, "completed_at", None)})
+                continue
             if getattr(g, "status", "active") == "active":
                 out.append({"name": name, "progress": float(getattr(g, "progress", 0.0) or 0.0),
                             "due_date": getattr(g, "due_date", None) or None,

@@ -29,6 +29,8 @@ The receipt image itself is never copied or stored by this module.
 
 from __future__ import annotations
 
+from core.money import money as _money
+
 import math
 import re
 from dataclasses import dataclass, field
@@ -281,7 +283,8 @@ def tesseract_ocr(path: Path) -> str:
         ReceiptError: When the wrapped operation fails.
     """
     try:
-        import pytesseract
+        from core.tesseract import reader
+        pytesseract = reader()
         from PIL import Image
         from core.image_formats import enable_heic
         enable_heic()
@@ -371,6 +374,20 @@ class ReceiptIngestor:
             return _err("Something went wrong while reading that photo.")
         return self.ingest_text(text, entities, today)
 
+    def look(self, text: str) -> dict:
+        """What a receipt says and whether it is logged already. Saves nothing.
+
+        Args:
+            text (str): The receipt's text.
+
+        Returns:
+            dict: ``merchant``, ``amount``, ``date`` (ISO), ``sure`` (a labelled total was found) and ``duplicate``.
+        """
+        parsed = parse_receipt_text(text, None)
+        shop = self.sanitize_fn(str(parsed.merchant or "receipt"))[:60] or "receipt"
+        return {"merchant": shop, "amount": parsed.total, "date": parsed.receipt_date.isoformat() if parsed.receipt_date else "", "sure": bool(parsed.confident),
+                "duplicate": parsed.total is not None and self.db is not None and self._duplicate(parsed.total, f"{shop} (receipt)", parsed.receipt_date, None)}
+
     def ingest_text(self, text: str, entities: dict, today: Optional[date] = None) -> dict:
         """The part after OCR, separate so it can be tested without an image.
 
@@ -402,11 +419,11 @@ class ReceiptIngestor:
             if parsed.total is None:
                 return {"response": f"I couldn't read a total from that receipt. {read}"
                                     "Tell me the amount, e.g. 'log receipt for 450'.",
-                        "data": {"merchant": merchant}, "confidence": 0.3}
+                        "data": {"merchant": merchant, "saved": False, "status": "needs_input"}, "confidence": 0.3}
             return {"response": f"{read}I'm not sure {self._fmt(parsed.total)} is the total, so I haven't saved "
                                 "anything. If it is, say 'log receipt, amount "
                                 f"{parsed.total:g}'; otherwise give me the right amount.",
-                    "data": {"merchant": merchant, "candidate_amount": parsed.total, "saved": False},
+                    "data": {"merchant": merchant, "candidate_amount": parsed.total, "saved": False, "status": "needs_input"},
                     "confidence": 0.4}
 
         when = parsed.receipt_date
@@ -416,7 +433,7 @@ class ReceiptIngestor:
         if not confirm and self._duplicate(parsed.total, description, when, today):
             return {"response": f"{read}That looks like it's already logged (same amount and shop that day), "
                                 "so I haven't saved it again. Say 'log receipt, confirm' to save it anyway.",
-                    "data": {"merchant": merchant, "amount": parsed.total, "saved": False, "duplicate": True},
+                    "data": {"merchant": merchant, "amount": parsed.total, "saved": False, "duplicate": True, "status": "refused"},
                     "confidence": 0.6}
 
         category = "other"
@@ -438,7 +455,7 @@ class ReceiptIngestor:
         return {"response": f"Logged {self._fmt(parsed.total)} for {description} under {category}{dated}. "
                             "Check the amount against the receipt; photos can be misread.",
                 "data": {"amount": parsed.total, "description": description, "category": category,
-                         "date": when.isoformat() if when else None, "saved": True},
+                         "date": when.isoformat() if when else None, "saved": True, "status": "saved"},
                 "confidence": 0.85}
 
     # ---- helpers --------------------------------------------------------
@@ -490,7 +507,7 @@ class ReceiptIngestor:
         Returns:
             str: The formatted text.
         """
-        return f"{self.currency}{amount:,.2f}"
+        return _money(amount, self.currency, 2)
 
 
 def _err(response: str) -> dict:

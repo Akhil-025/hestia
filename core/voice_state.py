@@ -26,6 +26,7 @@ threads need to read":
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from typing import Callable, Optional
@@ -62,6 +63,7 @@ class VoiceState:
         """
         self._lock = threading.Lock()
         self._clock = clock
+        self.on_change: Optional[Callable[[str], None]] = None              # told every new state, for the screen
         self._state = STATE_INACTIVE
         self._since = clock()
         self._detail: Optional[str] = None
@@ -86,12 +88,18 @@ class VoiceState:
         if state not in ALL_STATES:
             raise ValueError(f"unknown voice state {state!r}")
         with self._lock:
-            if state != self._state:
+            new = state != self._state
+            if new:
                 self._since = self._clock()
             self._state = state
             self._detail = detail
             if state != STATE_SPEAKING:
                 self._barge_in_armed = False
+        if new and self.on_change is not None:
+            try:
+                self.on_change(state)
+            except Exception:
+                logging.getLogger(__name__).debug("the screen couldn't be told", exc_info=True)
 
     def set_barge_in_armed(self, armed: bool) -> None:
         """Mark whether the barge-in listener currently owns an open mic

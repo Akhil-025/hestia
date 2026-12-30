@@ -34,6 +34,7 @@ function RegGet($p, $n) {
     [pscustomobject]@{ path = $p; name = $n; exists = $true; value = $k.GetValue((RegName $n), $null, 'DoNotExpandEnvironmentNames'); kind = "$($k.GetValueKind((RegName $n)))" }
   } else { [pscustomobject]@{ path = $p; name = $n; exists = $false; value = $null; kind = '' } }
 }
+$global:RegDone = @()
 function RegSet($p, $n, $v, $kind) {
   $full = (RegPath $p) -replace '^Registry::', ''
   $hive, $sub = $full -split '\\', 2
@@ -42,6 +43,13 @@ function RegSet($p, $n, $v, $kind) {
   if ($kind -eq 'Binary') { $v = [byte[]]$v } elseif ($kind -eq 'MultiString') { $v = [string[]]$v }
   $key = $root.CreateSubKey($sub)
   try { $key.SetValue((RegName $n), $v, [Microsoft.Win32.RegistryValueKind]$kind) } finally { $key.Close() }
+  $global:RegDone += , [pscustomobject]@{ path = $p; name = $n; value = $v }
+}
+function RegHeld {
+  # A later write to the same value replaces an earlier one.
+  $last = @{}; foreach ($x in $global:RegDone) { $last["$($x.path)|$($x.name)"] = $x }
+  foreach ($x in $last.Values) { $now = RegGet $x.path $x.name; if (-not $now.exists -or (@($now.value) -join "`n") -ne (@($x.value) -join "`n")) { return $false } }
+  $true
 }
 function RegRestore($b) {
   foreach ($x in @($b)) {
@@ -76,13 +84,22 @@ function Flat($o) {
 
 _BODY = r"""
 $On = "$($P.do)$($P.state)" -match '^(enable|turn on|on|show|allow|block)$'
-$R = [ordered]@{ ok = $false; before = $null; output = @(); after = $null; error = '' }
+$R = [ordered]@{ ok = $false; before = $null; output = @(); after = $null; held = $null; error = '' }
+$HasCheck = $@HASCHECK@
 try {
   $R.before = Flat (& { @BEFORE@ })
   $B = $R.before
   $R.output = @(& { @SCRIPT@ } | ForEach-Object { Flat $_ })
   $R.ok = $true
   try { $R.after = Flat (& { @VERIFY@ }) } catch { $R.after = "could not check: $($_.Exception.Message)" }
+  if ($HasCheck -or $global:RegDone.Count) {
+    # Windows is sometimes slow to show a change, so a first "no" isn't the last word.
+    foreach ($pause in @WAITS@) {
+      if ($pause) { Start-Sleep -Milliseconds $pause }
+      try { $R.held = [bool]((RegHeld) -and (-not $HasCheck -or [bool](@(& { @CHECK@ })[-1]))) } catch { $R.held = $null; $R.after = "could not check: $($_.Exception.Message)" }
+      if ($R.held) { break }
+    }
+  }
 } catch { $R.error = "$($_.Exception.Message)" }
 $J = ConvertTo-Json -InputObject $R -Depth 8 -Compress
 """
@@ -124,7 +141,7 @@ def _data(name: str, value: Any) -> str:
     return f"${name} = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{b64}')) | ConvertFrom-Json\n"
 
 
-def build(script: str, params: dict, before: str = "", verify: str = "", state: Any = None) -> str:
+def build(script: str, params: dict, before: str = "", verify: str = "", state: Any = None, check: str = "", waits: tuple = (0, 700, 1500, 3000)) -> str:
     """The complete PowerShell for one operation.
 
     Args:
@@ -133,12 +150,15 @@ def build(script: str, params: dict, before: str = "", verify: str = "", state: 
         before (str): Reads the state first. Defaults to ``''``.
         verify (str): Reads the result afterwards. Defaults to ``''``.
         state (Any): For an undo, the saved state (``$B``). Optional.
+        check (str): Gives true when the wanted state is there; its answer becomes ``held``. Defaults to ``''``.
+        waits (tuple): Milliseconds to wait before each look. Defaults to four looks within about five seconds.
 
     Returns:
         str: PowerShell that leaves its JSON result in ``$J``.
     """
     body = _BODY.replace("@BEFORE@", "$SavedState" if state is not None else before)
     body = body.replace("@VERIFY@", verify).replace("@SCRIPT@", script)
+    body = body.replace("@HASCHECK@", "true" if check else "false").replace("@WAITS@", ", ".join(map(str, waits))).replace("@CHECK@", check or "$true")
     return PROLOGUE + _data("P", params or {}) + (_data("SavedState", state) if state is not None else "") + body
 
 
@@ -183,7 +203,7 @@ class PowerShellRunner:
         self.exe = exe or powershell()
 
     def run(self, script: str, params: dict, *, before: str = "", verify: str = "", state: Any = None, admin: bool = False,
-            window: bool = False, timeout: int = 120) -> dict:
+            window: bool = False, timeout: int = 120, check: str = "") -> dict:
         """Run one operation and wait for it.
 
         Args:
@@ -195,14 +215,15 @@ class PowerShellRunner:
             admin (bool): Ask Windows for administrator rights. Defaults to ``False``.
             window (bool): Show the console, for commands that ask you something. Defaults to ``False``.
             timeout (int): Seconds to wait. Defaults to ``120``.
+            check (str): Gives true when the wanted state is there. Defaults to ``''``.
 
         Returns:
-            dict: ``ok``, ``before``, ``output``, ``after`` and ``error``.
+            dict: ``ok``, ``before``, ``output``, ``after``, ``error`` and ``held``: whether the state was seen, None when it couldn't be told.
 
         Raises:
             RunnerError: When it couldn't start, was refused at the prompt or took too long.
         """
-        full = build(script, params, before, verify, state)
+        full = build(script, params, before, verify, state, check)
         folder = Path(tempfile.mkdtemp(prefix="tethys_"))
         try:
             return self._run(full, folder, admin, window, timeout)

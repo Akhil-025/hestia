@@ -131,20 +131,36 @@ def ytm(price: float, face: float, coupon_pct: float, years: float, freq: int = 
     """
     if not (math.isfinite(price) and price > 0):
         raise ValueError("price must be positive")
-    lo, hi = -0.99 * freq * 100 + 1e-6, 200.0
-    f = lambda y: bond_price(face, coupon_pct, y, years, freq, call_price) - price
-    flo, fhi = f(lo), f(hi)
-    if flo * fhi > 0:
-        raise ValueError("no yield matches that price")
+    t, cf = cash_flows(face, coupon_pct, years, freq, call_price)
+    if np.any(cf < 0) or not np.any(cf > 0):
+        raise ValueError("Expected nonnegative bond cash flows")
+    keep = cf > 0
+    periods = t[keep] * freq
+    log_cf = np.log(cf[keep])
+    target = math.log(price)
+    def gap(rate):
+        """How far a rate's present value is from the price, as a difference of logarithms so that it can't overflow.
+
+        Args:
+            rate (float): The yearly rate in percent.
+
+        Returns:
+            float: Zero at the bond's yield, negative above it.
+        """
+        terms = log_cf - periods * math.log1p(rate / (100 * freq))
+        peak = float(terms.max())
+        return peak + math.log(math.fsum(math.exp(float(v)-peak) for v in terms)) - target
+    lo, hi = -99.0 * freq + 1e-6, 200.0
+    if gap(lo) < 0 or gap(hi) > 0:
+        raise ValueError("Price outside supported yield interval")
     for _ in range(200):
         mid = (lo + hi) / 2
-        fm = f(mid)
-        if abs(fm) < 1e-10:
+        if hi - lo < 1e-10:
             break
-        if flo * fm < 0:
-            hi, fhi = mid, fm
+        if gap(mid) > 0:
+            lo = mid
         else:
-            lo, flo = mid, fm
+            hi = mid
     return (lo + hi) / 2
 
 

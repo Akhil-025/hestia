@@ -48,31 +48,44 @@ def parse_schedule(text: str) -> Optional[str]:
         m = re.search(r"\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b", t) or re.search(r"\b(\d{1,2})(?::(\d{2}))\s*(am|pm)?\b", t) \
             or re.search(r"\b(\d{1,2})\s*(am|pm)\b", t)
         if not m:
+            if re.search(r"\bnoon\b", t):
+                return "12:00"
+            if re.search(r"\bmidnight\b", t):
+                return "00:00"
             if "morning" in t:
                 return "08:00"
             if "evening" in t or "night" in t:
                 return "19:00"
-            if "noon" in t or "afternoon" in t:
+            if "afternoon" in t:
                 return "13:00"
             return default
         g = m.groups()
         h = int(g[0])
         mi = int(g[1]) if len(g) > 2 and g[1] and g[1].isdigit() else 0
         ap = g[-1] if g[-1] in ("am", "pm") else None
+        if mi >= 60 or (ap and not 1 <= h <= 12) or (not ap and h >= 24):
+            raise ValueError("Give a valid clock time, e.g. 17:30.")
         if ap == "pm" and h < 12:
             h += 12
         if ap == "am" and h == 12:
             h = 0
-        return f"{h % 24:02d}:{mi:02d}"
+        return f"{h:02d}:{mi:02d}"
     m = re.search(r"every\s+(\d+)\s+hours?", t)
     if m:
+        if not 1 <= int(m[1]) <= 8760:
+            raise ValueError("Choose an interval of 1 to 8760 hours.")
         return f"hours {int(m.group(1))}"
     if re.search(r"\b(?:every hour|hourly)\b", t):
         return "hours 1"
     if re.search(r"\b(?:weekdays|every weekday|on weekdays|working days)\b", t):
         return f"weekdays {hm()}"
-    for i, d in enumerate(_DAYS):
-        if re.search(rf"\b(?:every|on|each)\s+{d}s?\b|\b{d}s\b", t):
+    days = "|".join(_DAYS)
+    group = re.search(rf"\b(?:every|each|on)\s+((?:{days})s?\b(?:\s*(?:,\s*(?:and\s+)?|and\s+)(?:{days})s?\b)*)", t)
+    if group:
+        chosen = [d[:3] for d in _DAYS if re.search(rf"\b{d}s?\b", group[1])]
+        return f"weekly {','.join(chosen)} {hm('09:00')}"
+    for d in _DAYS:
+        if re.search(rf"\b{d}s\b", t):
             return f"weekly {d[:3]} {hm('09:00')}"
     if re.search(r"\b(?:every week|weekly)\b", t):
         return f"weekly mon {hm('09:00')}"
@@ -95,7 +108,11 @@ def next_run(schedule: str, after: datetime) -> datetime:
         ValueError: When nothing above fits.
     """
     parts = schedule.split()
+    if not parts:
+        raise ValueError("Missing schedule")
     if parts[0] == "hours":
+        if len(parts) != 2 or not 1 <= int(parts[1]) <= 8760:
+            raise ValueError("Invalid hourly interval")
         return after + timedelta(hours=int(parts[1]))
     hh, mm = (int(x) for x in parts[-1].split(":"))
     cand = after.replace(hour=hh, minute=mm, second=0, microsecond=0)
@@ -106,8 +123,8 @@ def next_run(schedule: str, after: datetime) -> datetime:
             cand += timedelta(days=1)
         return cand
     if parts[0] == "weekly":
-        target = [d[:3] for d in _DAYS].index(parts[1])
-        while cand <= after or cand.weekday() != target:
+        targets = {[d[:3] for d in _DAYS].index(day) for day in parts[1].split(",")}
+        while cand <= after or cand.weekday() not in targets:
             cand += timedelta(days=1)
         return cand
     raise ValueError(schedule)
@@ -131,7 +148,8 @@ def describe_schedule(s: Optional[str]) -> str:
         return f"every day at {p[1]}"
     if p[0] == "weekdays":
         return f"weekdays at {p[1]}"
-    return f"every {next(d for d in _DAYS if d.startswith(p[1])).capitalize()} at {p[2]}"
+    names = {d[:3]: d.capitalize() for d in _DAYS}
+    return "every " + " and ".join(names[d] for d in p[1].split(",")) + " at " + p[2]
 
 
 @dataclass
@@ -320,7 +338,10 @@ class TaskManager:
             upd = dict(status="scheduled" if task.schedule else "failed", result=f"Failed: {type(exc).__name__}: {exc}",
                        progress="failed", seen=0)
             if task.schedule:
-                upd["next_run"] = next_run(task.schedule, self.clock()).timestamp()
+                try:
+                    upd["next_run"] = next_run(task.schedule, self.clock()).timestamp()
+                except (ValueError, OverflowError, IndexError):
+                    upd.update(status="failed", next_run=None, schedule=None)
             self._update(tid, **upd)
         finally:
             ev = self._done_events.get(tid)
@@ -431,12 +452,20 @@ class TaskManager:
         """
         now = self.clock().timestamp()
         with self._db() as c:
-            due = c.execute("SELECT id FROM tasks WHERE status='scheduled' AND next_run IS NOT NULL AND next_run <= ?",
+            due = c.execute("SELECT id, schedule FROM tasks WHERE status='scheduled' AND next_run IS NOT NULL AND next_run <= ?",
                             (now,)).fetchall()
-        for (tid,) in due:
+        started = 0
+        for tid, rule in due:
+            try:
+                next_run(rule or "", self.clock())
+            except (ValueError, OverflowError, IndexError):
+                self._update(tid, status="failed", next_run=None, schedule=None,
+                             result="Invalid schedule. Please recreate this task.")
+                continue
             self._update(tid, status="queued")
             self._start(tid)
-        return len(due)
+            started += 1
+        return started
 
     def _scheduler(self) -> None:
         """Look twice a minute for tasks that are due."""

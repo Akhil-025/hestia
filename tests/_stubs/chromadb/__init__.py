@@ -92,7 +92,14 @@ def _match_where(meta, where):
         The result of match where.
     """
     if '$and' in where: return all(_match_where(meta, c) for c in where['$and'])
-    return all(meta.get(k) == v for k, v in where.items())
+    for k, v in where.items():
+        if isinstance(v, dict):
+            if set(v) != {"$eq"}:
+                raise NotImplementedError(v)
+            v = v["$eq"]
+        if meta.get(k) != v:
+            return False
+    return True
 class _Client:
     """Client."""
     def __init__(self, path):

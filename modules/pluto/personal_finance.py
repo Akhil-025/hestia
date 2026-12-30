@@ -8,6 +8,8 @@ Personal finance manager with improved error handling, caching, and LLM client.
 
 from __future__ import annotations
 
+from core.money import money as _money
+
 import json
 import logging
 import math
@@ -335,6 +337,14 @@ class PersonalFinanceManager:
             dict: Response dict with the reply text under ``response``.
         """
         raw_amount = entities.get("amount")
+        import re
+        raw = str(entities.get("raw_query") or "")
+        if (entities.get("invalid_expense") or str(entities.get("currency") or "INR").upper() != "INR"
+                or re.search(r"[$€£]|\b(?:usd|eur|gbp|bucks)\b", raw + " " + str(raw_amount), re.I)):
+            return self._ok("Please state the expense in INR with an unambiguous amount.", confidence=0.5)
+        for token in re.findall(r"\d[\d,]*,\d[\d,]*", raw + " " + str(raw_amount)):
+            if not re.fullmatch(r"(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})", token):
+                return self._ok("Please repeat the amount without commas.", confidence=0.5)
         description: str = (
             entities.get("description") or entities.get("category") or entities.get("raw_query") or "expense"
         ).strip()
@@ -544,9 +554,10 @@ class PersonalFinanceManager:
             return self._ok("No expenses logged yet. Start tracking by telling me what you spend.", confidence=0.9)
 
         breakdown = self._breakdown_text(totals, grand)
+        count = max(len(expenses), sum(int((t.get("count") if isinstance(t, dict) else 0) or 0) for t in (totals.values() if isinstance(totals, dict) else totals)))
         try:
             report = self.llm_client.generate(
-                _REPORT_PROMPT.format(breakdown=breakdown, total=self._fmt(grand), count=len(expenses)),
+                _REPORT_PROMPT.format(breakdown=breakdown, total=self._fmt(grand), count=count),
                 output_format=OutputFormat.TEXT,
             ).strip()
         except Exception as e:
@@ -556,12 +567,12 @@ class PersonalFinanceManager:
         response = (
             f"Spending Report\n\n"
             f"BREAKDOWN\n{breakdown}\n\n"
-            f"TOTAL: {self._fmt(grand)} across {len(expenses)} transaction(s)\n\n"
+            f"TOTAL: {self._fmt(grand)} across {count} transaction(s)\n\n"
             f"ANALYSIS\n{report}"
         )
         return self._ok(
             response,
-            data={"totals": totals, "grand_total": grand, "transaction_count": len(expenses)},
+            data={"totals": totals, "grand_total": grand, "transaction_count": count},
             confidence=0.95,
         )
 
@@ -625,7 +636,11 @@ class PersonalFinanceManager:
         Returns:
             dict: Response dict with the reply text under ``response``.
         """
-        company = (entities.get("company") or entities.get("name") or entities.get("raw_query") or "").strip()
+        company = str(entities.get("company") or entities.get("name") or "").strip()
+        if not company:
+            raw = str(entities.get("raw_query") or "")
+            named = re.search(r"\b(?:for|of|on|about) (?:the )?(?:a )?(?:company )?(?:named |called )?(.+?)(?: in the sec| on edgar)?[?.! ]*$", raw, re.I)
+            company = (named[1] if named else re.sub(r"\b(?:look up|search|find|show|get|sec|edgar|filings?|company|the|me)\b", " ", raw, flags=re.I)).strip()
         lines: list[str] = []
 
         if company:
@@ -633,7 +648,7 @@ class PersonalFinanceManager:
                 matches = _fa_sec_company_search(company)
             except FreeAPIError as e:
                 logger.warning("market_intelligence: SEC search failed: %s", e)
-                matches = []
+                return _ok("I can't reach the register of US companies (SEC EDGAR) right now, so I can't say whether it holds that name.", confidence=0.6)
             if matches:
                 top = matches[0]
                 lines.append(
@@ -708,7 +723,7 @@ class PersonalFinanceManager:
         Returns:
             str: The formatted text.
         """
-        return f"{self.config.currency}{amount:,.2f}"
+        return _money(amount, self.config.currency, 2)
 
     def _advice_facts(self, totals: list[dict], grand: float) -> str:
         """Deterministic targets. Weekly figures assume the logged total spans
@@ -813,13 +828,8 @@ class PersonalFinanceManager:
             LivePriceFetchError: If ``price is None``.
             LivePriceThrottled: If ``MONITOR.note_http('yahoo_quote', getattr(response, 'status_code', N...``.
         """
-        import re
-        ticker = name.upper()
-        ticker = re.sub(r'\b(INDUSTRIES|LIMITED|LTD|INC|CORP)\b', '', ticker, flags=re.I)
-        ticker = re.sub(r'\s+', '', ticker)
-        ticker = ticker.strip('.-_')
-        if not any(ch in ticker for ch in (".", "^")):
-            ticker = ticker + ".NS"
+        from .market_data import normalise_ticker
+        ticker = normalise_ticker(name)
         url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?interval=1d&range=1d"
         headers = {"User-Agent": "Mozilla/5.0"}
         try:
@@ -878,17 +888,17 @@ class PersonalFinanceManager:
         if quantity:
             lines.append(f"  Quantity  : {quantity:g}")
         if buy_price:
-            lines.append(f"  Buy price : {c}{buy_price:,.2f}")
+            lines.append(f"  Buy price : {_money(buy_price, c, 2)}")
         if live.available:
             assert live.price is not None
-            lines.append(f"  Live price: {c}{live.price:,.2f}")
+            lines.append(f"  Live price: {_money(live.price, c, 2)}")
             if quantity:
                 value = live.price * quantity
-                lines.append(f"  Value now : {c}{value:,.2f}")
+                lines.append(f"  Value now : {_money(value, c, 2)}")
             if buy_price and quantity:
                 pnl = (live.price - buy_price) * quantity
                 sign = "+" if pnl >= 0 else ""
-                lines.append(f"  P&L       : {sign}{c}{pnl:,.2f}")
+                lines.append(f"  P&L       : {sign}{_money(pnl, c, 2)}")
         else:
             lines.append(f"  Live price: unavailable ({_friendly_price_error(live.error)})")
         return lines

@@ -1,13 +1,13 @@
 /* The party room: the guests' phones, the host and the big screen. The colours of the four answers keep 4.5:1 with white. */
 :root{--a0:#2f5f66;--a1:#a63f28;--a2:#7d5a17;--a3:#6a3d6e}
-.big{font:400 clamp(24px,6vw,36px)/1.25 'DM Serif Display',Georgia,serif;overflow-wrap:anywhere;text-wrap:balance}
-.clock{font:400 26px/1 'DM Serif Display',Georgia,serif;font-variant-numeric:tabular-nums}
+.big{font:600 clamp(24px,6vw,36px)/1.25 Eczar,Georgia,serif;overflow-wrap:anywhere;text-wrap:balance}
+.clock{font:600 26px/1 Eczar,Georgia,serif;font-variant-numeric:tabular-nums}
 .bar{height:6px;border-radius:3px;background:var(--border);overflow:hidden;margin:10px 0 16px}
 .bar i{display:block;height:100%;background:var(--accent);width:100%;transform-origin:left}
 .opts{display:grid;gap:10px;margin:16px 0}
 .opts>*{display:flex;gap:14px;align-items:center;min-height:62px;text-align:left;border-radius:12px;padding:10px 16px;border:3px solid transparent;color:#fff;font-size:18px;white-space:normal;overflow-wrap:anywhere;width:100%}
 .opts>:nth-child(4n+1){background:var(--a0)}.opts>:nth-child(4n+2){background:var(--a1)}.opts>:nth-child(4n+3){background:var(--a2)}.opts>:nth-child(4n+4){background:var(--a3)}
-.opts b{font:400 24px/1 'DM Serif Display',Georgia,serif;flex:none;width:24px;text-align:center}
+.opts b{font:600 24px/1 Eczar,Georgia,serif;flex:none;width:24px;text-align:center}
 .opts span{flex:1;min-width:0}
 .opts em{font-style:normal;font-size:15px;flex:none}
 .opts .mine{border-color:var(--text)}
@@ -24,7 +24,7 @@
 .inks .wipe{width:auto;border-radius:8px;padding:0 14px}
 .hint{font:600 24px/1.4 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap}
 .said{margin:8px 0;min-height:28px}.said .hit{color:var(--good);font-weight:600}
-#buzz{display:block;width:min(74vw,300px);height:min(74vw,300px);border-radius:50%;margin:24px auto;font:400 40px/1 'DM Serif Display',Georgia,serif;background:var(--a1);color:#fff;border:0;touch-action:manipulation}
+#buzz{display:block;width:min(74vw,300px);height:min(74vw,300px);border-radius:50%;margin:24px auto;font:600 40px/1 Eczar,Georgia,serif;background:var(--a1);color:#fff;border:0;touch-action:manipulation}
 #buzz:active{background:#83301e}#buzz:disabled{background:var(--border);color:var(--text);opacity:1}
 .tick{display:grid;grid-template-columns:repeat(9,1fr);gap:3px;margin:14px 0}
 .tick button,.tick i{aspect-ratio:1/1.15;min-height:0;min-width:0;padding:0;border-radius:6px;font-size:clamp(14px,4.4vw,22px);font-weight:600;background:var(--surface);border:0;display:grid;place-items:center}
@@ -42,7 +42,7 @@
 /* the big screen is read from the sofa */
 .sofa main{max-width:1500px}.sofa .big{font-size:clamp(34px,4.6vw,76px)}.sofa .opts{grid-template-columns:1fr 1fr}.sofa .opts>*{font-size:clamp(20px,2.2vw,34px);min-height:92px}.sofa .opts b{font-size:clamp(26px,2.8vw,42px);width:44px}
 .sofa .cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,300px);gap:48px}.sofa .table li{font-size:22px}.sofa .clock{font-size:56px}.sofa .muted,.sofa p:not(.big,.code,.hint,.err){font-size:24px}.sofa button{font-size:22px;padding:14px 24px}.sofa .opts em{font-size:22px}.sofa header,.sofa aside{font-size:22px}.sofa .hint{font-size:44px}.sofa .nums{grid-template-columns:repeat(15,1fr)}.sofa .nums span{font-size:clamp(16px,1.7vw,26px)}
-.sofa #pad{max-height:56vh;width:auto;margin:auto}.sofa .code{font:400 clamp(60px,9vw,130px)/1 'DM Serif Display',Georgia,serif;letter-spacing:.08em}
+.sofa #pad{max-height:56vh;width:auto;margin:auto}.sofa .code{font:600 clamp(60px,9vw,130px)/1 Eczar,Georgia,serif;letter-spacing:.08em}
 .qr{background:#fff;border-radius:12px;padding:8px;width:min(300px,70vw);line-height:0}.qr img{width:100%}
 .lobby{display:flex;flex-wrap:wrap;gap:40px;align-items:center}
 @media (max-width:900px){.sofa .cols{grid-template-columns:minmax(0,1fr)}.sofa .opts{grid-template-columns:1fr}}

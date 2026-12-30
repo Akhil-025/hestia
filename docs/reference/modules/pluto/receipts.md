@@ -255,6 +255,22 @@ Read a receipt from a picture and save the expense.
 
 - `dict`: Response dict with the reply text under ``response``.
 
+### ReceiptIngestor.look
+
+```python
+look(text: str) -> dict
+```
+
+What a receipt says and whether it is logged already. Saves nothing.
+
+**Arguments**
+
+- `text` (`str`): The receipt's text.
+
+**Returns**
+
+- `dict`: ``merchant``, ``amount``, ``date`` (ISO), ``sure`` (a labelled total was found) and ``duplicate``.
+
 ### ReceiptIngestor.ingest_text
 
 ```python

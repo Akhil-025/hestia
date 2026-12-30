@@ -13,6 +13,7 @@ from typing import Any
 
 from core.request_origin import is_guest
 from core.skills import Skills, listed, plural
+from core.urgent import emergency, is_overdose
 from modules.apollo import aid, body
 from modules.apollo.care_skills import file_
 
@@ -22,7 +23,7 @@ _THEY = r"(?:someone|somebody|a (?:man|woman|person|child|baby|friend)|he|she|th
 _DARK = r"(?:kill(?:ing)? myself|end(?:ing)? (?:my life|it all)|want(?:ed)? to die|wanna die|wish i (?:was|were) dead|better off dead|commit suicide|suicidal|(?:want to|going to|gonna|about to|keep|thinking of|thinking about|urge to|been) (?:hurt|hurting|cut|cutting|harm|harming) myself|self[- ]harm|don'?t want to (?:live|be alive|exist)(?: anymore)?|no reason to live|marna chahta|marna chahti|mar jana chahta|mar jaana chahta|jeena nahi chahta|jeena nahi chahti)"
 
 
-@SKILLS.add("apollo_support", rf"(?P<w>.*\b(?:i|i'm|i've|im|me|my|mujhe|main|mai)\b.*{_DARK}.*|{_DARK}.*)", r"(?P<h>(?:i feel|i'm feeling|i am) (?:hopeless|worthless|empty|like a burden|so alone|completely alone)(?: .*)?|i (?:can't|cannot) (?:go on|take (?:it|this) any ?more|do this any ?more))",
+@SKILLS.add("apollo_support", rf"(?P<w>(?=.*{_DARK}).*\b(?:i|i'm|i've|im|me|my|mujhe|main|mai)\b.*{_DARK}.*|{_DARK}.*)", r"(?P<h>(?:i feel|i'm feeling|i am) (?:hopeless|worthless|empty|like a burden|so alone|completely alone)(?: .*)?|i (?:can't|cannot) (?:go on|take (?:it|this) any ?more|do this any ?more))",
             check=lambda m: not re.search(r"\b(?:cut|hurt)(?:ting)? myself (?:while|when|with (?:a |the )?(?:knife|paper|razor) (?:while|shaving|cooking)|shaving|cooking|on)\b|\b(?:my hair|dye|movie|film|song|book|novel|character|essay|research)\b", m.get("w") or "", re.I))
 def support(ap: Any, text: str, m: dict) -> tuple[str, dict]:
     """Answer someone who doesn't want to go on: take it seriously, ask, and name people who help day and night.
@@ -63,6 +64,12 @@ def first_aid(ap: Any, text: str, m: dict) -> tuple[str, dict]:
     """
     w = next((m[k] for k in ("w", "w2", "w3", "w4", "w5") if m.get(k)), "")
     a = aid.topic(w) if w else None
+    if a is None or a[0] == "choking":                                     # "my baby is choking" may stand outside the matched part
+        a = aid.topic(text) or a
+    if is_overdose(text):
+        a = next(x for x in aid.AID if x[0] == "poison")
+    if a is None and emergency(text):
+        return f"This sounds like an emergency. Call {aid.EMERGENCY} now, or {aid.AMBULANCE} for an ambulance, and stay with the person. Tell me what happened, such as \"he isn't breathing\", and I give you the steps.", {"topic": "", "urgent": True}
     if a is None:
         return f"I have steps for: {listed([x[1].lower() for x in aid.AID])}. Say \"first aid for burns\". Emergency: {aid.EMERGENCY}, ambulance {aid.AMBULANCE}, poison centre {aid.POISON}. They are also on /apollo, which opens without the internet once you have visited it.", {"topics": [x[0] for x in aid.AID]}
     _, title, _, now, steps, never = a

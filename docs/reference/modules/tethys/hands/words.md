@@ -73,6 +73,38 @@ Whole lines from a text that arrives in pieces, each as soon as it is complete, 
 
 - `str`: One line.
 
+## steps_of
+
+```python
+steps_of(line: str) -> list[Step]
+```
+
+Every step of a line, because small models put several in one: ``type "45+55", press enter``.
+
+**Arguments**
+
+- `line` (`str`): The line.
+
+**Returns**
+
+- `list[Step]`: The steps; empty for anything else.
+
+## _sum
+
+```python
+_sum(text: str) -> str
+```
+
+A sum in words as keys for the calculator.
+
+**Arguments**
+
+- `text` (`str`): Such as "add 12 and 30" or "calculate 5 * 6".
+
+**Returns**
+
+- `str`: Such as ``12+30``; "" when it isn't one.
+
 ## _known_thing
 
 ```python

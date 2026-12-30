@@ -396,7 +396,8 @@ class TestBuildTelegramBot:
 
     def test_defaults_match_the_old_behaviour(self):
         """Check that defaults match the old behaviour."""
-        bot = self._build({"enabled": True})
+        assert self._build({"enabled": True}) is None and self._build({"enabled": True, "allowed_chat_ids": [123456789]}) is None      # nobody named: no bot, instead of one for everybody
+        bot = self._build({"enabled": True, "allowed_chat_ids": [7]})
         assert bot.kwargs["roles"] is None
         assert bot.kwargs["role_policies"] is None
         assert bot.kwargs["snooze_minutes"] == (10, 60)
@@ -410,7 +411,7 @@ class TestBuildTelegramBot:
         """
         fake_bus = MagicMock()
         monkeypatch.setattr(main, "bus", fake_bus)
-        bot = self._build({"enabled": True, "push_notifications": True})
+        bot = self._build({"enabled": True, "push_notifications": True, "allowed_chat_ids": [7]})
         assert bot.bus is fake_bus
 
     def test_startup_failure_is_swallowed(self, monkeypatch):

@@ -171,6 +171,10 @@ def _miss(response: str = "I don't have anything on that.") -> dict:
 # Engine
 # ---------------------------------------------------------------------------
 
+#: A module's own result, such as a simulation. You never said it, so it isn't "something you told me".
+_OWN_RESULT = re.compile(r"(?:ares|metis|orpheus)_", re.I)
+
+
 class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, BaseModule):
     """
     Unified entry point for memory, goals, and summarisation.
@@ -188,7 +192,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
     # Athena announces new papers and followed topics; Mnemosyne keeps the digest note and the interest.
     QUERIES = {"preference": "query_preference", "device_location": "query_device_location",
                "location_label": "query_location_label", "context_facts": "query_context_facts",
-               "recall": "query_recall", "recent_notes": "query_recent_notes", "allergies": "query_allergies", "diet": "query_diet", "last_answer": "query_last_answer"}
+               "recall": "query_recall", "recent_notes": "query_recent_notes", "allergies": "query_allergies", "diet": "query_diet", "last_answer": "query_last_answer", "study_topics": "query_study_topics"}
     EVENT_SUBSCRIPTIONS = {"paper.discovered": "on_papers_discovered", "topic.followed": "on_topic_followed",
                            "topic.unfollowed": "on_topic_unfollowed", "fact.observed": "on_fact_observed",
                            # The lifelog: what you did, as other modules report it (modules/mnemosyne/knowledge.py).
@@ -506,8 +510,15 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
                 else:
                     return _ok(f"I don't have anything remembered for {_readable(cand)}.", confidence=0.5)
         if not key:
+            import re
+            said = re.match(r"(?:please )?forget (?:that |about )(.{4,})", str(entities.get("raw_query") or "").strip(" .!"), re.I)
+            if said:
+                return self._handle_forget_matching(entities, re.sub(r"^(?:my|i|i'm|i am) ", "", said[1], flags=re.I))
             return _ok("Which fact should I forget?", confidence=0.0)
 
+        if self.db.get_fact(key) is None:                    # "my locker number" is kept as locker_number
+            from modules.mnemosyne.keys import canonical_key
+            key = canonical_key(key)
         if not entities.get("_confirmed"):
             current = self.db.get_fact(key)
             if not current:
@@ -529,6 +540,29 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         self.forget(key)
         logger.info("Fact forgotten: key=%s", key)
         return _ok(f"Forgotten: {_readable(key)}.", confidence=0.9)
+
+    def undo_action(self, intent: str) -> Any:
+        """How "undo that" takes back what a snapshot can't see: a note is written with the conversation, after the reply.
+
+        Args:
+            intent (str): What was done.
+
+        Returns:
+            Any: Something to call that says whether it worked; None for other intents.
+        """
+        if intent != "take_note":
+            return None
+        last = max((n["id"] for n in self.db.get_notes_with_ids(1)), default=0)
+
+        def take_back() -> bool:
+            """Delete the first note written since.
+
+            Returns:
+                bool: Whether there was one.
+            """
+            newer = sorted(n["id"] for n in self.db.get_notes_with_ids(50) if n["id"] > last)
+            return bool(self.db.delete_notes_by_id(newer[:1]))
+        return take_back
 
     def _handle_forget_matching(self, entities: dict, pattern: str) -> dict:
         """Find the facts that a request to forget means, and ask before deleting.
@@ -1222,6 +1256,25 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
         """
         return self.get_top_facts_for_context(limit=int(params.get("limit") or 8)) or ""
 
+    def query_study_topics(self, params: dict) -> dict:
+        """The topics of a subject you gave a syllabus for, with how well you know each.
+
+        Args:
+            params (dict): ``subject``; the latest when empty.
+
+        Returns:
+            dict: ``subject`` and ``topics`` (``name``, ``mastery`` from 0 to 1, ``tried``, ``needs``); empty without a syllabus.
+        """
+        from datetime import date
+
+        from core.book import book
+        from modules.mnemosyne.memory_skills import mastery
+        want = str(params.get("subject") or "").strip()
+        r = book("mnemosyne").one("syllabus", want) if want else (book("mnemosyne").all("syllabus") or [None])[-1]
+        if r is None:
+            return {}
+        return {"subject": r["name"], "topics": [{"name": t["name"], "mastery": round(mastery(t["marks"], date.today()), 3), "tried": bool(t["marks"]), "needs": list(t["needs"])} for t in r["topics"]]}
+
     def query_last_answer(self, params: dict) -> str:
         """What Hestia answered last, leaving out what she said about work on the screen.
 
@@ -1706,7 +1759,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
             list[dict]: Facts ranked by _score_fact, highest first — the replacement for pure
                 recency.
         """
-        candidates = self.db.get_facts_for_scoring(limit=max(limit * 10, 50))
+        candidates = [f for f in self.db.get_facts_for_scoring(limit=max(limit * 10, 50)) if not _OWN_RESULT.match(str(f["key"]))]
         now = datetime.now(timezone.utc)
         scored = sorted(candidates, key=lambda f: self._score_fact(f, now), reverse=True)
         return [{"key": f["key"], "value": f["value"]} for f in scored[:limit]]

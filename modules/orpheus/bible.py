@@ -206,7 +206,10 @@ def check_continuity(story: str, facts: list[dict], draft: str, llm_json: Callab
             return []
     issues = []
     low = draft.lower()
-    for i in (out or {}).get("issues", []) if isinstance(out, dict) else []:
+    found = out.get("issues") if isinstance(out, dict) else out
+    for i in found if isinstance(found, list) else []:
+        if not isinstance(i, dict):
+            continue
         quote = str(i.get("draft") or "").strip().strip('"')
         if not quote or quote.lower() not in low:       # only issues that quote the draft for real
             continue

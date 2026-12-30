@@ -27,6 +27,8 @@ response.
 
 from __future__ import annotations
 
+from core.money import money as _money
+
 import csv
 import math
 import os
@@ -304,7 +306,7 @@ class BrokerSync:
         if add:
             lines.append(("Added " if confirm else "Would add ") + f"{len(add)} lot(s):")
             for name, q, p in add[:15]:
-                lines.append(f"  {name}: {q:g} @ {self.symbol}{p:,.2f}")
+                lines.append(f"  {name}: {q:g} @ {_money(p, self.symbol, 2)}")
             if len(add) > 15:
                 lines.append(f"  ...and {len(add) - 15} more.")
         if same:

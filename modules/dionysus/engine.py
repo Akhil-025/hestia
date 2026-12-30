@@ -6,6 +6,7 @@ didn't like.
 
 # modules/dionysus/engine.py
 
+from core.answers import OK, UNAVAILABLE, UNKNOWN, answer, inside_data
 import json
 import logging
 import os
@@ -18,6 +19,7 @@ from urllib.parse import quote_plus
 
 import requests
 
+from core.llm_shape import fit, shape_of
 from core.ollama_client import generate
 from core.free_apis import (
     FreeAPIError,
@@ -156,10 +158,24 @@ def _normalise_recommendations(value, intent: str) -> list:
     return out
 
 
+def _not_found(text: str) -> str:
+    """Say that nothing was found, or that nobody could be asked.
+
+    Args:
+        text (str): What to say when the search itself worked.
+
+    Returns:
+        str: The reply.
+    """
+    from core.online import offline
+    return "I can't reach the internet right now, so I couldn't search. Try again when you're online." if offline() else text
+
+
 class DionysusEngine(BaseModule):
     """Dionysus engine."""
     SKILLS = "modules.dionysus.skills"
     name = "dionysus"
+    QUERIES = {"activity_options": "query_activity_options"}
     _INTENTS = {
         # Your own lists: watch, read, play, listen
         "list_add", "show_list", "finish_item",
@@ -357,6 +373,24 @@ class DionysusEngine(BaseModule):
             bool: True if this module handles *intent*, otherwise False.
         """
         return intent in self._INTENTS
+
+    def query_activity_options(self, params: dict) -> dict:
+        """Things on your open lists and what kind of activity fits now.
+
+        Args:
+            params (dict): What to ask about.
+
+        Returns:
+            dict: A state, the time and the values.
+        """
+        from .fit import gather, suggest_kind
+        try:
+            saved = self.db.list_open()
+            suits = suggest_kind(gather(self.queries.ask))
+        except Exception:
+            return answer(UNAVAILABLE, "Your lists can't be read")
+        options = [{"title": r.get("title"), "kind": r.get("kind"), "duration_minutes": None, "cost": None} for r in saved[:8]]
+        return answer(options=options, suits_now=suits, duration_and_cost="not recorded")
 
     def handle(self, intent: str, entities: dict, context: dict) -> dict:
         """Send a request to the method that answers it.
@@ -622,6 +656,7 @@ class DionysusEngine(BaseModule):
         Returns:
             str: The finished text.
         """
+        self._shape = shape_of(prompt)
         if self._llm_instance is not None:
             return self._llm_instance.generate(prompt, fmt="json")
         return generate(
@@ -668,6 +703,7 @@ class DionysusEngine(BaseModule):
         if not isinstance(parsed, dict):
             log.warning("Dionysus: expected a JSON object for %s, got %s", intent, type(parsed).__name__)
             return None
+        parsed = fit(parsed, getattr(self, "_shape", {}))
         if "recommendations" in parsed:
             parsed["recommendations"] = _normalise_recommendations(parsed["recommendations"], intent)
         return parsed
@@ -861,7 +897,7 @@ class DionysusEngine(BaseModule):
 
         if not raw_results or raw_results.startswith("No results"):
             return {
-                "response": f"Couldn't find restaurants for {cuisine} in {area}.",
+                "response": _not_found(f"Couldn't find restaurants for {cuisine} in {area}."),
                 "data": {},
                 "confidence": 0.3,
             }
@@ -1038,8 +1074,9 @@ class DionysusEngine(BaseModule):
 
         # Use the user's saved location preference, if any, to narrow the search.
         loc = self.queries.ask("mnemosyne", "preference", {"key": "location"}, default="")
-        if loc:
-            topic = f"{topic} near {loc}"
+        near = loc or ("" if re.search(r"\b(?:in|near|around|at) [A-Za-z]{3,}", str(topic)) else "Mumbai")
+        if near:
+            topic = f"{topic} near {near}"
 
         if not self._browser:
             return {
@@ -1052,7 +1089,7 @@ class DionysusEngine(BaseModule):
         place_types = ["restaurants", "parks", "attractions", "cafes"]
         place_results = []
         for ptype in place_types:
-            result = self._browser.search_web(f"best {ptype} in Mumbai {topic}")
+            result = self._browser.search_web(f"best {ptype} {topic}")
             if result and not result.startswith("No results"):
                 place_results.append(f"{ptype.upper()}: {result}")
 
@@ -1096,6 +1133,13 @@ class DionysusEngine(BaseModule):
                 "confidence": 0.3,
             }
 
+        # A small model sometimes writes sentences where the plan should have parts.
+        slots = result.get("slots")
+        slots = [slots] if isinstance(slots, (str, dict)) else slots if isinstance(slots, list) else []
+        result["slots"] = [s if isinstance(s, dict) else {"activity": str(s)} for s in slots if s]
+        tips = result.get("tips")
+        result["tips"] = [str(t) for t in tips if t] if isinstance(tips, list) else [str(tips)] if tips else []
+
         # Sprinkle in a couple of free, keyless extras so the plan feels
         # less generic: a food idea (TheMealDB) and, roughly half the
         # time, a trivia icebreaker (Open Trivia DB). Both are
@@ -1131,7 +1175,7 @@ class DionysusEngine(BaseModule):
                     result["over_budget_by"] = total - limit
 
         response = self._format_outing(result)
-        self.db.log("outing", result.get("title", topic), response)
+        self.db.log("outing", result.get("title") or topic, response)
 
         return {
             "response": response,
@@ -1248,7 +1292,7 @@ class DionysusEngine(BaseModule):
 
         if not found:
             return {
-                "response": f"Couldn't find new events for {category or 'anything'} in {area}.",
+                "response": _not_found(f"Couldn't find new events for {category or 'anything'} in {area}."),
                 "data": {"query": base, "events": []},
                 "confidence": 0.3,
             }
@@ -1393,7 +1437,7 @@ class DionysusEngine(BaseModule):
                 "outing": "a proper outing: say \"plan an outing\" and I'll make a plan"}[kind]
         bits = describe(c)
         lead = ("Given " + "; ".join(bits) + ", ") if bits else "I don't know much about your day, so "
-        return {"response": f"{lead}{idea} would fit.", "data": {"constraints": c, "suggest": kind},
+        return {"response": f"{lead}this would fit: {idea}.", "data": {"constraints": c, "suggest": kind},
                 "confidence": 0.85 if bits else 0.6}
 
     def _surprise_me(self, entities: dict) -> dict:
@@ -1597,13 +1641,12 @@ class DionysusEngine(BaseModule):
         Returns:
             str: The formatted outing.
         """
-        lines = [f"Outing Plan: {result.get('title', '')}", ""]
+        lines = [f"Outing Plan: {result.get('title') or 'a day out'}", ""]
 
         for slot in result.get("slots", []):
-            lines.append(f"[{slot.get('time', '')}]")
-            lines.append(f"  Place    : {slot.get('place', '')}")
-            lines.append(f"  Activity : {slot.get('activity', '')}")
-            lines.append(f"  Duration : {slot.get('duration', '')}")
+            if slot.get("time"):
+                lines.append(f"[{slot['time']}]")
+            lines += [f"  {label}: {slot[key]}" for key, label in (("place", "Place    "), ("activity", "Activity "), ("duration", "Duration ")) if slot.get(key)]
             cost = _to_rupees(slot.get("cost_per_person"))
             if cost is not None:
                 lines.append("  Cost     : " + ("free" if cost == 0 else f"~\u20b9{cost:,.0f} per person"))

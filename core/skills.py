@@ -91,6 +91,7 @@ class Skills:
         """
         self.module = module
         self.items: dict[str, Skill] = {}
+        self._by_initial = {}
 
     def add(self, intent: str, *patterns: str, check: Optional[Callable[[dict], bool]] = None) -> Callable:
         """Register the decorated function under an intent.
@@ -114,6 +115,7 @@ class Skills:
                 Callable: The same function.
             """
             self.items[intent] = Skill(intent, fn, tuple(re.compile(rf"(?:{p})\s*[?.!]*", re.I | re.S) for p in patterns), check)
+            self._by_initial.clear()
             return fn
         return keep
 
@@ -138,13 +140,22 @@ class Skills:
             Optional[tuple[Skill, dict]]: The skill and its named parts, or None.
         """
         t = _LEAD.sub("", " ".join((text or "").split()) if "\n" not in (text or "") else text.strip(), count=1).strip().rstrip("?.! ")
-        for s in self.items.values():
-            for p in s.patterns:
-                m = p.fullmatch(t)
-                if m:
-                    parts = {k: v.strip() for k, v in m.groupdict().items() if v}
-                    if s.check is None or s.check(parts):
-                        return s, parts
+        key = t[:1].lower() if t[:1].isascii() else ""
+        if key not in self._by_initial:
+            candidates = []
+            for skill in self.items.values():
+                for pattern in skill.patterns:
+                    raw = pattern.pattern.removeprefix("(?:")
+                    if key and len(raw)>1 and raw[0].isascii() and raw[0].isalpha() and raw[1] not in "?*{" and "|" not in raw and raw[0].lower()!=key:
+                        continue
+                    candidates.append((skill, pattern))
+            self._by_initial[key] = candidates
+        for s, p in self._by_initial[key]:
+            m = p.fullmatch(t)
+            if m:
+                parts = {k: v.strip() for k, v in m.groupdict().items() if v}
+                if s.check is None or s.check(parts):
+                    return s, parts
         return None
 
     def handle(self, engine: Any, intent: str, entities: dict) -> dict:
@@ -161,6 +172,9 @@ class Skills:
         skill = self.find(intent)
         text = as_typed(str(entities.get("raw_query") or entities.get("text") or entities.get("query") or ""))
         hit = self.match(text)
+        repaired = str(entities.get("corrected") or "")
+        if repaired and not (hit and hit[0] is skill) and (again := self.match(repaired)) and again[0] is skill:      # "remnd", as you typed it, fits no phrase
+            text, hit = repaired, again
         found = {k: str(v) for k, v in entities.items() if isinstance(v, (str, int, float)) and k not in ("raw_query", "text", "query")}
         known = bool(hit and hit[0] is skill)
         if known:
@@ -175,6 +189,12 @@ class Skills:
             # A module's own errors ("I couldn't reach ...") are written for you; anything else is a fault.
             if isinstance(exc, RuntimeError) and type(exc).__module__.startswith("modules."):
                 return {"response": str(exc), "data": {"status": "unreachable"}, "confidence": 0.8}
+            if "LLM" in type(exc).__name__:
+                logger.warning("%s got no text from the language model: %s", skill.intent, exc)
+                return {"response": "That needs my language model, and it gave no answer. Start Ollama and ask me again.", "data": {"status": "unreachable"}, "confidence": 0.8}
+            if isinstance(exc, (ConnectionError, TimeoutError)) or type(exc).__module__.split(".")[0] in ("requests", "urllib", "urllib3", "httpx", "httpcore", "aiohttp", "socket"):
+                logger.warning("%s couldn't reach a service: %s", skill.intent, exc)
+                return {"response": "I couldn't reach the service I need for that. Check the internet connection, or try again later.", "data": {"status": "unreachable"}, "confidence": 0.8}
             missing = getattr(exc, "name", None) if isinstance(exc, ImportError) else None
             if missing and not str(missing).startswith(("core", "modules")):
                 logger.warning("%s needs the package %s.", skill.intent, missing)
@@ -197,7 +217,9 @@ class Skills:
 
 
 #: Packages whose name on PyPI isn't the name you import.
-_PIP_NAMES = {"yaml": "pyyaml", "PIL": "pillow", "cv2": "opencv-python", "docx": "python-docx", "pptx": "python-pptx", "fitz": "pymupdf", "sklearn": "scikit-learn", "bs4": "beautifulsoup4"}
+_PIP_NAMES = {"yaml": "pyyaml", "PIL": "pillow", "cv2": "opencv-python", "docx": "python-docx", "pptx": "python-pptx", "fitz": "pymupdf", "sklearn": "scikit-learn", "bs4": "beautifulsoup4",
+              "serial": "pyserial", "usb": "pyusb", "dateutil": "python-dateutil", "dotenv": "python-dotenv", "Crypto": "pycryptodome", "telegram": "python-telegram-bot", "googleapiclient": "google-api-python-client", "google_auth_oauthlib": "google-auth-oauthlib",
+              "ddgs": "ddgs", "faster_whisper": "faster-whisper", "sentence_transformers": "sentence-transformers", "edge_tts": "edge-tts", "playwright": "playwright && playwright install chromium", "win32api": "pywin32", "win32com": "pywin32", "speech_recognition": "SpeechRecognition", "skimage": "scikit-image", "odf": "odfpy"}
 
 #: Modules whose skills couldn't be loaded. They are not tried again: a failing import is slow, and it was repeated for every request.
 _broken: dict[str, str] = {}
@@ -251,7 +273,8 @@ def classify(text: str) -> Optional[str]:
     for mode in MODES:
         if taken := mode(text):
             return taken
-    for s in [*(load(a) for a in AREAS), *PLUGINS]:
+    from itertools import chain
+    for s in chain((load(a) for a in AREAS), PLUGINS):
         hit = s.match(text) if s else None
         if hit:
             return hit[0].intent

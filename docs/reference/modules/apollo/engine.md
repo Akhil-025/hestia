@@ -1249,6 +1249,18 @@ Say, for example: "log my workout today".
 
 - `dict`: Response dict with the reply text under ``response``.
 
+### ApolloEngine._drop_last_night
+
+```python
+_drop_last_night() -> Optional[float]
+```
+
+Take out what was already logged for the same night, so that a correction isn't counted as a second night.
+
+**Returns**
+
+- `Optional[float]`: The hours that were there, or None.
+
 ### ApolloEngine._track_sleep
 
 ```python

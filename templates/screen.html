@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="hestia-auth" content="{{ auth_mode }}">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14100d">
+<script>try{const t=localStorage.getItem("hestia_theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/img/app-192.png">
+<link rel="stylesheet" href="/static/fonts.css">
+<title>Hestia</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--glaze:#14100d;--clay:#c8602f;--slip:#f0d9ae}
+html,body{height:100%}
+body{background:var(--bg);color:var(--text);font:15px/1.5 Mukta,system-ui,sans-serif;display:grid;height:100dvh;overflow:hidden;padding:0 20px 10px;gap:0 24px;grid-template:"top top top" auto "left stage right" minmax(0,1fr) "who who who" auto/minmax(200px,270px) minmax(0,1fr) minmax(200px,270px)}
+.top{grid-area:top;display:flex;gap:16px;align-items:center;padding:8px 0}
+h1{font:700 26px Eczar,serif}
+#clock{font:500 20px Eczar,serif;font-variant-numeric:tabular-nums}
+#look{flex:1;min-width:0;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+a{color:inherit;text-underline-offset:4px}
+.side{display:flex;flex-direction:column;gap:22px;padding-top:6px;overflow-y:auto}
+.left{grid-area:left}.right{grid-area:right}
+section h2,.rooms h3{font:700 18px Eczar,serif;border-bottom:3px double var(--border2);margin-bottom:6px}
+section h2{border-color:var(--c)}
+section p{display:flex;justify-content:space-between;gap:12px}
+section p span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+section p span:last-child,.none{color:var(--muted);white-space:nowrap}
+.bar{font:12px 'DM Mono',monospace;color:var(--text);white-space:pre;overflow:hidden;display:block}.bar i{font-style:normal;opacity:.25}
+main{grid-area:stage;display:grid;grid-template-rows:minmax(0,1fr) auto;min-width:0;min-height:0}
+/* the shrine is a black-glaze vase in both themes, so the flame and the gods always read */
+.view{position:relative;min-height:0;background:var(--glaze);border:solid var(--clay);border-width:18px 3px;border-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='54' height='54'%3E%3Crect width='54' height='54' fill='%23c8602f'/%3E%3Cpath d='M0 15H15V3H5V10H10V7H8M18 15H33V3H23V10H28V7H26M36 15H51V3H41V10H46V7H44' fill='none' stroke='%2314100d' stroke-width='2'/%3E%3Cpath d='M0 51H15V39H5V46H10V43H8M18 51H33V39H23V46H28V43H26M36 51H51V39H41V46H46V43H44' fill='none' stroke='%2314100d' stroke-width='2'/%3E%3C/svg%3E") 18 round}
+#vc-orb{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:pointer}
+.god{position:absolute;bottom:0;height:62%;max-width:27%;object-fit:contain;object-position:bottom;pointer-events:none}.god{transition:opacity .3s}.busy .god{opacity:0}.god.l{left:1%}.god.r{right:1%}
+.talk{text-align:center;display:grid;gap:6px;justify-items:center;padding-top:6px}
+#vc-state{font-weight:600;min-height:22px}
+#vc-you{color:var(--muted);max-width:72ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#vc-her{font-size:18px;max-width:62ch;max-height:20vh;overflow-y:auto;white-space:pre-line;overflow-wrap:anywhere}
+form{display:flex;gap:8px;width:min(620px,100%)}
+input{flex:1;min-width:0;font:inherit;font-size:16px;color:var(--text);background:var(--surface);border:2px solid var(--border2);border-radius:2px;padding:8px 12px}
+input::placeholder{color:var(--muted)}
+button{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--border2);border-radius:2px;padding:6px 13px;min-height:42px;cursor:pointer}
+button[aria-pressed=true],#talk{border:2px solid var(--accent);color:var(--accent);font-weight:600}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.keys{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+#vc-hint{color:var(--muted);font-size:13px}
+[hidden]{display:none!important}
+.who{grid-area:who;display:flex;flex-wrap:wrap;justify-content:center;gap:0 16px;border-top:3px double var(--border2);margin-top:10px;padding-top:6px;font-family:Eczar,serif}
+.who span{color:var(--muted)}.who span.off{opacity:.45}
+.who span.on{color:var(--text);font-weight:700;border-bottom:3px solid var(--c)}
+dialog{margin:auto;width:min(860px,94vw);max-height:88dvh;background:var(--surface);color:var(--text);border:3px solid var(--clay);padding:20px}
+dialog::backdrop{background:#000a}
+.rooms{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:20px;margin-top:14px}
+.rooms a{display:block;padding:7px 0;text-decoration:none}.rooms a:hover{text-decoration:underline}
+@media (max-width:1080px){body{grid-template:"top" auto "stage" minmax(0,1fr) "who" auto/minmax(0,1fr);padding:0 12px 8px}.side{display:none}
+ body.more{display:block;overflow:auto;height:auto}body.more main{height:82dvh}body.more .side{display:flex;margin-top:18px}}
+@media (min-width:1081px){ #more{display:none}}
+@media (max-width:620px){.who,#look,h1{display:none}.top{justify-content:space-between;gap:8px}.god{height:34%}.view{border-width:12px 3px}}
+@media (max-height:640px){ #vc-hint{display:none}.god{height:50%}}
+</style>
+</head>
+<body>
+<header class="top"><h1 lang="el">Εστία</h1><span id="clock"></span><span id="look" role="status"></span><button type="button" id="more" aria-pressed="false">Today</button><button type="button" id="open-rooms">Rooms</button><button type="button" id="theme">Theme</button></header>
+<dialog id="rooms" aria-label="Rooms"><form method="dialog"><button>Close</button></form><nav class="rooms"><div><h3>Today</h3><a href="/chat#chat">Chat</a><a href="/chat#today">My day</a><a href="/chat#overview">Overview</a><a href="/chat">Pantheon</a><a href="/chat#calendar">Calendar</a><a href="/chat#activity">Activity</a><a href="/command">Command centre</a><a href="/board">Board</a></div><div><h3>Knowledge</h3><a href="/chat#search">Search</a><a href="/chat#notes">Notes</a><a href="/chat#documents">Documents</a><a href="/chat#facts">Facts</a><a href="/chat#graph">Graph</a><a href="/chat#history">History</a></div><div><h3>Self</h3><a href="/chat#habits">Habits</a><a href="/chat#health">Health</a><a href="/chat#moods">Moods</a><a href="/chat#heatmap">Heatmap</a><a href="/chat#portfolio">Portfolio</a><a href="/apollo">Apollo</a></div><div><h3>Household</h3><a href="/home">Home</a><a href="/devices">Devices</a><a href="/kitchen">Kitchen</a><a href="/party">Party</a><a href="/soteria">Soteria</a></div><div><h3>Work</h3><a href="/work">Work</a><a href="/team">Council</a><a href="/studio">Studio</a><a href="/live">Live</a><a href="/chat#skills">Abilities</a><a href="/chat#settings">Settings</a></div></nav>{% if auth_mode == 'password' %}<form method="post" action="/logout"><button type="submit">Sign out</button></form>{% endif %}</dialog>
+<div class="side left" id="left"></div>
+<main id="vc">
+  <div class="view"><img class="god l" src="/static/img/gods/athena.png" alt=""><img class="god r" src="/static/img/gods/orpheus.png" alt=""><canvas id="vc-orb" role="img" aria-label="Hestia, waiting" title="Press to interrupt her"></canvas></div>
+  <div class="talk">
+    <div id="vc-state" aria-live="polite"></div>
+    <div id="vc-you"></div>
+    <div id="vc-her" aria-live="polite" tabindex="-1"></div>
+    <div id="vc-do"></div>
+    <div class="keys" id="answer" hidden><button type="button" id="yes">Yes</button><button type="button" id="no">No</button></div>
+    <form id="vc-type"><input id="vc-type-input" placeholder="Ask Hestia" aria-label="Ask Hestia" autocomplete="off" maxlength="2000"><button type="button" id="talk">Talk</button></form>
+    <div class="keys" id="vc-keys" hidden><button type="button" id="vc-mute" aria-pressed="false">Mute mic</button><button type="button" id="vc-wake" aria-pressed="false" title="Wait for the words Hey Hestia before listening">Hey Hestia</button><button type="button" id="vc-ptt" aria-pressed="false" title="Hold the space bar while you talk">Push to talk</button><button type="button" id="vc-end">Stop listening</button></div>
+    <div id="vc-hint" hidden></div>
+  </div>
+</main>
+<div class="side right" id="right"></div>
+<footer class="who" id="who" aria-label="The modules; a lit one is at work"></footer>
+<script>
+// old links and shortcuts to "/#chat" or "/?text=..." still reach the chat page
+if (location.pathname === '/' && (location.hash || (location.search && !/^\?listen\b/.test(location.search)))) location.replace('/chat' + location.search + location.hash);
+</script>
+<script src="/static/app.js"></script>
+<script src="/static/gods.js"></script>
+<script>
+// what static/voice.js expects of a page
+let apiKey = sessionStorage.getItem('hestia_api_key') || '';
+const handleUnauthorized = () => { location.href = '/chat'; }, addBubble = () => null, setBubbleText = () => {};
+const $ = id => document.getElementById(id), root = document.documentElement;
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const stage = Gods.stage($('vc-orb'));
+
+// ---- who is at work: a figure stays for a moment even when the work took a few milliseconds -----------------------------------------
+const Work = (() => {
+  const now = new Map(), SHOWN = 4000, AFTER = 7000;
+  let voice = null, asked = false, turn = 0, last = null, lastAt = 0;
+  const WORDS = { listening: 'Listening', hearing: 'Hearing you', thinking: 'Thinking', speaking: 'Speaking', waiting: 'Say "Hey Hestia"', wake: 'Say "Hey Hestia"', muted: 'Mic muted' };
+  function tick() {
+    const t = Date.now();
+    for (const [g, w] of now) if (!w.on && t > w.until) now.delete(g);
+    const busy = [...now.keys()].filter(g => g !== 'hestia'), all = busy.length ? busy : [...now.keys()], g = all.length ? all[Math.floor(turn / 5) % all.length] : null;
+    turn++;
+    if (g) { last = { god: g, doing: now.get(g).doing }; lastAt = t; }
+    const who = g ? last : last && (voice === 'speaking' || t - lastAt < AFTER) ? { god: last.god, doing: '' } : { god: 'hestia', doing: '' };
+    const working = g && now.get(g).on !== false, mode = voice === 'speaking' || voice === 'listening' || voice === 'hearing' ? voice : g ? 'working' : asked || voice === 'thinking' ? 'thinking' : voice || 'idle';
+    $('vc-orb').parentNode.classList.toggle('busy', who.god !== 'hestia'); stage.show(who.god, g ? who.doing : mode === 'thinking' ? 'thinking' : ''); stage.mode(mode);
+    root.style.setProperty('--god', Gods.WHO[who.god][1]);
+    const words = g && mode === 'working' ? `${Gods.WHO[g][0]} is at work: ${now.get(g).doing}` : WORDS[mode] || '';
+    if (!VoiceChat.on && $('vc-state').textContent !== words) $('vc-state').textContent = words;
+    $('vc-orb').setAttribute('aria-label', `${Gods.WHO[who.god][0]}, ${Gods.WHO[who.god][3]}`);
+    for (const s of $('who').children) s.classList.toggle('on', now.has(s.dataset.god));
+  }
+  return {
+    begin(god, doing) { god = Gods.known(god); now.set(god, { on: true, doing: String(doing || '').replace(/_/g, ' '), until: Date.now() + SHOWN, from: Date.now() }); tick(); },
+    end(god) { const w = now.get(Gods.known(god)); if (w) { w.on = false; w.until = Math.max(w.from + SHOWN, Date.now()); } },
+    voice(v) { voice = v === 'inactive' || v === 'typed' || v === 'idle' ? null : v; tick(); }, asking(v) { asked = v; tick(); }, tick,
+  };
+})();
+const Hearth = { create: () => ({ draw(state, level) { stage.level(level); if (state !== this.was) { this.was = state; Work.voice(state); } } }) };
+</script>
+<script src="/static/voice.js"></script>
+<script>
+// ---- asking -------------------------------------------------------------------------------------------------------------------------
+const plain = t => String(t || '').replace(/```[\s\S]*?```/g, '(code, see the chat page)').replace(/\*\*|`|^#+ /gm, '').replace(/^\s*[-*] /gm, '- ');
+const mayAnswer = t => { $('answer').hidden = !/\bsay yes\b|yes or no/i.test(t || ''); };
+async function ask(text) {
+  if (VoiceChat.on) { VoiceChat.say(text); return; }
+  $('vc-you').textContent = '"' + text + '"'; $('vc-her').textContent = ''; mayAnswer(''); Work.asking(true);
+  const fd = new FormData(); fd.append('text', text); fd.append('speak', '0');
+  try {
+    const r = await fetch('/api/voice/converse', { method: 'POST', body: fd, headers: apiKey ? { 'X-API-Key': apiKey } : {} });
+    if (r.status === 401) { handleUnauthorized(); return; }
+    if (!r.ok) { $('vc-her').textContent = (await r.json().catch(() => ({}))).error || 'That didn\'t work.'; return; }
+    const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '', said = '';
+    for (;;) {
+      const { done, value } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true }); let n;
+      while ((n = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, n); buf = buf.slice(n + 1); if (!line.trim()) continue;
+        const ev = JSON.parse(line);
+        if (ev.t === 'text') { said += ev.delta; $('vc-her').textContent = plain(said); }
+        else if (ev.t === 'done') { $('vc-her').textContent = plain(ev.text || said); mayAnswer(ev.text || said); }
+        else if (ev.t === 'error') $('vc-her').textContent = ev.message;
+        else if (ev.t === 'do') HestiaApp.perform(ev.do, $('vc-do'));
+      }
+    }
+  } catch (_) { $('vc-her').textContent = 'I can\'t be reached right now. Is Hestia running?'; }
+  finally { Work.asking(false); setTimeout(read, 600); }
+}
+$('vc-type').addEventListener('submit', e => { e.preventDefault(); if (VoiceChat.on) return; const v = $('vc-type-input').value.trim(); if (v) { $('vc-type-input').value = ''; ask(v); } });
+$('yes').onclick = () => ask('yes'); $('no').onclick = () => ask('no');
+$('talk').onclick = () => VoiceChat.open();
+new MutationObserver(() => { const on = $('vc').classList.contains('on'); $('vc-keys').hidden = $('vc-hint').hidden = !on; $('talk').hidden = on; if (!on) Work.voice(null); }).observe($('vc'), { attributes: true, attributeFilter: ['class'] });
+new MutationObserver(() => { if (VoiceChat.on) mayAnswer($('vc-her').textContent); }).observe($('vc-her'), { childList: true, characterData: true, subtree: true });
+
+// ---- what happens elsewhere: your voice at the computer, Telegram, reminders --------------------------------------------------------
+async function follow() {
+  for (;;) {
+    try {
+      const r = await fetch('/api/live/stream', { headers: apiKey ? { 'X-API-Key': apiKey } : {}, cache: 'no-store' });
+      if (!r.ok) throw 0;
+      const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+      for (;;) {
+        const { done, value } = await reader.read(); if (done) break;
+        buf += dec.decode(value, { stream: true }); let n;
+        while ((n = buf.indexOf('\n\n')) >= 0) { const d = buf.slice(0, n).split('\n').find(l => l.startsWith('data: ')); buf = buf.slice(n + 2); if (d) try { hear(JSON.parse(d.slice(6))); } catch (_) { /* a broken line */ } }
+      }
+    } catch (_) { /* try again below */ }
+    await new Promise(ok => setTimeout(ok, 5000));
+  }
+}
+function hear(ev) {
+  if (ev.type === 'work') ev.on ? Work.begin(ev.god, ev.doing) : Work.end(ev.god);
+  else if (ev.type === 'voice') { if (!VoiceChat.on) Work.voice(ev.state); }
+  else if (ev.type === 'message') { if (ev.origin !== 'web:' + HestiaApp.page && ev.origin !== 'web' && !VoiceChat.on) { $('vc-you').textContent = '"' + ev.query + '"'; $('vc-her').textContent = plain(ev.response); mayAnswer(''); } setTimeout(read, 600); }
+  else if (ev.type === 'reminder' || ev.type === 'notification') { $('vc-you').textContent = ''; $('vc-her').textContent = plain(ev.text); Work.begin(ev.module || (ev.type === 'reminder' ? 'chronos' : 'hestia'), ev.type); Work.end(ev.module || (ev.type === 'reminder' ? 'chronos' : 'hestia')); }
+}
+
+// ---- your day, from your own data ---------------------------------------------------------------------------------------------------
+const rupees = n => '₹' + Math.round(n || 0).toLocaleString('en-IN');
+const part = (god, title, ...rows) => { const s = el('section'); s.style.setProperty('--c', Gods.WHO[god][1]); s.append(el('h2', title), ...rows.filter(Boolean)); return s; };
+const row = (a, b) => { const p = el('p'); p.append(el('span', a), el('span', b == null ? '' : b)); if (a) p.title = a; return p; };
+const bar = (k, n = 26) => { const f = Math.round(Math.max(0, Math.min(1, k || 0)) * n), d = el('span', '#'.repeat(f), 'bar'); d.setAttribute('aria-hidden', 'true'); d.append(el('i', '.'.repeat(n - f))); return d; };
+const none = t => el('p', t, 'none');
+const when = d => { if (!d.when && !d.date) return ''; const at = new Date(d.when || d.date + 'T00:00'), days = d.days_left; const clock = d.when ? at.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : ''; return d.overdue ? 'overdue' : days === 0 ? clock || 'today' : days === 1 ? ('tomorrow ' + clock).trim() : at.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }); };
+async function read() {
+  let d; try { const r = await fetch('/api/command', { headers: apiKey ? { 'X-API-Key': apiKey } : {} }); if (!r.ok) return; d = await r.json(); } catch (_) { return; }
+  const day = d.day || {}, h = day.health, f = day.finance, c = d.computer || {}, habits = day.habits, left = [], right = [];
+  const next = [...(day.agenda || []).map(a => ({ title: a.title || a.summary || a.text, when: a.when || a.start, days_left: 0 })), ...(day.deadlines || [])].filter(x => x.title).slice(0, 6);
+  left.push(part('chronos', 'Next', ...(next.length ? next.map(x => row(x.title, when(x))) : [none('Nothing planned')])));
+  if (day.top_priority && day.top_priority.title) left.push(part('artemis', 'First today', row(day.top_priority.title, '')));
+  if (habits && habits.total) left.push(part('artemis', 'Habits', row(`${habits.done} of ${habits.total} done`), bar(habits.done / habits.total), ...(habits.left || []).slice(0, 4).map(x => row(x.name, x.streak ? x.streak + ' days' : ''))));
+  if (day.trip && day.trip.title) left.push(part('charon', 'Trip', row(day.trip.title, day.trip.when || '')));
+  if (f) right.push(part('pluto', 'Money, ' + String(f.month || '').split(' ')[0], row('Spent', rupees(f.spent)), ...(f.top_categories || []).slice(0, 3).map(x => row(x.category, rupees(x.total)))));
+  if (h) right.push(part('apollo', 'Body', h.sleep_hours != null && row('Slept', h.sleep_hours + ' h'), h.steps != null && row('Steps', Number(h.steps).toLocaleString('en-IN')), row('Water', `${((h.water_ml || 0) / 1000).toFixed(1)} of ${((h.water_goal_ml || 2000) / 1000).toFixed(1)} l`), bar((h.water_ml || 0) / (h.water_goal_ml || 2000))));
+  const gpu = c.gpu && typeof c.gpu === 'object' ? c.gpu : null;
+  right.push(part('tethys', c.name || 'This computer', row('Processor', c.cpu != null ? Math.round(c.cpu) + '%' : '-'), bar((c.cpu || 0) / 100), row('Memory', c.ram_used + '%'), bar(c.ram_used / 100), gpu && gpu.total_gb && row('Graphics memory', `${(gpu.total_gb - gpu.free_gb).toFixed(1)} of ${gpu.total_gb} GB`), gpu && gpu.total_gb && bar(1 - gpu.free_gb / gpu.total_gb), c.battery != null && row('Battery', Math.round(c.battery) + '%' + (c.plugged ? ', charging' : ''))));
+  const near = (d.devices || []).slice(0, 5);
+  if (near.length) right.push(part('hermes', 'Devices', ...near.map(x => row(x.name, x.online ? (x.info && x.info.battery != null ? Math.round(x.info.battery) + '%' : 'here') : 'away'))));
+  $('left').replaceChildren(...left); $('right').replaceChildren(...right);
+  const look = (d.attention || [])[0]; $('look').textContent = look ? look.text : ''; $('look').title = look ? look.text : '';
+  const off = new Set((d.modules || []).filter(m => !m.on).map(m => m.name)); for (const s of $('who').children) s.classList.toggle('off', off.has(s.textContent));
+}
+for (const g in Gods.WHO) { const s = el('span', Gods.WHO[g][0]); s.dataset.god = g; s.style.setProperty('--c', Gods.WHO[g][1]); s.title = Gods.WHO[g][3]; $('who').append(s); }
+const clock = () => { $('clock').textContent = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false }); };
+$('open-rooms').onclick = () => $('rooms').showModal();
+$('theme').onclick = () => { const d = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; root.dataset.theme = d ? 'light' : 'dark'; try { localStorage.setItem('hestia_theme', root.dataset.theme); } catch (e) { /* no storage */ } };
+$('more').onclick = () => { const on = document.body.classList.toggle('more'); $('more').setAttribute('aria-pressed', on); };
+document.addEventListener('keydown', e => { if (e.key === 'f' && !e.ctrlKey && !e.metaKey && !/INPUT/.test(document.activeElement.tagName)) document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen().catch(() => {}); });
+clock(); setInterval(clock, 1000); setInterval(Work.tick, 500); setInterval(() => { if (!document.hidden) read(); }, 20000); read(); setTimeout(read, 2500); follow(); Work.tick();
+if (/[?&]listen\b/.test(location.search)) VoiceChat.open({ wake: true });
+</script>
+</body>
+</html>

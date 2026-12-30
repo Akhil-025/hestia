@@ -64,6 +64,28 @@ def with_room(model, prompt, options):
     return out
 
 
+#: How long the model stays in memory after a call (``ollama.keep_alive``); None leaves it to each caller. Every call sets this
+#: anew, so one call without it would let the model go after five minutes.
+KEEP_ALIVE = None
+
+
+def steady(body):
+    """A request that keeps the model in memory and gets the answer without a hidden train of thought.
+
+    Newer small models think silently first unless they are told not to, which takes many seconds. Older ones ignore the word.
+
+    Args:
+        body (dict): What will be sent to Ollama.
+
+    Returns:
+        dict: The same, completed.
+    """
+    if KEEP_ALIVE is not None and body.get("keep_alive") not in (0, "0"):
+        body["keep_alive"] = KEEP_ALIVE
+    body.setdefault("think", False)
+    return body
+
+
 def why(exc):
     """What Ollama said about a failed call. Its reason stands in the body, not in the status line.
 
@@ -124,6 +146,7 @@ def generate(prompt, model="mistral", host="127.0.0.1", port=11434,
     # explicitly rather than relying on Ollama's chat-tuned default.
     body["options"] = with_room(model, prompt, options)
 
+    steady(body)
     t0 = time.perf_counter()
     try:
         response = requests.post(
@@ -189,6 +212,7 @@ def generate_stream(prompt, model="mistral", host="127.0.0.1", port=11434,
     body = {"model": model, "prompt": prompt, "stream": True}
     body["options"] = with_room(model, prompt, options)
 
+    steady(body)
     t0 = time.perf_counter()
     chars = 0
     try:
@@ -229,3 +253,28 @@ def generate_stream(prompt, model="mistral", host="127.0.0.1", port=11434,
             model, elapsed_ms, chars, why(e),
         )
         return
+
+
+_seen: dict = {}
+
+
+def silent(host="127.0.0.1", port=11434, remember=10.0):
+    """Whether Ollama doesn't answer at all.
+
+    Args:
+        host: The computer it runs on.
+        port: Its port.
+        remember: How many seconds an answer stays valid.
+
+    Returns:
+        bool: True when nothing answers there.
+    """
+    at, was = _seen.get((host, port), (0.0, False))
+    if at and time.monotonic() - at < remember:
+        return was
+    try:
+        gone = not requests.get(f"http://{host}:{port}/api/tags", timeout=1.5).ok
+    except requests.RequestException:
+        gone = True
+    _seen[(host, port)] = (time.monotonic(), gone)
+    return gone

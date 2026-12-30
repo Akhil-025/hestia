@@ -1550,7 +1550,7 @@ Look over your finances and name what needs doing first.
 ## _signed
 
 ```python
-_signed(entities: dict, *keys: str) -> Optional[float]
+_signed(entities: dict, *keys: str, limit: float=1000000000.0) -> Optional[float]
 ```
 
 A signed amount such as a loss. parse_amount rejects negatives, so strip the sign and put it back.
@@ -1559,6 +1559,7 @@ A signed amount such as a loss. parse_amount rejects negatives, so strip the sig
 
 - `entities` (`dict`): Entities the NLU extracted for this request.
 - `*keys` (`str`): The names to try, in this order.
+- `limit` (`float`): The largest amount that can be meant. Defaults to ``1e9``.
 
 **Returns**
 

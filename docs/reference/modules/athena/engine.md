@@ -57,6 +57,22 @@ Return whether this module handles *intent*.
 
 - `bool`: True if this module handles *intent*, otherwise False.
 
+### AthenaEngine.query_evidence_bundle
+
+```python
+query_evidence_bundle(params: dict) -> dict
+```
+
+Passages on a topic with their document and page.
+
+**Arguments**
+
+- `params` (`dict`): What to ask about.
+
+**Returns**
+
+- `dict`: A state, the time and the values.
+
 ### AthenaEngine.handle
 
 ```python

@@ -106,11 +106,11 @@ class LLMClient:
             "stream": False,
         }
         payload.update(kwargs)
-        from core.ollama_client import why, with_room
+        from core.ollama_client import steady, why, with_room
         payload["options"] = with_room(self.config.ollama_model, prompt, payload.get("options"))
         t0 = time.perf_counter()
         try:
-            response = requests.post(url, json=payload, timeout=90)
+            response = requests.post(url, json=steady(payload), timeout=90)
             response.raise_for_status()
             data = response.json()
             result = data.get("response", "")

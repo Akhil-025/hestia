@@ -480,6 +480,9 @@ def parse_graph_request(raw: str) -> tuple[str, str]:
         or re.search(r"\b(?:centred|centered|focus(?:ed)?)\s+on\s+(.+)$", text, re.I)
     if m:
         return "", m.group(1).strip(" \"'")
+    if re.search(r"\bcite (?:each other|one another)\b", text, re.I):
+        m = re.search(r"\b(?:papers|documents) (?:on|about) (.+?) cite\b", text, re.I)
+        return (m.group(1).strip() if m else ""), ""
     m = re.search(r"\b(?:for|of|on|about|in)\s+(.+)$", text, re.I)
     subject = m.group(1).strip() if m else ""
     subject = re.sub(r"\s+(?:as|in|to)\s+(?:an?\s+)?(?:dot|graphviz|json|html)\b.*$", "", subject, flags=re.I)

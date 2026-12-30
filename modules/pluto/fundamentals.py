@@ -12,6 +12,8 @@ ROIC staying above WACC for years is the measurable sign of a moat and is report
 """
 from __future__ import annotations
 
+from core.money import money as _money
+
 import math
 import statistics
 from typing import Any, Optional
@@ -525,7 +527,7 @@ class FundamentalsManager:
             Optional[float]: A signed number (losses allowed) from the first key present.
         """
         from .wealth import _signed
-        return _signed(e, *keys)
+        return _signed(e, *keys, limit=1e15)                   # a company's cash flow is more than anybody's expense: 500 crore is 5e9
 
     def _two_years(self, e: dict, keys: tuple) -> tuple[dict, dict, list[str]]:
         """Read the figures of two years, and name those that are missing.
@@ -577,8 +579,8 @@ class FundamentalsManager:
         except ValueError as exc:
             return self._bad(exc)
         per = v["per_share"]
-        text = (f"DCF: {years} years of free cash flow growing {g:g}% from {fcf:,.0f}, then {gt:g}% forever, discounted at {r:g}%: "
-                f"enterprise value {v['enterprise_value']:,.0f}, equity {v['equity_value']:,.0f}"
+        text = (f"DCF: {years} years of free cash flow growing {g:g}% from {_money(fcf, '₹')[1:] if fcf >= 0 else '-' + _money(-fcf, '₹')[1:]}, then {gt:g}% forever, discounted at {r:g}%: "
+                f"enterprise value {_money(v['enterprise_value'], '₹')[1:] if v['enterprise_value'] >= 0 else '-' + _money(-v['enterprise_value'], '₹')[1:]}, equity {_money(v['equity_value'], '₹')[1:] if v['equity_value'] >= 0 else '-' + _money(-v['equity_value'], '₹')[1:]}"
                 + (f", or {per:,.2f} a share" if per else "") + f". The terminal value is {v['terminal_share']:.0%} of it, so the "
                 f"long-run assumptions dominate.")
         if per and price:
@@ -783,7 +785,7 @@ class FundamentalsManager:
         except ValueError as exc:
             return self._bad(exc)
         text = (f"ROIC {r['roic']:.1f}% against a WACC of {w:.1f}% (tax {tax:g}%): a spread of {r['spread']:+.1f} points, "
-                f"economic profit {r['economic_profit']:,.0f} a year. "
+                f"economic profit {_money(r['economic_profit'], '₹')[1:] if r['economic_profit'] >= 0 else '-' + _money(-r['economic_profit'], '₹')[1:]} a year. "
                 + ("It creates value on every rupee it reinvests; if that holds for many years, that is the measurable sign of a moat."
                    if r["spread"] > 0 else "It earns less than its capital costs, so growth destroys value until returns improve."))
         return self._reply(text, r | {"wacc": w}, 0.86)
@@ -805,7 +807,7 @@ class FundamentalsManager:
             r = fcf_analysis(cfo, capex, rev, ni, self._v(e, "market_cap"))
         except ValueError as exc:
             return self._bad(exc)
-        text = (f"Free cash flow {r['fcf']:,.0f} ({r['margin']:.1%} of revenue; capex is {r['capex_intensity']:.1%} of revenue)."
+        text = (f"Free cash flow {_money(r['fcf'], '₹')[1:] if r['fcf'] >= 0 else '-' + _money(-r['fcf'], '₹')[1:]} ({r['margin']:.1%} of revenue; capex is {r['capex_intensity']:.1%} of revenue)."
                 + (f" It converts {r['conversion']:.0%} of reported profit into free cash." if r["conversion"] is not None else "")
                 + (f" FCF yield {r['yield']:.1%} on the market value." if r["yield"] is not None else "")
                 + (" Below 70% conversion for several years deserves a look at working capital and capex."

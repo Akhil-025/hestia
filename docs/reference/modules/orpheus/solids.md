@@ -57,6 +57,46 @@ An outline cut into triangles.
 
 - `list[tuple[int, int, int]]`: Which corners belong together.
 
+## _kind
+
+```python
+_kind(p)
+```
+
+The checked shape of a part.
+
+**Arguments**
+
+- `p` (`dict`): The part.
+
+**Returns**
+
+- `str`: Its kind, ``box`` when none is given.
+
+**Raises**
+
+- `ValueError`: For a shape that can't be made.
+
+## _sides
+
+```python
+_sides(p)
+```
+
+The checked number of sides of a prism.
+
+**Arguments**
+
+- `p` (`dict`): The part.
+
+**Returns**
+
+- `int`: From 3 to 64.
+
+**Raises**
+
+- `ValueError`: For any other number.
+
 ## body
 
 ```python

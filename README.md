@@ -1,4 +1,10 @@
 # Hestia
+ 
+[Olympus edition — navigation and setup](OLYMPUS.md)
+ 
+[What is new: the PV project, study, trips, meals, TV and checked Windows changes](WHATS-NEW.md)
+
+See [INTEGRATED-BUILD.md](INTEGRATED-BUILD.md) for the new team, LibreOffice and engineering commands.
 
 **Hestia** is a local-first, modular personal AI assistant. It brings your documents, memory, photos, email, calendar,
 money, health, habits, writing and engineering work together in one assistant that runs on your own machine.
@@ -476,6 +482,9 @@ For Gmail and Calendar, put your Google OAuth client file at `config/google_cred
 ---
 
 ## Running Hestia
+
+**Faster on a laptop:** `python scripts/fast_mode.py` measures, `--apply` changes what helps, `--undo` puts it back. **Big screen:** open `/screen` on the web page.
+More in [docs/OPERATIONS.md](docs/OPERATIONS.md#speed-and-voice).
 
 **CLI**
 ```bash

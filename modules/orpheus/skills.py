@@ -124,6 +124,8 @@ def scan_meter(orp: Any, text: str, m: dict) -> tuple[str, dict]:
             raise ValueError("Give me the lines: \"scan the metre of this: Shall I compare thee to a summer's day?\"")
         raw = last["content"]
     lines = [x.strip() for x in re.split(r"\n|\s/\s", raw) if re.search(r"[A-Za-z]{2}", x)][:60]
+    if not lines:
+        raise ValueError("Those lines have no words I can scan")
     total = {f: 0.0 for f in _FEET}
     reads = []
     for line in lines:

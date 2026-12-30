@@ -237,14 +237,12 @@ def _seconds(default: float) -> float:
         return default
 
 
-def register(ui: Any) -> None:
-    """Add every page and address to the web UI.
+def _register_install_assets(app: Any) -> None:
+    """Serve the files a phone needs to install the page as an app.
 
     Args:
-        ui (Any): The web UI, with ``devices`` set.
+        app (Any): The Flask app.
     """
-    app = ui.app
-
     @app.route("/sw.js")
     def device_sw() -> Any:
         """The service worker, from the root so that it covers every page.
@@ -265,6 +263,16 @@ def register(ui: Any) -> None:
         """
         return send_from_directory(app.static_folder, "manifest.json", mimetype="application/manifest+json")
 
+
+
+def register(ui: Any) -> None:
+    """Add every page and address to the web UI.
+
+    Args:
+        ui (Any): The web UI, with ``devices`` set.
+    """
+    app = ui.app
+    _register_install_assets(app)
     @app.route("/companion.py")
     def device_companion() -> Any:
         """The program for another computer. It holds no secret.

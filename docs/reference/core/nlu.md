@@ -505,6 +505,72 @@ Timed wrapper: records per-stage latency (core/observability.py).
 
 - What was understood.
 
+### HestiaNLU._understood
+
+```python
+_understood(text: Any, context: Any) -> dict
+```
+
+Emergencies first, then what the words mean, then whether they were meant as an order at all.
+
+**Arguments**
+
+- `text` (`Any`): The request.
+- `context` (`Any`): Conversation context.
+
+**Returns**
+
+- `dict`: What was understood.
+
+### HestiaNLU._as_known
+
+```python
+_as_known(text: str) -> str
+```
+
+A request in the words that Hestia knows it by: without "yaar" and "for me", and with slips of the keyboard repaired.
+
+**Arguments**
+
+- `text` (`str`): The request.
+
+**Returns**
+
+- `str`: The known wording, or the text as it is.
+
+### HestiaNLU._knows
+
+```python
+_knows(text: str) -> bool
+```
+
+Whether a request is known word for word, without the classifier or the model.
+
+**Arguments**
+
+- `text` (`str`): The request.
+
+**Returns**
+
+- `bool`: True if so.
+
+### HestiaNLU._phrased_like
+
+```python
+_phrased_like(text: str, kind: str) -> bool
+```
+
+Whether a sentence such as "don't suggest Inception again" is one that an ability expects.
+
+**Arguments**
+
+- `text` (`str`): The request.
+- `kind` (`str`): How it is meant.
+
+**Returns**
+
+- `bool`: True if so.
+
 ### HestiaNLU._understand_impl
 
 ```python

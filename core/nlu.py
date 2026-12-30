@@ -24,12 +24,14 @@ logger = logging.getLogger(__name__)
 from modules.hecate.intent_registry import ALL_INTENTS as _REGISTRY_INTENTS
 from core.intent_aliases import IntentAliasResolver
 from core.nlu_cache import NLUCache
+from core.politeness import bare, looser
 from core.entity_confidence import score_entities
 from core.entity_coerce import coerce_entities
 from core.entity_specs import apply_spec
 from core.request_origin import as_typed
 from core.known_routes import asks_for_action, known_route
 from core.slot_extract import extract_slots, guard_write_intent, is_question
+from core.entity_ground import ground
 from core.route_guards import apply_guards
 import threading
 
@@ -40,6 +42,7 @@ _FAST_INTENTS: dict = {
     # Approving a plan must not depend on the language model being reachable.
     re.compile(r"^\s*(?:please\s+)?approve\s+(?:the\s+|that\s+|this\s+)?plan(?:\s+[0-9a-f]{3,12})?\s*[.!]*\s*$", re.I): 'plan_approve',
     re.compile(r"^\s*(?:please\s+)?cancel\s+(?:the\s+|that\s+|this\s+)?plan(?:\s+[0-9a-f]{3,12})?\s*[.!]*\s*$", re.I): 'plan_cancel',
+    re.compile(r"^\s*plan(?:\s+[0-9a-f]{3,12})?\s+step\s+(?:happened|did\s+not\s+happen|didn't\s+happen)\s*[.!]*\s*$", re.I): 'plan_settle',
     re.compile(r"^\s*(?:what|which)\s+plans\s+(?:are\s+)?waiting(?:\s+for\s+(?:me|my yes))?\s*[?.!]*\s*$", re.I): 'plans_pending',
     re.compile(r'^\s*(what(\'s| is) the time|what time is it|current time|time now)\s*[?.!]*\s*$', re.I): 'get_time',
     re.compile(r'^\s*(what(\'s| is) (the|today\'s) date|what date is it|today\'s date|what day is it)\s*[?.!]*\s*$', re.I): 'get_date',
@@ -77,6 +80,8 @@ _CANONICAL_VALID_INTENTS: frozenset = _REGISTRY_INTENTS
 # unusually costly (it silently fails to save the name, and/or pollutes the
 # stored user_name fact with garbage), so it gets the same fast-path
 # treatment as get_time/get_date/chat above rather than relying on the LLM.
+#: Words that change nothing at the end of a request.
+_LOOSE_END = re.compile(r"(?: (?:right )?now| for me| real quick| quickly| asap| if you can)+[.!?]*$", re.I)
 _SAVE_NAME_PATTERN = re.compile(
     r"^\s*(?:my name is|call me|you can call me)\s+"
     r"([A-Za-z][A-Za-z'\-]*(?:\s+[A-Za-z][A-Za-z'\-]*){0,3})\s*[.!]*\s*$",
@@ -166,6 +171,12 @@ _COMMON_INTENTS = frozenset({
     "orpheus_brainstorm", "orpheus_write_story", "orpheus_write_poem", "orpheus_generate_names", "dionysus_recommend_movie", "dionysus_recommend_music", "dionysus_find_restaurant",
     "read_email", "send_email", "draft_email", "iris_search", "hephaestus_eng_calc", "aeolus_control", "tethys_diagnose", "device_status",
 })
+
+
+#: Words that order something done, anywhere near the beginning of a sentence.
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")          # no keyboard types them, and some rules use them as marks
+_ORDER = re.compile(r"^\W*(?:[\w']+\W+){1,8}?(?:find|show|open|launch|search|send|email|book|schedule|create|add|delete|remove|cancel|set|save|log|track|play|download|upload|scan|read|check|get|update|move|rename|remind|reminding|order|buy|pay|call|text|post|"
+                    r"turn|switch|start|stop|mark|change|make|write|draft|export|import|share|publish|approve|run|close|restart|install|uninstall|lock|unlock|shut|record|snooze|block|watch|take|put|give|plan|split)\b", re.I)
 
 
 class HestiaNLU:
@@ -304,11 +315,12 @@ class HestiaNLU:
         self._known = self._speller = None
         if use_known:
             try:
+                from core import known_examples
                 from core.known_examples import KnownExamples, Speller
                 from core.nlu_retrieval import ExampleRetriever
                 known = self._retriever.examples if self._retriever is not None \
                     else ExampleRetriever(examples_path, valid_intents=self.valid_intents).examples
-                self._known = KnownExamples(known)
+                self._known = known_examples.current = KnownExamples(known)
                 self._speller = Speller([str(e.get("utterance") or "") for e in known])
             except Exception:
                 logger.exception("[NLU] The known requests could not be read; going on without them.")
@@ -478,7 +490,7 @@ class HestiaNLU:
         finally:
             self._tls.schema = None
         if ok:
-            entities = self._clean_amount_entities(intent, self._normalize_entities(intent, parsed.get("entities") or {}))
+            entities = ground(self._clean_amount_entities(intent, self._normalize_entities(intent, parsed.get("entities") or {})), text or "")
             if intent == "learn_fact":
                 entities = self._repair_learn_fact(text or "", entities)
             entities, missing = apply_spec(intent, entities)
@@ -916,7 +928,9 @@ class HestiaNLU:
             What was understood.
         """
         t0 = time.perf_counter()
-        result = self._understand_impl(text, context)
+        if isinstance(text, str):
+            text = _CONTROL.sub(" ", text)
+        result = self._understood(bare(text) if isinstance(text, str) else text, context)
         try:
             from core.observability import STAGE_TIMINGS
             stage = (result or {}).get("source") or (
@@ -925,6 +939,89 @@ class HestiaNLU:
         except Exception:
             logging.getLogger(__name__).debug("ignored error in understand", exc_info=True)
         return result
+
+    def _understood(self, text: Any, context: Any) -> dict:
+        """Emergencies first, then what the words mean, then whether they were meant as an order at all.
+
+        Args:
+            text (Any): The request.
+            context (Any): Conversation context.
+
+        Returns:
+            dict: What was understood.
+        """
+        from core import stance, urgent
+        words = text if isinstance(text, str) else ""
+        none = {"intent": "chat", "entities": {}, "entity_confidence": {}, "response": ""}
+        if "apollo_first_aid" in self.valid_intents and urgent.emergency(words):
+            return {**none, "intent": "apollo_first_aid", "confidence": 0.99, "source": "urgent"}
+        probe = getattr(self, "_pending_probe", None)
+        if not (probe is not None and probe(words)) and (dose := urgent.dose_question(words)):
+            return {**none, "clarify": dose, "confidence": 0.99, "source": "urgent"}
+        kind = stance.of(words)
+        if kind in ("not", "past") and _ORDER.search(words) and not self._phrased_like(words, kind):
+            return {**none, "clarify": stance.say(kind, words), "confidence": 0.97, "source": "stance"}
+        if words and not (probe is not None and probe(words)):
+            text = self._as_known(words)
+        result = self._understand_impl(text, context)
+        if not isinstance(result, dict) or result.get("source") == "pending_reply":
+            return result
+        if words and text != words:
+            result = {**result, "read_as": text}
+        held = stance.held_back(words, str(result.get("intent") or ""))
+        if not held:
+            return result
+        logger.info("Held back %s: %r isn't an order (%s).", result.get("intent"), words[:80], held)
+        if held in ("ask", "told") and self._health_check():             # a question deserves an answer, from the model that can give one
+            return {**none, "confidence": 0.6, "source": "stance"}
+        return {**none, "clarify": stance.say(held, words), "confidence": 0.97, "source": "stance"}
+
+    def _as_known(self, text: str) -> str:
+        """A request in the words that Hestia knows it by: without "yaar" and "for me", and with slips of the keyboard repaired.
+
+        Args:
+            text (str): The request.
+
+        Returns:
+            str: The known wording, or the text as it is.
+        """
+        if self._from_examples(text):
+            return text
+        shorter = looser(text)
+        exact = next((r for r in shorter if self._from_examples(r)), None)
+        if exact is None and self._speller is not None and len(text) <= 400:
+            exact = next((f for f in (self._speller.correct(r) for r in dict.fromkeys((text, *shorter[:2], *shorter[-2:]))) if f != text.lower() and self._from_examples(f)), None)
+        if exact is not None:
+            return exact
+        return text if self._knows(text) else next((r for r in shorter if self._knows(r)), text)
+
+    def _knows(self, text: str) -> bool:
+        """Whether a request is known word for word, without the classifier or the model.
+
+        Args:
+            text (str): The request.
+
+        Returns:
+            bool: True if so.
+        """
+        from core.skills import classify
+        return bool(self._from_examples(text) or extract_slots(text) or classify(text) or (self._aliases.resolve_result(text) or {}).get("intent"))
+
+    def _phrased_like(self, text: str, kind: str) -> bool:
+        """Whether a sentence such as "don't suggest Inception again" is one that an ability expects.
+
+        Args:
+            text (str): The request.
+            kind (str): How it is meant.
+
+        Returns:
+            bool: True if so.
+        """
+        from core import stance
+        from core.skills import classify
+        known = self._from_examples(text) or {}
+        aliased = self._aliases.resolve_result(text) or {}
+        return any(i and i != "chat" and not stance.held_back(text, i) for i in (known.get("intent"), classify(text), aliased.get("intent")))
 
     def _understand_impl(self, text, context=None):
         """Parse user input — one health check, then retry real calls only.
@@ -941,6 +1038,23 @@ class HestiaNLU:
         if note is not None and note["intent"] == "take_note":
             return {**note, "entity_confidence": {}, "response": "", "confidence": 0.97, "source": "slots"}
 
+        q = re.sub(r"^(?:please\s+)?", "", (text or "").strip().casefold()).rstrip(".?! ")
+        if note and note.get("entities", {}).get("invalid_expense"):
+            return {"intent":"chat", "entities":{}, "entity_confidence":{},
+                    "response":"", "clarify":"Please repeat the amount and currency without commas.",
+                    "confidence":0.97, "source":"clarify"}
+        specific = (
+            (r"(?:write|prepare|draft)(?: me)? (?:a )?literature review (?:on|about|of) .+", "athena_literature_review"),
+            (r"summari[sz]e this article(?: for me)?", "metis_summarize_text"),
+            (r"(?:look up|search) sec(?: filings)? for (?:a company named )?.+", "pluto_company_lookup"),
+            (r"(?:set|start) (?:a |the )?timer (?:for|of) .*\d.*|(?:set|start) (?:a |an )?.*\d.* timer", "chronos_timer"),
+            (r"forget (?:about )?my (?P<key>(?!last\b|first\b)\w+(?: \w+){0,3})|forget that (?:my|i|i'm)\b.+", "forget_fact"),
+            (r"remind me (?:at|in|on|by|tomorrow|tonight|today|every|before) .+? (?:to|that|about) .+", "set_reminder"),
+            (r"(?:what|which) goals (?:do i have|have i (?:set|got))|(?:show|list)(?: me)? (?:all )?my goals", "get_goals"),
+        )
+        for pattern, intent in specific:
+            if intent in self.valid_intents and (hit := re.fullmatch(pattern, q)) and (intent not in ("forget_fact", "set_reminder", "chronos_timer") or not self._knows(text)):
+                return {"intent":intent, "entities":{k: v for k, v in hit.groupdict().items() if v}, "response":"", "confidence":0.97, "source":"specific"}
         # The modules' deeper abilities have phrases that must match the whole request.
         try:
             from core.skills import classify as _skill
@@ -1017,7 +1131,7 @@ class HestiaNLU:
         # Deterministic slot extraction for entity-bearing commands
         # ("take a note: ...", "log an expense: Rs500 for groceries").
         # Question-form input never matches (see core/slot_extract.py).
-        slots = extract_slots(text or "") or known_route(text or "", self.valid_intents)
+        slots = note or writing
         if slots is not None:
             return {
                 "intent": slots["intent"],
@@ -1069,6 +1183,14 @@ class HestiaNLU:
             aliased.setdefault("entity_confidence", {})
             self._cache.put(text, aliased, context)
             return aliased
+
+        # "Pause my habit now", "find the invoice for me": the same request without the last words.
+        shorter = _LOOSE_END.sub("", text or "")
+        if shorter != (text or "") and len(shorter) > 3:
+            again = self._from_last_turn(shorter, context) or self._from_memory(shorter) or self._from_examples(shorter)
+            if again is not None:
+                self._cache.put(text, again, context)
+                return again
 
         # Stage-1 classifier: trusted only above a probability
         # threshold chosen from the eval, and only for intents that need no
@@ -1195,7 +1317,7 @@ class HestiaNLU:
                 parsed["entities"] = guarded_ents
             parsed["intent"] = resolved_intent
             parsed["entities"] = self._normalize_entities(resolved_intent, parsed.get("entities") or {})
-            parsed["entities"] = self._clean_amount_entities(resolved_intent, parsed["entities"])
+            parsed["entities"] = ground(self._clean_amount_entities(resolved_intent, parsed["entities"]), text or "")
             if resolved_intent == "learn_fact":
                 parsed["entities"] = self._repair_learn_fact(text or "", parsed["entities"])
             # Per-entity confidence — a separate question

@@ -142,6 +142,7 @@ INTENT_MODULE_MAP: dict[str, str] = {
     "plans_pending": "core",
     "plan_approve": "core",
     "plan_cancel": "core",
+    "plan_settle": "core",
     "plan_undo": "core",
     "autonomy_status": "core",
     "autonomy_grant": "core",
@@ -351,6 +352,16 @@ INTENT_MODULE_MAP: dict[str, str] = {
     "team_lesson": "core",
     "team_lessons": "core",
     "alexa_status": "core",
+    "pv_project_run": "core",
+    "pv_project_correct": "core",
+    "pv_project_show": "core",
+    "joint_study": "core",
+    "joint_deadlines": "core",
+    "joint_receipt": "core",
+    "joint_travel_check": "core",
+    "joint_meals": "core",
+    "hardware_checks": "core",
+    "hardware_check_set": "core",
 
     # --- Athena (document / RAG search) ---
     "athena_search": "athena",
@@ -606,7 +617,7 @@ INTENT_MODULE_MAP: dict[str, str] = {
     "tethys_diagnose": "tethys",
     "tethys_disk_forecast": "tethys",
     "tethys_organise": "tethys",
-    "tethys_organise_undo": "tethys",
+    "tethys_organise_undo": "tethys", "tethys_calc_edit": "tethys", "tethys_office_check": "tethys", "tethys_calc_undo": "tethys",
     "tethys_copies": "tethys",
     "tethys_copies_aside": "tethys",
     "tethys_workspace_save": "tethys",
@@ -620,6 +631,8 @@ INTENT_MODULE_MAP: dict[str, str] = {
     "tethys_screen_learn": "tethys",
     "tethys_screen_log": "tethys",
     "tethys_app_time": "tethys",
+    "tethys_make_folder": "tethys",
+    "tethys_graphics_card": "tethys",
 
     # --- Charon (travel) ---
     "charon_trip": "charon",
@@ -672,6 +685,7 @@ INTENT_MODULE_MAP: dict[str, str] = {
     "aeolus_appliance_health": "aeolus",
     "aeolus_air_advice": "aeolus",
     "aeolus_home_map": "aeolus",
+    "aeolus_tv": "aeolus",
     # --- Soteria (safety) ---
     "soteria_check": "soteria",
     "soteria_secure": "soteria",
@@ -1257,7 +1271,7 @@ ALL_INTENTS: frozenset[str] = frozenset(INTENT_MODULE_MAP)
 # Bump REGISTRY_VERSION in the same commit that edits INTENT_MODULE_MAP.
 # tests/test_registry_contract.py asserts the version is well-formed and
 # that the fingerprint is stable across imports.
-REGISTRY_VERSION: str = "3.537.0"
+REGISTRY_VERSION: str = "3.553.0"
 
 
 def registry_fingerprint() -> str:
@@ -1499,6 +1513,10 @@ _RISK_OVERRIDES: dict[str, str] = {
     "soteria_tunnel": WRITE,
     # Hecate leads the modules as one team (modules/hecate/conductor.py). She only looks and makes; what changes something waits for a yes.
     "team_run": WRITE, "team_report": READ, "team_stop": WRITE, "team_rate": WRITE, "team_wish": WRITE,
+    # Projects and everyday jobs that need several modules (modules/hestia/project_skills.py, joint_skills.py); they only offer changes.
+    "pv_project_run": WRITE, "pv_project_correct": WRITE, "pv_project_show": READ, "joint_study": WRITE, "joint_deadlines": WRITE,
+    "joint_receipt": WRITE, "joint_travel_check": WRITE, "joint_meals": WRITE, "hardware_checks": READ, "hardware_check_set": WRITE,
+    "aeolus_tv": WRITE,
     "team_who": READ, "alexa_status": READ, "team_teach": WRITE, "team_lesson": READ, "team_lessons": READ, "athena_teaching_plan": READ,
     "metis_explain_again": READ, "metis_judge_answer": READ, "iris_explain_picture": WRITE, "orpheus_narrate": WRITE,
     # Free services on the internet (core/api_catalogue.py): they look something up; only messages to others change anything.
@@ -1531,8 +1549,8 @@ _RISK_OVERRIDES: dict[str, str] = {
     "apollo_movement": WRITE, "apollo_record_add": WRITE, "apollo_lab_add": WRITE, "apollo_medicine_add": WRITE,
     "apollo_medicine_taken": WRITE, "artemis_okr_set": WRITE, "artemis_okr_update": WRITE, "metis_make_spreadsheet": WRITE,
     "metis_make_file": WRITE, "metis_invoice": WRITE, "metis_invoice_details": WRITE, "tethys_organise": WRITE,
-    "tethys_organise_undo": WRITE, "tethys_copies_aside": WRITE, "tethys_workspace_save": WRITE, "tethys_workspace_open": WRITE,
-    "tethys_press": WRITE, "tethys_screen_do": WRITE, "tethys_screen_stop": WRITE, "tethys_screen_mode": WRITE, "tethys_screen_learn": WRITE, "tethys_app_time": WRITE,
+    "tethys_organise_undo": WRITE, "tethys_calc_edit": WRITE, "tethys_office_check": READ, "tethys_calc_undo": WRITE, "tethys_copies_aside": WRITE, "tethys_workspace_save": WRITE, "tethys_workspace_open": WRITE,
+    "tethys_press": WRITE, "tethys_screen_do": WRITE, "tethys_screen_stop": WRITE, "tethys_screen_mode": WRITE, "tethys_screen_learn": WRITE, "tethys_app_time": WRITE, "tethys_make_folder": WRITE,
     "workflow_delete": DESTRUCTIVE, "apollo_record_delete": DESTRUCTIVE,
     "tool_use": EXTERNAL, "model_ask": EXTERNAL,
     # Soteria: what changes something shows it and waits for a yes (modules/soteria/skills.py)
@@ -1570,6 +1588,20 @@ _RISK_OVERRIDES: dict[str, str] = {
     "set_reminder": WRITE, "add_habit": WRITE, "add_goal": WRITE,
     "pluto_log_expense": WRITE,
 }
+
+#: Pluto's calculators and reports work something out and change nothing.
+_RISK_OVERRIDES.update({f"pluto_{name}": READ for name in (
+    'convert_currency analyze_asset optimize_portfolio backtest_strategy backtest_sweep forecast_spending safe_to_spend net_worth emergency_fund '
+    'real_return emi_calculator insurance_need retirement_plan fire_number bucket_plan cagr doubling_time step_up_sip sip_vs_lumpsum swp_plan loan_balance '
+    'loan_prepayment debt_payoff hra_exemption capital_gains_tax tax_saving_headroom ppf_calc nps_calc rent_vs_buy property_cost budget_rule '
+    'valuation_ratios xirr esop_tax capital_gains_other balance_sheet fi_progress can_i_afford credit_card_cost fd_calc ctc_to_inhand gratuity epf_calc '
+    'advance_tax unusual_spending reinvestment_relief loss_setoff risk_dashboard value_at_risk stress_test target_probability '
+    'correlation_check concentration_check risk_contribution performance_attribution liquidity_check risk_limits_check monte_carlo bond_calc tbill_yield '
+    'rate_shock bond_ladder credit_loss yield_curve deposit_insurance_check dcf_valuation reverse_dcf comparable_valuation dupont_analysis altman_z '
+    'piotroski_f beneish_m roic_wacc fcf_analysis earnings_quality debt_sustainability price_forecast volatility_forecast market_regime cointegration_check '
+    'optimize_allocation efficient_frontier tail_risk wealth_simulation safe_withdrawal human_capital job_loss_runway prepay_or_invest opportunity_cost '
+    'inflation_drag lifestyle_inflation tax_aware_sell reverse_stress_test recovery_time sensitivity_analysis '
+).split()})
 _READ_RE = _re.compile(
     r"^(?:get|list|show|search|find|check|what|query|lookup|recall|explain|"
     r"audit|review|summar|compare|status|read|view)|_(?:get|list|search|status|"

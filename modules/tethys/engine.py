@@ -16,6 +16,8 @@ The rules it never breaks:
 """
 from __future__ import annotations
 
+from core.answers import OK, UNAVAILABLE, UNKNOWN, answer, inside_data
+import sys
 import logging
 import re
 import secrets
@@ -28,7 +30,7 @@ from typing import Any, Callable, Optional
 
 from core.request_origin import as_typed, remote_origin
 from modules.base import BaseModule
-from modules.tethys import inventory
+from modules.tethys import inventory, readback
 from modules.tethys.catalog import CATALOG, READ, RISKY, BadValue, Op, Step, example, suggestions
 from modules.tethys.route import Request, understand
 from modules.tethys.runner import PowerShellRunner, RunnerError, on_windows, readable
@@ -39,6 +41,7 @@ logger = logging.getLogger(__name__)
 _PLAN_SECONDS = 600
 _LONG = 300                             # an operation that may take longer than this moves to the background if it does
 _MAX_ROWS = 40
+_UNSEEN = "Windows reported no error, but the change wasn't there when I looked."
 _CODE = Op(id="script.run", title="Run your PowerShell", phrases=(), script="& ([ScriptBlock]::Create($P.code))", timeout=3600,
            note="I can't undo a script you wrote.")
 _SCHEDULE = Op(
@@ -146,6 +149,7 @@ class TethysEngine(BaseModule):
     SKILLS = "modules.tethys.skills"
 
     name = "tethys"
+    QUERIES = {"desktop_capabilities": "query_desktop_capabilities", "office_artifact_check": "query_office_artifact_check"}
     wait_seconds = 20.0                 # how long a slow change may take before it moves to the background
     _INTENTS = frozenset({"inspect", "change", "run_script", "scripts", "history", "undo", "snapshot", "compare", "restore", "report", "capabilities"})
 
@@ -196,6 +200,39 @@ class TethysEngine(BaseModule):
         return intent.removeprefix("tethys_") in self._INTENTS
 
     # ------------------------------------------------------------------ entry point
+    def query_desktop_capabilities(self, params: dict) -> dict:
+        """Which office tools are here and what can be edited.
+
+        Args:
+            params (dict): What to ask about.
+
+        Returns:
+            dict: A state, the time and the values.
+        """
+        import shutil
+        from importlib.util import find_spec
+        office = shutil.which("soffice") or shutil.which("libreoffice")
+        return answer(platform=sys.platform, libreoffice=office, uno_in_this_python=find_spec("uno") is not None,
+                      editable=["ods (existing formulas, on a copy)"], creatable=["odt", "ods", "odp", "odg"], live_documents=False)
+
+    def query_office_artifact_check(self, params: dict) -> dict:
+        """Reopens a file Hestia made and counts its sheets or pages and formula errors.
+
+        Args:
+            params (dict): What to ask about.
+
+        Returns:
+            dict: A state, the time and the values.
+        """
+        from modules.tethys.office_check import check
+        path = inside_data(params.get("path"))
+        if path is None:
+            return answer(UNAVAILABLE, "Only files under data/ can be checked")
+        try:
+            return answer(**check(path))
+        except ValueError as exc:
+            return answer(UNKNOWN, str(exc))
+
     def handle(self, intent: str, entities: dict, context: dict) -> dict:
         """Answer a request.
 
@@ -471,7 +508,9 @@ class TethysEngine(BaseModule):
                     lines.append(f"I stopped there and didn't do the other {left}.")
                 if n:
                     lines.append("The steps before it are done. Say \"undo the last laptop change\" to take them back.")
-                return _ok("\n".join(lines), status="failed", changes=done)
+                row = (self.store.change(number) if number else None) or {}
+                unclear = row.get("state") == "unknown" or row.get("error") == _UNSEEN      # something may have happened: never repeat it blindly
+                return _ok("\n".join(lines), status="unknown" if unclear else "failed", changes=done)
         return _ok("\n".join(lines), status="done", changes=done)
 
     def _step(self, s: Step, group: str, request: str) -> tuple[bool, str, int]:
@@ -491,15 +530,22 @@ class TethysEngine(BaseModule):
             return r["ok"], f"{s.title}:\n{show(r['output'])}" if r["ok"] else f"{s.title}: {r['error']}", 0
         number = self.store.begin(group, o.id, s.title, s.params, request, self._command(s), o.admin)
         try:
-            r = self._runner.run(o.script, s.params, before=o.before, verify=o.verify, admin=o.admin, window=o.window, timeout=o.timeout)
+            r = self._runner.run(o.script, s.params, before=o.before, verify=o.verify, admin=o.admin, window=o.window, timeout=o.timeout, check=readback.check(o))
         except RunnerError as exc:
             unsure = "didn't" not in str(exc) and "isn't where" not in str(exc)
             self.store.finish(number, "unknown" if unsure else "failed", error=str(exc))
             return False, f"{s.title}: {exc}", number
-        self.store.finish(number, "done" if r["ok"] else "failed", r, r["error"])
+        self.store.finish(number, "done" if r["ok"] else "failed", r, _UNSEEN if r["ok"] and r.get("held") is False else r["error"])
         if not r["ok"]:
             return False, f"{s.title} failed: {r['error']}", number
-        line = f"Done: {s.title}. (Change {number}.)"
+        if r.get("held") is False:
+            return False, (f"Windows reported no error for \"{s.title}\", but when I looked, it wasn't so. Don't count on it. (Change {number}.)"
+                           + (f" \"Undo change {number}\" takes back whatever did happen." if o.undo else "")), number
+        look = readback.manual(o.id)
+        if r.get("held"):
+            line = f"Done and checked: {s.title}. (Change {number}.)"
+        else:
+            line = f"Done, but not checked: {s.title}. (Change {number}.)" + (f" {look}." if look else " I couldn't read the result back.")
         body = show(r["output"], 15)
         if body:
             line += "\n" + body
@@ -688,15 +734,17 @@ class TethysEngine(BaseModule):
             title = f"Undo change {c['id']}: {c['title']}"
             number = self.store.begin(group, "undo", title, c["params"], request, o.undo, o.admin)          # type: ignore[union-attr]
             try:
-                r = self._runner.run(o.undo, c["params"], state=c["before"], verify=o.verify, admin=o.admin, window=o.window, timeout=max(o.timeout, 120))    # type: ignore[union-attr]
+                r = self._runner.run(o.undo, c["params"], state=c["before"], verify=o.verify, admin=o.admin, window=o.window, timeout=max(o.timeout, 120), check=readback.after_undo(o))    # type: ignore[union-attr]
             except RunnerError as exc:
                 self.store.finish(number, "failed", error=str(exc))
                 return _ok("\n".join([*lines, f"{title}: {exc}"]), status="failed")
             self.store.finish(number, "done" if r["ok"] else "failed", r, r["error"])
             if not r["ok"]:
                 return _ok("\n".join([*lines, f"I couldn't undo change {c['id']}: {r['error']}"]), status="failed")
+            if r.get("held") is False:
+                return _ok("\n".join([*lines, f"I undid change {c['id']} without an error, but when I looked, the old state wasn't back. Look at it yourself: {c['title']}."]), status="unknown")
             self.store.mark_undone(c["id"])
-            lines.append(f"Undone: {c['title']}.")
+            lines.append(f"Undone{' and checked' if r.get('held') else ', but not checked'}: {c['title']}.")
         return _ok("\n".join(lines), status="undone")
 
     # ------------------------------------------------------------------ snapshots and reports
@@ -874,6 +922,13 @@ class TethysEngine(BaseModule):
         if not want:
             return _ok(f"I have {len(CATALOG)} operations, in these areas: {', '.join(areas)}. Say \"what can tethys do about disk\" for one of them. I also keep a history, "
                        "undo, snapshots, reports, and your own laptop scripts and routines.", areas={a: len(o) for a, o in areas.items()})
+        if want in ("office", "libreoffice", "writer", "calc", "impress", "draw"):
+            from core.odf_tools import soffice
+            from importlib.util import find_spec
+            native, pdf = find_spec("odf") is not None, bool(soffice())
+            return _ok(("Editable ODT, ODS, ODP and ODG generation available. " if native else "Install odfpy for native files. ")
+                       + ("LibreOffice executable found." if pdf else "LibreOffice executable not found."),
+                       native_odf=native, libreoffice_detected=pdf)
         found = areas.get(want) or areas.get(want.rstrip("s")) or [o for o in CATALOG.values() if want.rstrip("s") in f"{o.id} {o.title}".lower()]
         if not found:
             return _ok(f"I have nothing about {want}. My areas are: {', '.join(areas)}.", status="missing")

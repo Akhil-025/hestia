@@ -890,6 +890,22 @@ Never raises; errors produce a safe fallback string.
 
 - `str`: The text.
 
+### Hestia._before
+
+```python
+_before(cleaned: str) -> tuple[Optional[str], str]
+```
+
+What is settled before a request is understood: what a guest may ask, and corrections of the last entry.
+
+**Arguments**
+
+- `cleaned` (`str`): The request.
+
+**Returns**
+
+- `tuple[Optional[str], str]`: A reply, or None and the request to go on with.
+
 ### Hestia._run_shortcut
 
 ```python
@@ -1154,6 +1170,35 @@ contract as process_text().
 
 - `str`: The text.
 
+### Hestia._answers
+
+```python
+_answers(ack: Ack) -> None
+```
+
+The answer is there: call "On it" off, or let it finish.
+
+**Arguments**
+
+- `ack` (`Ack`): The one of this turn.
+
+### Hestia._calling_off
+
+```python
+_calling_off(ack: Ack, chunks: Any) -> Any
+```
+
+Call "On it" off as soon as the first words arrive.
+
+**Arguments**
+
+- `ack` (`Ack`): The one of this turn.
+- `chunks` (`Any`): The answer as it is written.
+
+**Yields**
+
+- `Any`: The same.
+
 ### Hestia._speak_streaming
 
 ```python
@@ -1352,6 +1397,7 @@ Sanitise raw user input.
 - Strip surrounding whitespace.
 - Lower-case.
 - Remove common speech fillers (uh, um, you know).
+- Remove courtesies ("hey Hestia, could you please"), see core/politeness.py.
 
 **Arguments**
 
@@ -1585,3 +1631,19 @@ Start Hestia as the command line asks.
 **Returns**
 
 - `int`: The exit code: 0 when all went well.
+
+## _go_home
+
+```python
+_go_home(argv: list[str]) -> list[str]
+```
+
+Work in Hestia's own folder, wherever she is started from, so that all data lies in one place.
+
+**Arguments**
+
+- `argv` (`list[str]`): The arguments.
+
+**Returns**
+
+- `list[str]`: The same, with files named from the old folder in full.

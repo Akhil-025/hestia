@@ -60,8 +60,19 @@ class Strength:
 
 
 _S = (
+    Strength("workstation", "Laptop capabilities", "available laptop operations", (Way("tethys_capabilities", "what can you do on my laptop"),), r"\b(?:laptop capabilities|available laptop operations|(?:my )?(?:laptop|computer|pc) (?:ready|readiness))\b"),
+    Strength("house", "Home dashboard", "current smart home overview", (Way("aeolus_dashboard", "home dashboard"),), r"\b(?:home dashboard|smart home|lights?|at home)\b"),
+    Strength("devices", "Paired devices", "registered devices and availability", (Way("device_list", "list my devices"),), r"\b(?:paired devices|device list)\b"),
+    Strength("alexa", "Alexa connection", "configured Alexa integration status", (Way("alexa_status", "alexa status"),), r"\balexa (?:status|connection)\b"),
+    Strength("protection", "Security overview", "local protection status", (Way("soteria_status", "show my security status"),), r"\b(?:security|protection) (?:status|overview|posture)\b|\bsecure\b"),
+    Strength("pantry", "Pantry", "ingredients in stock", (Way("demeter_pantry_show", "show my pantry"),), r"\b(?:pantry|food stock|groceries|ingredients)\b"),
+    Strength("games", "Game results", "saved game scores", (Way("dionysus_game_scores", "show my game scores"),), r"\bmy game (?:scores|results)\b"),
+    Strength("office", "Office file check", "the latest workbook change, reopened and counted", (Way("tethys_office_check", "check the last workbook change"),), r"\b(?:workbook change|changed workbook|check (?:the |my )?(?:workbook|spreadsheet))\b"),
+    Strength("kitchen", "What to cook", "a meal that fits what is in stock", (Way("demeter_what_to_cook", "what can I cook"),), r"\b(?:cook|dinner|lunch|breakfast|meal)\b"),
+    Strength("leisure", "Time off", "an activity that fits your day", (Way("dionysus_what_fits", "what can I do tonight that fits my day"),), r"\b(?:relax|leisure|unwind|free evening|fun tonight)\b"),
+    Strength("evidence", "Evidence check", "whether your own documents support a claim", (Way("athena_verify_claim", "verify the claim that {t}", (("claim", "{t}"),), model=True),), r"\b(?:verify|fact ?check|evidence for)\b", about=True),
     # what is known
-    Strength("known", "What you told me about it", "facts, notes and talks of the user that Hestia remembers", (Way("mnemosyne_search_all", "search everything you know for {t}", (("q", "{t}"),)),), about=True),
+    Strength("known", "What you told me about it", "facts and notes of the user that Hestia remembers", (Way("mnemosyne_search_all", "search everything you know for {t}", (("q", "{t}"), ("own", "yes"))),), about=True),
     Strength("documents", "In your documents", "passages in the user's own papers and files", (Way("athena_search", "search documents about {t}", (("query", "{t}"),), model=True),), r"\bmy (?:documents|papers|files|library)\b", about=True),
     Strength("overview", "The basics", "an encyclopedia's summary of a subject", (Way("athena_wikipedia", "wikipedia {t}", (("q", "{t}"),), web=True), Way("prometheus_ask_web", "what is {t}", (("query", "{t}"),), web=True, model=True)), about=True, private=False),
     Strength("web", "On the web", "current facts from web pages, with sources", (Way("prometheus_ask_web", "{t}", (("query", "{t}"),), web=True, model=True), Way("prometheus_search_web", "search the web for {t}", (("query", "{t}"),), web=True)), r"\b(?:on the (?:web|internet)|online|current|latest)\b", about=True, private=False),

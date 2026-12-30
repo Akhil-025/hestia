@@ -63,6 +63,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
+from core.llm_shape import fit, shape_of
 from core.ollama_client import generate
 from core.text_export import (
     DEFAULT_EXPORT_DIR,
@@ -994,19 +995,8 @@ class MetisEngine(BaseModule):
         Raises:
             LLMResponseError: When the wrapped operation fails.
         """
-        if self._llm_instance is not None:
-            raw = self._llm_instance.generate(prompt, fmt="json")
-        else:
-            raw = generate(
-                prompt, model=self._cfg.model,
-                host=self._cfg.host, port=self._cfg.port, fmt="json",
-            )
-        if not raw or not raw.strip():
-            raise LLMResponseError("LLM returned an empty JSON response.")
-        try:
-            return json.loads(raw)
-        except json.JSONDecodeError as exc:
-            raise LLMResponseError(f"LLM response is not valid JSON: {exc}") from exc
+        from core.repair_shared import shared_llm_json
+        return shared_llm_json(self, prompt, generate, LLMResponseError, fit, shape_of)
 
     # ------------------------------------------------------------------
     # Persistence helpers (private)
@@ -2118,8 +2108,8 @@ class MetisEngine(BaseModule):
                                        label=f"draft a {kind} about {topic[:40]}")
         if drafted is None:
             return _err(
-                "The creative writing module isn't available, so I can't start "
-                "a writing session right now."
+                "I couldn't start the writing session, because the draft didn't come. "
+                "That usually means my language model isn't answering: check that Ollama is running, and try again."
             )
         if drafted.get("proposed"):
             return _ok(drafted["response"], data={"plan_id": drafted["proposed"]}, confidence=0.6)
@@ -2721,17 +2711,17 @@ def _collect_missing(*checks: tuple[str, str, str]) -> list[str]:
     return [question for _, value, question in checks if not value]
 
 
-def _clarify(questions: list[str]) -> dict:
+def _clarify(questions: list[str] | str) -> dict:
     """Build a question back to you.
 
     Args:
-        questions (list[str]): The questions to ask you.
+        questions (list[str] | str): The questions to ask you, or one.
 
     Returns:
         dict: Response dict with the reply text under ``response``.
     """
     return {
-        "response": " ".join(questions),
+        "response": questions if isinstance(questions, str) else " ".join(questions),
         "data": {"needs_clarification": True},
         "confidence": 0.6,
     }

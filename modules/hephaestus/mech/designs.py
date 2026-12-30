@@ -148,7 +148,24 @@ class DesignBook:
             if n and n in w:
                 return n
         hits = [n for n in names if all(t in w for t in n.split())]
-        return hits[0] if hits else (names[0] if names else None)
+        if hits:
+            return hits[0]
+        named = re.search(r"\bof (?:the |my |our )?([a-z][a-z0-9 ]*?)(?: design| part| model)?$", w)
+        if named and not re.fullmatch(r"(?:it|that|this|last|latest|current|same)(?: one| design| part)?|design|part|model|design \w+", named[1]):
+            return None                                                     # another part was named: never work on the wrong one
+        return names[0] if names else None
+
+    def unknown(self, words: str) -> str:
+        """What to say when ``find`` gives None.
+
+        Args:
+            words (str): What you said.
+
+        Returns:
+            str: A sentence.
+        """
+        names = self.names()
+        return f"I have no design of that name. I have: {', '.join(names[:8])}." if names else "No designs yet."
 
 
 def compare(a: dict, b: dict) -> list[str]:

@@ -65,7 +65,7 @@ def test_pages_open_only_for_you(page):
         page: The web UI.
     """
     c = page.app.test_client()
-    for u in ("/work", "/board", "/live"):
+    for u in ("/work", "/board", "/live", "/screen"):
         assert c.get(u).status_code == 200
     for scope in ("tv", "sync", "ask"):
         _, h = key(page.devices, scope)
@@ -411,3 +411,24 @@ def test_the_companion_still_needs_nothing_but_python():
     assert names <= set(sys.stdlib_module_names)
     assert subprocess.run([sys.executable, str(ROOT / "companion/hestia_companion.py"), "--help"], capture_output=True).returncode == 0
     assert time.time() > 0
+
+
+def test_every_god_has_the_same_mark_on_the_site_and_the_big_screen():
+    """The marks of the home page use the big screen's colours, and nobody is missing."""
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "static"
+    marks = dict(re.findall(r"^\s+(\w+): \['(#[0-9a-f]{6})', '<", (root / "marks.js").read_text(encoding="utf-8"), re.M))
+    screen = dict(re.findall(r"(\w+): \['\w+', '(#[0-9a-f]{6})'", (root / "gods.js").read_text(encoding="utf-8")))
+    home = {n.lower() for n in re.findall(r'^\s+\["(\w+)", "', (root / "olympus.js").read_text(encoding="utf-8"), re.M)}
+    assert marks == screen and home == set(marks)
+
+
+def test_no_page_asks_for_a_file_that_is_not_there():
+    """Pictures, styles, scripts and fonts named by a page or a style are all in the static folder."""
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    files = [*(root / "templates").glob("*.html"), *(root / "static").glob("*.css"), *(root / "static").glob("*.js")]
+    wanted = {m for f in files for m in re.findall(r"/static/[\w./-]+\.(?:css|js|webp|png|woff2)", f.read_text(encoding="utf-8"))}
+    assert [w for w in sorted(wanted) if not (root / w[1:]).is_file()] == []

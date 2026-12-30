@@ -1166,6 +1166,9 @@ def review_findings(f: dict) -> list[dict]:
         if share > EMI_INCOME_CAP:
             out.append({"priority": 2, "area": "debt", "ok": False,
                         "text": f"EMIs take {share:.0%} of income, above the 35% guideline."})
+        elif f.get("owed") and f["owed"] > (own := (f.get("savings") or 0) + (f.get("invested") or 0)):
+            out.append({"priority": 4, "area": "debt", "ok": False,
+                        "text": f"You owe {indian_money(f['owed'])}, more than the {indian_money(own)} of savings and investments I know of. The EMIs, {share:.0%} of income, are bearable; tell me what you own besides (my other assets are ...)."})
         else:
             out.append({"priority": 9, "area": "debt", "ok": True, "text": f"EMIs take {share:.0%} of income."})
     if inc and f.get("life_cover") is not None:
@@ -2397,7 +2400,8 @@ class WealthManager:
         try:
             r = reinvestment_relief(gain, asset, net_sale=_amt(entities, "net_sale", "sale", "sale_value", "sale_price"),
                                     new_house=_amt(entities, "new_house", "house_cost", "house", "reinvest") or 0.0,
-                                    bonds=_amt(entities, "bonds", "54ec", "bond") or 0.0,
+                                    # "54EC" is what the bonds are called, not 54 rupees
+                                    bonds=_amt({k: re.sub(r"\b54\s?-?ec\b", " ", str(v), flags=re.I) for k, v in entities.items() if v is not None}, "bonds", "54ec", "bond") or 0.0,
                                     sold_on=self._when(entities, "sold_on", "sale_date", "date"))
         except ValueError as exc:
             return self._bad(exc)
@@ -2707,7 +2711,8 @@ class WealthManager:
         goal_sip = sum(q["sip"] for q in (goal_requirement(g, today) for g in goals) if q["left_years"] > 0)
         invested = sum(float(i.get("quantity") or 0) * float(i.get("buy_price") or 0) for i in self.db.get_investments())
         facts = {"income": self._setting("monthly_income"), "avg_spend": self._avg_spend(), "savings": self._setting("liquid_savings"),
-                 "emi": emi_total, "life_cover": self._setting("life_cover"), "goal_sip": goal_sip or None, "invested": invested}
+                 "emi": emi_total, "life_cover": self._setting("life_cover"), "goal_sip": goal_sip or None, "invested": invested,
+                 "owed": max(0.0, sum(l["balance"] for l in loans) - (self._setting("other_assets") or 0))}
         findings = review_findings(facts)
         if not facts["income"] and facts["avg_spend"] is None and facts["savings"] is None:
             return _reply("I don't know enough yet. Tell me your monthly income (set income), your savings and EMIs "
@@ -2726,12 +2731,13 @@ class WealthManager:
         return _reply(text.strip(), {"findings": findings, "facts": facts}, 0.85)
 
 
-def _signed(entities: dict, *keys: str) -> Optional[float]:
+def _signed(entities: dict, *keys: str, limit: float = 1e9) -> Optional[float]:
     """A signed amount such as a loss. parse_amount rejects negatives, so strip the sign and put it back.
 
     Args:
         entities (dict): Entities the NLU extracted for this request.
         *keys (str): The names to try, in this order.
+        limit (float): The largest amount that can be meant. Defaults to ``1e9``.
 
     Returns:
         Optional[float]: The amount, below 0 for a loss. None when there is nothing to give.
@@ -2743,7 +2749,7 @@ def _signed(entities: dict, *keys: str) -> Optional[float]:
             continue
         text = str(raw).strip().replace("\u2212", "-")
         neg = text.startswith("-") or text.startswith("(") or "loss" in text.lower()
-        v = parse_amount(re.sub(r"(?i)loss|[()-]", "", text))
+        v = parse_amount(re.sub(r"(?i)loss|[()-]", "", text), limit)
         if v is not None:
             return -v if neg else v
     return None

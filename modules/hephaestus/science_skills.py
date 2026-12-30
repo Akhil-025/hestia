@@ -72,6 +72,10 @@ def math_exact(engine: Any, text: str, m: dict) -> tuple[str, dict]:
         if m.get("a"):
             a, b = lab.read(m["a"]), lab.read(m["b"])
             r = _within(lambda: sp.integrate(ex, (v, a, b)))
+            if r is not None and (r is sp.nan or r.has(sp.nan, sp.zoo)):
+                raise ValueError(f"That integral has no value: {lab.show(ex)} grows without limit between {a} and {b}, so it doesn't converge")
+            if r is not None and r.is_infinite:
+                return f"∫ {lab.show(ex)} d{v} from {a} to {b} grows without limit ({'+' if r.is_positive else '-'}∞).", {"exact": str(r), "value": None}
             if r is None or r.has(sp.Integral):
                 from scipy.integrate import quad
                 val, err = quad(lab.function(str(ex), [str(v)]), float(a.evalf()), float(b.evalf()), limit=200)

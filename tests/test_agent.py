@@ -270,6 +270,8 @@ def test_every_ability_is_registered_and_reachable(request, tmp_path, monkeypatc
     monkeypatch.setattr(book, "_open", {})
     book.book("mnemosyne").add("syllabus", "thermodynamics", topics=[{"name": "entropy", "needs": [], "marks": []}])
     book.book("mnemosyne").add("questions", "last", topic="x", items=[])
+    (tmp_path / "data/hephaestus/pv/x").mkdir(parents=True)
+    (tmp_path / "data/hephaestus/pv/x/project.json").write_text("{}", encoding="utf-8")
     book.book("artemis").add("okr", "thesis", due="2999-01-01", began="2026-01-01", keys=[{"name": "papers read", "start": 0, "now": 0, "goal": 9, "unit": ""}])
     book.book("hecate").add("watch", "internships in fuel cells")
     book.book("prometheus").add("feed", "The Verge", url="https://www.theverge.com/rss")

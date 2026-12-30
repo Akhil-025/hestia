@@ -73,6 +73,10 @@ recommend translate summarise summarize calculate convert password security comp
 holiday flight itinerary document search photos picture music favourite""".split())
 
 
+#: The examples in use, set by the understanding when it starts; None before.
+current: Optional["KnownExamples"] = None
+
+
 class KnownExamples:
     """The examples, by their words and by their words without numbers."""
 
@@ -201,12 +205,37 @@ class Speller:
         counts = Counter(w for t in texts for w in re.findall(r"[a-z]{2,}", t.lower()))
         self._counts = counts
         # Only words used often are corrected to: a rare one is as likely to be a name.
-        self._common = {w: n for w, n in counts.items() if n >= 4 and len(w) >= 3}
+        self._common = {w: n for w, n in counts.items() if (n >= 4 or n >= 2 and len(w) >= 6) and len(w) >= 3}
         for w in _EVERYDAY:
             self._common[w] = max(self._common.get(w, 0), 10)
         self._by_first: dict[str, list[str]] = defaultdict(list)
         for w in self._common:
             self._by_first[w[0]].append(w)
+        self._by_length: dict[int, list[str]] = defaultdict(list)
+        for w in self._common:
+            self._by_length[len(w)].append(w)
+
+    def _one_slip(self, word: str) -> str:
+        """A common word that is one missing, extra, wrong or swapped letter away, wherever it stands.
+
+        Args:
+            word (str): One lower-case word of four letters or more.
+
+        Returns:
+            str: The word used most often, or "".
+        """
+        found = []
+        for n in (len(word) - 1, len(word), len(word) + 1):
+            for w in self._by_length.get(n, ()):
+                i = next((k for k, (a, b) in enumerate(zip(w, word)) if a != b), min(len(w), len(word)))
+                if len(w) == n == len(word):
+                    ok = w[i + 1:] == word[i + 1:] or w[i:i + 2] == word[i:i + 2][::-1] and w[i + 2:] == word[i + 2:]
+                else:
+                    longer, shorter = (w, word) if len(w) > len(word) else (word, w)
+                    ok = longer[i + 1:] == shorter[i:]
+                if ok:
+                    found.append(w)
+        return max(found, key=lambda w: (w[0] == word[0], self._common[w])) if found else ""
 
     def _fix(self, word: str) -> str:
         """The word that is meant.
@@ -223,6 +252,8 @@ class Speller:
         same = [w for w in near if sorted(w) == sorted(word)]                   # two letters swapped: "teh"
         if same:
             return max(same, key=lambda w: self._common[w])
+        if len(word) >= 4 and (slip := self._one_slip(word)):
+            return slip
         if len(word) < 5:
             return word
         best = difflib.get_close_matches(word, near, n=1, cutoff=0.82)

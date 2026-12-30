@@ -53,6 +53,22 @@ Whether this module has the intent.
 
 - `bool`: True if so.
 
+### CharonEngine.query_itinerary_constraints
+
+```python
+query_itinerary_constraints(params: dict) -> dict
+```
+
+Times when you are travelling, without booking or document numbers.
+
+**Arguments**
+
+- `params` (`dict`): What to ask about.
+
+**Returns**
+
+- `dict`: A state, the time and the values.
+
 ### CharonEngine.handle
 
 ```python

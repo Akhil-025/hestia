@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#f1e6d3">
+<meta name="theme-color" content="#1b4f5e">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/img/app-apple.png">
 <link rel="icon" href="/static/img/app-192.png">
@@ -18,7 +18,7 @@
 #tabs{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:14px}
 #tabs button{display:grid;text-align:left;gap:2px;min-width:132px}
 #tabs button[aria-pressed=true]{background:var(--on);border-color:var(--on);color:var(--on-text)}
-#tabs b{font:400 24px/1.1 'DM Serif Display',Georgia,serif}
+#tabs b{font:600 24px/1.1 Eczar,Georgia,serif}
 #tabs small{font-size:13px;max-width:170px;overflow:hidden;text-overflow:ellipsis}
 .pt{display:grid;grid-template-columns:34px minmax(0,1fr);gap:4px 8px;padding:12px 0;border-top:1px solid var(--border)}
 .pt input{width:22px;height:22px;min-height:0;margin:2px 0 0;accent-color:var(--on)}
@@ -26,7 +26,7 @@
 .pt p+p{margin-top:2px}
 .ok{color:var(--good)}.open{color:var(--accent)}
 .bar{position:sticky;bottom:0;background:var(--bg);padding:12px 0 calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--border);display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.nums{display:flex;flex-wrap:wrap;gap:6px 26px;margin:8px 0}.nums b{display:block;font:400 26px/1.2 'DM Serif Display',Georgia,serif}
+.nums{display:flex;flex-wrap:wrap;gap:6px 26px;margin:8px 0}.nums b{display:block;font:600 26px/1.2 Eczar,Georgia,serif}
 #levels{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:14px 0 8px}#levels button{min-height:56px;text-align:left}#levels button[aria-pressed=true]{background:var(--on);border-color:var(--on);color:var(--on-text)}
 #layers{display:grid;grid-template-columns:repeat(auto-fill,minmax(255px,1fr));gap:0 28px;margin:14px 0}#layers>div{border-top:1px solid var(--border);padding:10px 0;display:grid;grid-template-columns:26px minmax(0,1fr);gap:4px}#layers small{display:block;color:var(--muted);font-size:14px}
 .alarm{border:1px solid var(--border);border-left-width:4px;border-radius:8px;padding:10px 12px;margin:8px 0}.alarm.urgent{border-color:var(--bad,#b3261e)}#tools textarea{flex:1 1 100%;min-height:80px}
@@ -36,6 +36,7 @@ details summary{cursor:pointer;min-height:44px;line-height:44px}
 form{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}form input{flex:1;min-width:150px}
   #fort ul { padding-left: 20px; margin: 6px 0 14px; } #fort summary { line-height: 1.4; padding: 10px 0; }
 </style>
+<link rel="stylesheet" href="/static/temple.css">
 </head>
 <body>
 <main>

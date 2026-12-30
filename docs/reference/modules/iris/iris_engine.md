@@ -69,6 +69,22 @@ reject it, silently falling back to chat.
 
 - `bool`: True for yes, False for no.
 
+### IrisEngine.query_export_review
+
+```python
+query_export_review(params: dict) -> dict
+```
+
+Flags blank, tiny or unreadable page images of an export.
+
+**Arguments**
+
+- `params` (`dict`): What to ask about.
+
+**Returns**
+
+- `dict`: A state, the time and the values.
+
 ### IrisEngine.handle
 
 ```python

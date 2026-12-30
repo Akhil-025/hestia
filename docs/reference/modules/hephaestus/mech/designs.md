@@ -137,6 +137,22 @@ The design a phrase names ("the pump mount" -> ``pump mount``), or the most rece
 
 - `Optional[str]`: The design name, or None when there are none.
 
+### DesignBook.unknown
+
+```python
+unknown(words: str) -> str
+```
+
+What to say when ``find`` gives None.
+
+**Arguments**
+
+- `words` (`str`): What you said.
+
+**Returns**
+
+- `str`: A sentence.
+
 ## compare
 
 ```python

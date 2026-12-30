@@ -10,12 +10,13 @@ import os
 import sqlite3
 import threading
 from contextlib import contextmanager
-from typing import Generator, Optional, Dict, Any
+from typing import TYPE_CHECKING, Any, Dict, Generator, Optional
 
 import psycopg2
 from psycopg2 import pool
 import redis
-from qdrant_client import QdrantClient
+if TYPE_CHECKING:
+    from qdrant_client import QdrantClient
 
 from core import crypto_store as _cs  # Descriptions encrypted at rest when enabled
 from .config import PlutoConfig
@@ -30,7 +31,7 @@ class DatabaseManager:
     _instance: Optional["DatabaseManager"] = None
     _pg_pool: Optional[pool.SimpleConnectionPool] = None
     _redis_client: Optional[redis.Redis] = None
-    _qdrant_client: Optional[QdrantClient] = None
+    _qdrant_client: "Optional[QdrantClient]" = None
 
     def __init__(self, config: PlutoConfig):
         """Initialise the ``DatabaseManager``.
@@ -41,7 +42,6 @@ class DatabaseManager:
         self.config = config
         self._lock = threading.RLock()
         self._init_redis()
-        self._init_qdrant()
 
     @classmethod
     def get_instance(cls, config: PlutoConfig) -> "DatabaseManager":
@@ -76,6 +76,7 @@ class DatabaseManager:
     def _init_qdrant(self) -> None:
         """Initialize Qdrant client."""
         if self._qdrant_client is None:
+            from qdrant_client import QdrantClient              # 50 MB that only similarity search needs
             self._qdrant_client = QdrantClient(
                 host=self.config.qdrant_host,
                 port=self.config.qdrant_port,
@@ -124,12 +125,13 @@ class DatabaseManager:
         """
         return self._redis_client
 
-    def get_qdrant_client(self) -> QdrantClient:
+    def get_qdrant_client(self) -> "QdrantClient":
         """The connection to Qdrant, if there is one.
 
         Returns:
             QdrantClient: The connection to Qdrant, if there is one.
         """
+        self._init_qdrant()
         return self._qdrant_client
 
     def close_all(self) -> None:

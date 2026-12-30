@@ -50,6 +50,22 @@ Whether this module has an intent besides its skills.
 
 - `bool`: Always False; everything is a skill.
 
+### DemeterEngine.query_pantry_availability
+
+```python
+query_pantry_availability(params: dict) -> dict
+```
+
+Which wanted ingredients are in stock and which are missing.
+
+**Arguments**
+
+- `params` (`dict`): What to ask about.
+
+**Returns**
+
+- `dict`: A state, the time and the values.
+
 ### DemeterEngine.handle
 
 ```python

@@ -28,6 +28,7 @@ forecast kind that keeps missing is shown as low confidence.
 """
 from __future__ import annotations
 
+from core.answers import OK, UNAVAILABLE, UNKNOWN, answer, inside_data
 import logging
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from zoneinfo import ZoneInfo
@@ -65,6 +66,7 @@ class OracleEngine(BaseModule):
     SKILLS = "modules.oracle.skills"
 
     name = "oracle"
+    QUERIES = {"schedule_risk": "query_schedule_risk"}
     _INTENTS = frozenset({
         "habit_mood_correlation", "burnout_risk", "collisions", "pace_forecast", "weekly_foresight", "calibration",
     })
@@ -112,6 +114,23 @@ class OracleEngine(BaseModule):
             str: The bare intent.
         """
         return intent[len("oracle_"):] if intent.startswith("oracle_") else intent
+
+    def query_schedule_risk(self, params: dict) -> dict:
+        """Crowded weeks and recorded finish ranges, or that there is too little history.
+
+        Args:
+            params (dict): What to ask about.
+
+        Returns:
+            dict: A state, the time and the values.
+        """
+        crowded = self.collisions(int(params.get("days") or 14))
+        open_ = self.store.forecasts(resolved=False)
+        ranges = [{"subject": f.get("subject"), "low": f.get("low"), "high": f.get("high"), "due": f.get("due")} for f in open_ if f.get("low") and f.get("high")]
+        checked = len(self.store.forecasts(resolved=True))
+        if not crowded and not ranges:
+            return answer(UNKNOWN, "Not enough history or dated work to judge", crowded_weeks=[], ranges=[], checked_forecasts=checked)
+        return answer(crowded_weeks=crowded, ranges=ranges, checked_forecasts=checked)
 
     def handle(self, intent: str, entities: dict, context: dict) -> dict:
         """Answer an Oracle request.
@@ -431,14 +450,20 @@ class OracleEngine(BaseModule):
         """
         today = self._today()
         out = []
-        for g in self.queries.ask("artemis", "active_goals", {}, default=[]) or []:
+        mean_error = self._pace_mean_error()
+        for g in self.queries.ask("artemis", "active_goals", {"include_completed": True}, default=[]) or []:
             name, progress = g.get("name"), float(g.get("progress") or 0.0)
             if not name:
                 continue
-            self.store.snapshot(name, today.isoformat(), progress)
             if progress >= 1.0:
-                self.store.resolve("pace", name, today.isoformat())
+                try:
+                    actual = datetime.fromisoformat(str(g.get("completed_at")).replace("Z", "+00:00"))
+                except ValueError:
+                    continue
+                if actual.tzinfo is not None:
+                    self.store.resolve("pace", name, actual.astimezone(self._tz).date().isoformat())
                 continue
+            self.store.snapshot(name, today.isoformat(), progress)
             snaps = self.store.snapshots(name)
             start_day, start_p = None, 0.0
             if len(snaps) >= 2 and (today - date.fromisoformat(snaps[0][0])).days >= 3:
@@ -463,7 +488,7 @@ class OracleEngine(BaseModule):
             due = str(g.get("due_date") or "")[:10] or None
             late = (predicted - date.fromisoformat(due)).days if due else None
             conf = "high" if elapsed >= 21 else ("medium" if elapsed >= 7 else "low")
-            if self._pace_mean_error() is not None and self._pace_mean_error() > _LOW_CONFIDENCE_ERROR:
+            if mean_error is not None and mean_error > _LOW_CONFIDENCE_ERROR:
                 conf = "low"
             self.store.record_forecast("pace", name, today.isoformat(), predicted.isoformat(), low.isoformat(),
                                        high.isoformat(), due)

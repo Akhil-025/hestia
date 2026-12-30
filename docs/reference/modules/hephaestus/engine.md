@@ -54,6 +54,22 @@ Return whether this module handles *intent*.
 
 - `bool`: True if this module handles *intent*, otherwise False.
 
+### HephaestusEngine.query_calculation_review
+
+```python
+query_calculation_review(params: dict) -> dict
+```
+
+Separates values that meet their tolerance from those that don't.
+
+**Arguments**
+
+- `params` (`dict`): What to ask about.
+
+**Returns**
+
+- `dict`: A state, the time and the values.
+
 ### HephaestusEngine.handle
 
 ```python

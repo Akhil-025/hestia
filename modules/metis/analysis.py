@@ -28,7 +28,8 @@ from typing import Any, Optional
 # Tokenising
 # ---------------------------------------------------------------------------
 
-_WORD_RE = re.compile(r"[A-Za-z0-9]+(?:['\u2019-][A-Za-z0-9]+)*")
+import regex as unicode_re
+_WORD_RE = unicode_re.compile(r"\p{N}+(?:\.\p{N}+)+|[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:['’-][\p{L}\p{N}][\p{L}\p{M}\p{N}]*)*")
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])[\"')\]]*\s+|\n+")
 _VOWEL_GROUPS_RE = re.compile(r"[aeiouy]+")
 

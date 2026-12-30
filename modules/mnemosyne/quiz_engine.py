@@ -132,7 +132,8 @@ class QuizEngine:
             logger.exception("generate_quiz: LLM call or JSON parse failed for subject=%s", subject)
             return []
 
-        candidates = parsed.get("questions", []) if isinstance(parsed, dict) else []
+        candidates = parsed.get("questions") if isinstance(parsed, dict) else parsed
+        candidates = candidates if isinstance(candidates, list) else []
         stored: list[dict] = []
         for q in candidates[:n]:
             validated = self._validate_question(q)

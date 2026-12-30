@@ -186,6 +186,39 @@ Free time left today, from your reminders, calendar and time blocks, for other m
 
 - `dict`: ``minutes`` free in total, ``longest`` free stretch in minutes, and ``next_free`` (ISO) or None.
 
+### ChronosEngine.query_free_slots
+
+```python
+query_free_slots(params: dict) -> list[dict]
+```
+
+Your free stretches on the coming days, without saying what fills the rest.
+
+**Arguments**
+
+- `params` (`dict`): ``days`` to look at (1 to 31, default 7), ``first`` (ISO day, default today), ``window`` as
+  ``[start_hour, end_hour]`` (default 8 to 22) and ``min_minutes`` (default 30).
+
+**Returns**
+
+- `list[dict]`: ``start``, ``end`` (ISO) and ``minutes``, in order.
+
+### ChronosEngine.query_coming_reminders
+
+```python
+query_coming_reminders(params: dict) -> list[dict]
+```
+
+Open reminders with a time in the coming days, for a joint look at your deadlines.
+
+**Arguments**
+
+- `params` (`dict`): ``days`` ahead (1 to 60, default 7).
+
+**Returns**
+
+- `list[dict]`: ``text`` and ``due`` (ISO, your time zone), in order.
+
 ### ChronosEngine.query_due_reminders
 
 ```python
@@ -1597,39 +1630,6 @@ expressed in *tz_name* (the shape ``agenda.assess_agenda`` reads).
 
 - `WeatherFetchError`: On any network, HTTP, or JSON-parse error, or an unusable response.
 
-## _search_raw_datetime
-
-```python
-_search_raw_datetime(raw: str, naive_base: datetime, settings: dict[str, Any]) -> Optional[datetime]
-```
-
-Find a date/time fragment anywhere inside *raw* and return the
-datetime it parses to, or ``None`` if nothing trustworthy is found.
-
-``search_dates()`` is used only to *locate* candidate fragments; each
-candidate is re-parsed on its own with ``dateparser.parse()`` since
-the datetimes ``search_dates()`` attaches to embedded matches are
-unreliable (e.g. it can silently drop an explicit time like "9am"
-and substitute the current time). Candidates are also required to
-contain a digit or an unambiguous temporal keyword
-(``_TEMPORAL_KEYWORD_RE``) — without that filter, ordinary words in
-the reminder's task text (a name like "May" or "August") are
-regularly mistaken for dates.
-
-Among valid candidates, the first one that re-parses to a moment
-strictly after *naive_base* is returned, so a stray false-positive
-fragment earlier in the sentence doesn't shadow a real, later one.
-
-**Arguments**
-
-- `raw` (`str`): Your own words.
-- `naive_base` (`datetime`): The time from which "in two hours" counts.
-- `settings` (`dict[str, Any]`): Settings mapping.
-
-**Returns**
-
-- `Optional[datetime]`: The time that was found.
-
 ## _extract_task
 
 ```python
@@ -1670,40 +1670,60 @@ A sentence about a day that doesn't exist, such as 31 February. The date parser 
 
 - `str`: The sentence, or "" when every day named exists.
 
+## _hint_time
+
+```python
+_hint_time(hint: Any) -> str
+```
+
+A time the language model took out, in words that can be read.
+
+**Arguments**
+
+- `hint` (`Any`): Such as ``5pm`` or ``17:00``.
+
+**Returns**
+
+- `str`: The same with "at", or "".
+
+## _task_of
+
+```python
+_task_of(rest: str) -> str
+```
+
+What a reminder is about, once its day and time are taken out.
+
+**Arguments**
+
+- `rest` (`str`): The rest of the request.
+
+**Returns**
+
+- `str`: The task, or "".
+
 ## _parse_reminder_time
 
 ```python
 _parse_reminder_time(raw: str, date_hint: str, time_hint: str, base: datetime) -> datetime
 ```
 
-Parse a due-datetime for a reminder from available string inputs.
-
-Resolution order
-----------------
-1. Locate a date/time-bearing fragment anywhere inside the full *raw*
-   query and parse that fragment on its own (handles sentences like
-   "remind me to call John at 3pm tomorrow", where the surrounding
-   task text stops ``dateparser.parse()`` from matching the string
-   as a whole).
-2. ``dateparser`` on the combination of *date_hint* and *time_hint*.
-3. Named time-of-day matching against *time_hint* (morning, evening …).
-
-Returns a timezone-aware datetime in the same timezone as *base*.
+When a reminder is due: from your own words (``core/when.py``), else from what the language model took out.
 
 **Arguments**
 
 - `raw` (`str`): Your own words.
-- `date_hint` (`str`): ``dateparser`` on the combination of *date_hint* and *time_hint*.
-- `time_hint` (`str`): ``dateparser`` on the combination of *date_hint* and *time_hint*.
-- `base` (`datetime`): Returns a timezone-aware datetime in the same timezone as *base*.
+- `date_hint` (`str`): The day as the language model gave it.
+- `time_hint` (`str`): The time as the language model gave it.
+- `base` (`datetime`): Now, with a time zone.
 
 **Returns**
 
-- `datetime`: The parsed reminder time.
+- `datetime`: The moment, in the time zone of *base*.
 
 **Raises**
 
-- `ReminderParseError`: When no strategy can produce a valid future datetime.
+- `ReminderParseError`: When no moment in the future can be read.
 
 ## _ok
 

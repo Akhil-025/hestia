@@ -109,8 +109,29 @@ def _resolve_device(device: str, compute_type: str) -> tuple[str, str]:
                 f"— using 'int8' instead."
             )
         compute_type = "int8"
+    elif device == "cuda":
+        from core.gpu import speech_type
+        compute_type = speech_type(compute_type)            # half the memory on a small card
 
     return device, compute_type
+
+
+#: Names that Whisper seldom gets right by itself. It sees them before it listens.
+NAMES = "Hestia, open WhatsApp. Open Notepad. YouTube, Spotify, Calculator, Chrome, Telegram."
+
+
+def tidy(text: str) -> str:
+    """Take out the commas and stops that Whisper hears in short pauses: "Open, WhatsApp, on phone." is one request.
+
+    Args:
+        text (str): What was understood.
+
+    Returns:
+        str: The same words, joined where they belong together.
+    """
+    import re
+    t = re.sub(r"^((?:hey |ok )?(?:hestia[,.]? )?(?:please )?(?:open|launch|start|close|call|play|type|click|press|search|show|stop|pause))[,.]\s+(?=\w)", lambda m: m[1] + " ", text.strip(), flags=re.I)
+    return re.sub(r"[,.]\s+(?=(?:on|in|to|for|with) (?:my |the )?\w+[.!?]*$)", " ", t, flags=re.I)
 
 
 class HestiaSTT:
@@ -119,7 +140,8 @@ class HestiaSTT:
     def __init__(self, model_size: str = "base.en", device: str = "cuda",
                  compute_type: str = "int8", samplerate: int = 16000,
                  noise_filter: bool = True, silence_frames: int = 33,
-                 vad_aggressiveness: int = 2, language: str = "en", lazy: bool = False):
+                 vad_aggressiveness: int = 2, language: str = "en", lazy: bool = False,
+                 languages: Optional[list] = None, smart_end: bool = False):
         """Initialize Whisper model, VAD, and noise filter.
 
         silence_frames: number of consecutive non-speech 30ms VAD frames that
@@ -145,11 +167,15 @@ class HestiaSTT:
                 ``.en`` only knows English. Defaults to ``'en'``.
             lazy (bool): If True, load the speech model the first time it is needed, so that a typed session leaves the
                 graphics memory to the language model. Defaults to ``False``.
+            languages (Optional[list]): With ``language="auto"``, the languages you speak, such as ``["en", "hi"]``. Others are
+                never guessed. Optional.
+            smart_end (bool): Whether to judge by the sound when you have finished (``core/turn_end.py``). Defaults to ``False``.
         """
         _require_voice_libraries("HestiaSTT")
         self.samplerate, self.model_size = samplerate, model_size
         self.language = "en" if model_size.endswith(".en") else language
-        self.silence_frames = silence_frames
+        self.silence_frames, self.smart_end = silence_frames, bool(smart_end)
+        self.languages = [str(x) for x in languages or []]
         import os
 
         base_cache = os.path.join(os.getcwd(), "data", "hf_cache")
@@ -237,7 +263,14 @@ class HestiaSTT:
         if audio is None or len(audio) == 0:
             return ""
 
-        return self.transcribe_audio(audio)
+        text = self.transcribe_audio(audio)
+        if getattr(self, "smart_end", False):
+            from core.turn_end import hanging
+            if hanging(text):                                   # "remind me to ...": the rest is still coming
+                more = self._record_until_silence(max_duration, start_timeout=2.5)
+                if more is not None and len(more):
+                    text = f"{text.rstrip(' .…,')} {self.transcribe_audio(more)}".strip()
+        return text
 
     # The raw audio of the last utterance, kept in memory only until the voice
     # loop collects it for speaker identification.
@@ -320,6 +353,10 @@ class HestiaSTT:
 
         # 30ms frames at 16kHz = 480 samples (webrtcvad requires 10/20/30ms)
         chunk_size = 480
+        ear = None
+        if getattr(self, "smart_end", False):
+            from core.turn_end import Listener
+            ear = Listener(30, self.silence_frames * 30)
 
         partial_thread = None
         partial_stop = threading.Event()
@@ -355,7 +392,7 @@ class HestiaSTT:
                         # Stop after `silence_frames` consecutive non-speech VAD
                         # frames (each frame is 30ms), i.e. ~silence_frames*30ms
                         # of continuous silence following detected speech.
-                        if speech_started and silence_counter > self.silence_frames:
+                        if speech_started and (ear.over(silence_counter, lambda: np.concatenate(frames[-267:]).reshape(-1).astype("float32") / 32768.0) if ear is not None else silence_counter > self.silence_frames):
                             print("[Silence detected → stopping]")
                             break
 
@@ -425,6 +462,29 @@ class HestiaSTT:
             except Exception:
                 continue
 
+    def _spoken(self, audio: np.ndarray) -> Optional[str]:
+        """Which of your languages it is. Whisper alone takes Hindi for Urdu, or a short "yes" for Welsh.
+
+        Args:
+            audio (np.ndarray): Audio samples.
+
+        Returns:
+            Optional[str]: The code; None lets the model decide.
+        """
+        mine = getattr(self, "languages", None)
+        if not mine:
+            return None
+        if len(mine) == 1:
+            return mine[0]
+        try:
+            _, _, every = self.model.detect_language(audio)
+            sure = dict(every)
+            # What sounds like Urdu to the model is Hindi here; the difference is only in the writing.
+            return max(mine, key=lambda x: sure.get(x, 0.0) + (sure.get("ur", 0.0) if x == "hi" and "ur" not in mine else 0.0))
+        except Exception:
+            logging.getLogger(__name__).debug("the language couldn't be told", exc_info=True)
+            return mine[0]
+
     def _transcribe(self, audio: np.ndarray) -> str:
         """Transcribe audio array using Whisper.
 
@@ -435,12 +495,17 @@ class HestiaSTT:
             str: The text.
         """
         try:
+            language = self._spoken(audio) if self.language == "auto" else self.language
             segments, _ = self.model.transcribe(
                 audio,
-                language=None if self.language == "auto" else self.language,
-                beam_size=3
+                language=language,
+                beam_size=3,
+                initial_prompt=NAMES if language == "en" else None,
             )
-            text = " ".join(s.text.strip() for s in segments).strip()
+            from core.devanagari import romanise
+            text = romanise(tidy(" ".join(s.text.strip() for s in segments)))
+            if len(text) > 12 and text.strip(" .").lower() in NAMES.lower():                # it repeated the names because nobody spoke
+                text = ""
             print(f"Got: {text}")
             return text
         except Exception as e:

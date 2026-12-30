@@ -857,7 +857,7 @@ def format_week_focus(focus: WeekFocus) -> str:
         return " ".join([text, *focus.notes])
     n = len(focus.items)
     head = (f"Here {'is the one thing' if n == 1 else f'are the {n} things'} that actually "
-            f"need attention over the next {focus.days} days")
+            f"need{'s' if n == 1 else ''} attention over the next {focus.days} days")
     if focus.considered > n:
         head += f" (out of {focus.considered} I looked at)"
     lines = [head + "."]

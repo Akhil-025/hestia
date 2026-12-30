@@ -186,6 +186,18 @@ How long a request is willing to wait.
 
 - `float`: Between 0 and 40 seconds.
 
+## _register_install_assets
+
+```python
+_register_install_assets(app: Any) -> None
+```
+
+Serve the files a phone needs to install the page as an app.
+
+**Arguments**
+
+- `app` (`Any`): The Flask app.
+
 ## register
 
 ```python

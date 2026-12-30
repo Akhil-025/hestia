@@ -101,6 +101,22 @@ Strip the ``oracle_`` prefix.
 
 - `str`: The bare intent.
 
+### OracleEngine.query_schedule_risk
+
+```python
+query_schedule_risk(params: dict) -> dict
+```
+
+Crowded weeks and recorded finish ranges, or that there is too little history.
+
+**Arguments**
+
+- `params` (`dict`): What to ask about.
+
+**Returns**
+
+- `dict`: A state, the time and the values.
+
 ### OracleEngine.handle
 
 ```python

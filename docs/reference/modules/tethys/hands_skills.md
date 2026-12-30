@@ -92,6 +92,22 @@ What works out the steps: the model on this computer, or first a free one on the
 
 - `Optional[Callable[[str], Iterator[str]]]`: Takes a prompt and gives the answer in pieces; None without any model.
 
+## _others
+
+```python
+_others(llm: Any) -> list[tuple[str, dict]]
+```
+
+What to try when the usual model fails: smaller ones that are installed, then the usual one without the graphics card.
+
+**Arguments**
+
+- `llm` (`Any`): The usual model.
+
+**Returns**
+
+- `list[tuple[str, dict]]`: Name and extra options of each.
+
 ## others
 
 ```python

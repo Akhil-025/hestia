@@ -236,7 +236,8 @@ class TestChecks:
         """
         assert S.check_nlu_prompt(root, {"nlu": {"prompt_mode": "retrieval"}}).state == S.OK
         (root / "config" / "nlu_prompt.txt").write_text("x" * (S.LEGACY_PROMPT_WARN_CHARS + 1), encoding="utf-8")
-        assert S.check_nlu_prompt(root, {}).state == S.WARN
+        assert S.check_nlu_prompt(root, {"nlu": {"prompt_mode": "legacy"}}).state == S.WARN
+        assert S.check_nlu_prompt(root, {}).state == S.OK
         assert S.check_nlu_prompt(root, {"nlu": {"prompt_mode": "retrieval"}}).state == S.OK
 
     def test_the_threshold_matches_core_nlu(self):

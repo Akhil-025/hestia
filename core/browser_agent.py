@@ -396,6 +396,7 @@ class HestiaBrowserAgent:
                 # retry on a fresh Playwright before giving up.
                 self._exit_playwright()
                 return self._launch_slot()
+            self._exit_playwright()                # left running, it would hide the reason behind an asyncio error at the next try
             raise
         slot = _Slot(browser)
         self._slots.append(slot)

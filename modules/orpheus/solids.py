@@ -93,6 +93,40 @@ def _ears(pts: list[tuple[float, float]]) -> list[tuple[int, int, int]]:
     return [*out, (left[0], left[1], left[2])]
 
 
+def _kind(p):
+    """The checked shape of a part.
+
+    Args:
+        p (dict): The part.
+
+    Returns:
+        str: Its kind, ``box`` when none is given.
+
+    Raises:
+        ValueError: For a shape that can't be made.
+    """
+    k = str(p.get("kind") or "box").lower()
+    if k not in {"box","cylinder","cone","sphere","torus","lathe","extrude","prism"}:
+        raise ValueError(f"Unsupported solid {k}")
+    return k
+
+def _sides(p):
+    """The checked number of sides of a prism.
+
+    Args:
+        p (dict): The part.
+
+    Returns:
+        int: From 3 to 64.
+
+    Raises:
+        ValueError: For any other number.
+    """
+    value = float(p.get("sides", 6))
+    if not value.is_integer() or not 3 <= value <= 64:
+        raise ValueError("Prisms require 3 to 64 sides")
+    return int(value)
+
 def body(p: dict) -> np.ndarray:
     """The triangles of one part.
 
@@ -105,7 +139,7 @@ def body(p: dict) -> np.ndarray:
     Raises:
         ValueError: When its numbers make no body.
     """
-    kind = str(p.get("kind") or "box").lower()
+    kind = _kind(p)
     size = [abs(float(v)) for v in (p.get("size") or [10, 10, 10])]
     x, y, z = (size * 3)[:3] if len(size) == 1 else (*size, 0, 0)[:3]
     n = 48
@@ -135,7 +169,7 @@ def body(p: dict) -> np.ndarray:
         for a, b in zip(pts, pts[1:] + pts[:1]):
             t += [((*a, 0), (*b, 0), (*b, z)), ((*a, 0), (*b, z), (*a, z))]
     else:
-        t = _ring([(0.5, 0), (0.5, z)], max(3, min(64, int(p.get("sides") or 6))) if kind == "prism" else n, x, y)
+        t = _ring([(0.5, 0), (0.5, z)], _sides(p) if kind == "prism" else n, x, y)
     m = np.array(t, dtype=float)
     if not np.isfinite(m).all() or np.ptp(m.reshape(-1, 3), axis=0).min() <= 0:
         raise ValueError(f"The part {p.get('name') or kind} has no size")
@@ -171,6 +205,8 @@ def model(d: dict) -> list[tuple[str, str, np.ndarray]]:
     """
     out = []
     for i, p in enumerate(d["parts"][:200]):
+        if _kind(p) == "prism":
+            _sides(p)
         try:
             out.append((str(p.get("name") or f"part {i + 1}"), _colour(p, i), body(p)))
         except (ValueError, KeyError, TypeError, IndexError):
@@ -191,16 +227,18 @@ def _scad(d: dict) -> str:
     """
     out = [f"// {re.sub(r'[^ -~]', ' ', str(d.get('title') or 'Model'))}, made by Hestia. Sizes in mm.", "$fn = 64;", ""]
     for i, p in enumerate(d["parts"][:200]):
+        if _kind(p) == "prism":
+            _sides(p)
         try:
             body(p)
         except (ValueError, KeyError, TypeError, IndexError):
             continue
-        kind, s = str(p.get("kind") or "box").lower(), [abs(float(v)) for v in (p.get("size") or [10, 10, 10])]
+        kind, s = _kind(p), [abs(float(v)) for v in (p.get("size") or [10, 10, 10])]
         x, y, z = (s * 3)[:3] if len(s) == 1 else (s[0], s[0], s[1]) if len(s) == 2 and kind in ("cylinder", "cone", "sphere") else (*s, 0, 0)[:3]
         at, turn = [float(v) for v in (p.get("at") or [0, 0, 0])][:3], [float(v) for v in (p.get("turn") or [0, 0, 0])]
         g = lambda *v: "[" + ", ".join(f"{q:g}" for q in v) + "]"                                                  # noqa: E731
         shape = {"box": f"translate({g(-x / 2, -y / 2, 0)}) cube({g(x, y, z)});", "sphere": f"translate({g(0, 0, z / 2)}) scale({g(x, y, z)}) sphere(d = 1);", "cone": f"scale({g(x, y, z)}) cylinder(d1 = 1, d2 = 0, h = 1);",
-                 "torus": f"translate({g(0, 0, z / 2)}) rotate_extrude() translate({g(max((x - z) / 2, z * 0.51), 0)}) circle(d = {z:g});", "prism": f"scale({g(x, y, z)}) cylinder(d = 1, h = 1, $fn = {int(p.get('sides') or 6)});"}.get(kind, f"scale({g(x, y, z)}) cylinder(d = 1, h = 1);")
+                 "torus": f"translate({g(0, 0, z / 2)}) rotate_extrude() translate({g(max((x - z) / 2, z * 0.51), 0)}) circle(d = {z:g});", "prism": f"scale({g(x, y, z)}) cylinder(d = 1, h = 1, $fn = {_sides(p) if kind == 'prism' else 6});"}.get(kind, f"scale({g(x, y, z)}) cylinder(d = 1, h = 1);")
         if kind in ("lathe", "extrude"):
             pts = [(abs(float(a)) if kind == "lathe" else float(a), float(b)) for a, b in p["points"]]
             if kind == "lathe":

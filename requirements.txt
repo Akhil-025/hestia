@@ -22,7 +22,6 @@ pydantic-settings>=2.0    # modules/pluto/config.py
 requests
 pyyaml
 python-dotenv             # main.py loads .env at startup
-setuptools<81             # webrtcvad imports pkg_resources, removed in newer setuptools
 
 # ============================================================================
 # Memory, RAG, NLP  (Mnemosyne, Athena, Iris)
@@ -73,11 +72,13 @@ reverse_geocoder          # optional: offline place names for photo locations (I
 # Voice  (optional - text mode works without any of these)
 # ============================================================================
 sounddevice
-webrtcvad                 # needs setuptools<81 (pinned in Core above)
+webrtcvad-wheels          # the maintained build of webrtcvad (same import); needs no compiler and no old setuptools. Once: pip uninstall webrtcvad
 noisereduce
 vosk                      # wake word
 faster-whisper            # speech-to-text
 pyttsx3                   # text-to-speech
+kokoro-onnx               # the natural voice; then: python -m core.kokoro_voice
+onnxruntime               # judges when you have finished speaking, and runs that voice
 edge-tts>=7.2             # the voices of Orpheus's studio (needs the internet, no key)
 
 # ============================================================================
@@ -125,3 +126,7 @@ prometheus-client
 #   CPU:      pip install torch --index-url https://download.pytorch.org/whl/cpu
 #   CUDA 12.1: pip install torch --index-url https://download.pytorch.org/whl/cu121
 #   CUDA 12.4: pip install torch --index-url https://download.pytorch.org/whl/cu124
+regex
+
+# Editable LibreOffice Writer, Calc, Impress and Draw files
+odfpy==1.4.1

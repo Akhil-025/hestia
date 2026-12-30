@@ -32,6 +32,18 @@ Initialise the ``MarketIntelligenceManager``.
 - `llm_client` (`Optional[LLMClient]`): The language model. Optional.
 - `metrics` (`Optional[MetricsCollector]`): Counts and times the calls. Optional.
 
+### MarketIntelligenceManager.vdb
+
+```python
+vdb() -> Any
+```
+
+The store of similar texts, opened on first use.
+
+**Returns**
+
+- `Any`: The Qdrant client.
+
 ### MarketIntelligenceManager.orchestrator
 
 ```python

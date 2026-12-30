@@ -242,6 +242,9 @@ def fuse(lists: list[list[str]], k: int = 60) -> list[str]:
     return [x for x, _ in score.most_common()]
 
 
+_MODULES = "ares|metis|orpheus|apollo|pluto|athena|artemis|dionysus|prometheus|iris|chronos|hermes|charon|oracle|demeter|hephaestus|tethys|soteria|aeolus"
+
+
 @SKILLS.add("mnemosyne_search_all", r"(?:search|look) (?:through |in )?(?:everything you (?:know|remember)|(?:my |your )(?:whole )?memory) for (?P<q>.+)", r"what do you (?:remember|have) about (?P<q2>.+?)(?: (?:anywhere|in total|altogether))")
 def search_all(mn: Any, text: str, m: dict) -> tuple[str, dict]:
     """Search facts, notes, summaries, people and past conversations at once, by words, by meaning and by age.
@@ -271,7 +274,9 @@ def search_all(mn: Any, text: str, m: dict) -> tuple[str, dict]:
         docs[f"note:{n.get('id')}"] = ("note", str(n["query"] or ""), "")
     for s in mn.db.get_recent_summaries(200):
         docs[f"summary:{s.get('id')}"] = ("summary", str(s.get("content") or ""), str(s.get("period_end") or ""))
-    for i in mn.db.get_recent_interactions(3000):
+    if m.get("own"):                                                      # asked for a lesson or a report: what you said yourself, not talk about talk
+        docs = {k: d for k, d in docs.items() if not re.match(rf"fact:(?:{_MODULES})_", k)}
+    for i in [] if m.get("own") else mn.db.get_recent_interactions(3000):
         docs[f"talk:{len(docs)}"] = ("conversation", f"{i.get('query') or ''} {str(i.get('response') or '')[:400]}", str(i.get("pushed_at") or ""))
     for p in mn._knowledge_store().people():
         docs[f"person:{p['name']}"] = ("person", f"{p['name']} {p['relation']} {'; '.join(p['notes'])}", str(p["updated"]))

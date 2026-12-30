@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
-from typing import Optional
+from typing import Any, Optional
 
 # dim codes: L length, A area, V volume, L4 second moment, M mass, T time, F force, Fl force/length, P pressure,
 # E energy or moment (N m), W power, Vel, Acc, D density, Q volume flow, mu dynamic viscosity, nu kinematic viscosity,
@@ -74,6 +74,11 @@ _add("GPa|gpa|kN/mm2|kN/mm^2", 1e9, "P")
 _add("bar", 1e5, "P")
 _add("mbar", 100, "P")
 _add("psi", 6894.757293168, "P")
+_add("mmHg", 133.322387415, "P")
+_add("mmhg", 133.322387415, "P")
+_add("Torr", 133.322368421, "P")
+_add("torr", 133.322368421, "P")
+_add("inHg", 3386.389, "P")
 _add("ksi", 6894757.293168, "P")
 _add("Msi|msi", 6894757293.168, "P")
 _add("atm", 101325, "P")
@@ -395,6 +400,27 @@ def fmt(value: float, dim: str, imperial: bool = False, n: int = 4) -> str:
     return text
 
 
+def _together(qs: list, text: str) -> Any:
+    """Quantities said as one: "5 feet 11 inches", "2 kg 300 g", "1 hour 20 minutes".
+
+    Args:
+        qs (list): The quantities, in order.
+        text (str): What they stand in.
+
+    Returns:
+        Any: Their sum as one quantity; None when they don't belong together.
+    """
+    import dataclasses
+    if len({q.dim for q in qs}) != 1 or qs[0].dim == "temp" or any(b.value >= a.value for a, b in zip(qs, qs[1:])):
+        return None
+    gap = text
+    for q in qs:
+        gap = gap.replace(q.raw, " ", 1)
+    if re.sub(r"\band\b|[\s,]", "", gap):
+        return None
+    return dataclasses.replace(qs[0], value=sum(q.value for q in qs), raw=" ".join(q.raw for q in qs))
+
+
 def convert(text: str) -> Optional[str]:
     """'50 psi to MPa', 'convert 3/8 in to mm', '100 F in C', '2 kN·m to lbf-ft'. None if not a conversion.
 
@@ -407,6 +433,8 @@ def convert(text: str) -> Optional[str]:
     Raises:
         ValueError: If ``dim != q.dim``.
     """
+    if len(text or "") > 400:                    # a conversion is short; a long text would be searched from every letter
+        return None
     m = re.search(r"(.+)\s+(?:to|in|into|as|->|=)\s+((?:deg(?:rees)?\s+)?[^\s?]+)\s*\??$", (text or "").strip(), re.I)
     if not m:
         return None
@@ -417,6 +445,8 @@ def convert(text: str) -> Optional[str]:
     if not qs:
         return None
     q = qs[-1]
+    if len(qs) > 1:
+        q = _together(qs, left) or q
     target_key = next((k for k in _UNIT_KEYS if target == k), None) or \
         next((k for k in _UNIT_KEYS if target.lower() == k.lower()), None)
     if target_key is None:

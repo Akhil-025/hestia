@@ -264,8 +264,21 @@ def times(step: str) -> list[tuple[str, float]]:
         list[tuple[str, float]]: As written, and in seconds.
     """
     out = []
-    for m in re.finditer(r"(\d+(?:\.\d+)?)(?:\s*(?:-|–|to)\s*(\d+))?\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b", step, re.I):
-        by = {"s": 1, "m": 60, "h": 3600}[m[3][0].lower()]
-        if by < 3600 or float(m[1]) <= 24:
-            out.append((m[0], float(m[1]) * by))
+    from fractions import Fraction
+    import unicodedata
+    glyphs = "¼½¾⅓⅔⅛⅜⅝⅞"
+    qty = rf"(?:\d+\s+\d+/\d+|\d+/\d+|\d*\s*[{glyphs}]|\d+(?:\.\d+)?)"
+    rx = rf"(?<![\w./-])({qty})(?:\s*(?:-|–|to)\s*{qty})?\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b"
+    for m in re.finditer(rx, step, re.I):
+        token = m[1].strip()
+        try:
+            if token[-1] in glyphs:
+                value = int(token[:-1].strip() or 0) + unicodedata.numeric(token[-1])
+            else:
+                value = float(sum(Fraction(v) for v in token.split()))
+        except (ValueError, ZeroDivisionError, OverflowError):
+            continue
+        seconds = value * {"s": 1, "m": 60, "h": 3600}[m[2][0].lower()]
+        if 0 < seconds <= 86400:
+            out.append((m[0], seconds))
     return out

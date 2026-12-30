@@ -21,6 +21,22 @@ Whether one module knows a whole request.
 
 - `bool`: True if so.
 
+## _asks
+
+```python
+_asks(text: str) -> bool
+```
+
+Whether a sentence is a request of its own, not an answer to a lesson's question.
+
+**Arguments**
+
+- `text` (`str`): The request.
+
+**Returns**
+
+- `bool`: True if so.
+
 ## _joint
 
 ```python

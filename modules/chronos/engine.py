@@ -47,6 +47,7 @@ from dateparser.search import search_dates
 import requests
 
 from modules.base import BaseModule
+from core import when
 from core.free_apis import FreeAPIError, is_public_holiday, public_holidays
 
 from . import agenda as agenda_mod
@@ -81,6 +82,8 @@ _DEFAULT_LON = 72.8777
 _REQUEST_TIMEOUT = 10  # seconds
 _MIN_TASK_LEN = 3
 _TASK_FALLBACK = "your task"
+#: Countries as one says them.
+_COUNTRY_NAMES = {"IN": "India", "US": "the US", "GB": "the UK", "DE": "Germany", "FR": "France", "JP": "Japan", "CA": "Canada", "AU": "Australia", "SG": "Singapore", "AE": "the UAE"}
 _DEFAULT_COUNTRY = "IN"  # ISO 3166-1 alpha-2, matches _DEFAULT_LOCATION (Mumbai)
 
 # WMO weather interpretation codes → human-readable label
@@ -146,9 +149,11 @@ _TIME_SUFFIX = re.compile(
 _SKIP_HOLIDAYS_RE = re.compile(
     r"\b(?:but\s+)?(?:skip(?:ping)?|except(?:\s+on)?|excluding|not\s+on)\s+"
     r"(?:my\s+|the\s+|any\s+|all\s+)?(?:holidays?|days?\s+off|non[- ]?working\s+days?)\b"
-    r"|\bunless\s+(?:it'?s|its)\s+a\s+holiday\b",
+    r"|\b(?:unless\s+(?:it|that|that day|the day)(?:'?s|\s+is)|if\s+(?:it|that|that day|the day)(?:'?s\s+not|\s+is\s*(?:not|n'?t)))\s+(?:on\s+)?(?:a\s+)?(?:public\s+|bank\s+)?holiday\b",
     flags=re.IGNORECASE,
 )
+#: A condition that nothing checks when the reminder is due.
+_CONDITION_RE = re.compile(r"\b(?:unless|only\s+(?:if|when)|except\s+(?:if|when)|provided\s+that)\b.*", re.IGNORECASE)
 # Wording that *implies* it ("every working day"). Left in place: the
 # recurrence parser turns it into Monday-Friday.
 _WORKING_DAY_RE = re.compile(
@@ -328,7 +333,7 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
     # Mnemosyne announces device-location changes; location reminders fire from them.
     EVENT_SUBSCRIPTIONS = {"location.changed": "on_location_event"}
     QUERIES = {"day_load": "query_day_load", "due_reminders": "query_due_reminders",
-               "free_time_today": "query_free_time_today"}
+               "free_time_today": "query_free_time_today", "free_slots": "query_free_slots", "coming_reminders": "query_coming_reminders"}
 
     def __init__(
         self,
@@ -482,6 +487,45 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
             return {"minutes": 0, "longest": 0, "next_free": None}
         return {"minutes": sum(s.minutes for s in slots), "longest": max((s.minutes for s in slots), default=0),
                 "next_free": slots[0].start.isoformat() if slots else None}
+
+    def query_free_slots(self, params: dict) -> list[dict]:
+        """Your free stretches on the coming days, without saying what fills the rest.
+
+        Args:
+            params (dict): ``days`` to look at (1 to 31, default 7), ``first`` (ISO day, default today), ``window`` as
+                ``[start_hour, end_hour]`` (default 8 to 22) and ``min_minutes`` (default 30).
+
+        Returns:
+            list[dict]: ``start``, ``end`` (ISO) and ``minutes``, in order.
+        """
+        from . import clock as clk
+        now, win = self._now_in(self._tz), params.get("window") or (8, 22)
+        first, out = max(now.date(), datetime.fromisoformat(params["first"]).date() if params.get("first") else now.date()), []
+        for n in range(max(1, min(31, int(params.get("days") or 7)))):
+            day = first + timedelta(days=n)
+            out += [{"start": s.start.isoformat(), "end": s.end.isoformat(), "minutes": s.minutes}
+                    for s in clk.free_slots(self._busy_for(day), day, self._tz, now, window=(int(win[0]), int(win[1])), min_minutes=int(params.get("min_minutes") or 30))]
+        return out
+
+    def query_coming_reminders(self, params: dict) -> list[dict]:
+        """Open reminders with a time in the coming days, for a joint look at your deadlines.
+
+        Args:
+            params (dict): ``days`` ahead (1 to 60, default 7).
+
+        Returns:
+            list[dict]: ``text`` and ``due`` (ISO, your time zone), in order.
+        """
+        now, out = self._now_in(self._tz), []
+        for r in self._store.list_reminders("pending"):
+            try:
+                due = datetime.fromisoformat(str(r.get("due_time")).replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            due = (due if due.tzinfo else due.replace(tzinfo=timezone.utc)).astimezone(self._tz)
+            if now <= due <= now + timedelta(days=max(1, min(60, int(params.get("days") or 7)))):
+                out.append({"text": str(r.get("text") or ""), "due": due.isoformat()})
+        return out
 
     def query_due_reminders(self, params: dict) -> list[dict]:
         """Reminders that are due now and not yet done, for other modules through the Query Port.
@@ -1479,19 +1523,25 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
             dict: Response dict with the reply text under ``response``.
         """
         assert self._svc is not None
-        try:
-            due = _parse_reminder_time(raw=work, date_hint=date_hint, time_hint=time_hint, base=now)
-        except ReminderParseError as exc:
-            logger.warning("_set_reminder: time parse failed: %s", exc)
+        odd = _CONDITION_RE.search(work)
+        if odd:
+            return _clarify(f"I can't check \"{odd[0].strip()}\" when a reminder is due, so I haven't set it. Say it without that, or with \"unless it is a holiday\".")
+        hints = " ".join(h for h in (date_hint, time_hint) if h and str(h).lower() != "none")
+        found = when.read(work, now)
+        if hints and (found is None or not found.time_said):            # what the language model took out, only where your own words say nothing
+            found = when.read(f"{work if found else ''} {_hint_time(time_hint) if found else hints}".strip(), now) or found
+        if found is None:
+            logger.info("No time could be read from %r.", work[:80])
+            if when.passed(work, now):
+                return _clarify("That time has already passed today, so I haven't set it. Did you mean tomorrow? Say it again with the day.")
             return _clarify(
                 "I couldn't understand the reminder time. "
                 "Try something like 'remind me to call John at 3 PM tomorrow'."
             )
-        task = _extract_task(raw=work, task_hint=_clean_task_hint(task_hint, now, rtz))
-        at_nine = ""
-        if (due.hour, due.minute) == (0, 0) and "midnight" not in work.lower() and not _has_clock_time(f"{work} {time_hint}"):
-            due = due.replace(hour=9)                        # a date without a time: nobody wants that at midnight
-            at_nine = " You gave no time, so I took 9 AM."
+        due = found.at.replace(tzinfo=now.tzinfo)
+        task = _task_of(found.rest) if when.read(work, now) else ""
+        task = _clean_task_hint(task_hint, now, rtz) or task or _extract_task(raw=work, task_hint=None)
+        at_nine = f" {found.note}" if found.note else ""
 
         rolled_note = ""
         if skip_holidays:
@@ -1516,7 +1566,7 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
             logger.exception("_set_reminder: failed to persist reminder (task=%r).", task)
             return _err("I understood the reminder but couldn't save it.")
 
-        readable = due.strftime("%A, %B %d at %I:%M %p")
+        readable = due.strftime("%A, %B %d %Y at %I:%M %p" if abs((due - now).days) > 200 else "%A, %B %d at %I:%M %p")
         tz_note = f" ({_zone_label(tz_name)})" if tz_name else ""
         holiday_note = " I'll skip it on holidays." if skip_holidays and not rolled_note else ""
         logger.info("Reminder set: task=%r due=%s", task, due.isoformat())
@@ -1764,6 +1814,9 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
         wants_all = bool(_ALL_RE.search(raw)) and not entities.get("task")
         if not hint:
             if wants_all:
+                if len(pending) > 1 and not entities.get("sure"):
+                    return {"response": f"That cancels all {len(pending)} reminders. Say yes to confirm.", "data": {"status": "confirm", "count": len(pending)}, "confidence": 0.95, "needs_confirmation": True,
+                            "confirm_intent": "cancel_reminder", "confirm_entities": {"raw_query": raw, "sure": True}, "confirm_label": f"cancel all {len(pending)} reminders"}
                 return self._cancel_rows(pending, now)
             if len(pending) == 1:
                 return self._cancel_rows(pending, now)
@@ -2453,7 +2506,7 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
                 parsed = None
             if parsed:
                 iso_date = parsed.date().isoformat()
-        elif raw:
+        elif raw and not re.search(r"\b(?:what|which|list|show|all)\b.*\bholidays\b", raw, re.I):       # "this year" is no day
             try:
                 found = search_dates(raw, settings=settings)
             except Exception:
@@ -2481,7 +2534,7 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
             names = ", ".join(h.get("localName") or h.get("name", "") for h in holidays[:5])
             more = f" and {len(holidays) - 5} more" if len(holidays) > 5 else ""
             return _ok(
-                f"{country} has {len(holidays)} public holidays in {year}, including {names}{more}.",
+                f"{_COUNTRY_NAMES.get(country, country)} has {len(holidays)} public holidays in {year}, including {names}{more}.",
                 data={"country": country, "year": year, "holidays": holidays},
                 confidence=0.9,
             )
@@ -2496,12 +2549,12 @@ class ChronosEngine(ChronosPlanningMixin, BaseModule):
 
         if name:
             return _ok(
-                f"Yes — {iso_date} is {name} in {country}.",
+                f"Yes — {iso_date} is {name} in {_COUNTRY_NAMES.get(country, country)}.",
                 data={"date": iso_date, "country": country, "is_holiday": True, "name": name},
                 confidence=0.95,
             )
         return _ok(
-            f"No, {iso_date} is not a public holiday in {country}.",
+            f"No, {iso_date} is not a public holiday in {_COUNTRY_NAMES.get(country, country)}.",
             data={"date": iso_date, "country": country, "is_holiday": False},
             confidence=0.9,
         )
@@ -2904,7 +2957,9 @@ def _extract_day_range(raw: str, date_hint: str, now: datetime) -> Optional[list
         d = _resolve_day(raw, date_hint, now) if re.search(r"\b(?:today|tomorrow|tonight)\b", low) else None
         return [d] if d else None
     if len(dates) >= 2 and _RANGE_WORD_RE.search(text):
-        lo, hi = min(dates), max(dates)
+        lo, hi = dates[0], dates[1]
+        while hi < lo:                                       # said on a Tuesday, "monday to wednesday" ends after it begins
+            hi += timedelta(days=7 if re.search("|".join(_WEEKDAYS), low) else 365)
         return [lo + timedelta(days=i) for i in range((hi - lo).days + 1)]
     return sorted(set(dates))[:1] if len(dates) == 1 else sorted(set(dates))
 
@@ -3040,51 +3095,6 @@ def _fetch_forecast(lat: float, lon: float, tz_name: str = "UTC", days: int = 3)
 
 # -- one-shot reminder parsing ---------------------------------------------
 
-def _search_raw_datetime(
-    raw: str, naive_base: datetime, settings: dict[str, Any]
-) -> Optional[datetime]:
-    """Find a date/time fragment anywhere inside *raw* and return the
-    datetime it parses to, or ``None`` if nothing trustworthy is found.
-
-    ``search_dates()`` is used only to *locate* candidate fragments; each
-    candidate is re-parsed on its own with ``dateparser.parse()`` since
-    the datetimes ``search_dates()`` attaches to embedded matches are
-    unreliable (e.g. it can silently drop an explicit time like "9am"
-    and substitute the current time). Candidates are also required to
-    contain a digit or an unambiguous temporal keyword
-    (``_TEMPORAL_KEYWORD_RE``) — without that filter, ordinary words in
-    the reminder's task text (a name like "May" or "August") are
-    regularly mistaken for dates.
-
-    Among valid candidates, the first one that re-parses to a moment
-    strictly after *naive_base* is returned, so a stray false-positive
-    fragment earlier in the sentence doesn't shadow a real, later one.
-
-    Args:
-        raw (str): Your own words.
-        naive_base (datetime): The time from which "in two hours" counts.
-        settings (dict[str, Any]): Settings mapping.
-
-    Returns:
-        Optional[datetime]: The time that was found.
-    """
-    try:
-        found = search_dates(raw, languages=["en"], settings=settings)
-    except Exception:
-        logger.exception("search_dates() failed for raw=%r.", raw)
-        return None
-    if not found:
-        return None
-
-    for fragment, _ in found:
-        if not _TEMPORAL_KEYWORD_RE.search(fragment):
-            continue
-        candidate = dateparser.parse(fragment, languages=["en"], settings=settings)
-        if candidate is not None and candidate > naive_base:
-            return candidate
-    return None
-
-
 def _extract_task(raw: str, task_hint: Optional[str]) -> str:
     """Derive a human-readable task label from the raw query or NLU entity.
 
@@ -3145,88 +3155,55 @@ def _impossible_date(text: str) -> str:
     return ""
 
 
-def _parse_reminder_time(
-    raw: str,
-    date_hint: str,
-    time_hint: str,
-    base: datetime,
-) -> datetime:
-    """Parse a due-datetime for a reminder from available string inputs.
+def _hint_time(hint: Any) -> str:
+    """A time the language model took out, in words that can be read.
 
-    Resolution order
-    ----------------
-    1. Locate a date/time-bearing fragment anywhere inside the full *raw*
-       query and parse that fragment on its own (handles sentences like
-       "remind me to call John at 3pm tomorrow", where the surrounding
-       task text stops ``dateparser.parse()`` from matching the string
-       as a whole).
-    2. ``dateparser`` on the combination of *date_hint* and *time_hint*.
-    3. Named time-of-day matching against *time_hint* (morning, evening …).
+    Args:
+        hint (Any): Such as ``5pm`` or ``17:00``.
 
-    Returns a timezone-aware datetime in the same timezone as *base*.
+    Returns:
+        str: The same with "at", or "".
+    """
+    h = str(hint or "").strip()
+    return "" if h.lower() in ("", "none", "null") else h if re.match(r"(?:at|in|by)\b", h, re.I) else f"at {h}"
+
+
+def _task_of(rest: str) -> str:
+    """What a reminder is about, once its day and time are taken out.
+
+    Args:
+        rest (str): The rest of the request.
+
+    Returns:
+        str: The task, or "".
+    """
+    t = re.sub(r"^\s*(?:(?:hey\s+)?hestia[, ]+)?(?:please\s+|kindly\s+)?(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?"
+               r"(?:remind\s+me(?:\s+again)?|(?:set|create|add|make)\s+(?:me\s+)?(?:a\s+|an\s+)?(?:new\s+)?(?:reminder|alert)|reminder|don'?t\s+let\s+me\s+forget|mujhe)\b", "", rest, flags=re.I)
+    t = re.sub(r"\b(?:ko\s+)?(?:yaad\s+(?:dila(?:na|o|\s*do|\s*dena)|kara(?:na|o)))\b|\bka\s+reminder\s+(?:set\s+)?(?:karo|kar\s+do|laga\s*(?:o|do))\b", " ", t, flags=re.I)
+    t = re.sub(r"^[\s,:-]*(?:(?:to|that|about|for|of)\s+)*", "", t, flags=re.I)
+    t = re.sub(r"\s+", " ", t).strip(" ,.;:!?-")
+    return t if len(t) >= _MIN_TASK_LEN else ""
+
+
+def _parse_reminder_time(raw: str, date_hint: str, time_hint: str, base: datetime) -> datetime:
+    """When a reminder is due: from your own words (``core/when.py``), else from what the language model took out.
 
     Args:
         raw (str): Your own words.
-        date_hint (str): ``dateparser`` on the combination of *date_hint* and *time_hint*.
-        time_hint (str): ``dateparser`` on the combination of *date_hint* and *time_hint*.
-        base (datetime): Returns a timezone-aware datetime in the same timezone as *base*.
+        date_hint (str): The day as the language model gave it.
+        time_hint (str): The time as the language model gave it.
+        base (datetime): Now, with a time zone.
 
     Returns:
-        datetime: The parsed reminder time.
+        datetime: The moment, in the time zone of *base*.
 
     Raises:
-        ReminderParseError: When no strategy can produce a valid future datetime.
+        ReminderParseError: When no moment in the future can be read.
     """
-    naive_base = base.replace(tzinfo=None)  # dateparser wants naïve
-    settings = {
-        "PREFER_DATES_FROM": "future",
-        "RELATIVE_BASE": naive_base,
-        "RETURN_AS_TIMEZONE_AWARE": False,
-    }
-
-    # Strategy 1: find the date/time fragment inside the full sentence.
-    # ``dateparser.parse()`` on the whole sentence almost never matches
-    # once there's surrounding task text (names, verbs, etc.), so we
-    # first use ``search_dates()`` to locate the temporal fragment(s),
-    # then re-parse each fragment on its own. ``search_dates()``'s own
-    # returned datetimes are unreliable when the match is embedded in a
-    # longer string (it can drop an explicit time and substitute the
-    # current time instead), so the fragment text is always re-parsed
-    # rather than trusted directly.
-    parsed = _search_raw_datetime(raw, naive_base, settings)
-
-    # Strategy 2: explicit date + time entities
-    if parsed is None and (date_hint or time_hint):
-        combined = f"{date_hint} {time_hint}".strip()
-        parsed = dateparser.parse(combined, settings=settings)
-
-    # Strategy 3: named time-of-day fallback
-    if parsed is None and time_hint:
-        for label, (hour, minute, delta_days) in _TIME_OF_DAY.items():
-            if label in time_hint.lower():
-                candidate = base.replace(
-                    hour=hour, minute=minute, second=0, microsecond=0
-                ) + timedelta(days=delta_days)
-                if candidate > base:
-                    parsed = candidate.replace(tzinfo=None)
-                    break
-
-    if parsed is None:
-        raise ReminderParseError(
-            f"Could not parse a reminder time from raw={raw!r} "
-            f"date_hint={date_hint!r} time_hint={time_hint!r}."
-        )
-
-    # Re-attach the caller's timezone
-    tz = base.tzinfo or timezone.utc
-    aware = parsed.replace(tzinfo=tz)
-
-    if aware <= base:
-        raise ReminderParseError(
-            f"Parsed time {aware.isoformat()} is in the past (base={base.isoformat()})."
-        )
-
-    return aware
+    found = when.read(raw, base) or when.read(f"{date_hint or ''} {_hint_time(time_hint)}".strip(), base)
+    if found is None:
+        raise ReminderParseError(f"Could not parse a reminder time from raw={raw!r} date_hint={date_hint!r} time_hint={time_hint!r}.")
+    return found.at.replace(tzinfo=base.tzinfo or timezone.utc)
 
 
 def _ok(

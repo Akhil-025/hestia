@@ -508,6 +508,9 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
         """
         from core.undo import UNDO
         module = str(entities.get("module") or "").strip().lower() or None
+        named = re.search(r"\bundo (?:the |my )?last (\w+) change", str(entities.get("raw_query") or ""), re.I)
+        if named and any(e.module == named[1].lower() for e in UNDO.available()):
+            module = named[1].lower()
         result = UNDO.undo_last(module)
         return {"response": result["text"], "data": result, "confidence": 0.95 if result["ok"] else 0.6}
 
@@ -519,7 +522,7 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
         """
         from core.undo import UNDO
         import time as _time
-        entries = UNDO.available()
+        entries = [e for e in UNDO.available() if not e.outside]
         if not entries:
             return {"response": "There's nothing to undo right now.", "data": {"entries": []}, "confidence": 0.9}
         now = _time.time()

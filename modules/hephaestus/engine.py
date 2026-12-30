@@ -7,6 +7,7 @@ the state of the machine Hestia runs on. The web is Prometheus's.
 """
 from __future__ import annotations
 
+from core.answers import OK, UNAVAILABLE, UNKNOWN, answer, inside_data
 import logging
 import os
 import platform
@@ -59,6 +60,7 @@ class HephaestusEngine(BaseModule):
     SKILLS = "modules.hephaestus.skills"
 
     name = "hephaestus"
+    QUERIES = {"calculation_review": "query_calculation_review"}
 
     _INTENTS: frozenset[str] = frozenset({
         "open_app", "summarize_repo", "system_status", "machine_status", "port_check", "repo_health", "large_files",
@@ -126,6 +128,27 @@ class HephaestusEngine(BaseModule):
             bool: True if this module handles *intent*, otherwise False.
         """
         return intent in self._INTENTS
+
+    def query_calculation_review(self, params: dict) -> dict:
+        """Separates values that meet their tolerance from those that don't.
+
+        Args:
+            params (dict): What to ask about.
+
+        Returns:
+            dict: A state, the time and the values.
+        """
+        approved, failed = [], []
+        for row in params.get("values") or []:
+            try:
+                value, expected, tolerance = float(row["value"]), float(row["expected"]), float(row["tolerance"])
+                good = bool(row.get("unit")) and tolerance >= 0 and abs(value - expected) <= tolerance
+            except (KeyError, TypeError, ValueError):
+                good = False
+            (approved if good else failed).append(dict(row))
+        if not approved and not failed:
+            return answer(UNKNOWN, "No values were given")
+        return answer(approved=approved, failed=failed, assumptions=list(params.get("assumptions") or []))
 
     def handle(self, intent: str, entities: dict, context: dict) -> dict:
         """Dispatch an intent to its handler. Never raises.
@@ -336,7 +359,8 @@ class HephaestusEngine(BaseModule):
         Returns:
             dict: Response dict with the reply text under ``response``.
         """
-        text = _extract(entities, "text", "input", "value") or str(entities.get("raw_query") or "")
+        from core.request_origin import as_typed
+        text = as_typed(_extract(entities, "text", "input", "value") or str(entities.get("raw_query") or ""))          # base64 and hashes mind capitals
         op = _extract(entities, "tool", "operation", "op") or None
         try:
             r = techkit.dev_tool(text) if not op else techkit.dev_tool(text, op=op, value=_extract(entities, "value", "input") or None)

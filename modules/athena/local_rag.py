@@ -23,7 +23,7 @@ import threading
 from dataclasses import dataclass, field
 from math import isfinite
 from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from rank_bm25 import BM25Okapi
 
@@ -37,6 +37,10 @@ from modules.athena.pdf_processor import (
     get_organization_structure,
     get_supported_files,
 )
+
+if TYPE_CHECKING:
+    from chromadb.api import ClientAPI
+    from chromadb.api.models.Collection import Collection
 
 chromadb = chroma.load()
 logger = logging.getLogger(__name__)
@@ -363,7 +367,7 @@ class MergedLocalRAG:
     # Initialisation
     # ------------------------------------------------------------------
 
-    def _init_chroma(self) -> tuple[chromadb.PersistentClient, chromadb.Collection]:
+    def _init_chroma(self) -> tuple[ClientAPI, Collection]:
         """Open the store for the search by meaning.
 
         Returns:
@@ -692,6 +696,7 @@ class MergedLocalRAG:
 
     def get_chunks_for_file(
         self, file_name: str, subject: Optional[str] = None, limit: int = 30,
+        *, strict: bool = False,
     ) -> list[str]:
         """Raw chunk texts for one specific file, in original chunk order —
         NOT relevance-ranked, since "gather this document's content" and
@@ -704,6 +709,7 @@ class MergedLocalRAG:
             file_name (str): The name of the file.
             subject (Optional[str]): Subject line. Optional.
             limit (int): Maximum number of items to return. Defaults to ``30``.
+            strict (bool): Raise when the library can't be read, instead of giving nothing. Defaults to ``False``.
 
         Returns:
             list[str]: The entries, each a ``str``.
@@ -721,9 +727,17 @@ class MergedLocalRAG:
 
         docs = _unwrap(raw.get("documents", []))
         metas = _unwrap(raw.get("metadatas", []))
+        if strict:
+            if len(docs) != len(metas) or any(not d for d in docs):
+                raise ValueError("Incomplete document index. Reindex before translation.")
+            paths = {(m or {}).get("file_path") for m in metas}
+            if docs and (len(paths) != 1 or not all(paths)):
+                raise ValueError("Please select a single indexed file with a known path.")
+            if len(docs) > limit:
+                raise ValueError("Document exceeds the translation limit. Select a smaller section.")
         paired = sorted(
             zip(docs, metas),
-            key=lambda dm: (dm[1] or {}).get("chunk_number", 0),
+            key=lambda dm: tuple(int((dm[1] or {}).get(k) or 0) for k in ("page_number","chunk_number")),
         )
         return [d for d, _ in paired[:limit] if d]
 

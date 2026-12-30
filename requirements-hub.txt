@@ -43,3 +43,9 @@ openpyxl
 pandas
 scikit-learn
 keyring
+psycopg2-binary>=2.9.9
+redis>=5.0.1
+qdrant-client>=1.6.2
+prometheus-client
+langchain-core>=0.3
+regex

@@ -49,7 +49,6 @@ class MarketIntelligenceManager:
         self.db_manager = db_manager or DatabaseManager(config)
         self.metrics = metrics or MetricsCollector()
         self.redis = self.db_manager.get_redis_client()
-        self.vdb = self.db_manager.get_qdrant_client()
 
         # LLM client for agents
         self.llm_client = llm_client or LLMClient(config, fallback_llm=kimi_client)
@@ -65,6 +64,15 @@ class MarketIntelligenceManager:
         # loaded on first actual use (see _get_embedder) rather than here,
         # so constructing this manager never requires a model download.
         self._embedder: Optional[Any] = None
+
+    @property
+    def vdb(self) -> Any:
+        """The store of similar texts, opened on first use.
+
+        Returns:
+            Any: The Qdrant client.
+        """
+        return self.db_manager.get_qdrant_client()
 
     @property
     def orchestrator(self) -> Any:
@@ -675,11 +683,11 @@ class MarketIntelligenceManager:
         try:
             embedder = self._get_embedder()
             vector = embedder.encode(query, normalize_embeddings=True).tolist()
-            hits = self.vdb.search(
+            hits = self.vdb.query_points(                    # "search" is gone from current versions of the client
                 collection_name=self.config.qdrant_collection,
-                query_vector=vector,
+                query=vector,
                 limit=top_k,
-            )
+            ).points
             return [{"score": hit.score, **hit.payload} for hit in hits]
         except Exception as e:
             logger.warning("Qdrant similarity search failed (non-fatal): %s", e)

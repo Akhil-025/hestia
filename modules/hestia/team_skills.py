@@ -43,6 +43,23 @@ def _alone(text: str) -> bool:
     return False
 
 
+def _asks(text: str) -> bool:
+    """Whether a sentence is a request of its own, not an answer to a lesson's question.
+
+    Args:
+        text (str): The request.
+
+    Returns:
+        bool: True if so.
+    """
+    from core import urgent
+    from core import known_examples
+    from core.known_routes import asks_for_action
+    from core.slot_extract import extract_slots
+    known = known_examples.current.find(text) if known_examples.current is not None else None
+    return bool(urgent.emergency(text) or extract_slots(text) or asks_for_action(text) or known and known[0] not in ("chat", "team_lesson"))
+
+
 def _joint(m: dict) -> bool:
     """Whether a request is one for the team.
 
@@ -276,7 +293,7 @@ def team_teach(core: Any, text: str, m: dict) -> tuple[str, dict]:
 
 @SKILLS.add("team_lesson", r"(?:my |the )?answer(?: is|:)?\s*(?P<a>.+)", r"(?:it'?s |it is |i(?:'d| would)? say |i think (?:it'?s |it is )?|option |letter )?(?P<l>[a-e])(?: i think)?", r"(?P<n>next|go on|continue)(?: (?:part|step|please|with the (?:lesson|next (?:part|step))|the lesson))?", r"(?:please )?explain (?:it|that|this)(?: (?:again|once more))?(?P<x>(?: (?:again|differently|more simply|simpler|in (?:another|a different) way|step by step|with (?:an|another) example|as a story))*)", r"(?P<x2>i (?:don'?t|do not|didn'?t) (?:understand|get) (?:it|this|that))",
             r"(?P<r>read (?:it|this|this (?:part|step)|the (?:part|step)|that)(?: (?:out|aloud|to me))*)", r"(?P<w>(?!(?:what|who|where|when|why|how|which|is|are|do|does|did|can|could|will|would|should|hestia|hey|show|tell|remind|set|add|open|play|turn|make|teach|stop|start|yes|no)\b)[^?]{6,300})",
-            check=lambda m: lesson.warm() and not (m.get("n") and _alone("next step")) and (not m.get("w") or lesson.fits(m["w"]) and not _alone(m["w"])))
+            check=lambda m: lesson.warm() and not (m.get("n") and _alone("next step")) and (not m.get("w") or lesson.fits(m["w"]) and not _alone(m["w"]) and not _asks(m["w"])))
 def team_lesson(core: Any, text: str, m: dict) -> tuple[str, dict]:
     """Within a lesson: an answer, the next step, another explanation, or have it read aloud.
 

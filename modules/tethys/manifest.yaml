@@ -22,11 +22,19 @@ legacy_tables: {}
 reads_nouns: []
 data_paths:
 - tethys/
-queries_exposed: []
+queries_exposed:
+- name: desktop_capabilities
+  description: Which office tools are here and what can be edited.
+  version: 1
+- name: office_artifact_check
+  description: Reopens a file Hestia made and counts its sheets or pages and formula errors.
+  version: 1
 heartbeat_jobs: []
 health_checks: []
 intents:
 - tethys_app_time
+- tethys_calc_edit
+- tethys_calc_undo
 - tethys_capabilities
 - tethys_change
 - tethys_compare
@@ -35,8 +43,11 @@ intents:
 - tethys_copies_aside
 - tethys_diagnose
 - tethys_disk_forecast
+- tethys_graphics_card
 - tethys_history
 - tethys_inspect
+- tethys_make_folder
+- tethys_office_check
 - tethys_organise
 - tethys_organise_undo
 - tethys_press
@@ -65,7 +76,11 @@ autonomy_defaults:
   - tethys_undo
   L2 act and tell:
   - tethys_app_time
+  - tethys_calc_edit
+  - tethys_calc_undo
   - tethys_copies_aside
+  - tethys_graphics_card
+  - tethys_make_folder
   - tethys_organise
   - tethys_organise_undo
   - tethys_press
@@ -86,6 +101,7 @@ autonomy_defaults:
   - tethys_disk_forecast
   - tethys_history
   - tethys_inspect
+  - tethys_office_check
   - tethys_report
   - tethys_screen_log
   - tethys_workspace_list

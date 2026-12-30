@@ -439,9 +439,9 @@ class TestMeals:
         """
         e = make(tmp_path)
         e._food_lookup = lambda name, limit=3: [
-            {"name": "Paneer", "calories_kcal_100g": 300, "protein_g_100g": 18}
+            {"name": "Zorbel", "calories_kcal_100g": 300, "protein_g_100g": 18}
         ]
-        r = e._log_meal({"food": "paneer", "grams": 150}, NOW)
+        r = e._log_meal({"food": "zorbel", "grams": 150}, NOW)
         assert r["data"]["kcal"] == 450 and r["data"]["estimated"] is True
         assert "estimate" in r["response"] and "rough" in r["response"]
         assert r["data"]["protein_g"] == pytest.approx(27)

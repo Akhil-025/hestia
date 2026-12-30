@@ -30,6 +30,8 @@ Honest limits, repeated in the replies where they matter:
 """
 from __future__ import annotations
 
+from core.money import money as _money
+
 import csv
 import math
 import re
@@ -67,7 +69,7 @@ _MULTIPLIERS = (
 )
 
 
-def parse_amount(raw: Any) -> Optional[float]:
+def parse_amount(raw: Any, limit: float = MAX_AMOUNT) -> Optional[float]:
     """A positive, finite amount from whatever the NLU handed over.
 
     Accepts numbers and strings like ``"₹1,500"``, ``"1500 rupees"``, ``"5k"``,
@@ -76,6 +78,7 @@ def parse_amount(raw: Any) -> Optional[float]:
 
     Args:
         raw (Any): The value as you said it.
+        limit (float): The largest value that can be meant. Defaults to ``MAX_AMOUNT``.
 
     Returns:
         Optional[float]: The parsed amount.
@@ -102,7 +105,7 @@ def parse_amount(raw: Any) -> Optional[float]:
             if pattern.match(rest.strip()):
                 value *= factor
                 break
-    if not math.isfinite(value) or value <= 0 or value > MAX_AMOUNT:
+    if not math.isfinite(value) or value <= 0 or value > limit:
         return None
     return value
 
@@ -117,7 +120,7 @@ def money(value: float, symbol: str = "₹") -> str:
     Returns:
         str: The text.
     """
-    return f"{symbol}{value:,.0f}"
+    return _money(value, symbol)
 
 
 # ---------------------------------------------------------------------------

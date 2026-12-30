@@ -26,6 +26,9 @@ queries_exposed:
 - name: dinner_today
   description: What is planned for dinner today.
   version: 1
+- name: pantry_availability
+  description: Which wanted ingredients are in stock and which are missing.
+  version: 1
 heartbeat_jobs:
 - name: pantry_watch
   cadence: once a day

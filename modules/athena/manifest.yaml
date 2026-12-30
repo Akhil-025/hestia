@@ -34,6 +34,9 @@ reads_nouns: []
 data_paths:
 - athena/
 queries_exposed:
+- name: evidence_bundle
+  description: Passages on a topic with their document and page.
+  version: 1
 - name: find_file
   description: Find a file on the laptop by exact name, using the laptop-wide index.
   version: 1

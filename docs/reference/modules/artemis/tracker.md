@@ -355,7 +355,7 @@ In-memory representation of a single goal.
 ### Goal.__init__
 
 ```python
-__init__(name: str, progress: float=0.0, status: str='active', created_at: str='', updated_at: str='', due_date: Optional[str]=None, priority: Optional[str]=None, milestones: Optional[list]=None) -> None
+__init__(name: str, progress: float=0.0, status: str='active', created_at: str='', updated_at: str='', due_date: Optional[str]=None, priority: Optional[str]=None, milestones: Optional[list]=None, completed_at: Optional[str]=None) -> None
 ```
 
 Initialise the ``Goal``.
@@ -363,13 +363,14 @@ Initialise the ``Goal``.
 **Arguments**
 
 - `name` (`str`): Name to use.
-- `progress` (`float`): How far it is, from 0 to 100. Defaults to ``0.0``.
+- `progress` (`float`): How far it is, from 0 to 1. Defaults to ``0.0``.
 - `status` (`str`): The state to look for or to set. Defaults to ``'active'``.
 - `created_at` (`str`): When it was made. Defaults to ``''``.
 - `updated_at` (`str`): When it was last changed. Defaults to ``''``.
 - `due_date` (`Optional[str]`): The day by which it should be done. Optional.
 - `priority` (`Optional[str]`): How urgent it is. Optional.
 - `milestones` (`Optional[list]`): The steps on the way to the goal. Optional.
+- `completed_at` (`Optional[str]`): When it was reached, if that is known. Optional.
 
 ### Goal.to_dict
 
@@ -410,7 +411,7 @@ Clamp *progress* to [0, 1] and update the goal.
 
 **Arguments**
 
-- `progress` (`float`): How far it is, from 0 to 100.
+- `progress` (`float`): How far it is, from 0 to 1.
 
 ### Goal.set_milestones
 
@@ -1069,7 +1070,7 @@ Set *progress* (0.0 – 1.0) for *name*, auto-completing at 1.0.
 **Arguments**
 
 - `name` (`str`): The name.
-- `progress` (`float`): How far it is, from 0 to 100.
+- `progress` (`float`): How far it is, from 0 to 1.
 
 **Raises**
 

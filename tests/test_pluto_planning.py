@@ -1460,7 +1460,7 @@ class TestPinnedByMutationTesting:
         _, pm, _ = env
         r = pm.scenario_plan({"initial": 100000, "years": 10, "rate": 10})
         assert r["data"]["base"]["final"] == pytest.approx(100000 * 1.1 ** 10, rel=1e-9)
-        assert "from a ₹100,000 start" in r["response"]
+        assert "from a ₹1,00,000 start" in r["response"]
 
     def test_scenario_range_wording(self, env):
         """Test scenario range wording.

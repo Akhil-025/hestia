@@ -449,11 +449,11 @@ class HermesEngine(BaseModule):
         if intent == "read_email":
             return self._read_email(entities)
         if intent == "send_email":
-            return self._send_email(entities)
+            return _proven(self._send_email(entities))
         if intent == "list_events":
             return self._list_events(entities)
         if intent == "create_event":
-            return self._create_event(entities)
+            return _proven(self._create_event(entities))
         if intent == "delete_events":
             return self._delete_events(entities)
         if intent == "update_last_event":
@@ -471,13 +471,13 @@ class HermesEngine(BaseModule):
         if intent == "inbox_zero":
             return self._inbox_zero(entities)
         if intent == "book_meeting_slot":
-            return self._book_meeting_slot(entities)
+            return _proven(self._book_meeting_slot(entities))
         if intent == "todoist_list_tasks":
             return self._todoist_list(entities)
         if intent == "todoist_add_task":
-            return self._todoist_add(entities)
+            return _proven(self._todoist_add(entities))
         if intent == "todoist_complete_task":
-            return self._todoist_complete(entities)
+            return _proven(self._todoist_complete(entities))
         if intent == "todoist_prioritize":
             return self._todoist_prioritize(entities)
         if intent == "save_template":
@@ -839,11 +839,11 @@ class HermesEngine(BaseModule):
             success = self._google.send_email(to, subject, body)
         except Exception:
             logger.exception("send_email() raised for to=%r.", to)
-            return _err("I couldn't send that email due to an unexpected error.")
+            return _unclear("I couldn't confirm that the email went. Check your Sent folder before sending it again.")
 
         if success:
             logger.info("send_email: message sent to %r.", to)
-            return _ok(f"Email sent to {to}.", confidence=0.9)
+            return _ok(f"Email sent to {to}.", data={"status": "sent"}, confidence=0.9)
 
         logger.warning("send_email: send_email() returned False for to=%r.", to)
         return _err("I couldn't send that email.")
@@ -976,7 +976,7 @@ class HermesEngine(BaseModule):
                             and abs((c_start - start_dt).total_seconds()) < 60):
                         return _ok(f"{title!r} is already on your calendar at "
                                    f"{_clock(c.start, self._tz)}, so I didn't add it again.",
-                                   data={"duplicate": True})
+                                   data={"duplicate": True, "status": "already_done"})
                 except Exception:
                     continue
             if clashes:
@@ -2283,11 +2283,11 @@ class HermesEngine(BaseModule):
             return _err(str(exc))
         except Exception:
             logger.exception("Todoist add raised.")
-            return _err("I couldn't add that task due to an unexpected error.")
+            return _unclear("I couldn't confirm that. Check Todoist before you add the task again.")
         when = f", due {task.due_string or due}" if (task.due_string or due) else ""
         pr = f", priority {task.ui_priority}" if task.priority >= 2 else ""
         return _ok(f"Added {task.content!r} to Todoist{when}{pr}.",
-                   data={"task": task.to_dict()}, confidence=0.9)
+                   data={"task": task.to_dict(), "status": "done"}, confidence=0.9)
 
     def _todoist_complete(self, entities: dict) -> dict:
         """Tick off a task in Todoist.
@@ -2328,9 +2328,9 @@ class HermesEngine(BaseModule):
             return _err(str(exc))
         except Exception:
             logger.exception("Todoist complete raised.")
-            return _err("I couldn't complete that task due to an unexpected error.")
+            return _unclear("I couldn't confirm that. Check Todoist before you complete the task again.")
         return _ok(f"Marked {target.content!r} as done in Todoist.",
-                   data={"task": target.to_dict()}, confidence=0.9)
+                   data={"task": target.to_dict(), "status": "done"}, confidence=0.9)
 
     def _book_meeting_slot(self, entities: dict) -> dict:
         """Put one of the times ``find_meeting_slot`` just proposed on the
@@ -2450,7 +2450,7 @@ class HermesEngine(BaseModule):
             ok = self._google.create_event(**kwargs)
         except Exception:
             logger.exception("book_meeting_slot: create_event raised for %r.", title)
-            return _err("I couldn't book that meeting due to an unexpected error.")
+            return _unclear("I couldn't confirm that booking. Check your calendar before booking again.")
         if not ok:
             return _err("I couldn't book that meeting.")
         self._last_slots = None
@@ -2458,7 +2458,7 @@ class HermesEngine(BaseModule):
         sent = f" Invitations are on their way to {', '.join(attendees)}." if attendees else ""
         logger.info("book_meeting_slot: %r booked at %s (%d invitee(s)).",
                     title, start.isoformat(), len(attendees))
-        return _ok(f"Booked {title!r} for {when}.{sent}", confidence=0.9)
+        return _ok(f"Booked {title!r} for {when}.{sent}", data={"status": "done"}, confidence=0.9)
 
 
 # ---------------------------------------------------------------------------
@@ -2836,6 +2836,32 @@ def _err(response: str) -> dict[str, Any]:
         dict[str, Any]: Response dict with the reply text under ``response``.
     """
     return {"response": response, "data": {}, "confidence": 0.0}
+
+
+def _unclear(response: str) -> dict[str, Any]:
+    """Says that something may or may not have happened.
+
+    Args:
+        response (str): The words.
+
+    Returns:
+        dict[str, Any]: Response dict.
+    """
+    return {"response": response, "data": {"status": "unknown"}, "confidence": 0.0}
+
+
+def _proven(out: dict) -> dict:
+    """Marks a send that neither succeeded nor was left unclear as not done.
+
+    Args:
+        out (dict): The reply.
+
+    Returns:
+        dict: The reply, with a status.
+    """
+    if isinstance(out, dict) and not out.get("needs_confirmation") and not (out.get("data") or {}).get("status"):
+        out["data"] = {**(out.get("data") or {}), "status": "cannot"}
+    return out
 
 
 def _clarify(

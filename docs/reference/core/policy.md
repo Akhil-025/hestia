@@ -80,6 +80,22 @@ What is wrong with the rules in a config.
 
 - `list[str]`: One sentence for each mistake.
 
+## guest_may
+
+```python
+guest_may(intent: str) -> bool
+```
+
+Whether a guest may use an ability.
+
+**Arguments**
+
+- `intent` (`str`): The ability.
+
+**Returns**
+
+- `bool`: True for the house, the time, the weather and first aid.
+
 ## Policy
 
 ```python

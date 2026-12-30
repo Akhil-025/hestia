@@ -159,10 +159,10 @@ class TestClarification:
 
 class TestRegistry:
     """Tests for registry."""
-    def test_routes_to_the_registered_module_with_a_confidence_floor(self):
-        """Check that it routes to the registered module with a confidence floor."""
+    def test_routes_to_the_registered_module_preserving_confidence(self):
+        """Check that it routes to the registered module with the original score."""
         d = decide("any mail", intent="read_email", confidence=0.6)
-        assert d["primary"] == "hermes" and d["confidence"] == 0.9
+        assert d["primary"] == "hermes" and d["confidence"] == 0.6
         assert d["intent"] == "read_email" and d["synthesize"] is False
 
     def test_high_nlu_confidence_is_kept_above_the_floor(self):

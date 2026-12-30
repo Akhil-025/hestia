@@ -1,0 +1,87 @@
+/* The home page. Colours come from the prints in static/img/prints; they are defined in fonts.css. */
+body:has(#olympus:not([hidden])) :is(.main-wrap,.mobile-tabbar,.sidebar){display:none!important}
+#olympus{position:relative;z-index:22;width:100%;height:100%;overflow:auto;color:var(--text);background:var(--bg);font:17px/1.5 Mukta,sans-serif;scrollbar-color:var(--border2) var(--bg);--side:clamp(20px,5vw,84px)}
+#olympus *{box-sizing:border-box}
+#olympus button,#olympus input{font:inherit;color:inherit;background:none;border:0;border-radius:0;padding:0;margin:0;box-shadow:none;letter-spacing:0}
+#olympus button{cursor:pointer}
+#olympus :focus-visible{outline:3px solid var(--fire);outline-offset:3px}
+#olympus [hidden],#olympus[hidden]{display:none!important}
+
+.o-head{display:flex;align-items:center;gap:clamp(20px,4vw,64px);height:66px;padding:0 var(--side);background:var(--bg)}
+#olympus .o-logo{display:flex;align-items:center;gap:10px;font:700 27px/1 Eczar,serif}
+.o-logo span{padding-top:5px}
+.o-head nav{display:flex;gap:clamp(18px,2.4vw,38px);flex:1}
+.o-actions{display:flex;gap:clamp(16px,2vw,30px)}
+#olympus .o-head :is(nav,.o-actions) button{min-height:44px;font-weight:500}
+#olympus .o-head :is(nav,.o-actions) button:hover,#olympus .o-line button:hover{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:5px}
+
+.o-hero{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:0 clamp(30px,6vw,110px);padding:clamp(30px,4.2vw,64px) var(--side) 0;background:var(--sea);color:var(--foam);overflow:hidden}
+#olympus h1{font:700 clamp(48px,min(6.3vw,13vh),112px)/.98 Eczar,serif;letter-spacing:-.022em;margin:0 0 .42em;color:inherit;text-wrap:balance}
+#o-ask{display:flex;background:var(--foam);color:#14272d;height:62px;max-width:720px}
+#olympus #o-text{flex:1;min-width:0;padding:0 20px;font-size:19px;cursor:text;outline-offset:-3px}
+#o-text::placeholder{color:#4a6163;opacity:1}
+#olympus #o-ask button{padding:0 22px;font-weight:600}
+#olympus #o-ask button:hover{background:#c5dad0}
+#olympus #o-ask .o-send{background:var(--fire);color:#14272d}
+#olympus #o-ask .o-send:hover{background:#ffa552}
+.o-quick{display:flex;flex-wrap:wrap;gap:0 26px;margin-top:10px}
+#olympus .o-quick button{min-height:44px;text-decoration:underline;text-decoration-color:#7ea6ad;text-underline-offset:5px}
+#olympus .o-quick button:hover{text-decoration-color:currentColor}
+.o-day{align-self:end;font-size:18px}
+.o-day h2{color:inherit}
+#olympus .o-day h2{font:600 21px/1.3 Eczar,serif;margin:0 0 6px}
+#olympus .o-day button{display:flex;justify-content:space-between;gap:20px;width:100%;text-align:left;padding:7px 0;border-top:1px solid #4d7f8b}
+.o-day button span:first-child{min-width:0;overflow-wrap:anywhere}
+.o-day button span+span{color:#b9d3cd;white-space:nowrap}
+#olympus .o-day button:hover span:first-child{text-decoration:underline;text-underline-offset:4px}
+.o-frieze{grid-column:1/-1;display:flex;align-items:flex-end;justify-content:space-between;margin:clamp(26px,3vw,48px) calc(var(--side)*-.45) 0;height:clamp(190px,min(23.500vw,40vh),430px);gap:1vw}
+.o-frieze img{height:100%;width:auto;flex:none;display:block}
+
+.o-temple{padding:clamp(30px,3.400vw,54px) var(--side) 70px;border-top:10px solid var(--fire)}
+.o-line{display:flex;justify-content:space-between;align-items:baseline;gap:20px}
+#olympus .o-line h2{font:700 clamp(32px,3.1vw,52px)/1.1 Eczar,serif;margin:0;color:inherit}
+#olympus .o-line button{min-height:44px;font-weight:500}
+.o-gallery{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:36px clamp(22px,3.200vw,56px);margin-top:26px;align-items:start}
+.o-gallery h3{font:600 22px/1.2 Eczar,serif;padding-bottom:8px;border-bottom:3px solid var(--text);margin:0 0 8px}
+#olympus .o-deity{display:grid;grid-template-columns:50px 1fr;gap:0 15px;align-items:center;width:100%;text-align:left;padding:8px 0}
+.mark{display:block;width:50px;height:50px;background:var(--god);padding:9px;flex:none}
+.mark svg{display:block;width:100%;height:100%;fill:#14272d;stroke:none}
+.o-deity .mark{grid-row:1/3}
+#olympus .o-deity b{align-self:end;font:600 21px/1.15 Eczar,serif}
+#olympus .o-deity small{align-self:start;font-size:15px;line-height:1.3;color:var(--muted)}
+#olympus .o-deity:hover b{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px}
+
+#o-dialog{background:var(--surface);color:var(--text);border:0;border-top:10px solid var(--fire);padding:24px 32px 30px;margin:auto;width:min(680px,94vw);max-height:86dvh}
+#o-dialog::backdrop{background:#0a2129d9}
+#olympus #o-dialog h2{font-size:36px}
+#olympus #o-filter{width:100%;height:50px;padding:0 14px;margin:14px 0;background:var(--bg);border:2px solid var(--text);cursor:text}
+.o-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px}
+#o-panel .o-list button{padding:9px 0;text-align:left;border-top:1px solid var(--border);min-height:44px}
+#o-panel p{margin:14px 0;font-size:19px;max-width:34em}
+#o-panel.o-bio>.mark{width:84px;height:84px;padding:14px;margin-top:14px}
+#o-panel.o-bio h3{font:600 19px/1.3 Eczar,serif;margin:22px 0 6px}
+#olympus #o-panel>button{display:block;width:100%;text-align:left;padding:11px 0;border-top:1px solid var(--border)}
+#olympus #o-panel button:hover{color:var(--accent)}
+#olympus #o-panel>.o-tool{display:inline-block;width:auto;background:var(--on);color:var(--on-text);padding:11px 20px;margin:20px 20px 0 0;border:0;font-weight:600}
+#olympus #o-panel>.o-tool:hover{color:var(--on-text);text-decoration:underline;text-underline-offset:4px}
+
+@media(max-width:1080px){.o-gallery{grid-template-columns:repeat(2,minmax(0,1fr))}.o-head nav{display:none}.o-head{justify-content:space-between}}
+@media(max-width:820px){
+.o-hero{grid-template-columns:minmax(0,1fr);gap:28px}
+.o-frieze{height:210px;justify-content:center;gap:10px;margin-top:0}
+.o-frieze img:first-child{display:none}
+}
+@media(max-width:560px){
+#olympus{font-size:16px}
+.o-head{height:58px}.o-actions{gap:14px}
+#olympus .o-logo{font-size:23px;gap:8px}.o-logo img{width:24px;height:auto}
+#olympus h1{font-size:clamp(44px,14.500vw,64px)}
+#o-ask{height:auto;flex-wrap:wrap}
+#olympus #o-text{flex:1 0 100%;height:56px;padding:0 16px;font-size:18px}
+#olympus #o-ask button{flex:1;height:48px;border-top:1px solid #a9c4b8}
+.o-frieze{height:150px;gap:4px}
+.o-gallery{grid-template-columns:minmax(0,1fr);gap:28px}
+.o-line{flex-wrap:wrap;gap:0 20px}
+.o-list{grid-template-columns:minmax(0,1fr)}
+#o-dialog{padding:16px 20px 22px}
+}

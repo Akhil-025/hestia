@@ -176,3 +176,20 @@ Say, for example: "my invoice details are Omkar Rao, Pune".
 **Returns**
 
 - `tuple[str, dict]`: A confirmation.
+
+## _findings_sheet
+
+```python
+_findings_sheet(title, body)
+```
+
+Make a two-column workbook from findings.
+
+**Arguments**
+
+- `title` (`str`): The workbook's title.
+- `body` (`str`): Findings as "Source: text", with an empty line between them.
+
+**Returns**
+
+- `dict`: The receipt.

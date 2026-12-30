@@ -18,7 +18,7 @@ Behaviour notes
   ``sys.modules``) so a missing library still raises ``ImportError`` at the
   call site, exactly as a direct ``from sentence_transformers import ...``
   would. Callers that already wrap model loading in try/except keep working.
-* ``device=None`` auto-picks CUDA when available, else CPU.
+* ``device=None`` auto-picks CUDA when available and the card has room beside the language model (8 GB), else CPU.
 * ``clear_cache()`` drops every cached model (used by tests and available to
   callers that want to free RAM, e.g. after a long idle period).
 """
@@ -46,6 +46,9 @@ def _resolve_device(device: Optional[str]) -> str:
     """
     if device:
         return device
+    from core.gpu import small
+    if small():                                    # a 6 GB card is needed for the language model; these texts take milliseconds without it
+        return "cpu"
     try:
         import torch
         return "cuda" if torch.cuda.is_available() else "cpu"

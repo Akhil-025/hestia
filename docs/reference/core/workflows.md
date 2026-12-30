@@ -335,7 +335,7 @@ Run a workflow as a job: finished steps are kept when it is interrupted.
 ### Workflows._act
 
 ```python
-_act(name: str, s: dict, have: dict, approved: bool, allow: set) -> str
+_act(name: str, s: dict, have: dict, approved: bool, allow: set, begin: Callable[[], None]=lambda: None) -> str
 ```
 
 Carry out a request.
@@ -347,6 +347,7 @@ Carry out a request.
 - `have` (`dict`): Earlier results.
 - `approved` (`bool`): Whether you approved this text.
 - `allow` (`set`): Risks the file allows.
+- `begin` (`Callable[[], None]`): Called just before something that must not be repeated.
 
 **Returns**
 

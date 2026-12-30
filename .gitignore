@@ -86,3 +86,7 @@ config/google_credentials.json
 # The key that signs the Android app: keep a copy, never publish it
 companion/android/signing.jks
 companion/android/build/
+
+# The voice model (206 MB, python -m core.kokoro_voice gets it) and the settings kept by scripts/fast_mode.py
+/models/
+/config/*.before-fast

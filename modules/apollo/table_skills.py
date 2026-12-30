@@ -45,6 +45,8 @@ _MEDICINES: tuple[tuple[str, dict, str], ...] = (
 )
 _SWEET = ("sugar", "jaggery", "honey", "condensed milk", "dates")
 _RICH = ("ghee", "butter", "cream", "cheese", "coconut")
+#: Allergies that are no matter of food.
+_DRUG = re.compile(r"cillin|sulfa|sulpha|cef|ceph|mycin|floxacin|cycline|aspirin|ibuprofen|diclofenac|paracetamol|nsaid|codeine|morphine|iodine|contrast|latex|an(?:a)?esthe|insulin|vaccine|dust|pollen|mites?|pet|cat|dog|bee|wasp|nickel|perfume", re.I)
 _ASK = "I go by your medical file; your doctor or pharmacist knows your case."
 
 
@@ -159,7 +161,9 @@ def eating_advice(ap: Any, text: str, m: dict) -> tuple[str, dict]:
     """
     got = judge(ap, {})
     ill, take = _file()
-    out = [f"- Never: {listed(got['allergies'])} (allergy or intolerance)."] if got["allergies"] else []
+    eaten = [a for a in got["allergies"] if not _DRUG.search(a)]
+    drugs = [a for a in got["allergies"] if _DRUG.search(a)]
+    out = [f"- Never: {listed(eaten)} (allergy or intolerance)."] if eaten else []
     general = {"sweet": "Sugar, honey and jaggery raise blood sugar quickly", "carbs": "Large portions of rice, bread or pasta raise blood sugar; go for smaller ones with vegetables and protein", "sodium": "Salt: the WHO advises under 2,000 mg of sodium a day, about a teaspoon of salt with everything in it", "rich": "Ghee, butter, cream and cheese: use oil, and less of it"}
     for table, mine in ((_CONDITIONS, ill), (_MEDICINES, take)):
         for rx, rule, say in table:
@@ -169,6 +173,8 @@ def eating_advice(ap: Any, text: str, m: dict) -> tuple[str, dict]:
                 names = listed(list(rule.get("food") or kinds)[:6]) or "meat, fish and eggs"
                 words = next((general[k] for k in general if k in rule), "") or say.format(medicine=who, foods=names, amount="", share="")
                 out.append(f"- {words} (because of: {who}).")
+    if drugs and out:
+        out.append(f"- Your allergy to {listed(drugs)} is about medicines, not food. Tell every doctor and pharmacist.")
     if not out:
         return "Your medical file names no allergy, condition or medicine that I have a food rule for. Add one with, for example, \"add allergy to peanuts\" or \"add condition high blood pressure\".", got
     return "For your food:\n" + "\n".join(dict.fromkeys(out)) + f"\n{_ASK} Demeter asks me about this before she suggests a dish.", got

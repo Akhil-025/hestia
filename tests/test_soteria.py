@@ -189,21 +189,38 @@ def test_every_check_is_complete():
 
 
 @pytest.fixture
-def linux(tmp_path, monkeypatch):
+def sh(monkeypatch):
+    """The ``sh`` that the Linux checks run in. On Windows it is Git's, which usually isn't on the PATH.
+
+    Args:
+        monkeypatch: Extends the PATH.
+    """
+    if shutil.which("sh"):
+        return
+    git = shutil.which("git")
+    folder = next((d / "usr/bin" for d in Path(git).resolve().parents if (d / "usr/bin/sh.exe").is_file()), None) if git else None
+    if folder is None:
+        pytest.skip("There is no sh here")
+    monkeypatch.setenv("PATH", os.environ["PATH"] + os.pathsep + str(folder))
+
+
+@pytest.fixture
+def linux(tmp_path, monkeypatch, sh):
     """The Linux list with harmless checks that change a file.
 
     Args:
         tmp_path: A folder.
         monkeypatch: Swaps the list.
+        sh: The shell.
 
     Returns:
         SimpleNamespace: ``shield`` and the file ``at``.
     """
     f = tmp_path / "setting"
     f.write_text("off", encoding="utf-8")
-    C = shield.Check
+    C, p = shield.Check, f.as_posix()                                    # sh would swallow backslashes
     monkeypatch.setattr(shield, "LINUX", (
-        C("t.easy", "The easy one is on", "software", "Because.", f"cat {f}", "^on$", f"printf on > {f}", f"printf off > {f}", admin=False, weight=3, note="It hums"),
+        C("t.easy", "The easy one is on", "software", "Because.", f'cat "{p}"', "^on$", f'printf on > "{p}"', f'printf off > "{p}"', admin=False, weight=3, note="It hums"),
         C("t.strict", "The strict one is on", "network", "Because.", "echo off", "^on$", "false", "true", admin=False, strict=True),
         C("t.hand", "Only you can do this one", "hardware", "Because.", "echo off", "^on$", how="Turn the knob.")))
     monkeypatch.setattr(shield, "describe", lambda system, real=shield.describe: real(system))
@@ -773,17 +790,19 @@ def test_a_lost_phone_cant_switch_protection_off(soteria, text):
             assert "The easy one" in ask(soteria, "check the security of my laptop")["response"]
 
 
-def test_another_computer_is_asked_there_too(soteria, tmp_path, monkeypatch):
+def test_another_computer_is_asked_there_too(soteria, tmp_path, monkeypatch, sh):
     """The real companion carries it out with its own list, only after the person there said yes, and undoes it from its own record.
 
     Args:
         soteria: The module.
         tmp_path: A folder.
         monkeypatch: Swaps the question on the screen.
+        sh: The shell.
     """
     sys.path.insert(0, str(ROOT / "companion"))
     import hestia_companion as c
     home, target = tmp_path / "other", tmp_path / "remote"
+    p = target.as_posix()
     home.mkdir()
     target.write_text("off", encoding="utf-8")
     monkeypatch.setattr(c, "HOME", home)
@@ -793,7 +812,7 @@ def test_another_computer_is_asked_there_too(soteria, tmp_path, monkeypatch):
     monkeypatch.setattr(device_words, "_names", [("work desktop", "desktop", True)])
     assert "allow security" in ask(soteria, "check the security of my work desktop")["response"]
     text = (ROOT / "core" / "shield.py").read_text(encoding="utf-8")
-    fake = f"\nLINUX = (Check('t.easy', 'The screen locks by itself', 'software', 'w', 'cat {target}', '^on$', 'printf on > {target}', 'printf off > {target}', admin=False),)\n"
+    fake = f"\nLINUX = (Check('t.easy', 'The screen locks by itself', 'software', 'w', 'cat \"{p}\"', '^on$', 'printf on > \"{p}\"', 'printf off > \"{p}\"', admin=False),)\n"
     text = text.replace("\ndef _sh(", fake + "\ndef _sh(", 1).replace('self.system = system or {', 'self.system = "linux" or {')
 
     class Net:

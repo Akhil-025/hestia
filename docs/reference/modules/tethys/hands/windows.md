@@ -93,6 +93,24 @@ The key events that type a text, in any script and with emoji.
 
 - `list[Input]`: Down and up for each UTF-16 unit.
 
+## stroke_events
+
+```python
+stroke_events(code: int, scan: int, caps: bool=False) -> list[Input]
+```
+
+The strokes of a real key for a character, as a keyboard sends them. Every program understands these.
+
+**Arguments**
+
+- `code` (`int`): From ``VkKeyScanExW``: the key in the low byte; 256 for Shift.
+- `scan` (`int`): The key's place on the keyboard.
+- `caps` (`bool`): Whether Caps Lock is on. Defaults to ``False``.
+
+**Returns**
+
+- `list[Input]`: Down and up, with Shift around them when the character needs it.
+
 ## combo_events
 
 ```python
@@ -422,6 +440,18 @@ Type a text, whatever the keyboard's language.
 - `text` (`str`): The text.
 - `stopped` (`Callable[[], bool]`): Says when to give up. Optional.
 
+### Hands._stroke
+
+```python
+_stroke(ch: str) -> None
+```
+
+Type one character: with its real key when the keyboard has one, because some programs (the calculator) ignore anything else.
+
+**Arguments**
+
+- `ch` (`str`): The character.
+
 ### Hands.press
 
 ```python
@@ -453,7 +483,7 @@ Turn the wheel in the middle of a window.
 escape() -> bool
 ```
 
-Whether Esc is held down now.
+Whether Esc is held down now, or was tapped since the last look.
 
 **Returns**
 

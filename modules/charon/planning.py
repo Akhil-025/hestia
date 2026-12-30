@@ -105,6 +105,8 @@ class Planning(Shared):
         if not places:
             return need("Where to?", f"plan a trip to {{}} {x}")
         name = " and ".join(places) if len(places) < 3 else f"{places[0]} to {places[-1]}"
+        if len(ds) > 1 and ds[-1] < ds[0]:
+            return need(f"That ends before it begins: {nice(ds[0].isoformat())} to {nice(ds[-1].isoformat())}. From when to when?", f"plan a {what or 'trip'} to {join([words._place(p) for p in places])} from {{}}")
         start, end = (ds[0].isoformat(), ds[-1].isoformat()) if ds else ("", "")
         same = next((t for t in self._trips() if t["name"].lower() == name.lower() and t["status"] not in ("cancelled", "completed") and (not start or t["starts"] == start)), None)
         if same:

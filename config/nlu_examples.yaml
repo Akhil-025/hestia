@@ -1590,9 +1590,9 @@ examples:
   entities: {}
   section: METIS (WRITING ASSISTANCE / EDITING)
 - utterance: make this sound more professional
-  intent: metis_detect_tone
+  intent: metis_rewrite_text
   entities:
-    target_tone: professional
+    goal: professional
   section: METIS (WRITING ASSISTANCE / EDITING)
 - utterance: rewrite this to sound more confident
   intent: metis_rewrite_text
@@ -4446,6 +4446,11 @@ examples:
   intent: aeolus_home_map
   entities: {}
   section: HERMES (GMAIL / CALENDAR)
+- utterance: pause the tv
+  intent: aeolus_tv
+  entities:
+    do: pause
+  section: HERMES (GMAIL / CALENDAR)
 - utterance: figure out whether I can afford a Goa trip in January and still finish my thesis
   intent: agent_run
   entities: {}
@@ -5638,6 +5643,29 @@ examples:
   intent: tethys_app_time
   entities: {}
   section: FROM A REAL SESSION
+- utterance: create folder called Fluids on desktop
+  intent: tethys_make_folder
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: are you using my gpu
+  intent: tethys_graphics_card
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: in C:/lab/pv.ods sheet Data set C1 to =A1/B1
+  intent: tethys_calc_edit
+  entities:
+    f: C:/lab/pv.ods
+    s: Data
+    e: C1 to =A1/B1
+  section: FROM A REAL SESSION
+- utterance: check the last workbook change
+  intent: tethys_office_check
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: undo the last workbook change
+  intent: tethys_calc_undo
+  entities: {}
+  section: FROM A REAL SESSION
 - utterance: what is on my agenda today
   intent: get_agenda
   entities:
@@ -6002,4 +6030,58 @@ examples:
 - utterance: is alexa connected
   intent: alexa_status
   entities: {}
+  section: FROM A REAL SESSION
+- utterance: run the pv project on C:/lab/readings.csv called Reflector test
+  intent: pv_project_run
+  entities:
+    f: C:/lab/readings.csv
+    name: Reflector test
+  section: FROM A REAL SESSION
+- utterance: in the pv project exclude session S2
+  intent: pv_project_correct
+  entities:
+    x: session S2
+  section: FROM A REAL SESSION
+- utterance: show the pv project
+  intent: pv_project_show
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: plan my study week for gate with 10 hours
+  intent: joint_study
+  entities:
+    s: gate
+    h: '10'
+  section: FROM A REAL SESSION
+- utterance: 'sort out my deadlines: thesis 6 hours by friday; assignment 2 hours by tomorrow'
+  intent: joint_deadlines
+  entities:
+    l: thesis 6 hours by friday; assignment 2 hours by tomorrow
+  section: FROM A REAL SESSION
+- utterance: turn the receipt C:/photos/bill.jpg into an expense
+  intent: joint_receipt
+  entities:
+    f: C:/photos/bill.jpg
+  section: FROM A REAL SESSION
+- utterance: check my trip to Pune from 10 to 12 January under 15000
+  intent: joint_travel_check
+  entities:
+    p: Pune
+    a: '10'
+    b: 12 January
+    m: '15000'
+  section: FROM A REAL SESSION
+- utterance: weekly meals and shopping within 1500 rupees
+  intent: joint_meals
+  entities:
+    m3: '1500'
+  section: FROM A REAL SESSION
+- utterance: show the hardware checklist
+  intent: hardware_checks
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: check 9 works
+  intent: hardware_check_set
+  entities:
+    n: '9'
+    how: works
   section: FROM A REAL SESSION

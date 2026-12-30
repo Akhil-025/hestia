@@ -8,9 +8,7 @@ Fixed for Hestia integration: config import is now relative.
 import io
 import logging
 import os
-import platform
 import re
-import shutil
 from typing import Any, Dict, List, Optional
 
 import fitz  # pymupdf
@@ -41,42 +39,6 @@ _MAX_HEADING_CHARS  = 120
 
 
 # ---------------------------------------------------------------------------
-# Tesseract configuration
-# ---------------------------------------------------------------------------
-
-def _configure_tesseract() -> None:
-    """Find the program that reads text in pictures."""
-    import pytesseract
-
-    env_path = os.environ.get("TESSERACT_CMD")
-    if env_path and os.path.isfile(env_path):
-        pytesseract.pytesseract.tesseract_cmd = env_path
-        return
-
-    found = shutil.which("tesseract")
-    if found:
-        pytesseract.pytesseract.tesseract_cmd = found
-        return
-
-    if platform.system() == "Windows":
-        win_default = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
-        if os.path.isfile(win_default):
-            pytesseract.pytesseract.tesseract_cmd = win_default
-            return
-
-    logger.warning(
-        "Tesseract not found — OCR will fail. "
-        "Install Tesseract or set the TESSERACT_CMD environment variable."
-    )
-
-
-try:
-    _configure_tesseract()
-except Exception:
-    logging.getLogger(__name__).debug("ignored error in <module>", exc_info=True)
-
-
-# ---------------------------------------------------------------------------
 # PDFProcessor
 # ---------------------------------------------------------------------------
 
@@ -94,21 +56,29 @@ class PDFProcessor:
             chunk_size (Optional[int]): How long a passage is, in characters. Optional.
             chunk_overlap (Optional[int]): How much two passages share, in characters. Optional.
         """
-        import torch
-
         config = get_config()
         self.chunk_size: int    = chunk_size    or config.chunk_size
         self.chunk_overlap: int = chunk_overlap or config.chunk_overlap
-        self.use_gpu: bool      = torch.cuda.is_available()
-        if self.use_gpu:
-            torch.cuda.set_device(0)
         self._ocr_reader: Any   = None
         self.vision_model: VisionModel = VisionModel()
 
         logger.info(
-            "PDFProcessor: chunk_size=%d, overlap=%d, GPU=%s",
-            self.chunk_size, self.chunk_overlap, self.use_gpu,
+            "PDFProcessor: chunk_size=%d, overlap=%d",
+            self.chunk_size, self.chunk_overlap,
         )
+
+    @property
+    def use_gpu(self) -> bool:
+        """Whether a graphics card can help; asked when a page has to be read, since ``torch`` is large.
+
+        Returns:
+            bool: True if so.
+        """
+        try:
+            import torch
+            return bool(torch.cuda.is_available())
+        except Exception:
+            return False
 
     # ------------------------------------------------------------------
     # Public API
@@ -124,15 +94,20 @@ class PDFProcessor:
             List[Dict[str, Any]]: The parsed text from pdf.
         """
         pages = self._extract_pymupdf(file_path)
-        has_digital_text = any(
-            len(p["text"]) > _MIN_TEXT_CHARS_FOR_DIGITAL for p in pages
-        )
-        if not has_digital_text:
+        best = {p["page_number"]: p for p in pages}
+        total = max((p.get("total_pages", 0) for p in pages), default=0)
+        dense = {i for i,p in best.items() if len(p["text"].strip()) > _MIN_TEXT_CHARS_FOR_DIGITAL}
+        if not total or len(dense) < total:
             try:
-                pages = self._extract_ocr(file_path)
+                for page in self._extract_ocr(file_path, skip=dense):
+                    i = page["page_number"]
+                    text = page["text"].replace("[VISUAL]", "").strip()
+                    old = best.get(i, {}).get("text", "").strip()
+                    if i not in dense and text and (not old or old in text):
+                        best[i] = page
             except Exception:
-                logger.warning("OCR failed for %s — using sparse digital text", file_path)
-        return pages
+                logger.warning("OCR failed. Keeping available pages.", exc_info=True)
+        return [best[i] for i in sorted(best)]
 
     def process_pdf(
         self, file_path: str,
@@ -224,14 +199,15 @@ class PDFProcessor:
                     pages.append(self._make_page(text, i, file_path, total))
         return pages
 
-    def _extract_ocr(self, file_path: str) -> List[Dict[str, Any]]:
+    def _extract_ocr(self, file_path: str, *, skip=()) -> List[Dict[str, Any]]:
         """Read the pages of a scanned PDF as pictures.
 
         Args:
             file_path (str): Path of the file to work on.
+            skip (Iterable[int]): Pages that already have text, counted from 1. Defaults to none.
 
         Returns:
-            List[Dict[str, Any]]: The parsed ocr.
+            List[Dict[str, Any]]: The text by page.
         """
         pages: List[Dict[str, Any]] = []
         # Language is decided once per document (first non-blank
@@ -240,6 +216,8 @@ class PDFProcessor:
         with fitz.open(file_path) as doc:
             total = len(doc)
             for i, page in enumerate(doc, start=1):
+                if i in skip:
+                    continue
                 pix = page.get_pixmap(dpi=_OCR_DPI)
                 pil_img = Image.open(io.BytesIO(pix.tobytes("png"))).convert("L")
 
@@ -298,7 +276,8 @@ class PDFProcessor:
         Returns:
             str: Raw Tesseract call for *lang*; raises on failure (callers decide how to cope).
         """
-        import pytesseract
+        from core.tesseract import reader
+        pytesseract = reader()
 
         return pytesseract.image_to_string(image, config=f"--oem 3 --psm 4 -l {lang}")
 

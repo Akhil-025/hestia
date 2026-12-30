@@ -156,6 +156,35 @@ class HestiaWebUI:
 
         self.app = Flask(__name__, template_folder="templates")
 
+        @self.app.before_request
+        def _readable():
+            """Refuse a JSON body that isn't an object; every page sends one.
+
+            Returns:
+                HTTP response for the client, or None to go on.
+            """
+            if request.method in ("POST", "PUT", "PATCH", "DELETE") and request.is_json and request.content_length:
+                body = request.get_json(silent=True)
+                if body is None or not isinstance(body, dict):
+                    return jsonify({"error": "Send a JSON object"}), 400
+            return None
+
+        @self.app.errorhandler(TypeError)
+        @self.app.errorhandler(AttributeError)
+        def _wrong_kind(exc):
+            """A field of the wrong kind, such as a number for a text, is the sender's mistake; anything else is a fault.
+
+            Args:
+                exc: What was raised.
+
+            Returns:
+                HTTP response for the client.
+            """
+            logger.exception("[WebUI] %s %s failed", request.method, request.path)
+            body = request.get_json(silent=True) if request.is_json else None
+            odd = isinstance(body, dict) and any(isinstance(v, (dict, list, int, float, bool)) or v is None for v in body.values())
+            return (jsonify({"error": "A field has the wrong kind of value"}), 400) if odd else (jsonify({"error": "Failed"}), 500)
+
         self._warn_missing_deps()
         self._register_auth_guard()
         self._register_ui_routes()
@@ -377,8 +406,13 @@ class HestiaWebUI:
     def _register_ui_routes(self) -> None:
         """Add the main page and what every page needs."""
         @self.app.route("/")
+        def screen_home():
+            """Handle ``GET /``: the hearth, which is the home screen."""
+            return render_template("screen.html", auth_mode=self._auth_mode())
+
+        @self.app.route("/chat")
         def index():
-            """Handle ``GET /``.
+            """Handle ``GET /chat``.
 
             Returns:
                 HTTP response for the client.
@@ -745,7 +779,10 @@ class HestiaWebUI:
             tuple[Optional[str], Optional[tuple]]: (text, None) on success or (None, (error_body,
                 status)) on failure.
         """
-        text = (body.get("text") or "").strip()
+        text = body.get("text") or ""
+        if not isinstance(text, str):
+            return None, ({"error": "The text must be a string"}, 400)
+        text = text.strip()
         if not text:
             return None, ({"error": "Empty"}, 400)
         if len(text) > MAX_TEXT_LENGTH:
@@ -923,8 +960,31 @@ class HestiaWebUI:
             Returns:
                 HTTP response for the client.
             """
-            return jsonify({"stt": self.stt is not None, "tts": self.tts is not None,
+            from core.turn_end import ready
+            return jsonify({"stt": self.stt is not None, "tts": self.tts is not None, "turn": self.stt is not None and ready(),
                             "stream": self.stream_fn is not None or self.process_fn is not None})
+
+        @self.app.route("/api/voice/turn", methods=["POST"])
+        def api_voice_turn():
+            """Whether what was said so far sounds finished. The page asks this in a short pause, so that it needn't wait for a long
+            one. The sound isn't kept.
+
+            Returns:
+                HTTP response for the client.
+            """
+            from core.live_voice import decode_audio
+            from core.turn_end import finished
+            if not self._check_rate_limit("turn:" + self._asks(), 120):
+                return jsonify({"error": "Rate limit exceeded"}), 429
+            audio = request.files.get("audio")
+            raw = audio.read(2 * 1024 * 1024 + 1) if audio is not None else b""
+            if not raw or len(raw) > 2 * 1024 * 1024:
+                return jsonify({"error": "Send up to a minute of sound"}), 400
+            try:
+                return jsonify({"sure": finished(decode_audio(raw))})
+            except Exception:
+                logger.debug("[WebUI] the pause couldn't be judged", exc_info=True)
+                return jsonify({"error": "Could not understand that audio"}), 400
 
         @self.app.route("/api/voice/converse", methods=["POST"])
         def api_voice_converse():
@@ -948,7 +1008,8 @@ class HestiaWebUI:
             stream_fn = stream_from(origin_of(self), stream_fn, phone=phone)
             tts = self.tts
             turn = LiveTurn(stream_fn, (lambda s: tts.synthesize_wav_bytes(s)) if tts is not None else None,
-                            (lambda a: self.stt.transcribe_audio(a)) if self.stt is not None else None)
+                            (lambda a: self.stt.transcribe_audio(a)) if self.stt is not None else None,
+                            acknowledge=float(getattr(tts, "acknowledge", 0) or 0) if tts is not None else 0.0)
             body = request.get_json(silent=True) if request.is_json else None
             text = ((body or {}).get("text") or request.form.get("text") or "").strip()
             speak = str((body or {}).get("speak", request.form.get("speak", "1"))).lower() not in ("0", "false", "no")
@@ -966,6 +1027,10 @@ class HestiaWebUI:
                     logger.exception("[WebUI] converse: could not understand the audio")
                     return jsonify({"error": "Could not understand that audio"}), 400
                 heard_from_audio = True
+                from core.turn_end import hanging
+                text = f"{str(request.form.get('before') or '')[:500]} {text}".strip()
+                if request.form.get("patient") and hanging(text):             # "remind me to ...": the page listens on and sends the rest
+                    return Response(json.dumps({"t": "more", "text": text.rstrip(" .…,")}) + "\n", mimetype="application/x-ndjson")
             if not text and not heard_from_audio:
                 return jsonify({"error": "Send audio or text"}), 400
             if len(text) > MAX_TEXT_LENGTH:
@@ -1424,7 +1489,9 @@ class HestiaWebUI:
                 return jsonify({"error": "Artemis disabled"}), 503
             try:
                 return jsonify(self.artemis.tracker.complete_habit(name))
-            except Exception:
+            except Exception as exc:
+                if type(exc).__name__ == "HabitNotFoundError":
+                    return jsonify({"error": "There is no such habit"}), 404
                 logger.exception("[WebUI] artemis complete_habit error")
                 return jsonify({"error": "Failed"}), 500
 
@@ -1882,6 +1949,8 @@ class HestiaWebUI:
             Returns:
                 HTTP response for the client.
             """
+            if not app.secret_key:                       # no password is set, so there is no session to end
+                return redirect("/", code=303)
             session.clear()
             return redirect("/login", code=303)
 

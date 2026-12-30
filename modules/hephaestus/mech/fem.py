@@ -146,14 +146,17 @@ def parse(text: str) -> Model:
     loads: dict = {}
     udl = []
     seg = segs.get("loads", "")
-    for m in re.finditer(r"(?:udl|distributed|w)\s*[:=]?\s*([A-Za-z]\w{0,3})\s*[-–]\s*([A-Za-z]\w{0,3})\s*[:=]?\s*(-?\d+(?:\.\d+)?)\s*(kN|N|lbf)\s*/\s*(m|mm|ft|in)", seg, re.I):
+    udl_rx = re.compile(r"(?:udl|distributed|w)\s*[:=]?\s*([A-Za-z]\w{0,3})\s*[-–]\s*([A-Za-z]\w{0,3})\s*[:=]?\s*(-?\d+(?:\.\d+)?)\s*(MN|kN|N|lbf)\s*/\s*(mm|m|ft|in)\b", re.I)
+    for m in udl_rx.finditer(seg):
         per = {"m": 1, "mm": 1e-3, "ft": 0.3048, "in": 0.0254}[m.group(5).lower()]
         udl.append((m.group(1), m.group(2), _force(float(m.group(3)), m.group(4)) / per))
-    seg_no_udl = re.sub(r"(?:udl|distributed|w)\s*[:=]?\s*[A-Za-z]\w{0,3}\s*[-–]\s*[A-Za-z]\w{0,3}[^;,\n]*", " ", seg, flags=re.I)
-    for m in re.finditer(r"(?:moment|m)\s*(?:at\s*)?([A-Za-z]\w{0,3})\s*[:=]?\s*(-?\d+(?:\.\d+)?)\s*(kN|N|lbf)?\s*[·.\-*]?\s*(?:m|ft)\b", seg_no_udl, re.I):
-        loads.setdefault(m.group(1), [0.0, 0.0, 0.0])[2] += _force(float(m.group(2)), m.group(3))
-    seg2 = re.sub(r"(?:moment|m)\s*(?:at\s*)?[A-Za-z]\w{0,3}\s*[:=]?\s*-?\d+(?:\.\d+)?\s*(?:kN|N|lbf)?\s*[·.\-*]?\s*(?:m|ft)\b", " ", seg_no_udl, flags=re.I)
-    for m in re.finditer(r"([A-Za-z]\w{0,3})\s*[:=]?\s*(-?\d+(?:\.\d+)?)\s*(kN|N|lbf|kips?)\s*(down(?:ward)?s?|up(?:ward)?s?|left|right|[-+]?[xy])\b", seg2, re.I):
+    seg_no_udl = udl_rx.sub(" ", seg)
+    if re.search(r"\b(?:udl|distributed)\b|\bw\s*[:=]?\s*\w+\s*[-–]\s*[A-Za-z]", seg_no_udl, re.I):
+        raise ModelError("invalid distributed load or unit")
+    for m in re.finditer(r"(?:moment|m)\s*(?:at\s*)?([A-Za-z]\w{0,3})\s*[:=]?\s*(-?\d+(?:\.\d+)?)\s*(MN|kN|N|lbf)?\s*[·.\-*]?\s*(m|ft)\b", seg_no_udl, re.I):
+        loads.setdefault(m.group(1), [0.0, 0.0, 0.0])[2] += _force(float(m.group(2)), m.group(3)) * (0.3048 if m[4].lower() == "ft" else 1.0)
+    seg2 = re.sub(r"(?:moment|m)\s*(?:at\s*)?[A-Za-z]\w{0,3}\s*[:=]?\s*-?\d+(?:\.\d+)?\s*(?:MN|kN|N|lbf)?\s*[·.\-*]?\s*(?:m|ft)\b", " ", seg_no_udl, flags=re.I)
+    for m in re.finditer(r"([A-Za-z]\w{0,3})\s*[:=]?\s*(-?\d+(?:\.\d+)?)\s*(MN|kN|N|lbf|kips?)\s*(down(?:ward)?s?|up(?:ward)?s?|left|right|[-+]?[xy])\b", seg2, re.I):
         v = _force(float(m.group(2)), m.group(3))
         d = m.group(4).lower()
         vec = {"down": (0, -1), "up": (0, 1), "left": (-1, 0), "right": (1, 0), "x": (1, 0), "+x": (1, 0), "-x": (-1, 0),
@@ -161,10 +164,10 @@ def parse(text: str) -> Model:
         L = loads.setdefault(m.group(1), [0.0, 0.0, 0.0])
         L[0] += v * vec[0]
         L[1] += v * vec[1]
-    seg3 = re.sub(r"([A-Za-z]\w{0,3})\s*[:=]?\s*(-?\d+(?:\.\d+)?)\s*(kN|N|lbf|kips?)\s*(down(?:ward)?s?|up(?:ward)?s?|left|right|[-+]?[xy])\b", " ", seg2, flags=re.I)
-    for m in re.finditer(r"([A-Za-z]\w{0,3})\s*[:=]?\s*\(?\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*\)?\s*(kN|N|lbf|kips?)?", seg3, re.I):
+    seg3 = re.sub(r"([A-Za-z]\w{0,3})\s*[:=]?\s*(-?\d+(?:\.\d+)?)\s*(MN|kN|N|lbf|kips?)\s*(down(?:ward)?s?|up(?:ward)?s?|left|right|[-+]?[xy])\b", " ", seg2, flags=re.I)
+    for m in re.finditer(r"([A-Za-z]\w{0,3})\s*[:=]?\s*\(?\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*\)?(?:[ \t]*(MN|kN|N|lbf|kips?)\b(?!/)|(?=\s*(?:$|[,;]|(?:area|steel|section|E|aluminium|aluminum|material)\b)))", seg3, re.I):
         if m.group(1) not in nodes:
-            continue
+            raise ModelError(f"unknown load node {m[1]}")
         L = loads.setdefault(m.group(1), [0.0, 0.0, 0.0])
         L[0] += _force(float(m.group(2)), m.group(4))
         L[1] += _force(float(m.group(3)), m.group(4))
@@ -235,7 +238,6 @@ def solve(model: Model) -> dict:
     F = np.zeros(N)
     E, A, I = model.E, model.A, model.I or 0.0
     elems = []
-    fef_all = []
     for a, b in model.members:
         (x1, y1), (x2, y2) = model.nodes[a], model.nodes[b]
         L = math.hypot(x2 - x1, y2 - y1)
@@ -282,13 +284,15 @@ def solve(model: Model) -> dict:
         for i in range(dof):
             if r[i]:
                 fixed.append(idx[n] * dof + i)
-    free = [i for i in range(N) if i not in fixed]
-    Kff = K[np.ix_(free, free)]
-    if np.linalg.matrix_rank(Kff, tol=1e-9 * np.abs(Kff).max()) < len(free):
-        raise ModelError("the structure is a mechanism (it can move without resistance): add supports or members"
-                         + (" - a truss needs triangles" if dof == 2 else ""))
+    constrained = set(fixed)
+    free = [i for i in range(N) if i not in constrained]
     u = np.zeros(N)
-    u[free] = np.linalg.solve(Kff, F[free])
+    if free:
+        Kff = K[np.ix_(free, free)]
+        if np.linalg.matrix_rank(Kff, tol=1e-9 * np.abs(Kff).max()) < len(free):
+            raise ModelError("the structure is a mechanism (it can move without resistance): add supports or members"
+                             + (" - a truss needs triangles" if dof == 2 else ""))
+        u[free] = np.linalg.solve(Kff, F[free])
     R = K @ u - F
     # add back fixed-end reactions so support reactions include distributed loads
     out_members = []
@@ -300,12 +304,22 @@ def solve(model: Model) -> dict:
         else:
             f = kl @ (T @ ue) + fef
             n1, v1, m1 = f[0], f[1], f[2]
-            xs = np.linspace(0, L, 21)
+            from numpy.polynomial import Polynomial as Poly
+            t = Poly([0., 1.])
+            ul = T @ ue
+            axial = (1-t)*ul[0] + t*ul[3]
+            bend = ((1-3*t**2+2*t**3)*ul[1] + L*(t-2*t**2+t**3)*ul[2]
+                    + (3*t**2-2*t**3)*ul[4] + L*(-t**2+t**3)*ul[5]
+                    + qy*L**4*t**2*(1-t)**2/(24*E*I))
+            roots = (axial**2 + bend**2).deriv().roots()
+            points = [L*r.real for r in roots if abs(r.imag)<1e-8 and 0<r.real<1]
+            if qy and 0 < -v1/qy < L:
+                points.append(-v1/qy)
+            xs = np.unique(np.r_[np.linspace(0, L, 21), points])
             M = -m1 + v1 * xs + qy * xs ** 2 / 2
             Mmax = float(M[np.argmax(np.abs(M))])
             Nax = -n1
             sigma = abs(Nax) / A + (abs(Mmax) * model.c / I if model.c else 0.0)
-            ul = T @ ue
             xi = xs / L
             vloc = ((1 - 3 * xi ** 2 + 2 * xi ** 3) * ul[1] + L * (xi - 2 * xi ** 2 + xi ** 3) * ul[2]
                     + (3 * xi ** 2 - 2 * xi ** 3) * ul[4] + L * (-xi ** 2 + xi ** 3) * ul[5]
@@ -333,7 +347,6 @@ def run(text: str) -> tuple[str, dict]:
     """
     model = parse(text)
     res = solve(model)
-    imperial = False
     disp = res["displacements"]
     worst = max(disp, key=lambda n: math.hypot(disp[n][0], disp[n][1]))
     dmax = math.hypot(*disp[worst][:2])

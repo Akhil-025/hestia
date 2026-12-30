@@ -34,7 +34,8 @@ def news_sources(engine: Any, text: str, m: dict) -> tuple[str, dict]:
     q = m.get("q") or m.get("q2") or "India"
     got = news(q, 4)
     if not got:
-        raise ValueError(f"No news service has anything about {q}")
+        from core.online import offline
+        raise ValueError("I can't reach the news services right now" if offline() else f"No news service has anything about {q}")
     lines = []
     for source in dict.fromkeys(r["via"] for r in got):
         lines.append(f"{source}:")

@@ -348,9 +348,9 @@ class HecateEngine(BaseModule):
         # same 0.5 the key's absence has always meant, rather than a crash.
         try:
             confidence = float(nlu_result.get("confidence", 0.5))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             confidence = 0.5
-        if confidence != confidence:
+        if not 0.0 <= confidence <= 1.0:
             confidence = 0.5
 
         # Normalise case defensively — the NLU has been observed to emit
@@ -367,7 +367,10 @@ class HecateEngine(BaseModule):
         # Unwrap it so every tier below operates on the actual intent
         # ("log_expense") rather than the meaningless envelope name.
         if intent == "platform_action":
-            inner = (nlu_result.get("entities") or {}).get("action")
+            entities = nlu_result.get("entities")
+            inner = entities.get("action") if isinstance(entities, dict) else None
+            if not isinstance(inner, str):
+                inner = None
             if isinstance(inner, str) and inner.strip():
                 intent = inner.strip().lower()
                 trace.append(
@@ -533,7 +536,7 @@ class HecateEngine(BaseModule):
         if module and module in active_modules and intent != "chat":
             trace.append(f"registry: '{intent}' is owned by {module}, which is active")
             return self._route(
-                module, [], max(confidence, 0.9),
+                module, [], confidence,
                 f"registry: intent '{intent}' -> {module}",
                 intent=strip_module_prefix(intent),
             )
@@ -673,10 +676,7 @@ class HecateEngine(BaseModule):
             "along with", "together with", "as well as"
         ]
         if "athena" in active_modules and "mnemosyne" in active_modules:
-            if self._match(q, cross_triggers) or (
-                self._match(q, self._ATHENA_TRIGGERS) and
-                self._match(q, self._MNEMOSYNE_TRIGGERS)
-            ):
+            if self._match(q, cross_triggers):
                 trace.append("cross-module wording: Athena documents plus Mnemosyne memory")
                 return self._route(
                     "athena",

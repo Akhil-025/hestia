@@ -14,6 +14,7 @@ The rules it never breaks:
 """
 from __future__ import annotations
 
+from core.answers import OK, UNAVAILABLE, UNKNOWN, answer, inside_data
 import logging
 import threading
 import time
@@ -49,6 +50,7 @@ class SoteriaEngine(Fortress, BaseModule):
     SKILLS = "modules.soteria.skills"
 
     name = "soteria"
+    QUERIES = {"destination_review": "query_destination_review"}
     _INTENTS: frozenset = frozenset()
 
     def __init__(self, config: Optional[dict] = None, store: Optional[Book] = None, own: Optional[shield.Shield] = None, filter: Optional[dns.Filter] = None, vpn: Optional[Vpn] = None, clock: Callable[[], float] = time.time) -> None:
@@ -98,6 +100,25 @@ class SoteriaEngine(Fortress, BaseModule):
             bool: Always False; the skills are in ``skills.py``.
         """
         return False
+
+    def query_destination_review(self, params: dict) -> dict:
+        """Whether something of a given kind needs a look before it goes somewhere.
+
+        Args:
+            params (dict): What to ask about.
+
+        Returns:
+            dict: A state, the time and the values.
+        """
+        destination = str(params.get("destination") or "").lower()
+        kind = str(params.get("data_class") or "").lower()
+        if not destination or kind not in ("public", "private", "health", "financial", "secret"):
+            return answer(UNKNOWN, "Give a destination and a data class", verdict="review")
+        if kind == "secret" and destination != "local":
+            return answer(verdict="do_not_send", warning="Secrets stay on this computer")
+        if destination == "local" or kind == "public":
+            return answer(verdict="no_concern", warning="")
+        return answer(verdict="review", warning=f"Check who can see {destination} before {kind} information goes there")
 
     def handle(self, intent: str, entities: dict, context: dict) -> dict:
         """Answer something that isn't a skill.

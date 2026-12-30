@@ -33,6 +33,8 @@ Nothing here knows about tax, fees or minimum lot sizes. The reply says so.
 
 from __future__ import annotations
 
+from core.money import money as _money
+
 import json
 import math
 import re
@@ -424,8 +426,8 @@ class RebalanceAdvisor:
             str: What to buy or sell.
         """
         cur = self.currency
-        head = "Rebalance check" + (f" with {cur}{contribution:,.0f} of new money" if contribution else "")
-        lines = [f"{head} (portfolio {cur}{total:,.0f}, drift threshold {threshold:g} points):"]
+        head = "Rebalance check" + (f" with {_money(contribution, cur)} of new money" if contribution else "")
+        lines = [f"{head} (portfolio {_money(total, cur)}, drift threshold {threshold:g} points):"]
         width = max(10, max(len(r["bucket"]) for r in rows))
         lines.append(f"  {'':{width}}  {'now':>7} {'target':>7} {'drift':>9}")
         for r in rows:
@@ -475,7 +477,7 @@ class RebalanceAdvisor:
             str: The finished text.
         """
         verb = "Buy" if buy else "Sell"
-        text = f"{verb} about {self.currency}{abs(m['amount']):,.0f} of {m['bucket']}"
+        text = f"{verb} about {_money(abs(m['amount']), self.currency)} of {m['bucket']}"
         if m.get("shares"):
             text += f" (about {m['shares']:g} units at the live price)"
         return text

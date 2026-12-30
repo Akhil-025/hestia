@@ -337,7 +337,7 @@ def test_an_unregistered_module_prefix_falls_back_to_chat_safely():
     """Check that an unregistered module prefix falls back to chat safely."""
     p = Pipeline(I("chat"))
     p.orch.register(Recorder("core", {"chat"}, "Just chatting."))
-    assert p.ask("tell me a joke") == "Just chatting."
+    assert "Dionysus, which isn't running" in p.ask("tell me a joke") and p.ask("good evening") == "Just chatting."
     assert p.hermes.calls == [] and p.apollo.db.get_workouts(7) == []
 
 

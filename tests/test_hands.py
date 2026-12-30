@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import sys
 import threading
 import time
 from types import SimpleNamespace
@@ -518,9 +519,9 @@ def test_the_hearth_knows_every_state_of_the_voice_screen():
     import re
     from pathlib import Path
     root = Path(__file__).resolve().parents[1]
-    page, js = (root / "templates/index.html").read_text(encoding="utf-8"), (root / "static/hearth.js").read_text(encoding="utf-8")
+    page, js = (root / "static/voice.js").read_text(encoding="utf-8"), (root / "static/hearth.js").read_text(encoding="utf-8")
     states = set(re.findall(r"setState\('(\w+)'", page)) | {"muted", "waiting", "listening"}
-    assert states <= set(re.findall(r"(\w+): \[0\.\d+, ", js))
+    assert states <= set(re.findall(r"(\w+): '\w+'", js))
 
 
 # -- your other devices
@@ -643,7 +644,7 @@ def test_the_companion_takes_the_program_only_when_you_allow_it(tmp_path, monkey
     text = "".join(f.read_text(encoding="utf-8") for f in (tmp_path / "home/hestia_hands").glob("*.py"))
     assert "from modules" not in text and "from core" not in text                          # it must run without Hestia around it
     monkeypatch.syspath_prepend(str(tmp_path / "home"))
-    import hestia_hands.near as near
+    import hestia_hands.near as near  # pyright: ignore[reportMissingImports]
     monkeypatch.setattr(near, "_near", near.Near(Desk(A=[B("One")]), lambda: SimpleNamespace(say=lambda t: None, close=lambda: None)))
     assert hc.do(None, {"allowed": ["hands"]}, "hands", {"call": "read", "job": "1"})["title"] == "A"
     for m in [m for m in sys.modules if m.startswith("hestia_hands")]:
@@ -702,3 +703,43 @@ public final class Probe {
     from pathlib import Path as P
     calls = set(__import__("re").findall(r'self\._do\("(\w+)"', (P(__file__).resolve().parents[1] / "modules/tethys/hands/far.py").read_text(encoding="utf-8")))
     assert all(f'"{c}"' in service for c in calls), calls
+
+
+# -- from the first real day on Windows (28 December 2026)
+def test_folders_are_made_where_you_say(te, tmp_path, monkeypatch):
+    from modules.tethys import file_skills
+    monkeypatch.setitem(sys.modules, "winreg", None)                                       # else Windows names the real desktop
+    monkeypatch.setattr(file_skills.Path, "home", classmethod(lambda c: tmp_path))
+    for t, p in (("create folder called hohohohoho on desktop", "Desktop/hohohohoho"), ("Make a new folder named CFD runs in my documents", "Documents/CFD runs"), ("make a folder in downloads called x", "Downloads/x")):
+        assert classify(t) == "tethys_make_folder"
+        r = file_skills.SKILLS.handle(te, "tethys_make_folder", {"raw_query": t})
+        assert (tmp_path / p).is_dir() and r["data"]["made"], r
+    assert "already" in file_skills.SKILLS.handle(te, "tethys_make_folder", {"raw_query": "create folder called x in downloads"})["response"]
+    with request_from("telegram", "1"):
+        assert "at the computer" in file_skills.SKILLS.handle(te, "tethys_make_folder", {"raw_query": "create folder called y on desktop"})["response"]
+
+
+def test_what_whisper_hears_as_pauses():
+    from core.stt import tidy
+    assert tidy("Open, WhatsApp, on phone.") == "Open WhatsApp on phone." and tidy("Open. Notepad.") == "Open Notepad."
+    assert tidy("Buy milk, eggs, and bread.") == "Buy milk, eggs, and bread." and tidy("What is the time?") == "What is the time?"
+
+
+def test_an_app_on_a_phone_that_is_not_connected(te, monkeypatch):
+    te.devices = SimpleNamespace(match=lambda w: [], limited=lambda u: False)
+    assert "is connected" in say(te, "Open WhatsApp on phone.")[1]["response"] and te.desk.log == []
+    assert classify("open whatsapp") != "tethys_screen_do"
+    monkeypatch.setattr(hands_skills, "_installed", {"notepad"})
+    assert classify("open whatsapp") == "tethys_screen_do" and classify("open sesame") is None
+
+
+def test_the_command_centre_reads_the_checks(monkeypatch):
+    from core import status
+    from core.command import Centre
+    monkeypatch.setattr(status, "collect", lambda *a, **k: [status.Check("Disk", status.OK, ""), status.Check("Ollama", "fail", "is off")])
+    assert Centre.health(SimpleNamespace()) == [{"name": "Ollama", "status": "fail", "detail": "is off"}]
+
+
+def test_prepare_a_video():
+    from modules.orpheus.studio_skills import _about
+    assert classify("prepare video on fluids") == "orpheus_make_film" and _about("prepare video on fluids") == "on fluids" and classify("prepare me for my exam on 20 January") != "orpheus_make_film"

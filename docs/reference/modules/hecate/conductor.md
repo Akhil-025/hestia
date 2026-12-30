@@ -288,7 +288,7 @@ Tasks from a language model's plan. It can only name what exists; what changes s
 ### Conductor._add_file
 
 ```python
-_add_file(run: Run, wish: str='', name: str='file') -> None
+_add_file(run: Run, wish: str='', name: str='file', required=None) -> None
 ```
 
 A last task that makes what was asked for from everything that was found.
@@ -298,6 +298,7 @@ A last task that makes what was asked for from everything that was found.
 - `run` (`Run`): The running job.
 - `wish` (`str`): What to make; the goal's when empty. Defaults to ``''``.
 - `name` (`str`): The task's id. Defaults to ``'file'``.
+- `required` (`Optional[list[str]]`): Tasks it can't do without; every task that must succeed when omitted. Optional.
 
 ### Conductor._file_order
 
@@ -358,6 +359,23 @@ Do one task, with every module that could deliver it, until a result is good eno
 
 - `run` (`Run`): The running job.
 - `t` (`Task`): The task.
+
+### Conductor._tainted
+
+```python
+_tainted(run: Run, t: Task) -> bool
+```
+
+Whether a task builds on anything private.
+
+**Arguments**
+
+- `run` (`Run`): The running job.
+- `t` (`Task`): The task.
+
+**Returns**
+
+- `bool`: True if so.
 
 ### Conductor._do_words
 

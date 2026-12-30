@@ -280,6 +280,15 @@ CREATE INDEX IF NOT EXISTS idx_water_logged_at     ON water_logs(logged_at);
             )
             return cur.lastrowid
 
+    def delete_sleep(self, entry: int) -> None:
+        """Remove one night.
+
+        Args:
+            entry (int): The number of the entry.
+        """
+        with self._lock, self._conn:
+            self._conn.execute("DELETE FROM sleep_logs WHERE id = ?", (entry,))
+
     def get_sleep(self, days: int = 7) -> list[dict]:
         """The nights of the last days, the newest first.
 

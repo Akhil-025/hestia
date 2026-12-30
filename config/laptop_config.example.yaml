@@ -215,7 +215,7 @@ database:
 
 # STT (Whisper via faster-whisper)
 stt:
-  model_size: "base.en"
+  model_size: "base.en"       # "small.en" understands names much better; it needs about 1 GB of video memory
   # "auto" picks cuda if a usable GPU is detected, else cpu. "cuda" now
   # also degrades to cpu automatically (with a printed warning) instead of
   # crashing on machines without an NVIDIA GPU — see core/stt.py's
@@ -228,12 +228,17 @@ stt:
   noise_filter: true
   # language: "en"          # what you speak: en, hi, mr, ... or auto. Other languages than English need a model
   #                         # whose name doesn't end in .en, such as "small"
+  # languages: [en, hi]     # with language "auto": only these are considered. Hindi is written in Latin letters, as you type it
+  # smart_end: true         # judges by the sound whether you have finished (core/turn_end.py) instead of always waiting a second
   # vad_aggressiveness: 2   # webrtcvad 0-3; if unset, uses the value from
   #                         # `python main.py --calibrate-mic`, else 2.
 
 # TTS
 tts:
-  engine: "pyttsx3"  # or "piper", "coqui"
+  engine: "pyttsx3"  # or "piper", or "kokoro", the most natural one: python -m core.kokoro_voice gets and measures it
+  # kokoro_voice: "af_heart"        # also af_bella, am_michael, bf_emma, bm_george ... A profile below can have its own
+  # kokoro_hindi_voice: "hf_alpha"  # for Hindi in its own letters
+  # acknowledge_after: 0.9          # seconds without an answer before she says "On it"; 0 for never
   rate: 175
   volume: 1.0
   piper_model_path: "models/piper/en_US-lessac-medium.onnx"
@@ -317,6 +322,7 @@ ollama:
   model: "mistral"
   host: "127.0.0.1"
   port: 11434
+  # keep_alive: "24h"        # keeps the model in memory, so that no answer waits for it to load. "0" frees it after every answer
 
 # Chronos (time/date/weather/reminders) — get_time/get_date default to
 # UTC if this is missing, which will look "wrong" for any non-UTC user.
@@ -501,7 +507,7 @@ nlu:
   # --- Routing and safety knobs. Every default below is the conservative choice. ---
   # Turn these on ONE AT A TIME and compare `python scripts/eval_golden.py
   # --live --json before.json` against after.json (needs Ollama).
-  # prompt_mode: "retrieval"       # RECOMMENDED once nlu_prompt.txt is large (over ~60 KB): compact prompt + top-k examples.
+  # prompt_mode: "retrieval"       # the default: a compact prompt with the most similar examples, which a small model can hold
   #                                # "legacy" sends the whole file on every call; Hestia logs a warning when that is too big.
   # examples_path: "config/nlu_examples.yaml"   # rebuild: scripts/build_nlu_examples.py
   # top_k_examples: 8
@@ -548,7 +554,7 @@ telegram:
   # environment variable instead; main.py's build_telegram_bot() reads
   # it from there directly. See that method's docstring for the full
   # rationale.
-  allowed_chat_ids: [123456789]  # your Telegram chat id — message @userinfobot to get yours
+  allowed_chat_ids: []           # put your own Telegram chat id here, such as [123456789]; message @userinfobot to get it. The bot answers nobody until then
   # Answers appear at once and fill in as Hestia writes them; voice notes are answered with voice notes
   # ("auto"), always ("on") or never ("off"); /voice in a chat changes it there. Voice replies need ffmpeg.
   live_replies: true

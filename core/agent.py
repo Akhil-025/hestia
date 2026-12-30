@@ -245,7 +245,7 @@ class Agent:
                 return self._without_model(work)
             doc, hint = _json(reply), ""
             if doc.get("answer"):
-                for c in [c for c in doc.get("changes") or [] if isinstance(c, str)][:6]:
+                for c in [c for c in (doc.get("changes") if isinstance(doc.get("changes"), list) else []) if isinstance(c, str)][:6]:
                     self._collect(work, c)
                 work.answer = str(doc["answer"]).strip()
                 break

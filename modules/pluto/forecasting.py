@@ -39,6 +39,8 @@ is built, so nobody mistakes it for more than it is:
 
 from __future__ import annotations
 
+from core.money import money as _money
+
 import math
 from collections import defaultdict
 from datetime import date, datetime, timedelta
@@ -398,4 +400,4 @@ class SpendForecaster:
         Returns:
             str: The formatted text.
         """
-        return f"{self.currency}{amount:,.2f}"
+        return _money(amount, self.currency, 2)

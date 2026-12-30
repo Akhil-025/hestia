@@ -338,6 +338,34 @@ Look, think, act, until the job is done.
 
 - `PermissionError`: When a step needs a yes.
 
+### Run._finished
+
+```python
+_finished() -> str
+```
+
+Ask the model on this computer whether the job is done. Small models know that when asked, but seldom say so by themselves.
+
+**Returns**
+
+- `str`: What came out, or "" when there is more to do.
+
+### Run._plan
+
+```python
+_plan(prompt: str) -> Iterable[Step]
+```
+
+The model's steps, each as soon as it is written. When it wrote none that make sense, it is told so and asked once more.
+
+**Arguments**
+
+- `prompt` (`str`): The job and the screen.
+
+**Yields**
+
+- `Step`: One step.
+
 ### Run._until_stopped
 
 ```python

@@ -15,6 +15,7 @@ from typing import Any, Callable, Iterator, Optional
 
 from core import api_hub as hub
 from core import free_models
+from core.llm_shape import fit, shape_of
 from core.redact import redact
 
 logger = logging.getLogger(__name__)
@@ -207,11 +208,12 @@ def write_json(prompt: str, good: Callable[[Any], bool], *, most: int = 3500) ->
     Raises:
         ValueError: When no answer could be used.
     """
-    ask = prompt + "\nAnswer with the JSON only, without comments."
+    ask, shape = prompt + "\nAnswer with the JSON only, without comments.", shape_of(prompt)
     for _ in range(2):
         text, by = write(ask, most=most, want_json=True)
         for d in _objects(text):
             try:
+                d = fit(d, shape)
                 if good(d):
                     return d, by
             except (KeyError, TypeError, AttributeError, ValueError, IndexError):

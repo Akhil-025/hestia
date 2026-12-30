@@ -18,6 +18,8 @@ does, judged (``judge.py``), repaired, put together into one answer, and learned
 from __future__ import annotations
 
 import contextvars
+from copy import deepcopy
+
 import json
 import logging
 import queue
@@ -38,6 +40,7 @@ from modules.hecate.strengths import MAKES, STRENGTHS, Way, is_private, others
 
 logger = logging.getLogger(__name__)
 #: What the web is asked for, by the kind of goal.
+_active = contextvars.ContextVar("active_team_call", default=None)
 _WEB = {"decide": "what to consider before you {t}", "prepare": "how to prepare for {t}", "start": "how to start {t}: costs, permits and steps in India", "trip": "travel to {t}"}
 _PLAN = """You are Hecate, who plans the work of Hestia's modules. Divide the goal into 2 to 7 small tasks for them. Think of what the goal
 silently requires, too. Tasks that don't need each other's results run at the same time; "after" names the tasks whose results one needs.
@@ -95,7 +98,9 @@ class Task:
     began: float = 0.0
     seconds: float = 0.0
     private: bool = False
-    feed: Optional[Callable[["Run"], dict]] = None          # what earlier tasks hand to this one
+    feed: Optional[Callable[["Run"], dict]] = None
+    optional: list[str] = field(default_factory=list)
+    alternatives: list[list[str]] = field(default_factory=list)          # what earlier tasks hand to this one
 
     def shown(self) -> dict:
         """The task for a page or a record.
@@ -103,7 +108,7 @@ class Task:
         Returns:
             dict: Its fields, the text shortened.
         """
-        return {"id": self.id, "title": self.title, "module": self.module, "intent": self.intent, "after": self.after, "state": self.state, "text": self.text[:1200], "files": self.files,
+        return {"id": self.id, "title": self.title, "module": self.module, "intent": self.intent, "after": self.after, "optional": self.optional, "alternatives": self.alternatives, "state": self.state, "text": self.text[:1200], "files": self.files,
                 "grade": self.grade, "why": self.why, "tried": self.tried, "seconds": round(self.seconds, 1), "strength": self.strength}
 
 
@@ -262,19 +267,29 @@ class Conductor:
         for t in files:
             t.state = "held"                                             # a file is made last, from facts that were looked at twice
         self.carry_out(run, end)
-        if run.state != "stopped" and self._second_look(run):
+        if run.extra.get("graph_error"):
+            run.state, run.answer = "failed", run.extra["graph_error"]
+            return run
+        if run.state != "stopped" and time.monotonic() < end and self._second_look(run):
             self.carry_out(run, end)
+        if run.extra.get("graph_error"):
+            run.state, run.answer = "failed", run.extra["graph_error"]
+            return run
         if run.state != "stopped" and files:
             for t in files:
-                t.state, t.after = "waiting", [x.id for x in run.good()]
-            self.carry_out(run, end + 90)
+                if t.state == "held":
+                    t.state = "waiting"
+            self.carry_out(run, end)
         if run.state == "stopped":
             return run
         if then is not None:
             then(run)
         else:
             self._answer(run)
-        self._offer(run)
+        if time.monotonic() < end and not self.halted():
+            self._offer(run)
+        elif run.changes:
+            run.answer += "\nPending changes expired without dispatch."
         run.state = "done"
         self._learn(run)
         return run
@@ -339,12 +354,18 @@ class Conductor:
         s, topic = STRENGTHS[strength], topic or run.aim.topic or run.aim.goal
         ways = self._ways(strength, topic, run.aim)
         if not ways:
+            if must:
+                run.notes.append(f"Required provider unavailable for {s.title}")
+                if run.get(name or strength) is None:
+                    run.tasks.append(Task(name or strength, s.title, strength, topic, must=True, state="failed", why="provider unavailable"))
             if must and strength in ("overview", "web"):
                 run.notes.append("I didn't ask the internet, because the subject sounds personal" if self.web else "I didn't ask the internet (team.web is off)")
             return None
         if not must and self.know.hopeless(s):
             return None
         if run.get(name or strength) is not None or len(run.tasks) >= self.max_tasks:
+            if must or run.get(name or strength) is not None:
+                run.extra["graph_error"] = f"Duplicate or over-budget task {name or strength}"
             return None
         t = Task(name or strength, s.title, strength, topic, after=list(after or []), must=must, feed=feed, intent=ways[0].intent, module=ways[0].module)
         run.tasks.append(t)
@@ -392,7 +413,9 @@ class Conductor:
             return []
         must = {str(x) for x in doc.get("must") or []} if isinstance(doc.get("must"), list) else set()
         out: list[dict] = []
-        for r in rows[:8]:
+        if len(rows) > min(self.max_tasks, 8):
+            return [{"id": "overflow", "intent": "", "who": "", "must": True, "after": [], "ask": "", "about": ""}]
+        for r in rows:
             if not isinstance(r, dict) or not r.get("id"):
                 continue
             who, ask = str(r.get("who") or "").strip().lower(), _cut(str(r.get("ask") or ""), 300)
@@ -400,8 +423,10 @@ class Conductor:
             pick = picks[int(n[0]) - 1] if n and who not in STRENGTHS and 0 < int(n[0]) <= len(picks) else None
             if who not in STRENGTHS and pick is None:
                 continue
-            after = [str(x) for x in r.get("after") or [] if str(x) in {o["id"] for o in out}] if isinstance(r.get("after"), list) else []
+            after = [str(x) for x in r.get("after") or [] ] if isinstance(r.get("after"), list) else []
             out.append({"id": str(r["id"])[:12], "who": who if pick is None else "", "intent": pick["intent"] if pick else "", "ask": ask or (pick["example"] if pick else ""), "about": _cut(str(r.get("about") or ""), 80), "after": after, "must": str(r["id"]) in must})
+        if must - {step["id"] for step in out}:
+            return [{"id": "unsupported", "intent": "", "who": "", "must": True, "after": [], "ask": "", "about": ""}]
         return out
 
     def _from_steps(self, run: Run, steps: list[dict]) -> bool:
@@ -415,25 +440,32 @@ class Conductor:
             bool: Whether anything can be done.
         """
         for s in steps:
+            if run.get(s["id"]) is not None:
+                run.extra["graph_error"] = "Duplicate task " + s["id"]
+                return True
             if s["who"] in STRENGTHS:
                 if s["who"] == "file":
-                    self._add_file(run, s["ask"] or f"make {s['about']}", s["id"])
+                    self._add_file(run, s["ask"] or f"make {s['about']}", s["id"], s["after"])
                     continue
                 topic = s["about"] or run.aim.topic
-                t = self.add(run, s["who"], topic, must=s["must"], after=[a for a in s["after"] if run.get(a)], name=s["id"], feed=self._feed_for(s["who"], s["after"]) if s["after"] else None)
+                t = self.add(run, s["who"], topic, must=s["must"], after=list(s["after"]), name=s["id"], feed=self._feed_for(s["who"], s["after"]) if s["after"] else None)
                 if t is not None and STRENGTHS[s["who"]].ways[0].intent == "get_weather":
                     run.aim.place = run.aim.place or topic
-            elif self.toolbox.allowed(s["intent"]) and len(run.tasks) < self.max_tasks:
-                run.tasks.append(Task(s["id"], _title(s["intent"]), topic=s["about"], ask=s["ask"], after=[a for a in s["after"] if run.get(a)], must=s["must"], intent=s["intent"], module=module_for_intent(s["intent"]) or "core"))
+            elif s["intent"] and self.toolbox.allowed(s["intent"]) and len(run.tasks) < self.max_tasks:
+                run.tasks.append(Task(s["id"], _title(s["intent"]), topic=s["about"], ask=s["ask"], after=list(s["after"]), must=s["must"], intent=s["intent"], module=module_for_intent(s["intent"]) or "core"))
+            elif s["must"]:
+                run.extra["graph_error"] = "Unsupported or over-budget required task " + s["id"]
+                return True
         return bool(run.tasks)
 
-    def _add_file(self, run: Run, wish: str = "", name: str = "file") -> None:
+    def _add_file(self, run: Run, wish: str = "", name: str = "file", required=None) -> None:
         """A last task that makes what was asked for from everything that was found.
 
         Args:
             run (Run): The running job.
             wish (str): What to make; the goal's when empty. Defaults to ``''``.
             name (str): The task's id. Defaults to ``'file'``.
+            required (Optional[list[str]]): Tasks it can't do without; every task that must succeed when omitted. Optional.
         """
         wish = wish or run.aim.makes
         wish = re.sub(r"^(?:turn (?:it|that|this|them|the results?) into|write|create|prepare|build|design|produce|draft|give me|put together)\b", "make", wish, flags=re.I)
@@ -443,7 +475,10 @@ class Conductor:
             m = re.match(rf"(make(?: me)? (?:an? |the |some )?(?:[\w-]+ ){{0,4}}?{aims._THING})\b(.*)", wish, re.I | re.S)
             wish = f"{m[1]} about {topic}{m[2]}" if m else f"{wish} about {topic}"
         if self.there("orpheus") or self.there("metis"):
-            run.tasks.append(Task(name, "File", "file", topic, after=[t.id for t in run.tasks], must=True, feed=lambda r: self._file_order(r, wish), intent="orpheus_make_any", module="orpheus"))
+            run.tasks.append(Task(name, "File", "file", topic, after=list(required) if required is not None else [t.id for t in run.tasks if t.must], must=True, feed=lambda r: self._file_order(r, wish), intent="orpheus_make_any", module="orpheus"))
+
+        else:
+            run.extra["graph_error"] = "No file provider available"
 
     @staticmethod
     def _file_order(run: Run, wish: str) -> dict:
@@ -494,6 +529,18 @@ class Conductor:
             run (Run): The running job.
             end (float): When to stop, by the monotonic clock.
         """
+        from .dependencies import validate, ready
+        try:
+            if run.extra.get("graph_error"):
+                raise ValueError(run.extra["graph_error"])
+            validate(run.tasks, self.max_tasks)
+        except ValueError as exc:
+            run.extra["graph_error"] = str(exc)
+            run.notes.append(str(exc))
+            for item in run.tasks:
+                if item.state in ("held", "waiting"):
+                    item.state, item.why = "failed", str(exc)
+            return
         done: queue.Queue = queue.Queue()
         busy: set[str] = set()
 
@@ -504,46 +551,53 @@ class Conductor:
                 t (Task): The task.
             """
             try:
-                self._do(run, t)
+                token = _active.set(lambda: time.monotonic() < end and run.state != "stopped" and not self.halted())
+                try:
+                    self._do(run, t)
+                finally:
+                    _active.reset(token)
             except Exception as exc:
                 logger.exception("The task %s failed.", t.id)
                 t.state, t.why = "failed", f"stumbled ({type(exc).__name__})"
             finally:
                 t.seconds = time.monotonic() - t.began
-                done.put(t.id)
+                done.put(t)
         while True:
             if self.halted() or run.state == "stopped":
                 run.state, run.answer = "stopped", run.answer or "I stopped the team."
                 return
-            for t in [t for t in run.tasks if t.state == "waiting"]:
-                before = [b for b in (run.get(a) for a in t.after) if b is not None]
-                if any(b.state in ("waiting", "working", "held") for b in before):
+            if time.monotonic() >= end:
+                for task in run.tasks:
+                    if task.state in ("waiting", "working", "held"):
+                        if task.state == "working":
+                            run.notes.append(f"{task.title} may still finish, so check before repeating it")
+                        task.state, task.why = "failed", "took too long"
+                return
+            changed = False
+            for t in run.tasks:
+                if t.state != "waiting":
                     continue
-                if before and not any(b.state == "done" for b in before) and t.strength != "file" and t.after:
-                    t.state, t.why = "skipped", "what it builds on is missing"
-                    continue
-                if len(busy) >= self.most:
-                    break
-                t.state, t.began = "working", time.monotonic()
-                busy.add(t.id)
-                ctx = contextvars.copy_context()
-                threading.Thread(target=ctx.run, args=(one, t), name=f"team-{t.id}", daemon=True).start()
+                state, why = ready(t, run)
+                if state == "blocked":
+                    t.state, t.why = "skipped", why
+                    changed = True
+                elif state == "ready" and len(busy) < self.most:
+                    t.state, t.began = "working", time.monotonic()
+                    busy.add(t.id)
+                    ctx = contextvars.copy_context()
+                    # Only the scheduler can publish results. A timed-out worker owns a private copy.
+                    threading.Thread(target=ctx.run, args=(one, deepcopy(t)), name=f"team-{t.id}", daemon=True).start()
             if not busy:
-                if not any(t.state == "waiting" for t in run.tasks):
-                    return
-                if not any(all((b := run.get(a)) is None or b.state not in ("waiting", "working", "held") for a in t.after) for t in run.tasks if t.state == "waiting"):
-                    for t in run.tasks:                                      # tasks that wait for each other in a circle
-                        if t.state == "waiting":
-                            t.after = []
-                continue
+                if changed:
+                    continue
+                return  # held files will be released by work()
             try:
-                busy.discard(done.get(timeout=max(0.05, min(1.0, end - time.monotonic()))))
+                completed = done.get(timeout=max(0.001, min(0.25, end - time.monotonic())))
             except queue.Empty:
-                if time.monotonic() >= end:
-                    for t in run.tasks:
-                        if t.state in ("waiting", "working"):
-                            t.state, t.why = "failed", "took too long"
-                    return
+                continue
+            if time.monotonic() < end and run.state != "stopped":
+                busy.discard(completed.id)
+                run.get(completed.id).__dict__.update(vars(completed))
 
     def _do(self, run: Run, t: Task) -> None:
         """Do one task, with every module that could deliver it, until a result is good enough.
@@ -558,8 +612,17 @@ class Conductor:
         s, more = STRENGTHS[t.strength], t.feed(run) if t.feed else {}
         best: tuple[float, str, dict, Optional[Way]] = (-1.0, "gave no answer", {}, None)
         ways = self._ways(t.strength, t.topic, run.aim)
+        if self._tainted(run, t):                                             # built on something private: none of it goes online
+            ways = [w for w in ways if not w.web]
         if t.strength == "money" and run.aim.amount:                         # you named a sum, so the question is whether that fits
             ways.insert(0, Way("pluto_can_i_afford", f"can I afford {run.aim.amount:.0f} for {{t}}", (("amount", f"{run.aim.amount:.0f}"), ("item", "{t}"))))
+        if t.strength == "file" and re.search(r"\b(?:libreoffice|odt|ods|odp|odg|writer|impress|calc)\b", run.aim.makes or run.aim.goal, re.I):
+            ways = [Way("metis_make_file", "{t}")] if self.there("metis") else []
+            from core.odf_tools import office_format
+            more["office_format"] = office_format(run.aim.makes or run.aim.goal)
+            more["office_title"] = run.aim.topic
+            more["office_body"] = self._file_order(run, "findings")["raw_query"].partition(":\n")[2]
+            more["raw_query"] = "create a LibreOffice document"
         for way in ways:
             if t.state != "working" or run.state == "stopped":
                 return                                                     # it was given up in the meantime
@@ -568,12 +631,16 @@ class Conductor:
             give = {**way.entities(topic, run.aim.place), **more}
             r, took = self._ask_module(way.intent, give, way.model)
             g, why = judge.grade(r, t.topic if not run.aim.place else "", s.about, s.id)
+            if "office_format" in more and not ((r or {}).get("data") or {}).get("verified"):
+                g, why = 0.0, "No verified LibreOffice file"
             self.know.note(way.intent, g, took)
             if g > best[0]:
                 best = (g, why, r or {}, way)
             if g >= 0.5:
                 break
             t.tried.append(f"{way.module}: {why}")
+            if (r or {}).get("refused") or (r or {}).get("needs_confirmation") or way.intent in MAKES:
+                break
         g, why, r, w = best
         if t.state != "working":
             return
@@ -583,7 +650,21 @@ class Conductor:
             return
         t.intent, t.module = w.intent, w.module
         self._take(t, r)
-        t.private = s.private
+        t.private = s.private or self._tainted(run, t)
+
+    @staticmethod
+    def _tainted(run: Run, t: Task) -> bool:
+        """Whether a task builds on anything private.
+
+        Args:
+            run (Run): The running job.
+            t (Task): The task.
+
+        Returns:
+            bool: True if so.
+        """
+        links = [*t.after, *t.optional, *(x for group in t.alternatives for x in group)]
+        return t.private or any((before := run.get(k)) is not None and before.private for k in links)
 
     def _do_words(self, run: Run, t: Task) -> None:
         """Do a task that is a request in words.
@@ -612,6 +693,9 @@ class Conductor:
         risk = self.toolbox.risk(intent)
         if risk != "READ" and not (intent in MAKES and (run.aim.kind == "several" or run.aim.makes or re.search(aims._MAKE, run.aim.goal, re.I))):
             with self._guard:
+                active = _active.get()
+                if active and not active():
+                    return
                 if all(c["label"].lower() != said.lower() for c in run.changes):
                     run.changes.append({"intent": intent, "args": entities, "label": said})
             t.state, t.text, t.why = "offered", "", "changes something, so it waits for your yes"
@@ -619,10 +703,10 @@ class Conductor:
         r, took = self._ask_module(intent, entities, intent in MAKES)
         g, why = judge.grade(r)
         self.know.note(intent, g, took)
-        if g < 0.5:
+        if g < 0.5 and risk == "READ" and not (r or {}).get("refused") and not (r or {}).get("needs_confirmation"):
             topic = _topic_of(said)
             for s, w in others(intent):
-                if not self.there(w.module) or w.web and (not self.web or not topic or aims.PRIVATE.search(topic)):
+                if not self.there(w.module) or w.web and (not self.web or not topic or aims.PRIVATE.search(topic) or self._tainted(run, t)):
                     continue
                 t.tried.append(f"{t.module}: {why}")
                 r2, took = self._ask_module(w.intent, w.entities(topic), w.model)
@@ -631,7 +715,7 @@ class Conductor:
                 if g2 >= 0.5:
                     r, g, why, t.intent, t.module = r2, g2, "", w.intent, w.module
                     break
-        t.grade, t.private = g, is_private(t.intent)
+        t.grade, t.private = g, is_private(t.intent) or self._tainted(run, t)
         if g >= 0.5 or run.aim.kind == "several" and isinstance(r, dict) and r.get("response") and not r.get("needs_confirmation"):
             self._take(t, r or {})                                    # when you asked for exactly this, "nothing" is an answer, too
             t.grade = max(g, 0.5) if judge._EMPTY.match(t.text) else g
@@ -676,6 +760,11 @@ class Conductor:
         busy = not chain and model and self._model.acquire(timeout=180)
         began = time.monotonic()
         try:
+            if not chain and (not own or (model and not busy)):
+                return {"error": True, "response": "Provider busy"}, time.monotonic() - began
+            active = _active.get()
+            if active and not active():
+                return {"error": True, "response": "Task cancelled or expired"}, time.monotonic() - began
             return self._call(intent, entities), time.monotonic() - began
         except Exception:
             logger.exception("%s raised in the team.", intent)
@@ -882,6 +971,8 @@ class Conductor:
                 left.append(str(plan.results[-1].get("response") or "Done."))
                 if t is not None:
                     t.state, t.text, t.grade = "done", left[-1], 0.9
+            elif plan.status == "needs_check":
+                left.append(f"\"{c['label']}\": {plan.error}")
             elif plan.status == "awaiting_confirmation":
                 run.plan = plan.id
                 left.append(f"\"{c['label']}\" waits for your yes: say \"approve plan {plan.id[:4]}\".")
@@ -898,7 +989,7 @@ class Conductor:
         """
         if not run.steps:
             return
-        if run.score() >= 0.65:
+        if run.score() >= 0.65 and all(t.state == "done" for t in run.tasks if t.must):
             self.know.keep_plan(run.aim.goal, run.steps, run.score())
         else:
             self.know.forget_plan(run.aim.goal)

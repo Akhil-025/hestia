@@ -20,14 +20,13 @@ import threading
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from modules.base import BaseModule
 from modules.hecate.engine import HecateEngine
 from modules.hecate.intent_registry import strip_module_prefix as _strip_module_prefix
-from modules.hecate.intent_registry import INTENT_MODULE_MAP
 from modules.hecate.intent_registry import (
-    DESTRUCTIVE, INTENT_MODULE_MAP, ORCHESTRATOR_CONFIRMED, risk_for,
+    DESTRUCTIVE, EXTERNAL, INTENT_MODULE_MAP, ORCHESTRATOR_CONFIRMED, READ, WRITE, risk_for,
 )
 
 
@@ -47,6 +46,7 @@ def _registry_name(module: str, intent: str) -> str:
         return intent
     prefixed = f"{module}_{intent}"
     return prefixed if INTENT_MODULE_MAP.get(prefixed) == module else intent
+from core import later
 from core.circuit_breaker import CircuitBreakerOpen, CircuitBreakerRegistry
 from core.entity_coerce import coerce_entities
 
@@ -107,53 +107,21 @@ _NEGATIVE_PHRASES: frozenset[str] = frozenset(
         "never mind", "nevermind", "negative", "abort",
     }
 )
-# Single leading word that still counts even inside a longer reply, e.g.
-# "yes please" or "no thanks" — the exact-phrase sets above only match the
-# whole (stripped) utterance.
-_AFFIRMATIVE_LEAD_WORDS: frozenset[str] = frozenset(
-    {"yes", "yeah", "yea", "yep", "yup", "confirm", "sure", "ok", "okay"}
-)
-_NEGATIVE_LEAD_WORDS: frozenset[str] = frozenset(
-    {"no", "nope", "nah", "cancel", "stop", "negative", "abort"}
-)
-# These also begin ordinary requests ("stop windows from spying on me", "cancel the bank reminder"), so they only
-# count as an answer when nothing but the words below follows.
-_ALSO_COMMANDS: frozenset[str] = frozenset({"cancel", "stop", "abort", "confirm", "sure", "ok", "okay"})
-_ANSWER_FILLER: frozenset[str] = frozenset(
-    "please thanks thank you hestia it that this now do go ahead fine sure yes no then all right alright "
-    "for sure just the a of course by means not don't dont with on".split()
-)
-# "Yes, but not the second one" is not a yes to what was asked.
-_CONDITION_RE = re.compile(r"\b(?:but|except|only|not|don'?t|without|instead|unless|first|wait)\b")
-
-
 def _classify_yes_no(text: str) -> Optional[bool]:
-    """Return True for an affirmative reply, False for a negative one, or None
-    if *text* doesn't clearly look like either (in which case the caller
-    should NOT guess — see the pending-confirmation handling in dispatch()).
+    """Read a short reply as yes or no. Only clear words count.
 
     Args:
-        text (str): The text to work on.
+        text (str): The reply.
 
     Returns:
-        Optional[bool]: True for yes, False for no.
+        Optional[bool]: True for yes, False for no, None for anything else.
     """
-    q = (text or "").strip().lower().rstrip(".!?")
-    if not q:
-        return None
-    if q in _AFFIRMATIVE_PHRASES:
-        return True
-    if q in _NEGATIVE_PHRASES:
+    reply = " ".join(text.casefold().replace("’", "'").replace(",", " ").split())
+    reply = reply.rstrip(".!").strip()
+    if reply in _NEGATIVE_PHRASES | {"no thanks", "cancel that", "cancel it"}:
         return False
-    words = re.sub(r"[,;:!.]", " ", q).split()
-    if words and words[0] in _ALSO_COMMANDS and not set(words[1:]) <= _ANSWER_FILLER:
-        return None
-    if words and words[0] in _AFFIRMATIVE_LEAD_WORDS:
-        if _CONDITION_RE.search(q):
-            return None
+    if reply in _AFFIRMATIVE_PHRASES | {"yes please", "ok go ahead", "okay go ahead"}:
         return True
-    if words and words[0] in _NEGATIVE_LEAD_WORDS:
-        return False
     return None
 
 
@@ -211,6 +179,21 @@ class PendingSlotFill:
     created_at: float
 
 
+def _who_asks() -> tuple[str, str, str]:
+    """Where a request comes from, so that only the same place can answer a question it raised.
+
+    Returns:
+        tuple[str, str, str]: The channel, the person or chat, and the device; all empty at this computer.
+    """
+    from core.request_origin import asker, remote_origin, request_user
+    phone = asker()
+    return remote_origin(), str(request_user() or ""), str(getattr(phone, "device", "") or "")
+
+
+#: Words that answer a question; other words an answer can begin with ("go", "stop", "cancel") also begin requests.
+_ANSWER_WORDS = frozenset("yes yeah yep yup sure ok okay no nope nah".split())
+
+
 @dataclass
 class PendingConfirmation:
     """
@@ -226,6 +209,7 @@ class PendingConfirmation:
     entities: dict[str, Any]
     label: str
     created_at: float
+    asked_by: tuple = field(default_factory=_who_asks)
 
 
 @dataclass
@@ -360,6 +344,10 @@ class HestiaOrchestrator:
         self._modules: dict[str, BaseModule] = {}
         # Modules that didn't start, with the reason in a sentence; a request for one gets that instead of a guess.
         self.unavailable: dict[str, str] = {}
+        #: Takes the result of work that went on in the background (request, text); set by main.py.
+        self.deliver: Optional[Callable[[str, str], None]] = None
+        #: Says whether the language model can't be reached; set by main.py.
+        self.model_down: Optional[Callable[[], bool]] = None
         self._hecate: Optional[HecateEngine] = None
         # Optional tension-surfacing layer (core/consensus.py);
         # None means off. It only ever appends a note to a reply.
@@ -694,7 +682,38 @@ class HestiaOrchestrator:
     #: modules.hecate.conductor.Conductor; set by main.py. Leads several modules at once and finds a stand-in for one that fails.
     conductor: Any = None
 
+    #: Told which module begins and ends to work, for the screen that shows it; set by main.py.
+    on_work: Optional[Callable[[str, str, bool], None]] = None
+
     def _act(self, mod: Any, name: str, intent: str, entities: dict, context: Optional[dict]) -> Any:
+        """``_acts``, and the screen shows who is at work.
+
+        Args:
+            mod (Any): The module.
+            name (str): Its name.
+            intent (str): Intent name, with or without the module's prefix.
+            entities (dict): The details.
+            context (Optional[dict]): Conversation context.
+
+        Returns:
+            Any: The module's answer, or a refusal.
+        """
+        tell = self.on_work
+        if tell is None:
+            return self._acts(mod, name, intent, entities, context)
+        try:
+            tell(name, intent, True)
+        except Exception:
+            logger.debug("the screen couldn't be told", exc_info=True)
+        try:
+            return self._acts(mod, name, intent, entities, context)
+        finally:
+            try:
+                tell(name, intent, False)
+            except Exception:
+                logger.debug("the screen couldn't be told", exc_info=True)
+
+    def _acts(self, mod: Any, name: str, intent: str, entities: dict, context: Optional[dict]) -> Any:
         """Let a module answer, if your rules allow it, and note down everything that had consequences.
 
         Args:
@@ -842,6 +861,13 @@ class HestiaOrchestrator:
         # A missing-entity clarification from the previous turn takes
         # priority over normal routing, same reasoning as the pending
         # confirmation check just below.
+        if nlu_result.get("source") == "urgent":                       # nothing that waits for an answer may swallow an emergency
+            with self._lock:
+                self._pending_slot = self._pending = None
+        if self._is_new_request(raw_query, nlu_result):
+            logger.info("A new request came instead of the missing %r; that question is dropped.", self._pending_slot.missing_slot)
+            with self._lock:
+                self._pending_slot = None
         pending_slot_response = self._resolve_pending_slot(raw_query)
         if pending_slot_response is not None:
             return pending_slot_response
@@ -849,7 +875,7 @@ class HestiaOrchestrator:
         # A confirmation-gated action from the previous turn takes priority
         # over normal routing — this query is presumed to be the user's
         # answer to "send it?" / "delete them?" / etc., not a new request.
-        pending_response = self._resolve_pending(raw_query)
+        pending_response = self._resolve_pending(raw_query, str(nlu_result.get("intent") or "chat"))
         if pending_response is not None:
             return pending_response
 
@@ -863,8 +889,8 @@ class HestiaOrchestrator:
         # The language model saw the request in lower case. What it took out of it (a title, a name, "5 kN") gets the
         # capitals you typed back.
         entities = {k: as_typed(v) if isinstance(v, str) else v for k, v in entities.items()}
-        entities["raw_query"] = raw_query
-        if nlu_result.get("corrected") and intent in ("set_reminder", "create_event", "chronos_timer", "timer", "get_weather"):
+        entities["raw_query"] = as_typed(str(nlu_result["read_as"])) if nlu_result.get("read_as") else raw_query      # without "yaar" and "for me"
+        if nlu_result.get("corrected") and (nlu_result.get("source") == "skill" or intent in ("set_reminder", "create_event", "chronos_timer", "timer", "get_weather")):
             entities["corrected"] = str(nlu_result["corrected"])       # "in 5 mintues" can't be read as a time
 
         decision = self._route(raw_query, nlu_result)
@@ -872,6 +898,11 @@ class HestiaOrchestrator:
 
         if nlu_result.get("clarify"):
             return str(nlu_result["clarify"])
+        # Hecate looks at words too, and may find an order in "what would happen if I said I drank 500 ml".
+        from core import stance
+        final = next((i for i in (decision.get("intent"), f"{primary_name}_{decision.get('intent')}") if i in INTENT_MODULE_MAP), None) or raw_intent
+        if nlu_result.get("source") != "pending_reply" and (held := stance.held_back(raw_query, final)):
+            return stance.say(held, raw_query)
 
         # Nothing claimed an ambiguous "search X": ask where to look rather
         # than answering with a generic chat reply.
@@ -1156,6 +1187,37 @@ class HestiaOrchestrator:
     # Private – confirmation gating
     # ------------------------------------------------------------------
 
+    def _is_new_request(self, raw_query: str, nlu_result: dict[str, Any]) -> bool:
+        """Whether the words after a question ("What's the email address for Priya?") are another request instead of the answer.
+
+        "What time is it" was taken as the address, and so was everything after it. Only a request that is certain counts:
+        one that a fixed phrase or a labelled example recognised, never the language model's opinion.
+
+        Args:
+            raw_query (str): Your words.
+            nlu_result (dict[str, Any]): What was understood of them.
+
+        Returns:
+            bool: True to forget the question.
+        """
+        pending = self._pending_slot
+        intent = str(nlu_result.get("intent") or "chat")
+        if pending is None or intent in ("chat", "general_chat", "exit_hestia") or nlu_result.get("clarify"):
+            return False
+        if raw_query.strip().lower().rstrip(".!") in _CANCEL_PHRASES or _classify_yes_no(raw_query) is not None:
+            return False
+        source = str(nlu_result.get("source") or "fast")
+        if source in ("nlu", "last_turn", "classifier", "classifier_stage1", "cache", "llm_unavailable"):
+            return False
+        slot = pending.missing_slot
+        if slot in ("answer", "choice", "typed"):               # a quiz, a list or a confirmation: its own module knows what the words mean
+            from modules.hecate.intent_registry import module_for_intent
+            if module_for_intent(intent) == pending.module:
+                return False
+        if slot in ("to", "choice", "typed"):
+            return True
+        return source != "alias" and len(raw_query.split()) > 1    # what a mail should say may begin like a request
+
     def _resolve_pending_slot(self, raw_query: str) -> Optional[str]:
         """If a module is waiting on exactly one missing entity value from a
         previous turn's clarifying question, consume this query VERBATIM
@@ -1280,7 +1342,7 @@ class HestiaOrchestrator:
         """
         return self._pending is not None and _classify_yes_no(text) is not None
 
-    def _resolve_pending(self, raw_query: str) -> Optional[str]:
+    def _resolve_pending(self, raw_query: str, intent: str = "chat") -> Optional[str]:
         """If a confirmation-gated action is awaiting a reply, consume this
         query as that reply and return the resulting response string.
         Returns None if there is nothing pending (or it just expired), in
@@ -1295,6 +1357,7 @@ class HestiaOrchestrator:
         Args:
             raw_query (str): Returns None if there is nothing pending (or it just expired), in which case
                 *raw_query* should be routed normally instead.
+            intent (str): What the words were recognised as. Defaults to ``'chat'``.
 
         Returns:
             Optional[str]: The text. None when there is nothing to give.
@@ -1313,27 +1376,27 @@ class HestiaOrchestrator:
             return None
 
         verdict = _classify_yes_no(raw_query)
-
-        if verdict is True:
-            with self._lock:
-                self._pending = None
-            return self._execute_confirmed(pending)
-
-        if verdict is False:
-            with self._lock:
-                self._pending = None
-            logger.info(
-                "Pending confirmation for %s.%s declined by user.",
-                pending.module, pending.intent,
-            )
-            return f"Okay, I won't {pending.label}."
-
+        here = _who_asks()
+        if getattr(pending, "asked_by", here) != here and not (not any(pending.asked_by) and here[0] == "telegram"):          # the bot itself lets only the owner answer for this computer
+            if verdict is None:
+                return None
+            return "That question was asked somewhere else, so it can only be answered there. I did nothing."
         with self._lock:
+            if self._pending is not pending:
+                return "That request is no longer pending."
             self._pending = None
-        logger.info(
-            "Pending confirmation for %s.%s abandoned (next query wasn't a yes/no).",
-            pending.module, pending.intent,
-        )
+            if time.time() - pending.created_at > _CONFIRMATION_TTL_SECONDS:
+                return "Confirmation expired. Please start again."
+        if verdict is True:
+            return self._execute_confirmed(pending)
+        if verdict is False:
+            return f"Okay, I won't {pending.label}."
+        leads = {p.split()[0] for p in _AFFIRMATIVE_PHRASES | _NEGATIVE_PHRASES}
+        first = re.match(r"[\w'’]+", raw_query.strip().casefold())
+        if first and first[0].replace("’", "'") in leads:
+            if intent not in ("chat", "general_chat") and len(raw_query.split()) > 1 and first[0].lower() not in _ANSWER_WORDS:
+                return None                                              # "stop tracking my running habit" is a request of its own
+            return f"Action cancelled. I didn't {pending.label}. Please say your request again in full."
         return None
 
     def _execute_confirmed(self, pending: PendingConfirmation) -> str:
@@ -1558,7 +1621,7 @@ class HestiaOrchestrator:
                 "Primary module %r not registered; falling back to chat.",
                 primary_name,
             )
-            return self._chat_fallback(nlu_result)
+            return self._chat_fallback(nlu_result, raw_query)
 
         if not mod.can_handle(intent):
             # Hecate's routing guess doesn't match what the named module
@@ -1589,7 +1652,7 @@ class HestiaOrchestrator:
                     primary_name,
                     raw_intent,
                 )
-                return self._chat_fallback(nlu_result)
+                return self._chat_fallback(nlu_result, raw_query)
 
         try:
             self._breakers.before_call(primary_name)
@@ -1634,15 +1697,21 @@ class HestiaOrchestrator:
         # Snapshot the module's local data before a destructive action, so "undo that" can put back
         # exactly what it removed (core/undo.py). Never blocks or fails the action itself.
         undo_pending = None
-        if risk_for(registry_intent) == DESTRUCTIVE:
+        risk = risk_for(registry_intent)
+        if risk in (DESTRUCTIVE, WRITE) and registry_intent not in _NOT_UNDOABLE:
             try:
                 from core.undo import UNDO
-                undo_pending = UNDO.begin(primary_name, mod, registry_intent, intent.replace("_", " "))
+                undo_pending = UNDO.begin(primary_name, mod, registry_intent, intent.replace("_", " ") if risk == DESTRUCTIVE else _short(entities.get("raw_query")) or intent.replace("_", " "),
+                                          track_added=risk == WRITE, words=str(entities.get("raw_query") or ""))
             except Exception:
                 logger.debug("undo snapshot skipped", exc_info=True)
         try:
             entities = coerce_entities(entities)
-            raw_result = self._act(mod, primary_name, intent, entities, context)
+            if registry_intent in later.SLOW and self.deliver is not None:
+                raw_result = later.run(lambda: self._act(mod, primary_name, intent, entities, context), _short(entities.get("raw_query")) or intent.replace("_", " "), self.deliver)
+            else:
+                raw_result = self._act(mod, primary_name, intent, entities, context)
+            raw_result = _model_silent(raw_result, self.model_down)
         except NotImplementedError:
             logger.error(
                 "Module %r raised NotImplementedError for intent %r.",
@@ -1671,15 +1740,26 @@ class HestiaOrchestrator:
 
         self._breakers.record_success(primary_name)
         self._publish_handled(primary_name, intent, True, (time.perf_counter() - t_call) * 1000)
+        done = isinstance(raw_result, dict) and not raw_result.get("needs_confirmation") and float(raw_result.get("confidence") or 0) >= 0.85
+        kept = None
         if undo_pending is not None:
             try:
                 from core.undo import UNDO
-                if UNDO.commit(undo_pending) is not None and isinstance(raw_result, dict) \
+                kept = UNDO.commit(undo_pending)
+                if kept is not None and risk == DESTRUCTIVE and isinstance(raw_result, dict) \
                         and isinstance(raw_result.get("response"), str) and raw_result["response"]:
                     raw_result = dict(raw_result)
                     raw_result["response"] += " (Say \"undo that\" within a few minutes if that was a mistake.)"
             except Exception:
                 logger.debug("undo journal commit skipped", exc_info=True)
+        asked = re.match(r"\W*(?:who|what|which|where|when|why|how|is|are|do|does|did|can|show|list|check|tell me)\b", str(entities.get("raw_query") or ""), re.I)
+        if (risk == EXTERNAL or primary_name in ("aeolus", "tethys") and risk != READ and not asked) and done \
+                and str((raw_result.get("data") or {}).get("status") or "ok") in ("ok", "done", "sent"):
+            from core.undo import UNDO
+            UNDO.barrier(primary_name, registry_intent, _short(entities.get("raw_query")) or intent.replace("_", " "))
+        elif risk == WRITE and done and kept is None and not asked and registry_intent not in _NOT_UNDOABLE and primary_name not in ("aeolus", "tethys"):
+            from core.undo import UNDO
+            UNDO.barrier(primary_name, registry_intent, _short(entities.get("raw_query")) or intent.replace("_", " "), inside=True)          # never let "undo that" reach past it to something older
         return _to_dispatch_result(raw_result)
 
     def _find_alternate_module(
@@ -1767,19 +1847,23 @@ class HestiaOrchestrator:
     # Private – chat fallback
     # ------------------------------------------------------------------
 
-    def _chat_fallback(self, nlu_result: dict[str, Any]) -> str:
+    def _chat_fallback(self, nlu_result: dict[str, Any], raw_query: str = "") -> str:
         """Answer as in a conversation when no module can.
 
         Args:
             nlu_result (dict[str, Any]): What was understood of the request.
+            raw_query (str): Your own words. Defaults to ``''``.
 
         Returns:
             str: The finished text.
         """
+        owner = INTENT_MODULE_MAP.get(str(nlu_result.get("intent") or "chat"))
+        if owner and owner != "core" and owner not in self._modules:                # a model asked about mail it can't see makes some up
+            return self.unavailable.get(owner) or f"That belongs to {owner.capitalize()}, which isn't running, so I can't do it. Ask me \"module status\"."
         core = self._modules.get("core")
         if core and core.can_handle("chat"):
             try:
-                return core.handle("chat", {}, {})["response"]
+                return core.handle("chat", {"raw_query": raw_query, "query": raw_query}, {})["response"]
             except Exception:
                 logger.exception("Core chat fallback failed.")
         return "I'm not sure how to help with that."
@@ -1788,6 +1872,41 @@ class HestiaOrchestrator:
 # ---------------------------------------------------------------------------
 # Module-level pure helpers
 # ---------------------------------------------------------------------------
+
+#: Undoing, plans and the emergency stop keep books of their own.
+_NOT_UNDOABLE = frozenset({"undo_last", "undo_list", "plan_approve", "plan_undo", "plan_cancel", "safety_stop", "safety_resume", "report_mistake", "team_lesson", "answer_quiz", "review_study"})
+
+
+_SILENT_RE = re.compile(r"^(?:I had trouble \w+|I couldn't polish that|I had the language model try|The model on this computer gave no text|I couldn't break|.{0,60}because no language model answers)", re.I)
+
+
+def _model_silent(raw: Any, down: Optional[Callable[[], bool]]) -> Any:
+    """Name the reason when an ability failed because the language model doesn't run.
+
+    Args:
+        raw (Any): The module's reply.
+        down (Optional[Callable[[], bool]]): Says whether the model can't be reached. Optional.
+
+    Returns:
+        Any: The reply, with the reason where it is certain.
+    """
+    if down is None or not isinstance(raw, dict) or not _SILENT_RE.match(str(raw.get("response") or "")) or not down():
+        return raw
+    return {**raw, "response": "That needs my language model, and it isn't running. Start Ollama and ask me again.", "data": {**(raw.get("data") or {}), "status": "unreachable"}}
+
+
+def _short(text: Any) -> str:
+    """A request as a label.
+
+    Args:
+        text (Any): The request.
+
+    Returns:
+        str: At most sixty characters.
+    """
+    t = " ".join(str(text or "").split())
+    return t if len(t) <= 60 else t[:57].rstrip() + "..."
+
 
 def _to_dispatch_result(raw: Any) -> DispatchResult:
     """Coerce a module's handle() return value to a DispatchResult.

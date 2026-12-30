@@ -153,6 +153,10 @@ def opinions(engine: Any, text: str, m: dict) -> tuple[str, dict]:
             if tone and 40 < len(s) < 320 and want & set(terms(s)) and s.lower() not in seen:
                 seen.add(s.lower())
                 rows.append((tone, s, url, where))
+    if not said and not hits:
+        from core.online import offline
+        if offline():
+            raise ValueError("I can't reach the places where people discuss things right now")
     if len(rows) < 3:
         raise ValueError(f"I find too few people talking about {q}" + (". These threads may help:\n" + "\n".join(f"- {h.title} {h.url}" for h in hits[:5]) if hits else ""))
     up, down = sorted((r for r in rows if r[0] > 0), key=lambda r: -r[0]), sorted((r for r in rows if r[0] < 0), key=lambda r: r[0])
@@ -216,6 +220,10 @@ def best_price(engine: Any, text: str, m: dict) -> tuple[str, dict]:
         rows = [r for r in pool.map(ask, hits) if r]
     main = max({r[1] for r in rows}, key=lambda c: sum(r[1] == c for r in rows)) if rows else ""
     rows = sorted({r[3]: r for r in rows if r[1] == main}.values(), key=lambda r: r[0])
+    if not rows and not hits:
+        from core.online import offline
+        if offline():
+            raise ValueError("I can't reach the shops right now")
     if not rows:
         raise ValueError(f"No shop showed me a price for {q}. Many keep programs out. These may have it:\n" + "\n".join(f"- {h.title} {h.url}" for h in hits[:6]) if hits else f"I found no shop with {q}")
     mid = sorted(r[0] for r in rows)[len(rows) // 2]

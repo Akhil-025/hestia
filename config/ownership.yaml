@@ -197,6 +197,7 @@ intents:
   aeolus_simulate: aeolus
   aeolus_solar_forecast: aeolus
   aeolus_status: aeolus
+  aeolus_tv: aeolus
   aeolus_water: aeolus
   apollo_barcode: apollo
   apollo_baselines: apollo
@@ -489,11 +490,18 @@ intents:
   get_history: core
   get_system_info: core
   get_user_info: core
+  hardware_check_set: core
+  hardware_checks: core
   job_cancel: core
   job_estimate: core
   job_list: core
   job_retry: core
   job_start: core
+  joint_deadlines: core
+  joint_meals: core
+  joint_receipt: core
+  joint_study: core
+  joint_travel_check: core
   learning_report: core
   model_ask: core
   model_choice: core
@@ -505,12 +513,16 @@ intents:
   phone_number: core
   plan_approve: core
   plan_cancel: core
+  plan_settle: core
   plan_undo: core
   plans_pending: core
   post_channel: core
   prompt_back: core
   prompt_versions: core
   push_phone: core
+  pv_project_correct: core
+  pv_project_run: core
+  pv_project_show: core
   repair_apply: core
   repair_propose: core
   report_mistake: core
@@ -1187,6 +1199,8 @@ intents:
   soteria_vpn_device: soteria
   soteria_watch: soteria
   tethys_app_time: tethys
+  tethys_calc_edit: tethys
+  tethys_calc_undo: tethys
   tethys_capabilities: tethys
   tethys_change: tethys
   tethys_compare: tethys
@@ -1195,8 +1209,11 @@ intents:
   tethys_copies_aside: tethys
   tethys_diagnose: tethys
   tethys_disk_forecast: tethys
+  tethys_graphics_card: tethys
   tethys_history: tethys
   tethys_inspect: tethys
+  tethys_make_folder: tethys
+  tethys_office_check: tethys
   tethys_organise: tethys
   tethys_organise_undo: tethys
   tethys_press: tethys

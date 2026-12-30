@@ -107,13 +107,16 @@ class Clock:
     def save(self) -> None:
         """Write what was counted."""
         with self._lock:
-            held, self._held = self._held, {}
-        for day in {d for d, _ in held}:
-            have = (book("tethys").all("app_time", day) or [{}])[-1].get("seconds") or {}
-            for (d, name), s in held.items():
-                if d == day:
-                    have[name] = round(have.get(name, 0) + s)
-            book("tethys").put("app_time", day, seconds=have)
+            store = book("tethys")
+            for day in sorted({d for d, _ in self._held}):
+                have = dict((store.all("app_time", day) or [{}])[-1].get("seconds") or {})
+                keys = [key for key in self._held if key[0] == day]
+                for key in keys:
+                    name = key[1]
+                    have[name] = round(have.get(name, 0) + self._held[key])
+                store.put("app_time", day, seconds=have)
+                for key in keys:
+                    del self._held[key]
 
     def start(self) -> None:
         """Count from now on."""
@@ -141,7 +144,10 @@ class Clock:
                     return
             n += 1
             if n % 12 == 0:
-                self.save()
+                try:
+                    self.save()
+                except Exception:
+                    logger.exception("App time save failed. Retrying next minute.")
 
 
 CLOCK = Clock()

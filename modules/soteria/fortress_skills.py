@@ -516,7 +516,13 @@ def behind(so: Any, text: str, m: dict) -> tuple[str, dict]:
     """
     rows = care.behind()
     if not rows:
-        return "Every program that I can check is up to date.", {"rows": []}
+        import shutil
+        import sys
+        tool = "winget" if sys.platform == "win32" else next((t for t in ("apt", "dnf", "pacman", "zypper") if shutil.which(t)), "")
+        if not tool or not shutil.which(tool):
+            raise ValueError("I couldn't check: " + ("Windows' package manager winget isn't here. Install \"App Installer\" from the Microsoft Store" if sys.platform == "win32" else "this computer has no package manager that I know"))
+        from core.online import offline
+        return ("As far as this computer knows without the internet, every program is up to date. Ask again when you're online." if offline() else "Every program that I can check is up to date."), {"rows": []}
     from core import api_hub as hub
     hot: set[str] = set()
     try:

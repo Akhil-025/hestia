@@ -263,7 +263,7 @@ Initialise the ``MergedLocalRAG``.
 ### MergedLocalRAG._init_chroma
 
 ```python
-_init_chroma() -> tuple[chromadb.PersistentClient, chromadb.Collection]
+_init_chroma() -> tuple[ClientAPI, Collection]
 ```
 
 Open the store for the search by meaning.
@@ -449,7 +449,7 @@ folders stay two documents.
 ### MergedLocalRAG.get_chunks_for_file
 
 ```python
-get_chunks_for_file(file_name: str, subject: Optional[str]=None, limit: int=30) -> list[str]
+get_chunks_for_file(file_name: str, subject: Optional[str]=None, limit: int=30, *, strict: bool=False) -> list[str]
 ```
 
 Raw chunk texts for one specific file, in original chunk order —
@@ -464,6 +464,7 @@ ranked subset for one query.
 - `file_name` (`str`): The name of the file.
 - `subject` (`Optional[str]`): Subject line. Optional.
 - `limit` (`int`): Maximum number of items to return. Defaults to ``30``.
+- `strict` (`bool`): Raise when the library can't be read, instead of giving nothing. Defaults to ``False``.
 
 **Returns**
 

@@ -1255,14 +1255,14 @@ List the questions for whatever is missing.
 ## _clarify
 
 ```python
-_clarify(questions: list[str]) -> dict
+_clarify(questions: list[str] | str) -> dict
 ```
 
 Build a question back to you.
 
 **Arguments**
 
-- `questions` (`list[str]`): The questions to ask you.
+- `questions` (`list[str] | str`): The questions to ask you, or one.
 
 **Returns**
 

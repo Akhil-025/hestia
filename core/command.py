@@ -119,7 +119,7 @@ class Centre:
             list[dict]: ``name``, ``status`` and ``detail``.
         """
         from core import status
-        return [{"name": c.name, "status": c.status, "detail": c.detail} for c in status.collect() if c.status not in (status.OK, status.INFO)]
+        return [{"name": c.name, "status": c.state, "detail": c.detail} for c in status.collect() if c.state not in (status.OK, status.INFO)]
 
     def day(self) -> dict:
         """Today's overview, as on the Today page.

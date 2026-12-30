@@ -28,7 +28,7 @@ KINDS = {
     "light": "light", "switch": "switch", "fan": "fan", "climate": "climate", "cover": "cover", "lock": "lock", "sensor": "sensor",
     "binary_sensor": "detector", "camera": "camera", "alarm_control_panel": "alarm", "water_heater": "water heater", "humidifier": "humidifier",
     "media_player": "media", "vacuum": "vacuum", "valve": "valve", "update": "update", "person": "person", "device_tracker": "tracker",
-    "scene": "scene", "script": "script", "siren": "siren", "lawn_mower": "mower", "input_boolean": "switch", "button": "button",
+    "scene": "scene", "script": "script", "siren": "siren", "lawn_mower": "mower", "input_boolean": "switch", "button": "button", "remote": "remote",
 }
 OFFLINE = ("unavailable",)
 _ROOMS = ("{% for s in states if s.domain in " + repr(list(KINDS)) + " %}{{ s.entity_id }}|{{ area_name(s.entity_id) or '' }}|{{ floor_name(s.entity_id) or '' }}"

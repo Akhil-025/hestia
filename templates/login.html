@@ -34,7 +34,7 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body { height: 100%; background: var(--bg); color: var(--text); }
     body {
-      font-family: "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+      font-family: Mukta, system-ui, -apple-system, "Segoe UI", sans-serif;
       display: flex; align-items: center; justify-content: center;
       padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
     }
@@ -43,7 +43,7 @@
       border: 1px solid var(--border); border-radius: 14px;
       box-shadow: var(--shadow); padding: 28px 24px;
     }
-    h1 { font-family: "DM Serif Display", Georgia, serif; font-weight: 400; font-size: 28px; }
+    h1 { font-family: Eczar, Georgia, serif; font-weight: 400; font-size: 28px; }
     p.sub { color: var(--muted); font-size: 14px; margin: 6px 0 20px; }
     label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
     input[type=password] {
@@ -59,8 +59,9 @@
     button:hover { background: var(--accent2); }
     .err { color: var(--red); font-size: 14px; margin-bottom: 12px; }
   </style>
+<link rel="stylesheet" href="/static/temple.css">
 </head>
-<body>
+<body class="sanctuary-login">
   <main>
     <h1>Hestia</h1>
     <p class="sub">Sign in to continue.</p>

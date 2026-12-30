@@ -61,7 +61,7 @@ A PowerShell line that sets ``$name`` to *value*, carried as base64 so it can't 
 ## build
 
 ```python
-build(script: str, params: dict, before: str='', verify: str='', state: Any=None) -> str
+build(script: str, params: dict, before: str='', verify: str='', state: Any=None, check: str='', waits: tuple=(0, 700, 1500, 3000)) -> str
 ```
 
 The complete PowerShell for one operation.
@@ -73,6 +73,8 @@ The complete PowerShell for one operation.
 - `before` (`str`): Reads the state first. Defaults to ``''``.
 - `verify` (`str`): Reads the result afterwards. Defaults to ``''``.
 - `state` (`Any`): For an undo, the saved state (``$B``). Optional.
+- `check` (`str`): Gives true when the wanted state is there; its answer becomes ``held``. Defaults to ``''``.
+- `waits` (`tuple`): Milliseconds to wait before each look. Defaults to four looks within about five seconds.
 
 **Returns**
 
@@ -118,7 +120,7 @@ Create the runner.
 ### PowerShellRunner.run
 
 ```python
-run(script: str, params: dict, *, before: str='', verify: str='', state: Any=None, admin: bool=False, window: bool=False, timeout: int=120) -> dict
+run(script: str, params: dict, *, before: str='', verify: str='', state: Any=None, admin: bool=False, window: bool=False, timeout: int=120, check: str='') -> dict
 ```
 
 Run one operation and wait for it.
@@ -133,10 +135,11 @@ Run one operation and wait for it.
 - `admin` (`bool`): Ask Windows for administrator rights. Defaults to ``False``.
 - `window` (`bool`): Show the console, for commands that ask you something. Defaults to ``False``.
 - `timeout` (`int`): Seconds to wait. Defaults to ``120``.
+- `check` (`str`): Gives true when the wanted state is there. Defaults to ``''``.
 
 **Returns**
 
-- `dict`: ``ok``, ``before``, ``output``, ``after`` and ``error``.
+- `dict`: ``ok``, ``before``, ``output``, ``after``, ``error`` and ``held``: whether the state was seen, None when it couldn't be told.
 
 **Raises**
 

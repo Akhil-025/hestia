@@ -2,12 +2,13 @@
 
 [Source](../../../core/undo.py) · [Index](../README.md)
 
-core/undo.py - an undo window for destructive actions, in every module
+core/undo.py - an undo window for everything that is saved, changed or deleted, in every module
 
-Before a destructive intent runs (anything the registry marks DESTRUCTIVE: delete notes, forget a fact, remove a
-habit, goal, bill, loan, playbook...), the module's local data is snapshotted: every SQLite database it has open and
+Before an intent that changes something runs (log an expense, set a reminder, delete notes, remove a habit...), the module's local data is snapshotted: every SQLite database it has open and
 every JSON state file it keeps. After the action, the snapshot is compared with the new state and only the
-difference is kept: the rows that were deleted or changed, and the JSON entries that were removed or changed.
+difference is kept: the rows that were added, deleted or changed, and the JSON entries likewise. Of long tables only the newest rows are
+watched, and logs of the conversation are left out. What happened outside (a sent mail, a light) can't be put back; such an
+action leaves a ``barrier``, so that "undo that" says so instead of undoing something older.
 
 "Undo that" puts back exactly those rows and entries. Anything else written since (a newly logged expense, the
 conversation log) is left alone, and a row that has been changed again since the deletion is not overwritten: it is
@@ -73,7 +74,7 @@ List the tables whose changes can be undone.
 ## snapshot_db
 
 ```python
-snapshot_db(path: Path) -> dict[str, dict]
+snapshot_db(path: Path, tails: Optional[dict]=None, adding: bool=False) -> dict[str, dict]
 ```
 
 {table: {"cols": [...], "rows": {rowid: tuple}}} for every ordinary table. Read-only.
@@ -81,6 +82,8 @@ snapshot_db(path: Path) -> dict[str, dict]
 **Arguments**
 
 - `path` (`Path`): Filesystem path to work on.
+- `tails` (`Optional[dict]`): The earlier snapshot, whose long tables are read from the same row on. Optional.
+- `adding` (`bool`): Whether to read only the newest rows of long tables and to skip logs. Defaults to ``False``.
 
 **Returns**
 
@@ -109,7 +112,7 @@ an ordinary undo puts things back and does not delete, but undoing a whole plan 
 ## diff_json
 
 ```python
-diff_json(before: Any, after: Any, path: tuple=()) -> list[tuple[tuple, Any, Any]]
+diff_json(before: Any, after: Any, path: tuple=(), include_added: bool=False) -> list[tuple[tuple, Any, Any]]
 ```
 
 [(key path, old value, new value)] for keys removed (new = _MISSING) or values changed, recursing into
@@ -120,6 +123,7 @@ dicts so that removing one habit is one entry, not "the whole file changed".
 - `before` (`Any`): The data before the change.
 - `after` (`Any`): The data after the change.
 - `path` (`tuple`): Filesystem path to work on. Defaults to ``()``.
+- `include_added` (`bool`): Whether to record new keys too (old = _MISSING). Defaults to ``False``.
 
 **Returns**
 
@@ -240,7 +244,7 @@ Set how long and how many actions can be undone.
 ### UndoJournal.begin
 
 ```python
-begin(module_name: str, module: Any, intent: str, label: str='', group: Optional[str]=None, track_added: bool=False) -> Optional[_Pending]
+begin(module_name: str, module: Any, intent: str, label: str='', group: Optional[str]=None, track_added: bool=False, words: str='') -> Optional[_Pending]
 ```
 
 Snapshot *module*'s data before a destructive call. Never raises; None means nothing to journal.
@@ -253,6 +257,7 @@ Snapshot *module*'s data before a destructive call. Never raises; None means not
 - `label` (`str`): Label text. Defaults to ``''``.
 - `group` (`Optional[str]`): Undo group (a plan id); entries of one group are undone together. Optional.
 - `track_added` (`bool`): If True, rows the action adds are removed again on undo. Defaults to ``False``.
+- `words` (`str`): The request in full. Defaults to ``''``.
 
 **Returns**
 
@@ -285,6 +290,21 @@ The actions that can still be undone, the latest first.
 **Returns**
 
 - `list[UndoEntry]`: The actions that can still be undone, the latest first.
+
+### UndoJournal.barrier
+
+```python
+barrier(module: str, intent: str, label: str, inside: bool=False) -> None
+```
+
+Note that something was done which can't be put back from here.
+
+**Arguments**
+
+- `module` (`str`): Who did it.
+- `intent` (`str`): What.
+- `label` (`str`): Your words for it.
+- `inside` (`bool`): Whether it was no act on the outside, but one of which nothing was recorded that could be put back. Defaults to ``False``.
 
 ### UndoJournal.undo_last
 
@@ -333,3 +353,22 @@ Undo every entry of one group (a plan), newest first.
 **Returns**
 
 - `dict`: ``ok``, ``text``, ``restored``, ``skipped`` and ``steps`` (entries undone).
+
+## correction
+
+```python
+correction(text: str, entries: list[UndoEntry], within: float=600.0, now: Optional[float]=None) -> Optional[tuple[UndoEntry, str]]
+```
+
+Whether a sentence corrects the last thing that was logged: "no, it was 300", "delete my last expense".
+
+**Arguments**
+
+- `text` (`str`): The request.
+- `entries` (`list[UndoEntry]`): What can be undone, the latest first.
+- `within` (`float`): How many seconds ago the entry may have been made. Defaults to ``600``.
+- `now` (`Optional[float]`): The time. Defaults to the clock.
+
+**Returns**
+
+- `Optional[tuple[UndoEntry, str]]`: The entry to undo and the request to make again ("" for none).

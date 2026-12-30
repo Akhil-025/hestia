@@ -63,6 +63,22 @@ Resolve a requested (device, compute_type) pair against real hardware.
 
 - `tuple[str, str]`: In this order: ``device`` and ``compute_type``.
 
+## tidy
+
+```python
+tidy(text: str) -> str
+```
+
+Take out the commas and stops that Whisper hears in short pauses: "Open, WhatsApp, on phone." is one request.
+
+**Arguments**
+
+- `text` (`str`): What was understood.
+
+**Returns**
+
+- `str`: The same words, joined where they belong together.
+
 ## HestiaSTT
 
 ```python
@@ -74,7 +90,7 @@ Speech-to-text using faster-whisper with VAD and optional noise filtering.
 ### HestiaSTT.__init__
 
 ```python
-__init__(model_size: str='base.en', device: str='cuda', compute_type: str='int8', samplerate: int=16000, noise_filter: bool=True, silence_frames: int=33, vad_aggressiveness: int=2, language: str='en', lazy: bool=False)
+__init__(model_size: str='base.en', device: str='cuda', compute_type: str='int8', samplerate: int=16000, noise_filter: bool=True, silence_frames: int=33, vad_aggressiveness: int=2, language: str='en', lazy: bool=False, languages: Optional[list]=None, smart_end: bool=False)
 ```
 
 Initialize Whisper model, VAD, and noise filter.
@@ -103,6 +119,9 @@ _resolve_device().
   ``.en`` only knows English. Defaults to ``'en'``.
 - `lazy` (`bool`): If True, load the speech model the first time it is needed, so that a typed session leaves the
   graphics memory to the language model. Defaults to ``False``.
+- `languages` (`Optional[list]`): With ``language="auto"``, the languages you speak, such as ``["en", "hi"]``. Others are
+  never guessed. Optional.
+- `smart_end` (`bool`): Whether to judge by the sound when you have finished (``core/turn_end.py``). Defaults to ``False``.
 
 ### HestiaSTT.load
 
@@ -277,6 +296,22 @@ error here is skipped and does not affect the real recording.
 - `stop_event` (`threading.Event`): Set to end the work.
 - `on_partial` (`Callable[[str], None]`): Gets the words that were understood so far.
 - `interval` (`float`): How many seconds between two looks. Defaults to ``1.2``.
+
+### HestiaSTT._spoken
+
+```python
+_spoken(audio: np.ndarray) -> Optional[str]
+```
+
+Which of your languages it is. Whisper alone takes Hindi for Urdu, or a short "yes" for Welsh.
+
+**Arguments**
+
+- `audio` (`np.ndarray`): Audio samples.
+
+**Returns**
+
+- `Optional[str]`: The code; None lets the model decide.
 
 ### HestiaSTT._transcribe
 

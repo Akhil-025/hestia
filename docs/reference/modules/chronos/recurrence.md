@@ -306,20 +306,7 @@ Read a whole cron line.
 _cron_dow_numbers_to_python(field: str) -> str
 ```
 
-Rewrite numeric cron weekdays (0/7 = Sun, 1 = Mon .. 6 = Sat) to
-Python numbering (0 = Mon .. 6 = Sun), leaving names/steps/stars alone.
-
-**Arguments**
-
-- `field` (`str`): One of the five parts of a cron rule.
-
-**Returns**
-
-- `str`: The text.
-
-**Raises**
-
-- `ValueError`: If ``lo > hi``.
+Expand numeric steps in cron coordinates, keeping named ranges intact.
 
 ## parse_cron
 

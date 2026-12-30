@@ -6,11 +6,13 @@ uncertain results, and asks later how a decision turned out.
 
 # modules/ares/engine.py
 
+from core.answers import OK, UNAVAILABLE, UNKNOWN, answer, inside_data
 import json
 import logging
 import re
 from datetime import datetime, timedelta, timezone
 from modules.base import BaseModule
+from core.llm_shape import fit, shape_of
 from core.ollama_client import generate
 from core.free_apis import FreeAPIError, sec_company_search as _fa_sec_company_search
 from . import simulate as _sim
@@ -453,6 +455,7 @@ class AresEngine(JournalMixin, BaseModule):
     """Ares engine."""
     SKILLS = "modules.ares.skills"
     name = "ares"
+    QUERIES = {"decision_constraints": "query_decision_constraints"}
     _INTENTS = {
         # A weighted decision matrix scored by the user (modules/ares/matrix.py); no LLM.
         "decision_matrix",
@@ -534,6 +537,53 @@ class AresEngine(JournalMixin, BaseModule):
             bool: True if this module handles *intent*, otherwise False.
         """
         return intent in self._INTENTS
+
+    def query_decision_constraints(self, params: dict) -> dict:
+        """Which options break a limit, and whether the ranking holds when weights move.
+
+        Args:
+            params (dict): What to ask about.
+
+        Returns:
+            dict: A state, the time and the values.
+        """
+        import operator
+        tests = {"<=": operator.le, ">=": operator.ge, "==": operator.eq}
+        feasible, infeasible = [], []
+        for option in params.get("options") or []:
+            values, broken = option.get("values") or {}, []
+            for limit in params.get("constraints") or []:
+                have, test = values.get(limit.get("field")), tests.get(limit.get("op"))
+                if have is None or test is None or not test(have, limit.get("value")):
+                    broken.append(f"{limit.get('field')} {limit.get('op')} {limit.get('value')}" + (" (missing)" if have is None else ""))
+            if broken:
+                infeasible.append({"name": option.get("name"), "broken": broken})
+            else:
+                feasible.append(option)
+        if not feasible and not infeasible:
+            return answer(UNKNOWN, "No options were given")
+        weights, winners = params.get("weights") or {}, []
+        if weights and feasible and all(isinstance(o["values"].get(k), (int, float)) for o in feasible for k in weights):
+            def score(option, w):
+                """Adds up one option's weighted values, each scaled from 0 to 1.
+
+                Args:
+                    option (dict): The option.
+                    w (dict): Weights by field.
+
+                Returns:
+                    float: The score.
+                """
+                total = 0.0
+                for key, weight in w.items():
+                    column = [o["values"][key] for o in feasible]
+                    span = max(column) - min(column)
+                    total += weight * ((option["values"][key] - min(column)) / span if span else 0.0)
+                return total
+            trials = [weights] + [{**weights, k: weights[k] * f} for k in weights for f in (0.8, 1.2)]
+            winners = [max(feasible, key=lambda o: score(o, w)).get("name") for w in trials]
+        return answer(feasible=[o.get("name") for o in feasible], infeasible=infeasible,
+                      best=winners[0] if winners else None, stable=len(set(winners)) == 1 if winners else None)
 
     def handle(self, intent: str, entities: dict, context: dict) -> dict:
         """Send a request to the method that answers it.
@@ -632,6 +682,7 @@ class AresEngine(JournalMixin, BaseModule):
         Returns:
             str: The finished text.
         """
+        self._shape = shape_of(prompt)
         if self._llm_instance is not None:
             return self._llm_instance.generate(prompt, fmt="json", options=self._ANALYSIS_OPTIONS)
         return generate(
@@ -669,7 +720,7 @@ class AresEngine(JournalMixin, BaseModule):
                 "Ares: expected a JSON object for %s, got %s", intent, type(parsed).__name__
             )
             return None
-        return _normalise_llm_fields(intent, parsed)
+        return fit(_normalise_llm_fields(intent, parsed), getattr(self, "_shape", {}))
 
     def _persist(self, key: str, value: str) -> None:
         """Tell the memory about a decision.

@@ -40,6 +40,46 @@ Refuse a change that was asked for from another device, unless you allowed that.
 
 - `ValueError`: When it isn't allowed.
 
+## usual
+
+```python
+usual(word: str) -> Path
+```
+
+Where Windows really keeps the desktop, the documents and so on; with OneDrive that is another folder than one would think.
+
+**Arguments**
+
+- `word` (`str`): Such as ``desktop``.
+
+**Returns**
+
+- `Path`: The folder.
+
+## make_folder
+
+```python
+make_folder(te: Any, text: str, m: dict) -> tuple[str, dict]
+```
+
+Make a folder on the desktop or in another of your usual places.
+
+Say, for example: "create folder called Fluids on desktop".
+
+**Arguments**
+
+- `te` (`Any`): Tethys.
+- `text` (`str`): The request.
+- `m` (`dict`): ``n``, the name, and ``p``, the place; the desktop when you name none.
+
+**Returns**
+
+- `tuple[str, dict]`: Where it is.
+
+**Raises**
+
+- `ValueError`: When the name can't be used.
+
 ## plan
 
 ```python

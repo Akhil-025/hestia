@@ -53,9 +53,12 @@ class Matrix:
             raise MatrixInputError("I need at least two options to compare.")
         if not self.weights:
             raise MatrixInputError("I need at least one criterion, e.g. \"salary: A 8, B 6\".")
+        import math
         for c, w in self.weights.items():
-            if w < 0:
-                raise MatrixInputError(f"The weight for {c} can't be negative.")
+            if not math.isfinite(w) or w < 0:
+                raise MatrixInputError(f"Use a finite nonnegative weight for {c}.")
+        if not math.isfinite(sum(self.weights.values())):
+            raise MatrixInputError("Rescale the weights.")
         if sum(self.weights.values()) <= 0:
             raise MatrixInputError("At least one criterion needs a weight above zero.")
         missing = [f"{o} on {c}" for o in self.options for c in self.weights if c not in self.scores.get(o, {})]
@@ -76,9 +79,12 @@ class Matrix:
         Returns:
             float: The weighted score of an option.
         """
-        w = weights or self.weights
+        import math
+        w = self.weights if weights is None else weights
         tw = sum(w.values())
-        return sum(w[c] * self.scores[option][c] for c in w) / tw if tw else 0.0
+        if not math.isfinite(tw) or tw <= 0 or any(not math.isfinite(v) or v < 0 for v in w.values()):
+            raise MatrixInputError("Invalid weights")
+        return sum((w[c] / tw) * self.scores[option][c] for c in w)
 
 
 @dataclass

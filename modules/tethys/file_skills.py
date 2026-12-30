@@ -65,6 +65,64 @@ def here(te: Any) -> None:
         raise ValueError("I only change files and programs when you ask at the computer itself. Setting tethys.allow_remote_changes in the configuration allows it from your other devices")
 
 
+_PLACES = {"desktop": ("Desktop", "Desktop"), "documents": ("Personal", "Documents"), "downloads": ("{374DE290-123F-4565-9164-39C4925E467B}", "Downloads"), "pictures": ("My Pictures", "Pictures"), "videos": ("My Video", "Videos"), "music": ("My Music", "Music")}
+
+
+def usual(word: str) -> Path:
+    """Where Windows really keeps the desktop, the documents and so on; with OneDrive that is another folder than one would think.
+
+    Args:
+        word (str): Such as ``desktop``.
+
+    Returns:
+        Path: The folder.
+    """
+    key, plain = _PLACES[word]
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as k:      # type: ignore[attr-defined]
+            p = Path(os.path.expandvars(str(winreg.QueryValueEx(k, key)[0])))                                                               # type: ignore[attr-defined]
+        if p.is_dir():
+            return p
+    except (ImportError, OSError):
+        pass
+    return Path.home() / plain
+
+
+@SKILLS.add("tethys_make_folder", r"(?:create|make|add)(?: me)? (?:a |an |the )?(?:new )?(?:folder|directory)(?: (?:called|named|with (?:the )?name))? [\"“']?(?P<n>[^\"”'/\\:]{1,80}?)[\"”']? (?:on|in|inside|under|to) (?:my |the )?(?P<p>desktop|documents|downloads|pictures|videos|music)(?: folder)?",
+            r"(?:create|make|add)(?: me)? (?:a |an |the )?(?:new )?(?:folder|directory) (?:on|in|inside) (?:my |the )?(?P<p2>desktop|documents|downloads|pictures|videos|music)(?: folder)? (?:called|named|with (?:the )?name) [\"“']?(?P<n2>[^\"”'/\\:]{1,80}?)[\"”']?",
+            r"(?:create|make|add)(?: me)? (?:a |an |the )?(?:new )?(?:folder|directory) (?:called|named) [\"“']?(?P<n3>[^\"”'/\\:]{1,80}?)[\"”']?")
+def make_folder(te: Any, text: str, m: dict) -> tuple[str, dict]:
+    """Make a folder on the desktop or in another of your usual places.
+
+    Say, for example: "create folder called Fluids on desktop".
+
+    Args:
+        te (Any): Tethys.
+        text (str): The request.
+        m (dict): ``n``, the name, and ``p``, the place; the desktop when you name none.
+
+    Returns:
+        tuple[str, dict]: Where it is.
+
+    Raises:
+        ValueError: When the name can't be used.
+    """
+    here(te)
+    name = re.sub(r"[<>:\"/\\|?*\x00-\x1f]", "", m.get("n") or m.get("n2") or m.get("n3") or "").strip(" .")
+    where = (m.get("p") or m.get("p2") or "desktop").lower()
+    if not name or re.fullmatch(r"(?:con|prn|aux|nul|com\d|lpt\d)", name, re.I):
+        raise ValueError("What should the folder be called? For example: create a folder called Fluids on the desktop")
+    to = usual(where) / name
+    if to.exists():
+        return f"\"{name}\" is already in {where.title()}.", {"path": str(to), "made": False}
+    try:
+        to.mkdir(parents=True)
+    except OSError as exc:
+        raise ValueError(f"Windows doesn't let me make that folder ({exc.strerror or exc})") from exc
+    return f"I made the folder \"{name}\" {'on the desktop' if where == 'desktop' else 'in ' + where.title()}.", {"path": str(to), "made": True}
+
+
 def plan(top: Path, how: str = "kind") -> list[tuple[Path, Path]]:
     """Where each loose file of a folder would go.
 

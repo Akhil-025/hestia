@@ -393,7 +393,19 @@ class LiveHub:
             except Exception:
                 logger.debug("live hub: speak handler failed", exc_info=True)
 
-        for name, fn in (("interaction_logged", on_interaction), ("speak", on_speak)):
+        def on_work(data: Any) -> None:
+            """A module began or ended to work, or the voice changed its state.
+
+            Args:
+                data (Any): Input data.
+            """
+            try:
+                data = data or {}
+                self.publish(str(data.get("type") or "work"), **{k: data[k] for k in ("god", "doing", "on", "state") if k in data})
+            except Exception:
+                logger.debug("live hub: work handler failed", exc_info=True)
+
+        for name, fn in (("interaction_logged", on_interaction), ("speak", on_speak), ("at_work", on_work)):
             bus.on(name, fn)
             self._handlers.append((name, fn))
 

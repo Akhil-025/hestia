@@ -79,8 +79,14 @@ def _year(y: Optional[str], m: int, d: int, today: date) -> Optional[date]:
         if y:
             n = int(y.lstrip("'"))
             return date(n + 2000 if n < 100 else n, m, d)
-        out = date(today.year, m, d)
-        return out if out >= today - timedelta(days=1) else date(today.year + 1, m, d)
+        for year in range(today.year, min(today.year+9, 10000)):
+            try:
+                candidate = date(year, m, d)
+            except ValueError:
+                continue
+            if candidate >= today - timedelta(days=1):
+                return candidate
+        return None
     except ValueError:
         return None
 
@@ -111,7 +117,7 @@ def dates(text: str, today: Optional[date] = None) -> list[date]:
         d = now if w in ("today", "tonight") else now + timedelta(days=1) if w == "tomorrow" else now + timedelta(days=2) if w.startswith("day") else future_day(re.sub(r"^(?:next|this|coming) ", "", w), now)
         if d and w.startswith("next ") and (d - now).days < 7 and d.isocalendar()[1] == now.isocalendar()[1]:
             d += timedelta(days=7)
-        if d and not any(a <= m.start() + 25 and m.start() <= b for a, b, _ in hits):
+        if d and not any(a < m.end() and m.start() < b for a, b, _ in hits):
             hits.append((m.start(), m.end(), d))
     out = [d for _, _, d in sorted(hits)]
     if not out and re.search(r"\b(?:this |next |coming )?weekend\b", t, re.I):
@@ -138,7 +144,7 @@ def times(text: str) -> list[str]:
     for m in re.finditer(r"\b(\d{1,2})(?::(\d{2}))?\s?(am|pm|a\.m\.|p\.m\.)(?!\w)|\b([01]?\d|2[0-3]):([0-5]\d)\b(?:\s?hrs?)?", text, re.I):
         if m.group(3):
             h = int(m.group(1))
-            if 1 <= h <= 12:
+            if 1 <= h <= 12 and int(m[2] or 0) < 60:
                 out.append(f"{h % 12 + (12 if m.group(3).lower().startswith('p') else 0):02d}:{int(m.group(2) or 0):02d}")
         else:
             out.append(f"{int(m.group(4)):02d}:{m.group(5)}")

@@ -77,6 +77,7 @@ def decode_audio(raw: bytes) -> "object":
 
 # ------------------------------------------------------------------ text out, made speakable
 _URL = re.compile(r"https?://\S+|www\.\S+")
+_MONEY = re.compile(r"₹\s?(\d[\d,]*)(\.\d+)?(?:\s?(lakh|crore|thousand|million)\b)?")
 _PATH = re.compile(r"(?:[A-Za-z]:\\|/)[\w\\/.\-]+\.\w{2,5}")
 
 
@@ -102,7 +103,8 @@ def speech_text(text: str) -> str:
     t = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s+", "", t, flags=re.M)          # list markers
     t = re.sub(r"(\*\*|__|\*|_)(?=\S)(.+?)(?<=\S)\1", r"\2", t)          # bold/italic
     t = t.replace("|", ", ").replace("→", " to ").replace("×", " by ").replace("±", " plus or minus ")
-    t = t.replace("≈", " about ").replace("°C", " degrees C").replace("₹", " rupees ")
+    t = t.replace("≈", " about ").replace("°C", " degrees C")
+    t = _MONEY.sub(lambda m: f"{m[1]}{'' if not m[2] or m[2] == '.00' else m[2]} {m[3] or ''}{' ' if m[3] else ''}rupee{'' if m[1] == '1' and not m[3] and (m[2] or '.00') == '.00' else 's'}", t).replace("₹", " rupees ")
     t = re.sub(r"\s+", " ", t)
     return t.strip()
 
@@ -127,7 +129,7 @@ class LiveTurn:
     """
 
     def __init__(self, stream_fn: Callable[[str], Iterable[str]], synthesize: Optional[Callable[[str], bytes]] = None,
-                 transcribe: Optional[Callable[[object], str]] = None) -> None:
+                 transcribe: Optional[Callable[[object], str]] = None, acknowledge: float = 0.0) -> None:
         """Initialise the ``LiveTurn``.
 
         Args:
@@ -135,8 +137,10 @@ class LiveTurn:
                 written.
             synthesize (Optional[Callable[[str], bytes]]): Turns text into sound. Optional.
             transcribe (Optional[Callable[[object], str]]): Turns sound into text. Optional.
+            acknowledge (float): After how many seconds without an answer "On it" is said; 0 for never. Defaults to ``0.0``.
         """
         self.stream_fn = stream_fn
+        self.acknowledge = acknowledge
         self.synthesize = synthesize
         self.transcribe = transcribe
 
@@ -200,7 +204,9 @@ class LiveTurn:
 
         threading.Thread(target=produce, daemon=True, name="LiveTurn").start()
         from core.tts import split_speakable
-        full, buf, seq = [], "", 0
+        from core import ack
+        from core.kokoro_voice import pieces
+        full, buf, seq, waited = [], "", 0, False
         first_text = first_audio = None
         try:
             while True:
@@ -209,6 +215,12 @@ class LiveTurn:
                 except queue.Empty:
                     if cancel.is_set():
                         return
+                    if speak and self.synthesize is not None and not waited and not full and 0 < self.acknowledge <= time.monotonic() - t0:
+                        waited = True
+                        ev = self._audio(ack.words(), seq)
+                        if ev:
+                            seq += 1
+                            yield {**ev, "ack": True}
                     continue
                 if item is _DONE:
                     break
@@ -224,7 +236,7 @@ class LiveTurn:
                 if speak and self.synthesize is not None:
                     buf += item
                     sentences, buf = split_speakable(buf)
-                    for s in sentences:
+                    for s in (p for one in sentences for p in (pieces(one) if first_audio is None else [one])):
                         ev = self._audio(s, seq)
                         if ev:
                             seq += 1
@@ -233,10 +245,12 @@ class LiveTurn:
                         if cancel.is_set():
                             return
             if speak and self.synthesize is not None and buf.strip() and not cancel.is_set():
-                ev = self._audio(buf.strip(), seq)
-                if ev:
-                    first_audio = first_audio if first_audio is not None else time.monotonic() - t0
-                    yield ev
+                for s in pieces(buf.strip()) if first_audio is None else [buf.strip()]:         # the beginning of the first sentence, early
+                    ev = None if cancel.is_set() else self._audio(s, seq)
+                    if ev:
+                        seq += 1
+                        first_audio = first_audio if first_audio is not None else time.monotonic() - t0
+                        yield ev
             ms = {"first_text": round((first_text or 0) * 1000), "first_audio": round((first_audio or 0) * 1000),
                   "total": round((time.monotonic() - t0) * 1000)}
             yield {"t": "done", "text": "".join(full).strip(), "ms": ms}

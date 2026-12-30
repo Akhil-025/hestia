@@ -11,6 +11,7 @@ dough, what to buy, what to eat this week, and whether something is still safe t
 """
 from __future__ import annotations
 
+from core.answers import OK, UNAVAILABLE, UNKNOWN, answer, inside_data
 import logging
 import re
 import threading
@@ -39,7 +40,7 @@ class DemeterEngine(BaseModule):
     SKILLS = "modules.demeter.skills"
 
     name = "demeter"
-    QUERIES = {"dinner_today": "query_dinner_today"}
+    QUERIES = {"pantry_availability": "query_pantry_availability", "dinner_today": "query_dinner_today"}
     _INTENTS: frozenset = frozenset()
 
     def __init__(self, config: Optional[dict] = None, store: Optional[Book] = None, llm: Any = None, clock: Callable[[], datetime] = datetime.now, arm: bool = True) -> None:
@@ -70,6 +71,21 @@ class DemeterEngine(BaseModule):
             bool: Always False; everything is a skill.
         """
         return False
+
+    def query_pantry_availability(self, params: dict) -> dict:
+        """Which wanted ingredients are in stock and which are missing.
+
+        Args:
+            params (dict): What to ask about.
+
+        Returns:
+            dict: A state, the time and the values.
+        """
+        wanted = [str(x).strip() for x in params.get("ingredients") or [] if str(x).strip()]
+        if not wanted:
+            return answer(UNKNOWN, "No ingredients were given")
+        have = [name for name in wanted if self.have("", name)]
+        return answer(in_stock=have, missing=[n for n in wanted if n not in have], amounts_checked=False)
 
     def handle(self, intent: str, entities: dict, context: dict) -> dict:
         """Answer an intent that isn't a skill.

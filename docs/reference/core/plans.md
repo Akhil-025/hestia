@@ -304,6 +304,40 @@ Run a plan from its next step until it ends, pauses or needs a yes.
 
 - `PlanError`: If ``plan is None``.
 
+### PlanRunner.settle
+
+```python
+settle(plan_id: str, happened: bool) -> Optional[Plan]
+```
+
+You looked: say whether the unclear step happened. Nothing runs until you approve the plan again.
+
+**Arguments**
+
+- `plan_id` (`str`): The plan's name.
+- `happened` (`bool`): Whether the step took effect.
+
+**Returns**
+
+- `Optional[Plan]`: The plan, or None when none is waiting to be checked.
+
+### PlanRunner._run
+
+```python
+_run(plan: Plan, stop_after: Optional[int]) -> Plan
+```
+
+Runs a claimed plan.
+
+**Arguments**
+
+- `plan` (`Plan`): The plan.
+- `stop_after` (`Optional[int]`): Pause after this many steps.
+
+**Returns**
+
+- `Plan`: The plan in its new state.
+
 ### PlanRunner.resume
 
 ```python
@@ -353,6 +387,22 @@ Run one step and record its result.
 
 - `str`: ``ok``, ``failed`` or ``needs_confirmation``.
 
+## _check_text
+
+```python
+_check_text(plan: Plan) -> str
+```
+
+What to tell you about an unclear step.
+
+**Arguments**
+
+- `plan` (`Plan`): The plan.
+
+**Returns**
+
+- `str`: The words.
+
 ## _succeeded
 
 ```python
@@ -367,7 +417,7 @@ Return whether a module's response counts as success.
 
 **Returns**
 
-- `bool`: False for no response or an explicit failure flag, otherwise True.
+- `bool`: True only when the response shows the work is done.
 
 ## _resolve
 

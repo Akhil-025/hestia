@@ -5,14 +5,6 @@
 PDF text extraction (with OCR fallback) and semantic chunking.
 Fixed for Hestia integration: config import is now relative.
 
-## _configure_tesseract
-
-```python
-_configure_tesseract() -> None
-```
-
-Find the program that reads text in pictures.
-
 ## PDFProcessor
 
 ```python
@@ -33,6 +25,18 @@ Initialise the ``PDFProcessor``.
 
 - `chunk_size` (`Optional[int]`): How long a passage is, in characters. Optional.
 - `chunk_overlap` (`Optional[int]`): How much two passages share, in characters. Optional.
+
+### PDFProcessor.use_gpu
+
+```python
+use_gpu() -> bool
+```
+
+Whether a graphics card can help; asked when a page has to be read, since ``torch`` is large.
+
+**Returns**
+
+- `bool`: True if so.
 
 ### PDFProcessor.extract_text_from_pdf
 
@@ -103,7 +107,7 @@ Read the text that is stored in a PDF.
 ### PDFProcessor._extract_ocr
 
 ```python
-_extract_ocr(file_path: str) -> List[Dict[str, Any]]
+_extract_ocr(file_path: str, *, skip=()) -> List[Dict[str, Any]]
 ```
 
 Read the pages of a scanned PDF as pictures.
@@ -111,10 +115,11 @@ Read the pages of a scanned PDF as pictures.
 **Arguments**
 
 - `file_path` (`str`): Path of the file to work on.
+- `skip` (`Iterable[int]`): Pages that already have text, counted from 1. Defaults to none.
 
 **Returns**
 
-- `List[Dict[str, Any]]`: The parsed ocr.
+- `List[Dict[str, Any]]`: The text by page.
 
 ### PDFProcessor._pick_ocr_language
 

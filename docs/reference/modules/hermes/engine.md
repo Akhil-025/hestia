@@ -1366,6 +1366,38 @@ Build an answer for something that didn't work.
 
 - `dict[str, Any]`: Response dict with the reply text under ``response``.
 
+## _unclear
+
+```python
+_unclear(response: str) -> dict[str, Any]
+```
+
+Says that something may or may not have happened.
+
+**Arguments**
+
+- `response` (`str`): The words.
+
+**Returns**
+
+- `dict[str, Any]`: Response dict.
+
+## _proven
+
+```python
+_proven(out: dict) -> dict
+```
+
+Marks a send that neither succeeded nor was left unclear as not done.
+
+**Arguments**
+
+- `out` (`dict`): The reply.
+
+**Returns**
+
+- `dict`: The reply, with a status.
+
 ## _clarify
 
 ```python

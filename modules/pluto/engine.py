@@ -9,6 +9,7 @@ PlutoEngine coordinator with dependency injection and health checks.
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
@@ -114,7 +115,7 @@ class PlutoEngine(BaseModule):
     name = "pluto"
     QUERIES = {"month_spending": "query_month_spending", "bills_due": "query_bills_due",
                "spend_spike": "query_spend_spike", "budget_left": "query_budget_left",
-               "daily_spending": "query_daily_spending"}
+               "daily_spending": "query_daily_spending", "receipt_look": "query_receipt_look"}
     EVENT_SUBSCRIPTIONS = {"receipt.detected": "on_receipt_detected"}
 
     _PF_INTENTS: frozenset[str] = frozenset({
@@ -1041,6 +1042,10 @@ class PlutoEngine(BaseModule):
 
             # Personal Finance Routes
             if resolved_intent == "log_expense":
+                more = re.match(r"(.+?),? and (?:(?:rs\.?|₹) ?)?(\d[\d,]*(?:\.\d+)?) ?(?:rs|rupees?)? (?:for|on) (\S.*)", str(entities.get("description") or ""), re.I)
+                if more:                                     # "50 for tea and 200 for lunch" is two expenses
+                    both = [self.handle("log_expense", {**entities, "description": d, "amount": a}, context) for d, a in ((more[1], entities.get("amount")), (more[3], more[2]))]
+                    return {**both[1], "response": " ".join(str(b.get("response") or "") for b in both), "confidence": min(float(b.get("confidence") or 0) for b in both)}
                 result = self.pf_manager.log_expense(entities)
                 data = result.get("data") if isinstance(result, dict) else None
                 if isinstance(data, dict) and isinstance(data.get("amount"), (int, float)):
@@ -1286,6 +1291,17 @@ class PlutoEngine(BaseModule):
         from datetime import date, timezone
         from core.correlations import weekly_spend_spike
         return weekly_spend_spike(self.pf_manager.db.get_expenses(500), date.today(), timezone.utc)
+
+    def query_receipt_look(self, params: dict) -> dict:
+        """What a receipt's text says and whether it is logged already; saves nothing.
+
+        Args:
+            params (dict): ``text`` of the receipt.
+
+        Returns:
+            dict: As :meth:`ReceiptIngestor.look`.
+        """
+        return self.receipts.look(str(params.get("text") or ""))
 
     def query_budget_left(self, params: dict) -> dict:
         """What is left this month in your budgets, for other modules through the Query Port.

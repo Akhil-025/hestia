@@ -119,8 +119,11 @@ class Teacher:
             """
             rows = [t for t in r.good() if t.id in first]
             return {"topic": topic, "found": "\n".join(f"{t.title}: {t.text[:2500]}" for t in rows), "level": level, "weak": listed(weak), **({} if any(t.private for t in rows) else {"shared": "yes"})}
-        c.add(run, "course", must=True, after=first, feed=material)
+        c.add(run, "course", must=True, feed=material)
         course = run.get("course")
+        if course is not None:
+            course.optional = first
+            course.alternatives = [first]
         if course is not None and wish.get("drawing") is not False:
             t = c.add(run, "drawing", after=["course"], feed=lambda r: {"topic": topic, "concepts": json.dumps([{k: x.get(k) for k in ("name", "after", "example")} for x in _concepts(r)])})
             if t is not None:

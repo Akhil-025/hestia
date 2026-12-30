@@ -182,6 +182,23 @@ Write a quantity with a fitting unit, and in a second system beside it.
 
 - `str`: The formatted text.
 
+## _together
+
+```python
+_together(qs: list, text: str) -> Any
+```
+
+Quantities said as one: "5 feet 11 inches", "2 kg 300 g", "1 hour 20 minutes".
+
+**Arguments**
+
+- `qs` (`list`): The quantities, in order.
+- `text` (`str`): What they stand in.
+
+**Returns**
+
+- `Any`: Their sum as one quantity; None when they don't belong together.
+
 ## convert
 
 ```python

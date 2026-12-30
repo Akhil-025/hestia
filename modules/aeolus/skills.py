@@ -411,6 +411,7 @@ def energy_saver(ae: Any, text: str, m: dict) -> tuple[str, dict]:
     return "\n".join(lines), {**data, "tips": [t for _, t in tips]}
 
 
-from modules.aeolus import power_skills  # noqa: E402  (these files use the frame above)
+from modules.aeolus import power_skills, tv_skills  # noqa: E402  (these files use the frame above)
 
+SKILLS.items.update(tv_skills.SKILLS.items)
 SKILLS.items.update(power_skills.SKILLS.items)

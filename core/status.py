@@ -361,7 +361,7 @@ def check_nlu_prompt(root: Path, config: dict) -> Check:
         n = len(p.read_text(encoding="utf-8"))
     except OSError:
         return Check("nlu prompt", WARN, "the NLU prompt file cannot be read")
-    mode = (config.get("nlu") or {}).get("prompt_mode", "legacy")
+    mode = (config.get("nlu") or {}).get("prompt_mode", "retrieval")
     if mode != "retrieval" and n > LEGACY_PROMPT_WARN_CHARS:
         return Check("nlu prompt", WARN, f"legacy mode sends the whole {n // 1000} KB prompt on every call",
                      "set nlu.prompt_mode: retrieval (compare with scripts/eval_golden.py --live first)")

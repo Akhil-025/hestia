@@ -45,6 +45,22 @@ A number written in words, Indian scales included: "four hundred fifty" -> 450, 
 
 - `Optional[float]`: The number, or None when any word isn't part of one.
 
+## expense_fields
+
+```python
+expense_fields(m)
+```
+
+The amount and currency of a spoken expense.
+
+**Arguments**
+
+- `m` (`re.Match`): A match with ``amt``, ``cur`` and ``cur2``.
+
+**Returns**
+
+- `dict`: The entities, or ``invalid_expense`` when the number is written oddly.
+
 ## extract_slots
 
 ```python

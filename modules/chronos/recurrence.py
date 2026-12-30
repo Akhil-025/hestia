@@ -597,54 +597,19 @@ def _parse_cron(expr: str) -> _CronSpec:
 
 
 def _cron_dow_numbers_to_python(field: str) -> str:
-    """Rewrite numeric cron weekdays (0/7 = Sun, 1 = Mon .. 6 = Sat) to
-    Python numbering (0 = Mon .. 6 = Sun), leaving names/steps/stars alone.
-
-    Args:
-        field (str): One of the five parts of a cron rule.
-
-    Returns:
-        str: The text.
-
-    Raises:
-        ValueError: If ``lo > hi``.
-    """
-    def convert_token(tok: str) -> str:
-        """Count weekdays from Monday instead of from Sunday.
-
-        Args:
-            tok (str): One part of the rule.
-
-        Returns:
-            str: The text.
-        """
-        return str((int(tok) - 1) % 7) if tok.isdigit() else tok
-
-    out_parts = []
-    for part in field.split(","):
-        step = ""
-        if "/" in part:
-            part, step = part.split("/", 1)
-            step = "/" + step
-        if "-" in part:
-            a, b = part.split("-", 1)
-            # "5-7" (Fri..Sun) and "0-6" style ranges: expand explicitly so the
-            # 7 -> Sunday wrap doesn't produce an inverted range.
-            if a.isdigit() and b.isdigit():
-                lo, hi = int(a), int(b)
-                if lo > hi:
-                    raise ValueError(f"Inverted cron weekday range {part!r}.")
-                days = sorted({convert_token(str(n)) for n in range(lo, hi + 1)}, key=int)
-                if step:
-                    # Steps over an expanded set: apply to the original numeric run.
-                    s = int(step[1:])
-                    days = sorted({convert_token(str(n)) for n in range(lo, hi + 1, s)}, key=int)
-                out_parts.append(",".join(days))
-                continue
-            out_parts.append(f"{convert_token(a)}-{convert_token(b)}{step}")
-        else:
-            out_parts.append(convert_token(part) + step)
-    return ",".join(out_parts)
+    """Expand numeric steps in cron coordinates, keeping named ranges intact."""
+    out = []
+    for item in field.split(","):
+        base = item.partition("/")[0]
+        if any(c.isalpha() for c in base):
+            if any(c.isdigit() for c in base):
+                raise ValueError("Use either names or numbers in a range")
+            out.append(item)
+            continue
+        hi = 7 if "7" in base.split("-") else 6
+        for d in sorted(_cron_field(item, 0, hi)):
+            out.append(str((d - 1) % 7))
+    return ",".join(out)
 
 
 def parse_cron(expr: str, *, anchor: Optional[datetime] = None) -> Recurrence:

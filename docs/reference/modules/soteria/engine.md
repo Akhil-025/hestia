@@ -66,6 +66,22 @@ Whether this module has an intent besides its skills.
 
 - `bool`: Always False; the skills are in ``skills.py``.
 
+### SoteriaEngine.query_destination_review
+
+```python
+query_destination_review(params: dict) -> dict
+```
+
+Whether something of a given kind needs a look before it goes somewhere.
+
+**Arguments**
+
+- `params` (`dict`): What to ask about.
+
+**Returns**
+
+- `dict`: A state, the time and the values.
+
 ### SoteriaEngine.handle
 
 ```python

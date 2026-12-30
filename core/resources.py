@@ -107,7 +107,8 @@ class Resources:
             return f"only {n['free_disk_gb']} GB of disk is free"
         if n.get("battery") is not None and not n.get("plugged") and n["battery"] < lim["min_battery"]:
             return f"the battery is at {n['battery']}%"
-        if n.get("gpu") and n["gpu"]["free_gb"] < lim["min_free_vram_gb"]:
+        # A full card alone says little: Hestia's own language model fills a small one while it does nothing.
+        if n.get("gpu") and n["gpu"]["free_gb"] < lim["min_free_vram_gb"] and n["gpu"].get("used", 100.0) >= 50:
             return f"the graphics card has {n['gpu']['free_gb']} GB free"
         return ""
 

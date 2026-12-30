@@ -41,6 +41,10 @@ def grade(response: Optional[dict], topic: str = "", about: bool = False, streng
         return 0.0, "gave no answer"
     if response.get("refused"):
         return 0.0, "isn't allowed to by your rules"
+    if any(d.get("ok") is False or d.get("success") is False or
+           str(d.get("status", "")).lower() in (*_DOWN, "waiting", "pending", "cancelled", "blocked", "denied", "timeout")
+           for d in (response, data)):
+        return 0.0, "provider did not complete"
     if response.get("error") or data.get("status") in _DOWN or _FAILED.match(text):
         return 0.0, _short(text)
     if _EMPTY.match(text) and strength not in _GOOD_NEWS:

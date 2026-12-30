@@ -88,7 +88,7 @@ def pack(sources: list, max_chars: int = 9000, max_sources: int = 8) -> list[Pac
     groups: dict[tuple, dict] = {}
     order = []
     for s in sources:
-        key = (s.file_name, s.page_number)
+        key = (s.file_path or id(s), s.page_number)
         g = groups.get(key)
         if g is None:
             g = groups[key] = {"src": s, "chunks": [], "score": s.score or 0.0}
@@ -106,9 +106,9 @@ def pack(sources: list, max_chars: int = 9000, max_sources: int = 8) -> list[Pac
         s = g["src"]
         merged.append(Packed(0, s.file_name, s.file_path, [s.page_number], text.strip(), g["score"], s.subject))
     # adjacent pages of the same file next to each other in the ranking: merge them
-    by_file: dict[str, list[Packed]] = {}
+    by_file: dict[object, list[Packed]] = {}
     for m in merged:
-        by_file.setdefault(m.file_name, []).append(m)
+        by_file.setdefault(m.file_path or id(m), []).append(m)
     ranked_files = sorted(by_file, key=lambda f: -max(x.score for x in by_file[f]))
     chosen: list[Packed] = []
     used = 0
@@ -127,7 +127,7 @@ def pack(sources: list, max_chars: int = 9000, max_sources: int = 8) -> list[Pac
                 cut = text[:room]
                 end = max(cut.rfind(". "), cut.rfind("\n"))
                 text = cut[: end + 1] if end > room * 0.5 else cut
-            prev = next((c for c in chosen if c.file_name == cand.file_name and c.pages and cand.pages
+            prev = next((c for c in chosen if cand.file_path and c.file_path == cand.file_path and c.pages and cand.pages
                          and abs(c.pages[-1] - cand.pages[0]) == 1), None)
             if prev is not None and used + len(text) <= max_chars:
                 prev.text = prev.text + "\n" + text

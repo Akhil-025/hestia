@@ -135,6 +135,8 @@ def parse_command(text: str) -> Optional[dict]:
         Optional[dict]: ``verb``, ``target``, its values, and ``delay`` or ``hold`` in seconds; None when it isn't about
             the house.
     """
+    if re.search(r"\b(?:not|never|don['’]t|except|without)\b", text or "", re.I):
+        return None
     body = _TAIL.sub("", _LEAD.sub("", text or "", count=1).strip().rstrip("?.!").strip())
     extra: dict[str, Any] = {}
     m = _DELAY.match(body)
@@ -149,14 +151,16 @@ def parse_command(text: str) -> Optional[dict]:
         target = strip_the(g.pop("target", "") or g.pop("target2", ""))
         g.pop("target2", None)
         placed = verb in ("temperature", "brightness", "humidity") and bool(_ROOMISH.search(target)) and bool(re.search(r"\b(?:temperature|brightness|humidity) (?:of|in|for|on)\b", body, re.I))
+        if verb == "cover" and re.search(r"\bon (?:the |my )?(?:\w+ )*(?:tv|television|bravia)$", target, re.I):
+            continue                                        # "open netflix on the tv" opens an app, not a curtain
         if not target or verb not in ("scene", "press", "alarm") and not placed and not is_home_thing(target):
             continue
         if target.lower() not in KNOWN and (_NOT_HOME.search(target) or verb == "power" and re.fullmatch(r"alarms?", target, re.I)):
             continue
         # Text after a comma or another verb means this is more than one command.
-        if re.search(r"[,;]| (?:and|then) (?:turn|switch|set|open|close|lock|unlock|start|stop|dim|arm)\b", target):
+        if re.search(r"[,;]| (?:and|then) (?:turn|switch|set|open|close|lock|unlock|start|stop|dim|arm)\b", target, re.I):
             return None
-        joined = re.split(r"\s*,\s*(?:and )?| and ", target)
+        joined = re.split(r"\s*,\s*(?:and )?| and ", target, flags=re.I)
         if len(joined) > 1 and target.lower() not in KNOWN and not all(is_home_thing(p) or _ROOMISH.search(p) for p in joined):
             return None
         if verb == "power" and g["do"].lower() in ("start", "stop"):
@@ -180,11 +184,13 @@ def split_commands(text: str) -> list[dict]:
     Returns:
         list[dict]: The commands; empty unless every part is one.
     """
+    if re.search(r"\b(?:not|never|don['’]t|except|without)\b", text or "", re.I):
+        return []
     one = parse_command(text)
     if one:
         return [one]
     out: list[dict] = []
-    for part in re.split(r"\s*(?:;|,?\s+(?:and\s+)?then\s+|,\s*(?:and\s+)?|\s+and\s+(?:also\s+)?)\s*", _LEAD.sub("", text or "", count=1)):
+    for part in re.split(r"\s*(?:;|,?\s+(?:and\s+)?then\s+|,\s*(?:and\s+)?|\s+and\s+(?:also\s+)?)\s*", _LEAD.sub("", text or "", count=1), flags=re.I):
         if not part.strip():
             continue
         c = parse_command(part)

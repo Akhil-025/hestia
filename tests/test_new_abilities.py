@@ -222,7 +222,8 @@ def test_copies_and_protected_folders(loose):
         loose: The folder.
     """
     from core.request_origin import request_from
-    assert "a.pdf and b.pdf" in ask("tethys", f'find duplicate files in "{loose}"')
+    result = ask("tethys", f'find duplicate files in "{loose}"')
+    assert any(pair in result for pair in ("a.pdf and b.pdf", "b.pdf and a.pdf")), result
     (loose / ".git").mkdir()
     assert "won't move" in ask("tethys", f'organise the files in "{loose}" by type')
     (loose / ".git").rmdir()

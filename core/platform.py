@@ -20,7 +20,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from core import api_hub, free_models
+from core import api_hub, free_models, pv_project
 from core.book import Book
 from core.evidence import check
 from core.jobs import GiveUp, Jobs, Step
@@ -72,7 +72,7 @@ class Platform:
         self.workflows = Workflows(str(self.root / "workflows"), str(data / "hecate/workflows.json"), look=understand, run=lambda i, e: call(i, e, "job") or {}, risk=risk, tell=tell)
         self.agent: Any = None
         self.jobs.tell = tell
-        for name, fn in (("workflow", self.workflows.work), ("goal", self._goal), ("objective", self._objective), ("watch", self._watch), ("brief", self._brief), ("backup", self._backup)):
+        for name, fn in (("workflow", self.workflows.work), ("goal", self._goal), ("objective", self._objective), ("watch", self._watch), ("brief", self._brief), ("backup", self._backup), ("pv", pv_project.work)):
             self.jobs.kind(name, fn)
         self.policy.on_stop(self.jobs.cancel)
         self.minutely: list[Callable[[], str]] = []                 # asked once a minute whether there is something to say

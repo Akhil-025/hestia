@@ -81,10 +81,31 @@ Set what the agent may do on a site, and save it.
 - `domain` (`str`): The site.
 - `rule` (`str`): The rule to apply.
 
+## carries_data
+
+```python
+carries_data(url: str, page_url: str, goal: str) -> bool
+```
+
+Whether an address could take something from the page you are on to another site.
+
+A page can tell a language model to open ``evil.example/?x=<what it sees>``. A plain address, a search, a link on the same
+site and words of your own request are fine; a long or coded part that you never said is not.
+
+**Arguments**
+
+- `url` (`str`): Where the agent wants to go.
+- `page_url` (`str`): Where it is.
+- `goal` (`str`): Your request.
+
+**Returns**
+
+- `bool`: True when you should be asked first.
+
 ## classify_action
 
 ```python
-classify_action(action: dict, el: Optional[dict], page_url: str) -> tuple[str, str]
+classify_action(action: dict, el: Optional[dict], page_url: str, seen: str='') -> tuple[str, str]
 ```
 
 ('ok'|'approve'|'money'|'secret'|'download', reason).
@@ -94,6 +115,7 @@ classify_action(action: dict, el: Optional[dict], page_url: str) -> tuple[str, s
 - `action` (`dict`): The action to judge.
 - `el` (`Optional[dict]`): The element that would be clicked.
 - `page_url` (`str`): The address of the page.
+- `seen` (`str`): Your request, whose own words may stand in an address. Defaults to ``''``.
 
 **Returns**
 

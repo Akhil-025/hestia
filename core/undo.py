@@ -1,10 +1,11 @@
 """
-core/undo.py - an undo window for destructive actions, in every module
+core/undo.py - an undo window for everything that is saved, changed or deleted, in every module
 
-Before a destructive intent runs (anything the registry marks DESTRUCTIVE: delete notes, forget a fact, remove a
-habit, goal, bill, loan, playbook...), the module's local data is snapshotted: every SQLite database it has open and
+Before an intent that changes something runs (log an expense, set a reminder, delete notes, remove a habit...), the module's local data is snapshotted: every SQLite database it has open and
 every JSON state file it keeps. After the action, the snapshot is compared with the new state and only the
-difference is kept: the rows that were deleted or changed, and the JSON entries that were removed or changed.
+difference is kept: the rows that were added, deleted or changed, and the JSON entries likewise. Of long tables only the newest rows are
+watched, and logs of the conversation are left out. What happened outside (a sent mail, a light) can't be put back; such an
+action leaves a ``barrier``, so that "undo that" says so instead of undoing something older.
 
 "Undo that" puts back exactly those rows and entries. Anything else written since (a newly logged expense, the
 conversation log) is left alone, and a row that has been changed again since the deletion is not overwritten: it is
@@ -19,10 +20,12 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import re
 import sqlite3
 import threading
 import time
 import uuid
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -31,6 +34,9 @@ logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 MAX_ROWS_PER_TABLE = 200_000          # bigger tables are not snapshotted (logged); undo then reports it
+MAX_ROWS_FOR_ADDING = 5_000           # when something is only added, the older rows of a long table aren't read
+#: Written on every turn, whatever you ask.
+LOG_TABLES = re.compile(r"interaction_log|episodes?|episode_members|mw_\w+|lifelog|conversation\w*|\w*_log_events|schema_steps|embeddings?|sqlite_sequence|fact_history", re.I)
 _FTS_SHADOW_SUFFIXES = ("_content", "_data", "_idx", "_docsize", "_config", "_segments", "_segdir", "_stat")
 # Actions whose data lives somewhere else, so a local snapshot could never bring it back.
 REMOTE_INTENTS = {"delete_events", "hermes_delete_events"}
@@ -79,9 +85,9 @@ def discover_data_files(obj: Any, max_depth: int = 3) -> tuple[list[Path], list[
     dbs: dict[str, Path] = {}
     jsons: dict[str, Path] = {}
     seen: set[int] = set()
-    stack: list[tuple[Any, int]] = [(obj, 0)]
-    while stack:
-        cur, depth = stack.pop()
+    queue: deque[tuple[Any, int]] = deque([(obj, 0)])               # nearest first: an object met far down must not hide its near way
+    while queue:
+        cur, depth = queue.popleft()
         if id(cur) in seen or depth > max_depth:
             continue
         seen.add(id(cur))
@@ -120,7 +126,7 @@ def discover_data_files(obj: Any, max_depth: int = 3) -> tuple[list[Path], list[
         for child in children:
             if isinstance(child, threading.Thread):
                 continue
-            stack.append((child, depth + 1))
+            queue.append((child, depth + 1))
     # chroma.sqlite3 is a vector store's internals: restoring rows under ChromaDB would corrupt its index.
     db_list = [p for p in dbs.values() if p.name != "chroma.sqlite3" and "chroma" not in p.parent.name.lower()]
     return sorted(db_list), sorted(jsons.values())
@@ -151,11 +157,13 @@ def _tables(conn: sqlite3.Connection) -> list[str]:
     return out
 
 
-def snapshot_db(path: Path) -> dict[str, dict]:
+def snapshot_db(path: Path, tails: Optional[dict] = None, adding: bool = False) -> dict[str, dict]:
     """{table: {"cols": [...], "rows": {rowid: tuple}}} for every ordinary table. Read-only.
 
     Args:
         path (Path): Filesystem path to work on.
+        tails (Optional[dict]): The earlier snapshot, whose long tables are read from the same row on. Optional.
+        adding (bool): Whether to read only the newest rows of long tables and to skip logs. Defaults to ``False``.
 
     Returns:
         dict[str, dict]: What was collected, with ``str`` keys.
@@ -164,7 +172,16 @@ def snapshot_db(path: Path) -> dict[str, dict]:
     try:
         out: dict[str, dict] = {}
         for t in _tables(conn):
+            if adding and LOG_TABLES.fullmatch(t):
+                continue
+            tail = ((tails or {}).get(t) or {}).get("tail")
             n = conn.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0]
+            if adding and tails is None and n > MAX_ROWS_FOR_ADDING:
+                tail = conn.execute(f'SELECT MAX(rowid) FROM "{t}"').fetchone()[0] - 200          # a correction usually changes a recent row
+            if tail is not None:
+                cur = conn.execute(f'SELECT rowid, * FROM "{t}" WHERE rowid > ?', (tail,))
+                out[t] = {"cols": [d[0] for d in cur.description][1:], "rows": {r[0]: tuple(r[1:]) for r in cur}, "tail": tail}
+                continue
             if n > MAX_ROWS_PER_TABLE:
                 logger.info("undo: %s.%s has %d rows; not snapshotted", path.name, t, n)
                 out[t] = {"skipped": True}
@@ -211,7 +228,7 @@ def diff_db(before: dict, after: dict, include_added: bool = False) -> dict[str,
 _MISSING = object()
 
 
-def diff_json(before: Any, after: Any, path: tuple = ()) -> list[tuple[tuple, Any, Any]]:
+def diff_json(before: Any, after: Any, path: tuple = (), include_added: bool = False) -> list[tuple[tuple, Any, Any]]:
     """[(key path, old value, new value)] for keys removed (new = _MISSING) or values changed, recursing into
     dicts so that removing one habit is one entry, not "the whole file changed".
 
@@ -219,6 +236,7 @@ def diff_json(before: Any, after: Any, path: tuple = ()) -> list[tuple[tuple, An
         before (Any): The data before the change.
         after (Any): The data after the change.
         path (tuple): Filesystem path to work on. Defaults to ``()``.
+        include_added (bool): Whether to record new keys too (old = _MISSING). Defaults to ``False``.
 
     Returns:
         list[tuple[tuple, Any, Any]]: The entries, each a ``tuple``.
@@ -229,7 +247,9 @@ def diff_json(before: Any, after: Any, path: tuple = ()) -> list[tuple[tuple, An
             if k not in after:
                 out.append((path + (k,), v, _MISSING))
             elif after[k] != v:
-                out.extend(diff_json(v, after[k], path + (k,)))
+                out.extend(diff_json(v, after[k], path + (k,), include_added))
+        if include_added:
+            out.extend((path + (k,), _MISSING, v) for k, v in after.items() if k not in before)
         return out
     if before != after:
         out.append((path, before, after))
@@ -289,7 +309,10 @@ class UndoEntry:
     db_changes: dict[str, dict] = field(default_factory=dict)     # db path -> diff_db result
     json_changes: dict[str, list] = field(default_factory=dict)   # json path -> diff_json result
     undone: bool = False
+    words: str = ""                   # the request, for "no, it was 300"
+    outside: bool = False             # happened outside Hestia and can't be put back
     group: Optional[str] = None       # plan id: every step of one plan is undone together
+    action: Optional[Callable[[], bool]] = None      # takes it back where no snapshot can: a note is written after the reply
 
     @property
     def empty(self) -> bool:
@@ -298,7 +321,7 @@ class UndoEntry:
         Returns:
             bool: True if the action changed nothing, otherwise False.
         """
-        return not self.db_changes and not self.json_changes
+        return not self.db_changes and not self.json_changes and self.action is None
 
     def summary(self) -> str:
         """Say what an undo would bring back.
@@ -324,6 +347,8 @@ class _Pending:
     obj: Any
     group: Optional[str] = None
     track_added: bool = False
+    words: str = ""
+    fresh: tuple = ()                 # stores that don't exist yet and may be made by the action
 
 
 class UndoJournal:
@@ -364,7 +389,7 @@ class UndoJournal:
     # -- recording ----------------------------------------------------------
 
     def begin(self, module_name: str, module: Any, intent: str, label: str = "",
-              group: Optional[str] = None, track_added: bool = False) -> Optional[_Pending]:
+              group: Optional[str] = None, track_added: bool = False, words: str = "") -> Optional[_Pending]:
         """Snapshot *module*'s data before a destructive call. Never raises; None means nothing to journal.
 
         Args:
@@ -374,6 +399,7 @@ class UndoJournal:
             label (str): Label text. Defaults to ``''``.
             group (Optional[str]): Undo group (a plan id); entries of one group are undone together. Optional.
             track_added (bool): If True, rows the action adds are removed again on undo. Defaults to ``False``.
+            words (str): The request in full. Defaults to ``''``.
 
         Returns:
             Optional[_Pending]: The state before the change. None when there is nothing to give.
@@ -382,10 +408,14 @@ class UndoJournal:
             return None
         try:
             dbs, jsons = discover_data_files(module)
+            own = Path("data") / module_name                     # many abilities open their store only when they need it
+            dbs = list(dict.fromkeys([*dbs, *(p.resolve() for p in sorted(own.glob("*.db")) if p.is_file())]))
+            jsons = list(dict.fromkeys([*jsons, *(p.resolve() for p in sorted(own.glob("*.json")) if p.is_file() and p.stat().st_size < 2_000_000)]))
+            fresh = tuple(str(p) for p in ((own / "book.db").resolve(),) if p not in dbs)
             snap_db = {}
             for p in dbs:
                 try:
-                    snap_db[str(p)] = snapshot_db(p)
+                    snap_db[str(p)] = snapshot_db(p, adding=track_added)
                 except sqlite3.Error:
                     logger.debug("undo: could not snapshot %s", p, exc_info=True)
             snap_json = {}
@@ -394,10 +424,10 @@ class UndoJournal:
                     snap_json[str(p)] = json.loads(p.read_text(encoding="utf-8"))
                 except (OSError, ValueError):
                     logger.debug("undo: could not read %s", p, exc_info=True)
-            if not snap_db and not snap_json:
+            if not snap_db and not snap_json and not (track_added and own.parent.is_dir()):
                 return None
             return _Pending(module_name, intent, label or intent.replace("_", " "), snap_db, snap_json, module,
-                            group=group, track_added=track_added)
+                            group=group, track_added=track_added, words=words, fresh=fresh)
         except Exception:
             logger.debug("undo: snapshot failed for %s.%s", module_name, intent, exc_info=True)
             return None
@@ -415,10 +445,16 @@ class UndoJournal:
             return None
         try:
             entry = UndoEntry(uuid.uuid4().hex[:10], pending.module, pending.intent, pending.label, self._clock(),
-                              group=pending.group)
+                              group=pending.group, words=pending.words)
+            for p in pending.fresh if pending.track_added else ():
+                if Path(p).is_file():
+                    new = snapshot_db(Path(p), adding=True)
+                    d = diff_db({t: {**v, "rows": {}} for t, v in new.items()}, new, include_added=True)
+                    if d:
+                        entry.db_changes[p] = d
             for p, before in pending.dbs.items():
                 try:
-                    d = diff_db(before, snapshot_db(Path(p)), include_added=pending.track_added)
+                    d = diff_db(before, snapshot_db(Path(p), tails=before, adding=pending.track_added), include_added=pending.track_added)
                 except sqlite3.Error:
                     continue
                 if d:
@@ -428,9 +464,12 @@ class UndoJournal:
                     after = json.loads(Path(p).read_text(encoding="utf-8"))
                 except (OSError, ValueError):
                     continue
-                d = diff_json(before, after)
+                d = diff_json(before, after, include_added=pending.track_added)
                 if d:
                     entry.json_changes[p] = d
+            hook = getattr(pending.obj, "undo_action", None)
+            if entry.empty and pending.track_added and callable(hook):
+                entry.action = hook(pending.intent)
             if entry.empty:
                 return None
             entry._module_obj = pending.obj  # type: ignore[attr-defined]
@@ -457,6 +496,18 @@ class UndoJournal:
 
     # -- undoing ------------------------------------------------------------
 
+    def barrier(self, module: str, intent: str, label: str, inside: bool = False) -> None:
+        """Note that something was done which can't be put back from here.
+
+        Args:
+            module (str): Who did it.
+            intent (str): What.
+            label (str): Your words for it.
+            inside (bool): Whether it was no act on the outside, but one of which nothing was recorded that could be put back. Defaults to ``False``.
+        """
+        with self._lock:
+            self._entries = [*self._entries, UndoEntry(uuid.uuid4().hex[:10], module, intent, label, self._clock(), outside=True, words="inside" if inside else "")][-self.max_entries:]
+
     def undo_last(self, module: Optional[str] = None) -> dict:
         """Undo the newest undoable entry (of *module*, if given). Returns {"ok", "text", "restored", "skipped"}.
 
@@ -471,6 +522,11 @@ class UndoJournal:
             minutes = round(self.window / 60)
             return {"ok": False, "restored": 0, "skipped": 0,
                     "text": f"There's nothing to undo from the last {minutes} minutes."}
+        if entries[0].outside:
+            more = next((e for e in entries if not e.outside), None)
+            return {"ok": False, "restored": 0, "skipped": 0,
+                    "text": f"I can't take back \"{entries[0].label}\" from here, " + ("because it left nothing in my records that I could put back." if entries[0].words == "inside" else "because it happened outside my own records. Ask me for the opposite instead.")
+                            + (f" Before that I can undo: {more.label}. Say \"undo the last {more.module} change\"." if more else "")}
         return self.undo(entries[0])
 
     def undo(self, entry: UndoEntry) -> dict:
@@ -482,6 +538,10 @@ class UndoJournal:
         Returns:
             dict: A dictionary with ``ok``, ``text``, ``restored``, ``skipped`` and ``module``.
         """
+        if entry.action is not None:
+            entry.undone = True
+            ok = bool(entry.action())
+            return {"ok": ok, "text": f"Undone: {entry.label}." if ok else f"I couldn't find {entry.label} any more.", "restored": int(ok), "skipped": 0, "module": entry.module}
         restored = skipped = 0
         notes: list[str] = []
         restored_rows: dict[str, list[dict]] = {}
@@ -544,7 +604,11 @@ class UndoJournal:
                 if now_val is not expected and now_val != expected:
                     skipped += 1
                     continue
-                if _set(current, keypath, copy.deepcopy(old)):
+                if old is _MISSING:
+                    holder = _get(current, keypath[:-1]) if len(keypath) > 1 else current
+                    if isinstance(holder, dict) and holder.pop(keypath[-1], _MISSING) is not _MISSING:
+                        restored += 1
+                elif _set(current, keypath, copy.deepcopy(old)):
                     restored += 1
             tmp = Path(p).with_suffix(".undo.tmp")
             tmp.write_text(json.dumps(current, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -558,6 +622,8 @@ class UndoJournal:
                 logger.warning("undo: %s.after_undo failed", entry.module, exc_info=True)
         if restored == 0:
             text = f"I couldn't undo {entry.label}: everything it touched has changed since."
+        elif not restored_rows and not skipped and entry.words and all(set(t) <= {"cols", "deleted", "changed", "added"} and not t["deleted"] and not t["changed"] for d in entry.db_changes.values() for t in d.values()):
+            text = f"Undone: {entry.label}."
         else:
             text = f"Undone: {entry.label}. Restored {restored} item{'s' if restored != 1 else ''}"
             text += f"; left {skipped} that changed again since." if skipped else "."
@@ -587,6 +653,39 @@ class UndoJournal:
                 f"{restored} item{'s' if restored != 1 else ''}")
         text += f"; left {skipped} that changed again since." if skipped else "."
         return {"ok": restored > 0, "text": text, "restored": restored, "skipped": skipped, "steps": len(entries)}
+
+
+_FIXABLE = frozenset({"pluto_log_expense", "apollo_log_water", "apollo_track_sleep", "apollo_log_weight", "apollo_log_meal", "apollo_log_pain", "apollo_vital_log", "orpheus_log_words", "pluto_add_iou", "demeter_pantry_add"})
+_FIX = re.compile(r"^(?:no|nope|sorry|oops|wait|actually|i mean|i meant)?[,. ]*(?:(?:no|sorry|actually)[,. ]*)?(?:it was|that was|make (?:it|that)|change (?:it|that) to|it should be|should be|i meant|i mean)[, ]*(?:actually |only |just )?(?:rs\.? ?|₹ ?)?(\d[\d,]*(?:\.\d+)?)(?: ?(?:rupees?|rs|kg|ml|hours?|kcal|words?))?(?:[, ]*not (?:rs\.? ?|₹ ?)?\d[\d,.]*)?[.! ]*$", re.I)
+_DROP = re.compile(r"^(?:delete|remove|undo|cancel) (?:my |the |that )?last (expense|entry|sleep|weight|water|meal|spending)(?: entry| log)?[.! ]*$", re.I)
+
+
+def correction(text: str, entries: list[UndoEntry], within: float = 600.0, now: Optional[float] = None) -> Optional[tuple[UndoEntry, str]]:
+    """Whether a sentence corrects the last thing that was logged: "no, it was 300", "delete my last expense".
+
+    Args:
+        text (str): The request.
+        entries (list[UndoEntry]): What can be undone, the latest first.
+        within (float): How many seconds ago the entry may have been made. Defaults to ``600``.
+        now (Optional[float]): The time. Defaults to the clock.
+
+    Returns:
+        Optional[tuple[UndoEntry, str]]: The entry to undo and the request to make again ("" for none).
+    """
+    fix, drop = _FIX.match(text or ""), _DROP.match(text or "")
+    if not (fix or drop) or not entries:
+        return None
+    if drop:
+        kind = {"expense": "expense", "spending": "expense"}.get(drop[1].lower(), drop[1].lower())
+        hit = next((e for e in entries if e.intent in _FIXABLE and (kind == "entry" or kind in e.intent)), None)
+        return (hit, "") if hit else None
+    last = entries[0]
+    if last.outside or last.intent not in _FIXABLE or (now or time.time()) - last.created > within:
+        return None
+    numbers = re.findall(r"\d[\d,]*(?:\.\d+)?", last.words)
+    if len(numbers) != 1:
+        return None
+    return last, last.words.replace(numbers[0], fix[1], 1)
 
 
 UNDO = UndoJournal()

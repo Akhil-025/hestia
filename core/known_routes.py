@@ -46,7 +46,7 @@ _ROUTES: tuple[tuple["re.Pattern[str]", str], ...] = (
     (_rx(r"how\s+(?:did|have)\s+i\s+(?:sleep|slept|been\s+sleeping)\b[^,;]{0,40}$"), "apollo_track_sleep"),
     (_rx(r"what(?:'s|\u2019s|\s+is)?\s+(?:the\s+)?(?:current\s+)?time(?:\s+is\s+it)?(?:\s+(?:right\s+)?now)?\s+in\s+(?P<place>(?!\d)[^\d?]{2,40}?)" + _END), "get_time"),
     (_rx(r"(?:how\s+(?:much|did)|what)\s+(?:did|have|do)?\s*i\s+spen[dt]\s+on\s+(?!my\s+phone|my\s+screen|(?:instagram|youtube|whatsapp|facebook|reddit|netflix)\b)(?P<category>\S.*?)"
-         r"(?:\s+(?P<period>this|last)\s+(?:month|week|year)|\s+(?:today|yesterday|so\s+far))?" + _END), "pluto_spending_report"),
+         r"(?:\s+(?P<period>(?:this|last)\s+(?:month|week|year)|today|yesterday|so\s+far))?" + _END), "pluto_spending_report"),
     # writing: "verb this thing: text"
     (_rx(r"(?:critique|review|give\s+(?:me\s+)?feedback\s+on)\s+(?:this|my)\s+(?:poem|story|verse|lyrics|scene|chapter|haiku|sonnet)\s*[:\-]\s*(?P<text>\S.+)$"),
      "orpheus_critique_writing"),

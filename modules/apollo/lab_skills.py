@@ -151,7 +151,8 @@ def _text_of(path: Path) -> str:
         raise ValueError(f"{path.name} holds only a picture of the report. Take a photo or a screenshot of the page and give me that")
     if path.suffix.lower() in _PICTURES:
         try:
-            import pytesseract
+            from core.tesseract import reader
+            pytesseract = reader()
             from PIL import Image, ImageOps
             im = ImageOps.autocontrast(ImageOps.exif_transpose(Image.open(path)).convert("L"))
             if im.width < 1600:
@@ -304,8 +305,16 @@ def medical_calc(ap: Any, text: str, m: dict) -> tuple[str, dict]:
         ValueError: When a figure can't be used.
     """
     if m.get("c"):
-        x = body.egfr(max(0.1, float(m["c"])), int(m["y"]), "m" if m["s"].lower() in ("male", "man") else "f")
-        return f"eGFR about {x:.0f} ml/min/1.73 m² (CKD-EPI 2021). From 90 normal, 60 to 89 slightly reduced, under 60 for three months chronic kidney disease.", {"egfr": round(x, 1)}
+        c, y = float(m["c"]), int(m["y"])
+        said = ""
+        if 20 <= c <= 2000:                                               # laboratories outside India and the US give µmol/l
+            said, c = f"I read {c:g} as µmol/l, which is {c / 88.42:.2f} mg/dl. ", c / 88.42
+        if not 0.2 <= c <= 20:
+            raise ValueError(f"A creatinine of {m['c']} mg/dl can't be right. Most people have 0.5 to 1.3. Check the report and give the unit")
+        if not 18 <= y <= 110:
+            raise ValueError("This formula holds for adults from 18. For a child ask the doctor who ordered the test")
+        x = body.egfr(c, y, "m" if m["s"].lower() in ("male", "man") else "f")
+        return said + f"eGFR about {x:.0f} ml/min/1.73 m² (CKD-EPI 2021). From 90 normal, 60 to 89 slightly reduced, under 60 for three months chronic kidney disease.", {"egfr": round(x, 1)}
     if m.get("tc"):
         tc, hdl, tg = float(m["tc"]), float(m["h"]), float(m["tg"])
         if tg >= 400:

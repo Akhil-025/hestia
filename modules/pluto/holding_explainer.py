@@ -35,6 +35,8 @@ fundamentals section degrades to "couldn't get fundamentals", nothing else.
 
 from __future__ import annotations
 
+from core.money import money as _money
+
 import math
 import re
 import statistics
@@ -582,7 +584,7 @@ class HoldingExplainer:
         Returns:
             str: The formatted text.
         """
-        return f"{self.currency}{amount:,.2f}"
+        return _money(amount, self.currency, 2)
 
     def _position_text(self, name: str, pos: Optional[dict]) -> str:
         """Write your holding for the explanation.
