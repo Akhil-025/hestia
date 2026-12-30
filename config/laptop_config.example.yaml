@@ -791,6 +791,10 @@ tethys:
   enabled: true
   data_dir: "data/tethys"       # history, snapshots, reports and your own laptop scripts
   allow_remote_changes: false   # true lets Telegram and other devices on the web UI change the laptop, not only look
+  hands:                        # "open notepad and type hello": Hestia works with the mouse and keyboard, in any program
+    cloud: false                # true asks a free model on the internet first (faster and better at long jobs); "use the cloud for screen work" does the same
+    max_seconds: 150            # the longest for one request
+    banner: true                # the notice on the screen while it works
 
 # The agent works towards a goal with every module ("figure out whether I can afford ..."). It only looks things up;
 # anything that would change something waits for "approve plan".

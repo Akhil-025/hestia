@@ -965,7 +965,12 @@ class HestiaBuilder:
             from modules.tethys.store import TethysStore
             try:
                 orchestrator.register(TethysEngine(
-                    store=TethysStore(str(Path(tethys_cfg.get("data_dir", "data/tethys")) / "tethys.db")), config=tethys_cfg))
+                    store=TethysStore(str(Path(tethys_cfg.get("data_dir", "data/tethys")) / "tethys.db")), config=tethys_cfg,
+                    llm=optional_modules.get("llm")))
+                from modules.tethys import app_time, hands_skills
+                app_time.resume()
+                if (tethys_cfg.get("hands") or {}).get("enabled", True):
+                    hands_skills.learn_programs()
             except Exception:
                 logger.exception("Tethys failed to initialise; disabling.")
         # Charon keeps trips. It never books or pays.
@@ -2152,6 +2157,9 @@ class Hestia:
             soteria = getattr(self.orchestrator, "_modules", {}).get("soteria")
             if soteria is not None:
                 soteria.devices, hub.on_join = hub, soteria.joined
+            tethys = getattr(self.orchestrator, "_modules", {}).get("tethys")
+            if tethys is not None:
+                tethys.devices = hub                        # working on the screens of your other devices
             demeter = getattr(self.orchestrator, "_modules", {}).get("demeter")
             if demeter is not None:
                 demeter.devices = hub                       # recipes on the TV

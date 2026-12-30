@@ -93,7 +93,7 @@ def phone_of(ui: Any) -> Optional[Asker]:
     """
     d = who(ui)
     if d is not None and d.info.get("voice") == "android":
-        return Asker(EVERYTHING, contacts=True)
+        return Asker(EVERYTHING, contacts=True, device=d.id)
     kind = d.kind if d is not None else guess(request.headers.get("User-Agent", ""))[0]
     return Asker(LINKS) if kind in ("phone", "tablet") else None
 
@@ -573,6 +573,23 @@ def register(ui: Any) -> None:
         if who(ui) is None:
             return jsonify({"error": "A device's key is needed"}), 401
         return send_file(Path(app.root_path) / "core" / "shield.py", mimetype="text/x-python", as_attachment=True, download_name="hestia_shield.py")
+
+    @app.route("/api/device/hands.zip")
+    def device_hands() -> Any:
+        """Hestia's hands (modules/tethys/hands), for a companion whose owner runs ``allow hands`` there.
+
+        Returns:
+            Any: The files, packed.
+        """
+        if who(ui) is None:
+            return jsonify({"error": "A device's key is needed"}), 401
+        import zipfile
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+            for n in ("view", "windows", "linux", "banner", "near"):
+                z.write(Path(app.root_path) / "modules" / "tethys" / "hands" / f"{n}.py", f"hestia_hands/{n}.py")
+            z.writestr("hestia_hands/__init__.py", '"""Hestia\'s hands: lets Hestia use this computer\'s mouse and keyboard, because you allowed it here."""\n')
+        return Response(out.getvalue(), mimetype="application/zip")
 
     @app.route("/api/device/index", methods=["POST"])
     def device_index() -> Any:

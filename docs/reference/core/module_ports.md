@@ -113,6 +113,22 @@ Get nothing; nothing is connected yet.
 
 - `str`: Always empty.
 
+### NullTeam.look
+
+```python
+look(request: str) -> str
+```
+
+Get nothing; nothing is connected yet.
+
+**Arguments**
+
+- `request` (`str`): A question in plain words.
+
+**Returns**
+
+- `str`: Always empty.
+
 ## ModuleTeam
 
 ```python
@@ -150,6 +166,22 @@ Get what another module is good at. Lookups only; never raises.
 **Returns**
 
 - `str`: The text, or empty when nobody can help.
+
+### ModuleTeam.look
+
+```python
+look(request: str) -> str
+```
+
+Put a question to Hestia as if you had asked it, and get the answer of whichever module knows. It only looks, never changes.
+
+**Arguments**
+
+- `request` (`str`): Such as "what is on my calendar tomorrow".
+
+**Returns**
+
+- `str`: The answer, or empty when no module has one.
 
 ## ModuleQueries
 

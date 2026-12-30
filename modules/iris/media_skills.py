@@ -415,6 +415,66 @@ def screen(ir: Any, text: str, m: dict) -> tuple[str, dict]:
     return ("It says: " + "; ".join(err[:4]) if err else "I can read this:\n" + "\n".join(ln for ln in words.splitlines() if len(ln.strip()) > 3)[:900]) + "\nFor more than the text, start the vision model.", {"text": words[:4000]}
 
 
+@SKILLS.add("iris_look", r"(?:look at (?:this|me|what i(?:'m| am) (?:holding|showing you))|take a look)(?: (?:through|with) (?:the |my )?(?:camera|webcam))?(?:(?: and|,|:) (?P<q>.+))?", r"(?P<q2>what (?:am i|i'm|i am) (?:holding|showing you|wearing)(?: .+)?)", r"what (?:do|can) you see(?: (?:through|with|in|on) (?:the |my )?(?:camera|webcam))?", r"(?:look|use) (?:through |with )?(?:the |my )?(?:camera|webcam)(?: (?:and|to))? (?P<q3>.+)")
+def look(ir: Any, text: str, m: dict) -> tuple[str, dict]:
+    """Take one picture with this computer's camera, answer a question about it, and delete it.
+
+    Say, for example: "what am I holding".
+
+    Args:
+        ir (Any): Iris.
+        text (str): The request.
+        m (dict): ``q``, a question about what you show.
+
+    Returns:
+        tuple[str, dict]: What the camera sees.
+
+    Raises:
+        ValueError: From another device, or without a camera or a vision model.
+    """
+    from core.request_origin import remote_origin
+    if remote_origin():
+        raise ValueError("I only use this computer's camera when you ask at the computer itself. On your phone, open Live and choose Camera")
+    see = _see(ir)
+    if see is None:
+        raise ValueError("I need the vision model for that, and it isn't running")
+    q = (m.get("q") or m.get("q2") or m.get("q3") or "What do you see? Name the main things and any text.").strip()
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "seen.jpg"
+        snap(f)
+        said = str(see(str(f), q + " The picture is from my webcam. Answer in at most four sentences, and say so if you aren't sure.") or "").strip()
+    if not said:
+        raise ValueError("The vision model gave no answer")
+    return said, {"camera": True}
+
+
+def snap(to: Path, camera: int = 0) -> None:
+    """One picture from the camera.
+
+    Args:
+        to (Path): Where it goes.
+        camera (int): Which camera. Defaults to ``0``.
+
+    Raises:
+        ValueError: When there is none, or another program has it.
+    """
+    import sys
+
+    import cv2
+    cam = cv2.VideoCapture(camera, cv2.CAP_DSHOW) if sys.platform == "win32" else cv2.VideoCapture(camera)
+    try:
+        ok, im = False, None
+        for _ in range(12):                                                       # the first pictures are dark until the camera has adjusted
+            ok, im = cam.read()
+            if not ok:
+                break
+        if not ok or im is None:
+            raise ValueError("I can't use the camera. Another program may have it, or it is covered or switched off")
+        cv2.imwrite(str(to), im)
+    finally:
+        cam.release()
+
+
 def grid(path: str) -> list[list[str]]:
     """The cells of a table with lines, read one by one.
 

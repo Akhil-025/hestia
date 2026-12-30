@@ -42,6 +42,15 @@ def hub(kind: str) -> None:
     _hub_kind = kind
 
 
+def hub_kind() -> str:
+    """What the hub itself runs on.
+
+    Returns:
+        str: ``laptop`` or ``desktop``.
+    """
+    return _hub_kind
+
+
 def plain(words: str) -> str:
     """A device's name without "my" and "the".
 

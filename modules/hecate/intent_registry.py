@@ -440,6 +440,7 @@ INTENT_MODULE_MAP: dict[str, str] = {
     "iris_read_handwriting": "iris",
     "iris_media_search": "iris",
     "iris_explain_picture": "iris",
+    "iris_look": "iris",
 
     # --- Artemis (habits & goals) ---
     "add_goal": "artemis",
@@ -613,6 +614,12 @@ INTENT_MODULE_MAP: dict[str, str] = {
     "tethys_workspace_list": "tethys",
     "tethys_controls": "tethys",
     "tethys_press": "tethys",
+    "tethys_screen_do": "tethys",
+    "tethys_screen_stop": "tethys",
+    "tethys_screen_mode": "tethys",
+    "tethys_screen_learn": "tethys",
+    "tethys_screen_log": "tethys",
+    "tethys_app_time": "tethys",
 
     # --- Charon (travel) ---
     "charon_trip": "charon",
@@ -1250,7 +1257,7 @@ ALL_INTENTS: frozenset[str] = frozenset(INTENT_MODULE_MAP)
 # Bump REGISTRY_VERSION in the same commit that edits INTENT_MODULE_MAP.
 # tests/test_registry_contract.py asserts the version is well-formed and
 # that the fingerprint is stable across imports.
-REGISTRY_VERSION: str = "3.530.0"
+REGISTRY_VERSION: str = "3.537.0"
 
 
 def registry_fingerprint() -> str:
@@ -1430,7 +1437,7 @@ _RISK_OVERRIDES: dict[str, str] = {
     "hephaestus_dependency_check": READ, "pluto_subscriptions": READ, "pluto_dashboard": READ, "apollo_sleep_rhythm": READ,
     "apollo_workout_now": READ, "apollo_records": READ, "apollo_lab_trend": READ, "apollo_visit_prep": READ,
     "artemis_okr_show": READ, "metis_check_spreadsheet": READ, "metis_ask_table": READ, "tethys_copies": READ,
-    "tethys_workspace_list": READ, "tethys_controls": READ, "aeolus_solar_forecast": READ, "aeolus_battery_plan": READ,
+    "tethys_workspace_list": READ, "tethys_controls": READ, "tethys_screen_log": READ, "iris_look": READ, "aeolus_solar_forecast": READ, "aeolus_battery_plan": READ,
     "aeolus_best_time": READ, "aeolus_climate_plan": READ, "aeolus_breakdown": READ, "aeolus_appliance_health": READ,
     "aeolus_air_advice": READ, "aeolus_home_map": READ,
     # The web and the workshop (modules/prometheus, modules/hephaestus): what changes something elsewhere asks first.
@@ -1525,7 +1532,7 @@ _RISK_OVERRIDES: dict[str, str] = {
     "apollo_medicine_taken": WRITE, "artemis_okr_set": WRITE, "artemis_okr_update": WRITE, "metis_make_spreadsheet": WRITE,
     "metis_make_file": WRITE, "metis_invoice": WRITE, "metis_invoice_details": WRITE, "tethys_organise": WRITE,
     "tethys_organise_undo": WRITE, "tethys_copies_aside": WRITE, "tethys_workspace_save": WRITE, "tethys_workspace_open": WRITE,
-    "tethys_press": WRITE,
+    "tethys_press": WRITE, "tethys_screen_do": WRITE, "tethys_screen_stop": WRITE, "tethys_screen_mode": WRITE, "tethys_screen_learn": WRITE, "tethys_app_time": WRITE,
     "workflow_delete": DESTRUCTIVE, "apollo_record_delete": DESTRUCTIVE,
     "tool_use": EXTERNAL, "model_ask": EXTERNAL,
     # Soteria: what changes something shows it and waits for a yes (modules/soteria/skills.py)

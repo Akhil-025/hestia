@@ -250,7 +250,7 @@ Understand a request.
 ### Agent.look
 
 ```python
-look(ask: str) -> str
+look(ask: str, sure: bool=False) -> str
 ```
 
 Answer one plain question about your own data, without changing anything or leaving this computer.
@@ -258,6 +258,7 @@ Answer one plain question about your own data, without changing anything or leav
 **Arguments**
 
 - `ask` (`str`): Such as "what is on my shopping list".
+- `sure` (`bool`): Give nothing when the module only explains why it has no answer. Defaults to ``False``.
 
 **Returns**
 

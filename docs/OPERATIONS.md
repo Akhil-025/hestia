@@ -193,6 +193,26 @@ address, `POST /`, and accepts only requests that carry Amazon's signature, are 
 - Everything is kept in `data/tethys/`. Telegram and other devices can only look, unless `tethys.allow_remote_changes` is true.
   Turn the module off with `tethys.enabled: false`.
 
+## Work on the screen
+
+Try it once after an update: `python -m modules.tethys.hands.check` (with `--model` also the language model). It opens the calculator, types a sum and says what works.
+
+- **How to ask.** As you talk to Hestia anyway: "open notepad, type hello and press ctrl s". It counts as work on the screen when you name steps there, or a program and something to do in it. Everything else goes to its module as before.
+- **She asks the others.** "Put my agenda for tomorrow in Word" goes to Chronos first, "type my shopping list" to Demeter, and so on through every module, by way of Hecate. During a job they only look things up; nothing is changed there. "Write a letter to ..." is written by the language model on this computer.
+- **What she sees.** The names of the buttons, boxes and texts in one window, from the same Windows interface that screen readers use. No picture is taken. Programs that don't name their controls (some games and old CAD tools) can only be used with keys and typing.
+- **Who works out the steps.** Nobody, when you name them. For the rest, the model in Ollama. A small one manages short jobs; for longer ones say "use the cloud for screen work" (free models with your key, see `docs/API_KEYS.md`). They get your request and the names in the window, without passwords, codes and card numbers, and without what your modules answered.
+- **What she asks first.** Buttons that send, post, buy, delete, install, allow or sign out; Enter where that sends or runs something; "OK" under a question about such a thing; closing windows; websites and data you didn't mention. A yes counts for that one step in that one window.
+- **What she never does.** Touch windows for passwords, banks, payments or Windows security, type into password fields, or type something that looks like a card number or key.
+- **How to stop her.** Esc twice, move the mouse, or "hands off" from any device. Starting works only at the computer itself, unless `tethys.allow_remote_changes` is true.
+- **On your other devices.** "Open notepad and type hello **on my desktop**", "**on my phone**, open WhatsApp and tap Asha". Said to the phone itself, it is about the phone. What each device needs first is in `docs/DEVICES.md`, Part 11. A routine is done on the device where she learned it.
+- **From the phone to the laptop.** "On my laptop, open ..." works from a phone that you marked as trusted on the Devices page, or for all with `tethys.allow_remote_changes`.
+- **Routines.** "Remember those steps as morning setup" keeps what she just did. "Learn my standup: open teams, click Calendar" writes it down. After that, "standup" is enough. They run without a model and stop when a button is gone.
+- "What did you do on my screen" lists the last jobs. Settings are under `tethys.hands`.
+
+On Windows there are two ways of reading a window, and the second (PowerShell) takes over by itself when the first fails. On Linux it needs X11 and `sudo apt install xdotool x11-utils python3-gi gir1.2-atspi-2.0 at-spi2-core`.
+
+**Voices.** `speaker_id` now uses a small neural network that ships with Hestia. A voice you taught before still works with the older measure; run `python main.py --enroll-voice NAME` again for the better one.
+
 ## The house (Aeolus)
 
 Setup, once:

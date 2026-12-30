@@ -40,7 +40,7 @@ SCOPES = ("owner", "tv", "sync", "ask")
 _LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 CODE_SECONDS = 600
 #: What a companion can be asked to do. It keeps its own copy of this list and refuses anything else.
-ACTIONS = frozenset({"notify", "open", "ring", "say", "clipboard_get", "clipboard_set", "lock", "sleep", "shutdown", "restart", "volume", "mute", "unmute", "play", "pause", "next", "previous", "fetch", "put", "index", "screen", "security", "sync"})
+ACTIONS = frozenset({"notify", "open", "ring", "say", "clipboard_get", "clipboard_set", "lock", "sleep", "shutdown", "restart", "volume", "mute", "unmute", "play", "pause", "next", "previous", "fetch", "put", "index", "screen", "security", "sync", "hands"})
 #: Readings a device may hand in, with the range that makes sense.
 READINGS = {"battery": (0, 100), "charging": (0, 1), "steps": (0, 200000), "sleep_hours": (0, 24), "heart_rate": (20, 260), "water_ml": (0, 10000), "weight_kg": (20, 400), "workout_minutes": (0, 1440), "disk_free_gb": (0, 1e6), "disk_total_gb": (0, 1e6), "memory_used": (0, 100), "cpu_used": (0, 100),
             "cpu_load": (0, 100), "ram_gb": (0, 10000), "gpu_gb": (0, 1000), "temperature": (-20, 130), "latency_ms": (0, 60000)}
@@ -802,6 +802,10 @@ class DeviceHub:
         while True:
             with self._lock:
                 r = self._db.execute("SELECT state, result FROM device_commands WHERE id=?", (num,)).fetchone()
+            if r is not None and r[0] in ("done", "failed") and action == "hands":         # what was on a screen isn't kept
+                with self._lock:
+                    self._db.execute("DELETE FROM device_commands WHERE id=?", (num,))
+                    self._db.commit()
             if r is None or r[0] in ("done", "failed"):
                 return {"id": num, "state": r[0] if r else "failed", "result": json.loads(r[1] or "{}") if r else {}}
             left = end - time.monotonic()
@@ -846,7 +850,7 @@ class DeviceHub:
             bool: Whether the errand was this device's.
         """
         with self._lock:
-            n = self._db.execute("UPDATE device_commands SET state=?, result=? WHERE id=? AND device=? AND state='taken'", ("done" if ok else "failed", json.dumps(result if isinstance(result, dict) else {"text": str(result)})[:20000], int(number), device)).rowcount
+            n = self._db.execute("UPDATE device_commands SET state=?, result=? WHERE id=? AND device=? AND state='taken'", ("done" if ok else "failed", json.dumps(result if isinstance(result, dict) else {"text": str(result)})[:400000], int(number), device)).rowcount
             self._db.commit()
         self._wake()
         return bool(n)

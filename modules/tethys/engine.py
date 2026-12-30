@@ -150,7 +150,7 @@ class TethysEngine(BaseModule):
     _INTENTS = frozenset({"inspect", "change", "run_script", "scripts", "history", "undo", "snapshot", "compare", "restore", "report", "capabilities"})
 
     def __init__(self, store: Optional[TethysStore] = None, runner: Any = None, config: Optional[dict] = None,
-                 windows: Optional[Callable[[], bool]] = None) -> None:
+                 windows: Optional[Callable[[], bool]] = None, llm: Any = None) -> None:
         """Create the module.
 
         Args:
@@ -158,7 +158,10 @@ class TethysEngine(BaseModule):
             runner (Any): Runs the PowerShell; Windows PowerShell when omitted. Optional.
             config (Optional[dict]): The ``tethys`` settings (``allow_remote_changes``, ``data_dir``). Optional.
             windows (Optional[Callable[[], bool]]): Tells whether this is Windows; for tests. Optional.
+            llm (Any): The language model on this computer, which works out steps on the screen. Optional.
         """
+        self.llm = llm
+        self.devices: Any = None                            # your other devices (core/devices.py); main.py sets it
         self.config = dict(config or {})
         self.store = store or TethysStore()
         self._runner = runner or PowerShellRunner()

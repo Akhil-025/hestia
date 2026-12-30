@@ -188,7 +188,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
     # Athena announces new papers and followed topics; Mnemosyne keeps the digest note and the interest.
     QUERIES = {"preference": "query_preference", "device_location": "query_device_location",
                "location_label": "query_location_label", "context_facts": "query_context_facts",
-               "recall": "query_recall", "recent_notes": "query_recent_notes", "allergies": "query_allergies", "diet": "query_diet"}
+               "recall": "query_recall", "recent_notes": "query_recent_notes", "allergies": "query_allergies", "diet": "query_diet", "last_answer": "query_last_answer"}
     EVENT_SUBSCRIPTIONS = {"paper.discovered": "on_papers_discovered", "topic.followed": "on_topic_followed",
                            "topic.unfollowed": "on_topic_unfollowed", "fact.observed": "on_fact_observed",
                            # The lifelog: what you did, as other modules report it (modules/mnemosyne/knowledge.py).
@@ -1221,6 +1221,20 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
             str: One fact per line.
         """
         return self.get_top_facts_for_context(limit=int(params.get("limit") or 8)) or ""
+
+    def query_last_answer(self, params: dict) -> str:
+        """What Hestia answered last, leaving out what she said about work on the screen.
+
+        Args:
+            params (dict): Unused.
+
+        Returns:
+            str: The answer, or "".
+        """
+        for r in reversed(self.db.get_recent_interactions(6)):
+            if "screen_" not in str(r.get("intent") or "") and r.get("response"):
+                return str(r["response"])
+        return ""
 
     def query_diet(self, params: dict) -> list[str]:
         """Facts about you that name a way of eating, such as vegetarian, for whoever plans food.

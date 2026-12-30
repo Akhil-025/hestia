@@ -16,6 +16,7 @@
   <link rel="icon" href="/static/img/app-192.png">
   <meta name="apple-mobile-web-app-title" content="Hestia">
   <script src="/static/app.js"></script>
+  <script src="/static/hearth.js" defer></script>
   <link rel="stylesheet" href="/static/fonts.css">
   <script src="/static/vendor/chart.min.js"></script>
   <style>
@@ -1835,7 +1836,7 @@
       justify-content: center; gap: 18px; background: radial-gradient(ellipse at center, rgba(20,32,31,.94), rgba(10,16,16,.985));
       color: #ecdfc8; font-family: inherit; }
     .vc-overlay.on { display: flex; }
-    .vc-orb { width: min(46vw, 260px); height: min(46vw, 260px); cursor: pointer; }
+    .vc-orb { width: min(72vw, 42vh, 400px); aspect-ratio: 520 / 620; cursor: pointer; }
     .vc-state { font-size: 15px; letter-spacing: .04em; opacity: .85; min-height: 1.4em; }
     .vc-captions { width: min(92vw, 720px); max-height: 32vh; overflow-y: auto; text-align: center; line-height: 1.45; }
     .vc-you { opacity: .65; font-size: 15px; margin-bottom: 8px; }
@@ -2595,7 +2596,7 @@
 
 <!-- Live voice chat -->
 <div class="vc-overlay" id="vc" role="dialog" aria-modal="true" aria-label="Voice chat with Hestia">
-  <canvas class="vc-orb" id="vc-orb" width="520" height="520" title="Tap to interrupt or to talk"></canvas>
+  <canvas class="vc-orb" id="vc-orb" width="520" height="620" role="img" aria-label="A fire that shows whether Hestia is listening, thinking or speaking" title="Tap to interrupt or to talk"></canvas>
   <div class="vc-state" id="vc-state" aria-live="polite">Starting…</div>
   <div class="vc-captions"><div class="vc-you" id="vc-you"></div><div class="vc-her" id="vc-her"></div></div>
   <div id="vc-do"></div>
@@ -4065,7 +4066,8 @@
     }
 
     function draw() {
-      const cv = $('vc-orb'), g = cv.getContext('2d'), W = cv.width, H = cv.height;
+      if (S.fire === undefined) S.fire = typeof Hearth !== 'undefined' ? Hearth.create($('vc-orb')) : null;     // static/hearth.js; null without WebGL 2
+      const cv = $('vc-orb'), g = S.fire ? null : cv.getContext('2d'), W = cv.width, H = cv.height;
       const buf = new Uint8Array(256);
       const loop = t => {
         if (!S.on) return;
@@ -4073,6 +4075,7 @@
         if (S.outAnalyser) { S.outAnalyser.getByteTimeDomainData(buf); let s = 0; for (const v of buf) s += ((v - 128) / 128) ** 2; out = Math.sqrt(s / buf.length); }
         S.outLevel = S.outLevel * 0.8 + out * 0.2;
         const lvl = S.state === 'speaking' ? S.outLevel * 6 : Math.min(1, S.level * 18);
+        if (S.fire) { S.fire.draw(S.state, lvl, t); S.raf = requestAnimationFrame(loop); return; }
         g.clearRect(0, 0, W, H);
         const base = W * 0.26, col = { listening: [214, 103, 63], hearing: [236, 160, 90], thinking: [154, 146, 130], waiting: [92, 124, 128],
           speaking: [224, 128, 90], muted: [90, 90, 90], idle: [120, 120, 120] }[S.state] || [214, 103, 63];
@@ -4096,7 +4099,7 @@
     document.addEventListener('DOMContentLoaded', () => {});
     $('vc-end').addEventListener('click', close);
     $('vc-wake').addEventListener('click', () => setWake(!S.wake));
-    $('vc-orb').addEventListener('click', () => { if (S.ctx && S.ctx.state === 'suspended') { S.ctx.resume().then(() => setState(rest())); return; } if (S.state === 'speaking' || S.state === 'thinking') { interrupt(); setState('listening'); } });
+    $('vc').addEventListener('click', ev => { if (ev.target.id !== 'vc-orb') return; if (S.ctx && S.ctx.state === 'suspended') { S.ctx.resume().then(() => setState(rest())); return; } if (S.state === 'speaking' || S.state === 'thinking') { interrupt(); setState('listening'); } });
     $('vc-mute').addEventListener('click', e => {
       S.muted = !S.muted; e.target.classList.toggle('active', S.muted); e.target.setAttribute('aria-pressed', S.muted);
       e.target.textContent = S.muted ? 'Unmute' : 'Mute mic';

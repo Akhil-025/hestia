@@ -342,11 +342,12 @@ class Agent:
             return "", {}
         return intent, {**(got.get("entities") or {}), "raw_query": ask}
 
-    def look(self, ask: str) -> str:
+    def look(self, ask: str, sure: bool = False) -> str:
         """Answer one plain question about your own data, without changing anything or leaving this computer.
 
         Args:
             ask (str): Such as "what is on my shopping list".
+            sure (bool): Give nothing when the module only explains why it has no answer. Defaults to ``False``.
 
         Returns:
             str: The answer; empty when it isn't such a question.
@@ -354,7 +355,10 @@ class Agent:
         intent, entities = self._read(ask)
         if not intent or self._risk(intent) != "READ":
             return ""
-        return str((self._run(intent, {**entities, "raw_query": ask}) or {}).get("response") or "")
+        out = self._run(intent, {**entities, "raw_query": ask}) or {}
+        if sure and (out.get("error") or out.get("needs_confirmation") or (out.get("data") or {}).get("status") in ("cannot", "error", "unreachable", "missing_package", "unknown")):
+            return ""
+        return str(out.get("response") or "")
 
     def _collect(self, work: Work, ask: str, intent: str = "", entities: Optional[dict] = None) -> None:
         """Keep a change for your approval.

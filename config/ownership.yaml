@@ -765,6 +765,7 @@ intents:
   iris_identify: iris
   iris_ingest: iris
   iris_list_people: iris
+  iris_look: iris
   iris_media_search: iris
   iris_name_person: iris
   iris_organize_albums: iris
@@ -1185,6 +1186,7 @@ intents:
   soteria_vpn: soteria
   soteria_vpn_device: soteria
   soteria_watch: soteria
+  tethys_app_time: tethys
   tethys_capabilities: tethys
   tethys_change: tethys
   tethys_compare: tethys
@@ -1201,6 +1203,11 @@ intents:
   tethys_report: tethys
   tethys_restore: tethys
   tethys_run_script: tethys
+  tethys_screen_do: tethys
+  tethys_screen_learn: tethys
+  tethys_screen_log: tethys
+  tethys_screen_mode: tethys
+  tethys_screen_stop: tethys
   tethys_scripts: tethys
   tethys_snapshot: tethys
   tethys_undo: tethys

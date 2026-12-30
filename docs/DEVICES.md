@@ -245,6 +245,7 @@ Some things stay off until you allow them **on that computer**:
 | Security checks and fixes | `python hestia_companion.py allow security` |
 | Seeing its screen (it asks each time) | `python hestia_companion.py allow screen` |
 | Shutting it down | `python hestia_companion.py allow shutdown` |
+| Working on its screen for you (Part 11) | `python hestia_companion.py allow hands` |
 | One clipboard on all computers | `python hestia_companion.py allow clipboard_sync` |
 
 `deny` instead of `allow` takes it back, and `leave` disconnects the computer.
@@ -440,3 +441,20 @@ Don't use Tailscale Funnel for this if you followed Part 1: both would share one
 
 If you use Home Assistant (4.2), it can share its lamps, plugs and scripts with the Echo, so "Alexa, turn on the desk lamp" and "Hey Hestia, turn on the desk lamp" do the same. Its free ways are *Emulated Hue* (lamps and
 switches, on your own network) and the Matter bridges of its community. Hestia sees every change, whoever asked for it.
+
+---
+
+## Part 11: Hestia works on the screen of any device
+
+You ask in the same words everywhere; the device decides only where it happens: "open notepad and type hello", "... on my desktop", "on my phone, open WhatsApp and tap Asha".
+
+| Device | What it needs | What she can do |
+|---|---|---|
+| The laptop Hestia runs on (Windows) | Nothing. Try it with `python -m modules.tethys.hands.check` | Any program: open, click, type, keys, scroll |
+| Another Windows computer | The companion (Part 5), then on it once: `python hestia_companion.py allow hands` | The same |
+| A Linux computer | The same, plus `sudo apt install xdotool x11-utils python3-gi gir1.2-atspi-2.0 at-spi2-core`; X11, not Wayland | The same |
+| The OnePlus or another Android phone | Hestia's app 1.4 or newer. Install it over the old one from the Devices page, open it, tap **Let Hestia use this phone** and switch Hestia on in the list. If it is grey: the app's settings, the three dots, **Allow restricted settings** | Any app: open, tap, hold, type, scroll, back, home. "Listening" must be on in the app, and the phone unlocked |
+| iPad, iPhone | Not possible: Apple lets no app use the screen of another | She answers there and sends things there |
+| Bravia TV | Not possible this way | She shows things on it and controls it (Part 4) |
+
+On every device a notice shows while she works. Stop her there with Esc twice or the mouse, on the phone by tapping the bar, and from anywhere with "hands off". On the phone she keeps out of apps for money and passwords, of the settings and of the Play Store, whatever she is asked; that is fixed in the app.

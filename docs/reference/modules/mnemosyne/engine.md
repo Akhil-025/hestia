@@ -674,6 +674,22 @@ The most useful facts about the user, as text for a prompt.
 
 - `str`: One fact per line.
 
+### MnemosyneEngine.query_last_answer
+
+```python
+query_last_answer(params: dict) -> str
+```
+
+What Hestia answered last, leaving out what she said about work on the screen.
+
+**Arguments**
+
+- `params` (`dict`): Unused.
+
+**Returns**
+
+- `str`: The answer, or "".
+
 ### MnemosyneEngine.query_diet
 
 ```python

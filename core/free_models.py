@@ -3,7 +3,7 @@ core/free_models.py
 
 Asks large language models on the internet that are free with a key. Two rules: a question goes there only when you say "ask the
 cloud ..." (or switch on ``models.free.enabled`` for hard questions that hold nothing about you), and only that question is sent, never
-your notes, files or the conversation.
+your notes, files or the conversation. Passwords, keys, card numbers and one-time codes in it are hidden first (core/redact.py).
 
 When one service has reached its free limit, the next one is asked.
 """
@@ -14,6 +14,7 @@ import re
 from typing import Any, Callable, Optional
 
 from core import api_hub as hub
+from core.redact import redact
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +69,7 @@ def ask(prompt: str, *, only: str = "", most: int = 900, timeout: float = 60.0) 
     """Ask the first free model that answers.
 
     Args:
-        prompt (str): The question; exactly this is sent.
+        prompt (str): The question; this is sent, without anything that looks like a secret.
         only (str): One service, when you named it. Defaults to ``''``.
         most (int): Tokens of the answer. Defaults to ``900``.
         timeout (float): Seconds for each. Defaults to ``60.0``.
@@ -76,6 +77,8 @@ def ask(prompt: str, *, only: str = "", most: int = 900, timeout: float = 60.0) 
     Returns:
         tuple[str, str]: The answer, and which service and model gave it.
     """
+    prompt = redact(prompt)
+
     def one(name: str) -> Callable[[], str]:
         """How to ask one service.
 

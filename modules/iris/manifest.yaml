@@ -55,6 +55,7 @@ intents:
 - iris_identify
 - iris_ingest
 - iris_list_people
+- iris_look
 - iris_media_search
 - iris_name_person
 - iris_organize_albums
@@ -106,6 +107,7 @@ autonomy_defaults:
   - iris_find_person
   - iris_find_similar
   - iris_list_people
+  - iris_look
   - iris_media_search
   - iris_photo_events
   - iris_query

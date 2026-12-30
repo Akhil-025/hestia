@@ -101,7 +101,7 @@ The laptop administration module.
 ### TethysEngine.__init__
 
 ```python
-__init__(store: Optional[TethysStore]=None, runner: Any=None, config: Optional[dict]=None, windows: Optional[Callable[[], bool]]=None) -> None
+__init__(store: Optional[TethysStore]=None, runner: Any=None, config: Optional[dict]=None, windows: Optional[Callable[[], bool]]=None, llm: Any=None) -> None
 ```
 
 Create the module.
@@ -112,6 +112,7 @@ Create the module.
 - `runner` (`Any`): Runs the PowerShell; Windows PowerShell when omitted. Optional.
 - `config` (`Optional[dict]`): The ``tethys`` settings (``allow_remote_changes``, ``data_dir``). Optional.
 - `windows` (`Optional[Callable[[], bool]]`): Tells whether this is Windows; for tests. Optional.
+- `llm` (`Any`): The language model on this computer, which works out steps on the screen. Optional.
 
 ### TethysEngine.run_background_jobs
 

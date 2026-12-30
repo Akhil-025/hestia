@@ -15,6 +15,7 @@ from typing import Any, Callable, Iterator, Optional
 
 from core import api_hub as hub
 from core import free_models
+from core.redact import redact
 
 logger = logging.getLogger(__name__)
 _config: dict = {}
@@ -113,14 +114,14 @@ def _pollen(prompt: str) -> str:
     Returns:
         str: The answer.
     """
-    return str(hub.get("pollinations", "https://text.pollinations.ai/", body={"messages": [{"role": "user", "content": prompt}], "private": True}, kind="text", ttl=0, timeout=90) or "").strip()
+    return str(hub.get("pollinations", "https://text.pollinations.ai/", body={"messages": [{"role": "user", "content": redact(prompt)}], "private": True}, kind="text", ttl=0, timeout=90) or "").strip()
 
 
 def cloud(prompt: str, most: int = 2500) -> tuple[str, str]:
     """Ask the free models on the internet.
 
     Args:
-        prompt (str): The task; exactly this is sent.
+        prompt (str): The task; this is sent, without anything that looks like a secret.
         most (int): Tokens of the answer. Defaults to ``2500``.
 
     Returns:

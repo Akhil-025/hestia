@@ -119,9 +119,10 @@ final class Phone {
 
     // -- how the phone is doing ---------------------------------------------------------------------------------------
     private JSONObject now() throws JSONException {
-        JSONObject r = new JSONObject().put("companion", true).put("voice", "android").put("app", "1.3").put("os", "Android " + Build.VERSION.RELEASE).put("model", Build.MANUFACTURER + " " + Build.MODEL).put("patch", Build.VERSION.SECURITY_PATCH);
+        JSONObject r = new JSONObject().put("companion", true).put("voice", "android").put("app", "1.4").put("os", "Android " + Build.VERSION.RELEASE).put("model", Build.MANUFACTURER + " " + Build.MODEL).put("patch", Build.VERSION.SECURITY_PATCH);
         JSONArray can = new JSONArray().put("notify").put("say").put("ring").put("open").put("volume").put("sync");
         if (p.getBoolean("safety", false)) can.put("security");
+        if (HandsService.me != null) can.put("hands");
         r.put("actions", can);
         Intent b = c.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if (b != null) {

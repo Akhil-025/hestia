@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hands">When you ask Hestia for something, she can open apps, tap, scroll and type for you. She reads the screen only while she works on such a request, and only your own Hestia computer gets what she reads. She keeps out of apps for banking, payments and passwords. A bar at the top shows when she works; tap it to stop her.</string>
+</resources>

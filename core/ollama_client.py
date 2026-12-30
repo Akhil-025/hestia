@@ -198,6 +198,8 @@ def generate_stream(prompt, model="mistral", host="127.0.0.1", port=11434,
             timeout=timeout,
             stream=True,
         ) as response:
+            if not getattr(response, "ok", True):
+                response.text                       # read Ollama's reason now; the connection closes with this block
             response.raise_for_status()
             for line in response.iter_lines():
                 if not line:
@@ -224,6 +226,6 @@ def generate_stream(prompt, model="mistral", host="127.0.0.1", port=11434,
         logger.warning(
             "ollama stream failed source=core model=%s elapsed_ms=%.0f "
             "chars_before_failure=%d error=%s",
-            model, elapsed_ms, chars, e,
+            model, elapsed_ms, chars, why(e),
         )
         return

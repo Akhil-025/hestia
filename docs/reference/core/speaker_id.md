@@ -10,23 +10,22 @@ in the room. It is a *convenience gate, not authentication*.
 
 How it works
 ------------
-* Each utterance is reduced to a small voiceprint: the mean and standard
-  deviation of MFCC features over its voiced frames (numpy only, no new
-  dependency, no model download).
+* Each utterance is reduced to 256 numbers by a small neural network that ships with Hestia and runs on numpy
+  (``core/voice_model.py``). Voices learned before that keep working with the older measure, the mean and standard
+  deviation of MFCC features; learn them again with ``--enroll-voice`` for the better one.
 * ``--enroll-voice NAME`` records a few utterances and stores their centroid
   and spread in ``data/voiceprints.json``. Only the numbers are stored, never
   audio, and ``--forget-voice NAME`` deletes them. A voiceprint is biometric
   data: the file is written owner-read-only where the OS allows and is under
   the git-ignored ``data/`` folder.
-* A new utterance is accepted as that person when its distance to the centroid
-  is within ``margin`` times the spread seen at enrolment.
+* A new utterance is accepted as that person when it is close enough to the
+  centroid, judged by how much the enrolled utterances differ among themselves.
 
 Honest limits
 -------------
-MFCC statistics are far weaker than a neural speaker model. Expect a housemate
-with a similar voice to sometimes pass, a cold or a different microphone
-distance to sometimes make *you* fail, and a recording of you to pass. Tested
-here on synthetic voices only, never on real people. Because of that every
+Measured on four voices of speech synthesisers in three levels of noise, not yet on a household: the network made no
+mistake down to about 15 dB of noise and one in twenty below that; the older measure made one in ten and could not
+judge most utterances in loud noise. A recording of you still passes. Because of that every
 doubt resolves to the restrictive side: an utterance that is too short, too
 quiet, unreadable or simply not recognised is a **guest**, and a guest gets the
 ``speaker_id.guest`` policy (by default only Dionysus, Metis and Orpheus; no
@@ -128,6 +127,23 @@ if there is too little speech to say anything.
 - `Optional[np.ndarray]`: Feature vector (mean and std of MFCCs 1..19 over voiced frames), or
   None if there is too little speech to say anything.
 
+## best_print
+
+```python
+best_print(audio, sr: int=SAMPLE_RATE) -> Optional[np.ndarray]
+```
+
+The voiceprint of the better method that works here: the network, or the older measure without its file.
+
+**Arguments**
+
+- `audio`: Audio samples.
+- `sr` (`int`): Sample rate in Hz. Defaults to ``SAMPLE_RATE``.
+
+**Returns**
+
+- `Optional[np.ndarray]`: 256 or 38 numbers, or None with too little speech.
+
 ## Profile
 
 ```python
@@ -151,6 +167,35 @@ How far a voice is from this profile; smaller is more alike.
 **Returns**
 
 - `float`: How far a voice is from this profile; smaller is more alike.
+
+### Profile.neural
+
+```python
+neural() -> bool
+```
+
+Whether the network made it.
+
+**Returns**
+
+- `bool`: True for the 256 numbers of ``core/voice_model.py``.
+
+### Profile.limit
+
+```python
+limit(margin: float, floor: float) -> float
+```
+
+How far a voice may be from this one to count as the same.
+
+**Arguments**
+
+- `margin` (`float`): How many times the spread, for the older measure.
+- `floor` (`float`): Never less than this, for the older measure.
+
+**Returns**
+
+- `float`: The largest distance.
 
 ## build_profile
 

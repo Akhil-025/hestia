@@ -11,6 +11,7 @@ Hestia companion: connects this computer to the Hestia that runs on another one.
     python hestia_companion.py allow screen                       show the screen once when asked, after a yes here each time
     python hestia_companion.py allow clipboard_sync               share the clipboard with your other computers that allow it
     python hestia_companion.py allow models                       let Hestia use the Ollama models on this computer
+    python hestia_companion.py allow hands                        let Hestia use this computer's mouse and keyboard for you
     python hestia_companion.py status | run | leave | uninstall
 
 One file, nothing to install besides Python 3.9 or newer. Works on Windows, macOS, Linux and Android (Termux with
@@ -540,6 +541,46 @@ Fetch the list of security checks. This happens only when you allow it on this c
 **Raises**
 
 - `OSError`: When it isn't what it should be.
+
+## get_hands
+
+```python
+get_hands(hub: Hub) -> str
+```
+
+Fetch the program that uses the mouse and keyboard. This happens only when you allow it on this computer, never on the hub's word.
+
+**Arguments**
+
+- `hub` (`Hub`): The connection to Hestia's computer.
+
+**Returns**
+
+- `str`: What to tell you.
+
+**Raises**
+
+- `OSError`: When it isn't what it should be.
+
+## hands
+
+```python
+hands(a: dict) -> dict
+```
+
+Read a window, click or type here, one thing at a time.
+
+**Arguments**
+
+- `a` (`dict`): What to do.
+
+**Returns**
+
+- `dict`: What came of it.
+
+**Raises**
+
+- `OSError`: When the program is missing or it fails.
 
 ## security
 

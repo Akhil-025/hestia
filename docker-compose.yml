@@ -1,51 +1,20 @@
+# Before the first start: copy config/laptop_config.example.yaml to config/laptop_config.yaml and set
+#   webui.host: "0.0.0.0"      ollama.host: "ollama"
+# Then:  docker compose up -d && docker compose exec ollama ollama pull mistral
+#        docker compose exec hestia python scripts/devices.py add      (a code for your first device)
 services:
   hestia:
     build: .
     restart: unless-stopped
-    ports:
-      - "5000:5000"
-    environment:
-      TZ: "Asia/Kolkata"
+    ports: ["5000:5000"]
+    environment: { TZ: "Asia/Kolkata" }
     volumes:
       - ./config/laptop_config.yaml:/app/config/laptop_config.yaml:ro
-      - ./config/google_credentials.json:/app/config/google_credentials.json:ro
       - hestia-data:/app/data
       - hestia-logs:/app/logs
-    depends_on:
-      ollama:
-        condition: service_started
-      redis:
-        condition: service_healthy
-      qdrant:
-        condition: service_started
-
+    depends_on: [ollama]
   ollama:
     image: ollama/ollama
     restart: unless-stopped
-    volumes:
-      - ollama:/root/.ollama
-
-  redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    command: redis-server --appendonly yes
-    volumes:
-      - redis-data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 3s
-      retries: 5
-
-  qdrant:
-    image: qdrant/qdrant:latest
-    restart: unless-stopped
-    volumes:
-      - qdrant-data:/qdrant/storage
-
-volumes:
-  hestia-data:
-  hestia-logs:
-  ollama:
-  redis-data:
-  qdrant-data:
+    volumes: ["ollama:/root/.ollama"]
+volumes: { hestia-data: {}, hestia-logs: {}, ollama: {} }

@@ -133,7 +133,7 @@ Ask the free models on the internet.
 
 **Arguments**
 
-- `prompt` (`str`): The task; exactly this is sent.
+- `prompt` (`str`): The task; this is sent, without anything that looks like a secret.
 - `most` (`int`): Tokens of the answer. Defaults to ``2500``.
 
 **Returns**

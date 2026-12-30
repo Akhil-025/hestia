@@ -46,7 +46,7 @@ scikit-learn              # which voice is who in a meeting
 psutil>=5.9               # how busy the computer is
 keyring                   # keeps the vault's key in Windows' own password store
 # opentelemetry-sdk opentelemetry-exporter-otlp-proto-http   # optional: traces for Grafana or Jaeger
-pywinauto; sys_platform == "win32"   # named buttons in Windows programs (Tethys)
+pywinauto; sys_platform == "win32"   # named buttons in Windows programs, and work on the screen (Tethys)
 scipy                     # topology optimisation (Hephaestus)
 cryptography              # core/crypto_store.py: encryption at rest; scripts/rotate_secrets.py
 torch>=2.1.0

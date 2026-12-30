@@ -41,6 +41,9 @@ AREAS = ("hestia", "demeter", "mnemosyne", "athena", "iris", "hermes", "chronos"
 #: The abilities of plugins in ``skills/`` (core/module_loader.py). Hestia's own come first, so a plugin can't take them over.
 PLUGINS: list["Skills"] = []
 
+#: Modes that take every request while they are on, such as "take over my screen". Each gives an intent, or None to let the request pass.
+MODES: list[Callable[[str], Optional[str]]] = []
+
 _LEAD = re.compile(r"^(?:(?:hey |ok |okay )?hestia[, ]+)?(?:please |kindly )?(?:(?:can|could|would|will) you (?:please )?)?", re.I)
 
 
@@ -245,6 +248,9 @@ def classify(text: str) -> Optional[str]:
     Returns:
         Optional[str]: The registry intent, or None.
     """
+    for mode in MODES:
+        if taken := mode(text):
+            return taken
     for s in [*(load(a) for a in AREAS), *PLUGINS]:
         hit = s.match(text) if s else None
         if hit:

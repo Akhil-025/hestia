@@ -80,7 +80,7 @@ def _phone(core: Any, need: str = "") -> tuple[Any, Any]:
     return hub, max(rows, key=lambda d: float(d.info.get("days_at") or 0))
 
 
-@SKILLS.add("device_usage", rf"(?:what(?:'s| is| was)|how (?:much|high) (?:is|was)|show(?: me)?) my (?P<screen>screen ?time)(?: {_WHEN})?", rf"how (?:(?:long|much time) (?:was i|have i been|did i spend|have i spent|do i spend)|much (?:was i|have i been)) on (?P<app>(?!my list|the project|work\b).+?)(?: {_WHEN})", rf"how (?:long|much time) (?:was i|have i been|did i spend|have i spent) on (?P<app2>{_PHONE}|instagram|whatsapp|youtube|facebook|reddit|x|twitter|snapchat|chrome|telegram|netflix)",
+@SKILLS.add("device_usage", rf"(?:what(?:'s| is| was)|how (?:much|high) (?:is|was)|show(?: me)?) my (?P<screen>screen ?time)(?: {_WHEN})?", rf"how (?:(?:long|much time) (?:was i|have i been|did i spend|have i spent|do i spend)|much (?:was i|have i been)) on (?P<app>(?!my list|the project|work\b|.*\bon (?:my|the|this) (?:laptop|computer|pc|desktop)\b|(?:my|the|this) (?:laptop|computer|pc|desktop)\b).+?)(?: {_WHEN})", rf"how (?:long|much time) (?:was i|have i been|did i spend|have i spent) on (?P<app2>{_PHONE}|instagram|whatsapp|youtube|facebook|reddit|x|twitter|snapchat|chrome|telegram|netflix)",
             rf"how (?:often|many times) (?:did|have) i (?P<unlock>unlock(?:ed)?|pick(?:ed)? up|check(?:ed)?) {_PHONE}(?: {_WHEN})?", rf"(?:which|what) apps (?:do|did|have) i use(?:d)? (?P<most>the most|most)(?: {_WHEN})?", rf"(?:my )?screen ?time(?: {_WHEN})?")
 def usage(core: Any, text: str, m: dict) -> tuple[str, dict]:
     """Screen time, the time in one app, or how often the phone was unlocked.

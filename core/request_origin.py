@@ -41,6 +41,7 @@ class Asker:
     can: frozenset
     contacts: bool = False                      # it looks numbers up by itself (Hestia's Android app)
     todo: list = field(default_factory=list)    # what it should do once it has the answer
+    device: str = ""                            # its id in the device hub, when it has one
 
 
 def asker() -> Optional[Asker]:

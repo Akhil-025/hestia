@@ -90,6 +90,17 @@ class NullTeam:
         """
         return ""
 
+    def look(self, request: str) -> str:
+        """Get nothing; nothing is connected yet.
+
+        Args:
+            request (str): A question in plain words.
+
+        Returns:
+            str: Always empty.
+        """
+        return ""
+
 
 class ModuleTeam:
     """A module's way to the strengths of the others, through Hecate."""
@@ -120,6 +131,24 @@ class ModuleTeam:
             return str(head.help(self._caller, strength, topic).get("text") or "")
         except Exception:
             logger.warning("%s asked the team for %s in vain.", self._caller, strength, exc_info=True)
+            return ""
+
+    def look(self, request: str) -> str:
+        """Put a question to Hestia as if you had asked it, and get the answer of whichever module knows. It only looks, never changes.
+
+        Args:
+            request (str): Such as "what is on my calendar tomorrow".
+
+        Returns:
+            str: The answer, or empty when no module has one.
+        """
+        agent = getattr((getattr(self._orch, "_modules", None) or {}).get("core"), "agent", None)
+        if agent is None or not request:
+            return ""
+        try:
+            return agent.look(request, sure=True)
+        except Exception:
+            logger.warning("%s asked \"%s\" in vain.", self._caller, request[:80], exc_info=True)
             return ""
 
 

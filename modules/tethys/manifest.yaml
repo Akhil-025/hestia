@@ -26,6 +26,7 @@ queries_exposed: []
 heartbeat_jobs: []
 health_checks: []
 intents:
+- tethys_app_time
 - tethys_capabilities
 - tethys_change
 - tethys_compare
@@ -42,6 +43,11 @@ intents:
 - tethys_report
 - tethys_restore
 - tethys_run_script
+- tethys_screen_do
+- tethys_screen_learn
+- tethys_screen_log
+- tethys_screen_mode
+- tethys_screen_stop
 - tethys_scripts
 - tethys_snapshot
 - tethys_undo
@@ -58,10 +64,15 @@ autonomy_defaults:
   - tethys_run_script
   - tethys_undo
   L2 act and tell:
+  - tethys_app_time
   - tethys_copies_aside
   - tethys_organise
   - tethys_organise_undo
   - tethys_press
+  - tethys_screen_do
+  - tethys_screen_learn
+  - tethys_screen_mode
+  - tethys_screen_stop
   - tethys_scripts
   - tethys_snapshot
   - tethys_workspace_open
@@ -76,4 +87,5 @@ autonomy_defaults:
   - tethys_history
   - tethys_inspect
   - tethys_report
+  - tethys_screen_log
   - tethys_workspace_list

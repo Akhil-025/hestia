@@ -144,6 +144,11 @@ public final class MainActivity extends Activity {
             button("Open battery settings", false, clickDetails());
         }
         button("Use the assistant button for Hestia", false, new View.OnClickListener() { @Override public void onClick(View v) { open(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)); } });
+        boolean hands = HandsService.me != null;
+        text("Let Hestia use this phone", 22, INK, true);
+        text(hands ? "Hestia can open apps, tap and type for you: \"Hey Hestia, open WhatsApp and tap Asha\". She asks before she sends anything, and keeps out of apps for money and passwords. Tap the bar at the top to stop her."
+            : "Then \"Hey Hestia, open YouTube and search for lo-fi\" is done for you, also when you ask from your computer. In the list that opens, choose Hestia and switch it on. If it is grey: the app's settings, the three dots, \"Allow restricted settings\".", 15, SOFT, false);
+        button(hands ? "Switch it off" : "Let Hestia use this phone", !hands, new View.OnClickListener() { @Override public void onClick(View v) { open(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); } });
         data();
         check("Read reminders and messages aloud", "aloud", true, null);
         check("Let Hestia check this phone's security", "safety", false, new Runnable() { @Override public void run() { if (ListenService.running) ListenService.start(MainActivity.this, ListenService.TELL); } });

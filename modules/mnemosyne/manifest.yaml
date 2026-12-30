@@ -70,6 +70,9 @@ queries_exposed:
 - name: diet
   description: Facts about you that name a way of eating, for whoever plans food (Demeter).
   version: 1
+- name: last_answer
+  description: What Hestia answered last, leaving out what she said about work on the screen.
+  version: 1
 - name: location_label
   description: A readable name for the device's current position.
   version: 1

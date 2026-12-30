@@ -13,7 +13,7 @@ javac -nowarn --release 8 -cp "$API" -d build/classes build/gen/local/hestia/voi
 # This toolchain has no desugaring, and Android has no LambdaMetafactory: a lambda would compile and then crash.
 if javap -c -p -cp build/classes $(cd build/classes && find . -name "*.class" | sed "s#^./##; s#/#.#g; s#.class\$##") 2>/dev/null | grep -q invokedynamic; then echo "Lambdas are not possible here; use anonymous classes." >&2; exit 1; fi
 dalvik-exchange --dex --min-sdk-version=26 --output=build/classes.dex build/classes
-aapt package -f -M AndroidManifest.xml -S res -I "$JAR" --min-sdk-version 26 --target-sdk-version 28 --version-code "${CODE:-4}" --version-name "${NAME:-1.3}" -F build/raw.apk
+aapt package -f -M AndroidManifest.xml -S res -I "$JAR" --min-sdk-version 26 --target-sdk-version 28 --version-code "${CODE:-5}" --version-name "${NAME:-1.4}" -F build/raw.apk
 (cd build && aapt add raw.apk classes.dex >/dev/null)
 zipalign -f 4 build/raw.apk build/aligned.apk
 # Android only updates an app signed with the same key, so keep this file.

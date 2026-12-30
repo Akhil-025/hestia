@@ -4,7 +4,7 @@
 
 Asks large language models on the internet that are free with a key. Two rules: a question goes there only when you say "ask the
 cloud ..." (or switch on ``models.free.enabled`` for hard questions that hold nothing about you), and only that question is sent, never
-your notes, files or the conversation.
+your notes, files or the conversation. Passwords, keys, card numbers and one-time codes in it are hidden first (core/redact.py).
 
 When one service has reached its free limit, the next one is asked.
 
@@ -58,7 +58,7 @@ Ask the first free model that answers.
 
 **Arguments**
 
-- `prompt` (`str`): The question; exactly this is sent.
+- `prompt` (`str`): The question; this is sent, without anything that looks like a secret.
 - `only` (`str`): One service, when you named it. Defaults to ``''``.
 - `most` (`int`): Tokens of the answer. Defaults to ``900``.
 - `timeout` (`float`): Seconds for each. Defaults to ``60.0``.

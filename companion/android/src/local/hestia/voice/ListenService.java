@@ -227,6 +227,7 @@ public final class ListenService extends Service implements Ears.Out {
                 case "ring": ring(); result.put("text", "Ringing"); break;
                 case "open": doer.web(a.optString("url")); break;
                 case "volume": doer.run(new JSONObject().put("do", "volume").put("level", (int) Double.parseDouble(a.optString("level", "50")))); break;
+                case "hands": result = HandsService.act(a); break;
                 case "sync": Phone.send(this); result.put("text", "Sent"); break;
                 case "security":
                     if (!prefs(this).getBoolean("safety", false)) { ok = false; result.put("text", "Checking its security isn't allowed on this phone. Switch it on in Hestia's app"); }

@@ -6,23 +6,22 @@ in the room. It is a *convenience gate, not authentication*.
 
 How it works
 ------------
-* Each utterance is reduced to a small voiceprint: the mean and standard
-  deviation of MFCC features over its voiced frames (numpy only, no new
-  dependency, no model download).
+* Each utterance is reduced to 256 numbers by a small neural network that ships with Hestia and runs on numpy
+  (``core/voice_model.py``). Voices learned before that keep working with the older measure, the mean and standard
+  deviation of MFCC features; learn them again with ``--enroll-voice`` for the better one.
 * ``--enroll-voice NAME`` records a few utterances and stores their centroid
   and spread in ``data/voiceprints.json``. Only the numbers are stored, never
   audio, and ``--forget-voice NAME`` deletes them. A voiceprint is biometric
   data: the file is written owner-read-only where the OS allows and is under
   the git-ignored ``data/`` folder.
-* A new utterance is accepted as that person when its distance to the centroid
-  is within ``margin`` times the spread seen at enrolment.
+* A new utterance is accepted as that person when it is close enough to the
+  centroid, judged by how much the enrolled utterances differ among themselves.
 
 Honest limits
 -------------
-MFCC statistics are far weaker than a neural speaker model. Expect a housemate
-with a similar voice to sometimes pass, a cold or a different microphone
-distance to sometimes make *you* fail, and a recording of you to pass. Tested
-here on synthetic voices only, never on real people. Because of that every
+Measured on four voices of speech synthesisers in three levels of noise, not yet on a household: the network made no
+mistake down to about 15 dB of noise and one in twenty below that; the older measure made one in ten and could not
+judge most utterances in loud noise. A recording of you still passes. Because of that every
 doubt resolves to the restrictive side: an utterance that is too short, too
 quiet, unreadable or simply not recognised is a **guest**, and a guest gets the
 ``speaker_id.guest`` policy (by default only Dionysus, Metis and Orpheus; no
@@ -194,6 +193,22 @@ def voiceprint(audio, sr: int = SAMPLE_RATE) -> Optional[np.ndarray]:
     return np.concatenate([mfcc.mean(axis=0), mfcc.std(axis=0)])
 
 
+def best_print(audio, sr: int = SAMPLE_RATE) -> Optional[np.ndarray]:
+    """The voiceprint of the better method that works here: the network, or the older measure without its file.
+
+    Args:
+        audio: Audio samples.
+        sr (int): Sample rate in Hz. Defaults to ``SAMPLE_RATE``.
+
+    Returns:
+        Optional[np.ndarray]: 256 or 38 numbers, or None with too little speech.
+    """
+    from core import voice_model
+    if voice_model.ready():
+        return voice_model.voiceprint(audio, sr)
+    return voiceprint(audio, sr)
+
+
 # ── profiles ─────────────────────────────────────────────────────────────────
 
 @dataclass
@@ -215,7 +230,32 @@ class Profile:
         Returns:
             float: How far a voice is from this profile; smaller is more alike.
         """
+        if self.neural:
+            return float(1.0 - vec @ self.centroid)
         return float(np.linalg.norm(vec - self.centroid))
+
+    @property
+    def neural(self) -> bool:
+        """Whether the network made it.
+
+        Returns:
+            bool: True for the 256 numbers of ``core/voice_model.py``.
+        """
+        return self.centroid.shape == (256,)
+
+    def limit(self, margin: float, floor: float) -> float:
+        """How far a voice may be from this one to count as the same.
+
+        Args:
+            margin (float): How many times the spread, for the older measure.
+            floor (float): Never less than this, for the older measure.
+
+        Returns:
+            float: The largest distance.
+        """
+        if self.neural:                       # others were 0.25 or more away in the tests, the same voice mostly below 0.2
+            return min(0.26, max(0.19, self.spread + 0.11))
+        return max(margin * self.spread, floor)
 
 
 def build_profile(name: str, vectors: List[np.ndarray], role: str = OWNER) -> Profile:
@@ -236,6 +276,11 @@ def build_profile(name: str, vectors: List[np.ndarray], role: str = OWNER) -> Pr
         raise ValueError("Enrolment needs at least 3 usable utterances.")
     mat = np.vstack(vectors)
     centroid = mat.mean(axis=0)
+    if mat.shape[1] == 256:
+        rest = (mat.sum(axis=0) - mat)        # each one against the others, so it doesn't vouch for itself
+        spread = float((1.0 - (mat * rest).sum(axis=1) / np.linalg.norm(rest, axis=1)).mean())
+        return Profile(name, role, centroid / np.linalg.norm(centroid), spread, len(vectors),
+                       datetime.now(timezone.utc).isoformat(timespec="seconds"))
     dists = np.linalg.norm(mat - centroid, axis=1)
     # With few samples the spread is optimistic; inflate it by sqrt(n/(n-1)).
     spread = float(dists.mean() * math.sqrt(len(vectors) / (len(vectors) - 1)))
@@ -462,23 +507,26 @@ class SpeakerID:
         if not profiles:
             return Identity(None, GUEST, "no voice enrolled")
         try:
-            vec = voiceprint(audio, sr)
+            from core import voice_model
+            new = voice_model.voiceprint(audio, sr) if voice_model.ready() and any(p.neural for p in profiles) else None
+            old = voiceprint(audio, sr) if any(not p.neural for p in profiles) else None
         except Exception:
             logger.exception("Voiceprint extraction failed.")
             return Identity(None, GUEST, "could not analyse the audio")
-        if vec is None:
+        if new is None and old is None:
             return Identity(None, GUEST, "too little speech to tell")
-        best, best_d = None, float("inf")
+        best, best_d, best_r = None, float("inf"), float("inf")
         for p in profiles:
-            if vec.shape != p.centroid.shape:
+            vec = new if p.neural else old
+            if vec is None or vec.shape != p.centroid.shape:
                 continue
             d = p.distance(vec)
-            if d < best_d:
-                best, best_d = p, d
+            r = d / p.limit(self.margin, self.min_floor)      # so that both measures can be compared
+            if r < best_r:
+                best, best_d, best_r = p, d, r
         if best is None:
             return Identity(None, GUEST, "enrolled voiceprint is from another version; re-enrol")
-        limit = max(self.margin * best.spread, self.min_floor)
-        if best_d <= limit:
+        if best_r <= 1.0:
             role = OWNER if best.role == OWNER else GUEST
             return Identity(best.name, role, "matched", best_d)
         return Identity(None, GUEST, "voice not recognised", best_d)
@@ -583,7 +631,7 @@ def enroll_interactive(store: ProfileStore, name: str, role: str = OWNER,
     for prompt in ENROL_PROMPTS:
         for attempt in range(2):
             ask(f"\n{prompt}\nPress Enter, then speak... ")
-            vec = voiceprint(record())
+            vec = best_print(record())
             if vec is not None:
                 vectors.append(vec)
                 say("  got it")

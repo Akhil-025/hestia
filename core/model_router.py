@@ -213,6 +213,8 @@ class ModelRouter:
         url, key, style = str(self.cloud.get("url") or "").rstrip("/"), str(self.cloud["key"]), self.cloud.get("style", "openai")
         if not url.startswith("https://"):
             raise ValueError("models.cloud.url must be https")
+        from core.redact import redact
+        prompt = redact(prompt)
         body: dict[str, Any] = {"model": self.model("cloud"), "max_tokens": max(256, most * 4), "messages": [{"role": "user", "content": prompt}]}
         head = {"x-api-key": key, "anthropic-version": "2023-06-01"} if style == "anthropic" else {"Authorization": f"Bearer {key}"}
         req = urllib.request.Request(url + ("/v1/messages" if style == "anthropic" else "/v1/chat/completions"), json.dumps(body).encode(), {"Content-Type": "application/json", **head})

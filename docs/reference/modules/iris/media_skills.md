@@ -240,6 +240,47 @@ Say, for example: "what is on my screen".
 
 - `ValueError`: From another device, or when no picture can be taken.
 
+## look
+
+```python
+look(ir: Any, text: str, m: dict) -> tuple[str, dict]
+```
+
+Take one picture with this computer's camera, answer a question about it, and delete it.
+
+Say, for example: "what am I holding".
+
+**Arguments**
+
+- `ir` (`Any`): Iris.
+- `text` (`str`): The request.
+- `m` (`dict`): ``q``, a question about what you show.
+
+**Returns**
+
+- `tuple[str, dict]`: What the camera sees.
+
+**Raises**
+
+- `ValueError`: From another device, or without a camera or a vision model.
+
+## snap
+
+```python
+snap(to: Path, camera: int=0) -> None
+```
+
+One picture from the camera.
+
+**Arguments**
+
+- `to` (`Path`): Where it goes.
+- `camera` (`int`): Which camera. Defaults to ``0``.
+
+**Raises**
+
+- `ValueError`: When there is none, or another program has it.
+
 ## grid
 
 ```python

@@ -824,6 +824,10 @@ examples:
   intent: iris_explain_picture
   entities: {}
   section: IRIS (MEDIA / FILES)
+- utterance: what am I holding
+  intent: iris_look
+  entities: {}
+  section: IRIS (MEDIA / FILES)
 - utterance: add goal publish research paper
   intent: add_goal
   entities:
@@ -5608,6 +5612,30 @@ examples:
   section: FROM A REAL SESSION
 - utterance: restart my laptop in 10 minutes
   intent: tethys_change
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: open notepad and type hello
+  intent: tethys_screen_do
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: hands off
+  intent: tethys_screen_stop
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: take over my screen
+  intent: tethys_screen_mode
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: remember those steps as morning setup
+  intent: tethys_screen_learn
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what did you do on my screen
+  intent: tethys_screen_log
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what apps did I use on my laptop today
+  intent: tethys_app_time
   entities: {}
   section: FROM A REAL SESSION
 - utterance: what is on my agenda today

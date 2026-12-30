@@ -834,6 +834,13 @@ metis_judge_answer,
 iris_explain_picture,
 orpheus_narrate,
 alexa_status,
+tethys_screen_do,
+tethys_screen_stop,
+tethys_screen_mode,
+tethys_screen_learn,
+tethys_screen_log,
+tethys_app_time,
+iris_look,
 
 ---
 
@@ -1385,6 +1392,9 @@ User: find the part where we talk about the coolant
 
 User: explain the water cycle with a drawing
 {"intent": "iris_explain_picture", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: what am I holding
+{"intent": "iris_look", "entities": {}, "response": "Looking.", "confidence": 0.92}
 
 ---
 
@@ -4962,6 +4972,24 @@ User: set my DNS to 1.1.1.1
 
 User: restart my laptop in 10 minutes
 {"intent": "tethys_change", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: open notepad and type hello
+{"intent": "tethys_screen_do", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: hands off
+{"intent": "tethys_screen_stop", "entities": {}, "response": "Stopping.", "confidence": 0.92}
+
+User: take over my screen
+{"intent": "tethys_screen_mode", "entities": {}, "response": "I take over the screen.", "confidence": 0.92}
+
+User: remember those steps as morning setup
+{"intent": "tethys_screen_learn", "entities": {}, "response": "Saving it.", "confidence": 0.92}
+
+User: what did you do on my screen
+{"intent": "tethys_screen_log", "entities": {}, "response": "Looking.", "confidence": 0.92}
+
+User: what apps did I use on my laptop today
+{"intent": "tethys_app_time", "entities": {}, "response": "Counting.", "confidence": 0.92}
 
 User: what is on my agenda today
 {"intent": "get_agenda", "entities": {"date": "today"}, "response": "On it.", "confidence": 0.92}

@@ -9,6 +9,7 @@ Hestia companion: connects this computer to the Hestia that runs on another one.
     python hestia_companion.py allow screen                       show the screen once when asked, after a yes here each time
     python hestia_companion.py allow clipboard_sync               share the clipboard with your other computers that allow it
     python hestia_companion.py allow models                       let Hestia use the Ollama models on this computer
+    python hestia_companion.py allow hands                        let Hestia use this computer's mouse and keyboard for you
     python hestia_companion.py status | run | leave | uninstall
 
 One file, nothing to install besides Python 3.9 or newer. Works on Windows, macOS, Linux and Android (Termux with
@@ -35,14 +36,14 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-VERSION = 3
+VERSION = 4
 HOME = Path(os.environ.get("HESTIA_COMPANION_HOME") or Path.home() / ".hestia-companion")
 CONFIG = HOME / "config.json"
 TERMUX = "com.termux" in os.environ.get("PREFIX", "")
 WINDOWS, MAC = os.name == "nt", sys.platform == "darwin"
 #: On from the start. Everything else has to be allowed here first.
 ALLOWED = ["notify", "open", "ring", "say", "clipboard_get", "clipboard_set", "lock", "volume", "mute", "unmute", "play", "pause", "next", "previous", "fetch", "put", "index"]
-OFF = ["sleep", "shutdown", "restart", "screen", "clipboard_sync", "models", "security"]
+OFF = ["sleep", "shutdown", "restart", "screen", "clipboard_sync", "models", "security", "hands"]
 PIECE = 4 << 20                                                 # a large file travels in pieces, so a break costs little
 SKIP_FOLDERS = {"node_modules", "__pycache__", "appdata", "library", "venv", "$recycle.bin", "system volume information", "site-packages"}
 SECRET = re.compile(r"^\.|\.(?:key|pem|pfx|p12|kdbx|keystore|jks|ppk|ovpn|wallet)$|^id_(?:rsa|dsa|ecdsa|ed25519)|credential|password|passwd|secret", re.I)
@@ -780,6 +781,8 @@ def do(hub: Hub, c: dict, action: str, a: dict) -> dict:
         return {"id": r["id"], "name": r["name"], "size": r["size"]}
     elif action == "security":
         return security(a)
+    elif action == "hands":
+        return hands(a)
     elif action == "index":
         return {"text": f"{send_list(hub, c)} files"}
     else:
@@ -812,6 +815,67 @@ def get_shield(hub: Hub) -> str:
     part.write_text(text, encoding="utf-8")
     part.replace(HOME / "hestia_shield.py")
     return f"The checks are in {HOME / 'hestia_shield.py'}, where you can read them. Hestia can look at this computer's security now. You are asked here before every change."
+
+
+def get_hands(hub: Hub) -> str:
+    """Fetch the program that uses the mouse and keyboard. This happens only when you allow it on this computer, never on the hub's word.
+
+    Args:
+        hub (Hub): The connection to Hestia's computer.
+
+    Returns:
+        str: What to tell you.
+
+    Raises:
+        OSError: When it isn't what it should be.
+    """
+    import zipfile
+    if TERMUX:
+        raise OSError("On a phone, Hestia's Android app does this, not this program")
+    if MAC:
+        raise OSError("This doesn't work on a Mac yet")
+    with hub.call("/api/device/hands.zip") as r:
+        raw = r.read(4 << 20)                                       # type: ignore[attr-defined]
+    HOME.mkdir(parents=True, exist_ok=True)
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            files = {n: z.read(n).decode("utf-8") for n in z.namelist() if re.fullmatch(r"hestia_hands/\w+\.py", n)}
+        for n, text in files.items():
+            compile(text, n, "exec")
+    except (zipfile.BadZipFile, SyntaxError, UnicodeDecodeError) as exc:
+        raise OSError("It arrived damaged. Try again") from exc
+    if "hestia_hands/near.py" not in files:
+        raise OSError("That isn't what I asked for. Hestia may be older than this program")
+    (HOME / "hestia_hands").mkdir(exist_ok=True)
+    for n, text in files.items():
+        part = (HOME / n).with_suffix(".part")
+        part.write_text(text, encoding="utf-8")
+        part.replace(HOME / n)
+    return (f"The program is in {HOME / 'hestia_hands'}, where you can read it. Hestia can now open programs, click and type here when you ask her. A notice shows while she does. "
+            "Esc twice or moving the mouse stops her, and she asks before she sends, buys or deletes anything. To take it back: python hestia_companion.py deny hands")
+
+
+def hands(a: dict) -> dict:
+    """Read a window, click or type here, one thing at a time.
+
+    Args:
+        a (dict): What to do.
+
+    Returns:
+        dict: What came of it.
+
+    Raises:
+        OSError: When the program is missing or it fails.
+    """
+    if not (HOME / "hestia_hands" / "near.py").exists():
+        raise OSError("The program for that isn't here yet. Run on that computer: python hestia_companion.py allow hands")
+    if str(HOME) not in sys.path:
+        sys.path.insert(0, str(HOME))
+    import importlib
+    try:
+        return importlib.import_module("hestia_hands.near").do(a)
+    except ValueError as exc:
+        raise OSError(str(exc)) from None
 
 
 def security(a: dict) -> dict:
@@ -934,7 +998,8 @@ def work(stop: "threading.Event | None" = None) -> int:
             ok, result = True, do(hub, load() or c, str(e["action"]), e.get("args") or {})
         except Exception as exc:
             ok, result = False, {"text": str(exc) or type(exc).__name__}
-        log(f"{e['action']}: {'done' if ok else result['text']}")
+        if e["action"] != "hands" or not ok:
+            log(f"{e['action']}: {'done' if ok else result['text']}")
         try:
             hub.json(f"/api/device/errands/{int(e['id'])}", {"ok": ok, "result": result})
         except Exception as exc:
@@ -1153,6 +1218,8 @@ def main(argv: "list[str] | None" = None) -> int:
         elif a.cmd in ("allow", "deny"):
             if a.cmd == "allow" and a.what == "security":
                 print(get_shield(Hub(c["hub"], c["key"])))
+            if a.cmd == "allow" and a.what == "hands":
+                print(get_hands(Hub(c["hub"], c["key"])))
             c["allowed"] = sorted((set(c.get("allowed", ALLOWED)) | {a.what}) if a.cmd == "allow" else set(c.get("allowed", ALLOWED)) - {a.what})
             save(c)
             Hub(c["hub"], c["key"]).json("/api/device/report", facts(c))

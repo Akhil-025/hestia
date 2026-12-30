@@ -30,6 +30,7 @@ leaves your machine unless you turn on an integration that needs it (Gmail, Tele
 - Do mechanical engineering work: calculations, materials, CAD, meshing, FEM, CFD, manufacturing and 3D printing
 - Browse the web and automate pages
 - Look after your Windows laptop: settings, services, disks, drivers, programs, security, network, power and recovery, always asking first
+- Work on your screen: "open calculator and add 12 and 30", "put my agenda for tomorrow in Word". She gets what she needs from her other modules, uses the mouse and keyboard in any program, asks before it sends, buys or deletes, and stops when you press Esc twice or move the mouse
 - Protect your devices, your home Wi-Fi and your privacy: checks and undoable fixes, a filter for ads, telemetry and malware sites, your own VPN
 - Talk with you in real time by voice, in the web UI, on the desktop or over Telegram
 - Follow you across devices: one hub that your phone, iPad, TV, laptops and desktops connect to, each with its own key
@@ -186,7 +187,7 @@ graph TD
 | **Metis** | Ideas and writing | Ideas by real thinking techniques, concepts, figures, series, screenplays and storyboards that Orpheus can film, slogans and names, pushes out of a block; Proofreading, translation, email wording in your voice, writing projects with targets, citations from your library, whole-document review, draft comparison |
 | **Orpheus** | Creation | A studio on `/studio`: songs with a singer (21 kinds of voice, about 50 languages), music videos, short films with voices, music and subtitles, audiobooks, radio plays, podcasts, comics, pictures in 18 looks, 27 speaking characters in 23 languages, rain and other quiet sounds. Any other file too, 38 kinds in some 50 formats: PDF, Word, slides, tables, diagrams, charts, quizzes, flashcards for Anki, puzzles, certificates, cards, flyers, icons, 3D models, DXF, notes as MIDI, small apps and games, code, notebooks, maps, calendar files; and turning one kind of file into another. Free services do the heavy work and a simpler way of its own takes over when they can't. Also: Drafts and versions, story bibles and continuity checks, word sprints, metre, rhymes, story arcs |
 | **Oracle** | Foresight | Habit-mood links, burnout risk, collisions, pace forecasts, weekly foresight, its own calibration, what drives your days, self-experiments (read-only across modules) |
-| **Tethys** | This laptop | 439 Windows operations from a fixed list, each change shown with its command and run only after your yes; change history, undo, snapshots, reports, diagnosis, disk forecast, your own scripts and routines |
+| **Tethys** | This laptop | 439 Windows operations from a fixed list, each change shown with its command and run only after your yes; change history, undo, snapshots, reports, diagnosis, disk forecast, your own scripts and routines; Hestia's hands: work in any program with the mouse and keyboard; how long you use each program |
 | **Aeolus** | Your house | Lights, climate, covers, locks, appliances and sensors through Home Assistant; automations in plain sentences; energy, water, air, security, presence, habits, a `/home` page, several properties; tries automations on past days, learns how rooms cool |
 | **Soteria** | Your safety | Checks 45 points on Windows (fewer on Linux and macOS) and fixes most after a yes, each undoable; the same on other computers through the companion; guides for phone, tablet, TV and router; a firewall bubble with four levels up to a total lockdown; false doors and papers that catch intruders and freeze ransomware; an encrypted safe box with old versions; leak, password and scam checks; virus scans, a safe browser and a sealed room for files; a filter with family rules for the whole home Wi-Fi; who is on the network; your own WireGuard network and a tunnel with a kill switch; suspicious autostarts, files and quarantine; a `/soteria` page |
 | **Charon** | Travel | Trips, itineraries, bookings with clash checks, documents and visa rules, trip budgets and shared costs, destination facts, disruptions, loyalty points, travel statistics, best dates, jet lag plans |
@@ -250,6 +251,19 @@ If the model doesn't answer in time, Hestia says the request wasn't done instead
 - 🎧 in the web chat: a hands-free voice conversation; she answers when you pause and stops when you talk over her
 - On the desktop, after "Hestia, ..." she keeps listening for a follow-up ("and tomorrow?") without the wake word
 - Telegram: send a voice note and get one back (`/voice on|off|auto`); ask "what is this?" in a photo caption
+
+### On the screen
+Say her name or nothing at all; there is no other word to remember.
+- "Hestia, open notepad, type hello and press ctrl s": steps you name are done at once, without a language model
+- "Put my agenda for tomorrow in Word", "open notepad and type my shopping list": she asks the module that knows, then writes the answer there
+- After any answer: "put that in Word"
+- "Open Word and write a letter to my professor about the fuel cell results"
+- "Open YouTube and play lo-fi music": the model works out the steps from the names of what is in the window
+- The same on your other devices: "... on my desktop", "on my phone, open WhatsApp and tap Asha" ([what each needs](docs/DEVICES.md))
+- "Remember those steps as morning setup", then just "morning setup"
+- "Take over my screen": everything you ask is done there until "hands off" or five quiet minutes
+- "Track my app time", then "what apps did I use on my laptop today"
+- "What am I holding?": one picture from the webcam, looked at here and deleted
 
 ### Memory
 - "What do you know about me?", "What did I tell you yesterday?"

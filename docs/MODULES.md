@@ -77,7 +77,7 @@ Every fact you tell Hestia is kept with where it came from. Facts, talks and not
 
 - Not its business: document contents (Athena); goals (Artemis); reminders (Chronos); paper discovery (Athena)
 - Keeps in `data/`: `hestia.db`, `chroma/`
-- Others may ask: `allergies`, `context_facts`, `device_location`, `diet`, `location_label`, `preference`, `recall`, `recent_notes`
+- Others may ask: `allergies`, `context_facts`, `device_location`, `diet`, `last_answer`, `location_label`, `preference`, `recall`, `recent_notes`
 - Tells others: `location.changed`
 - Listens to: `fact.observed`, `paper.discovered`, `topic.followed`, `topic.unfollowed`
 

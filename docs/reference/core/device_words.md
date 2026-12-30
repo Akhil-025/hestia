@@ -31,6 +31,18 @@ Say what the hub itself runs on, so that "my laptop" can keep meaning this compu
 
 - `kind` (`str`): ``laptop`` or ``desktop``.
 
+## hub_kind
+
+```python
+hub_kind() -> str
+```
+
+What the hub itself runs on.
+
+**Returns**
+
+- `str`: ``laptop`` or ``desktop``.
+
 ## plain
 
 ```python
