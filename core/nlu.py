@@ -1046,6 +1046,12 @@ class HestiaNLU:
                     "response":"", "clarify":"Please repeat the amount and currency without commas.",
                     "confidence":0.97, "source":"clarify"}
         specific = (
+            # A general question or a greeting with a length attached is conversation. A small model reads the
+            # length as the request and picks summarising, word counting or a voice. Anything of yours ("my", "I")
+            # or to work on ("this", a colon) is left to the usual routing.
+            (r"(?!.*(?:\b(?:my|me|i|this|these|that|those|it|following|clipboard)\b|:))"
+             r"(?:in (?:one|a single|a|two) sentences?,? (?:why|what|how|who|when|where) .+|"
+             r"say .+ in (?:one|two|three|four|five|six|seven|eight|nine|ten|\d+) words(?: or (?:less|fewer))?)", "chat"),
             # The health of a part of Hestia is her health report, not one of that part's own calculations.
             (r"(?:check|show)(?: me)?(?: the)? (?:pluto|athena|iris|apollo|hermes|chronos|mnemosyne)(?: module)?(?:'s)? (?:health|status)(?: check)?|"
              r"(?:pluto|athena|iris|apollo|hermes|chronos|mnemosyne) (?:module )?health check", "system_health"),

@@ -49,3 +49,17 @@ def test_no_example_phrase_is_taken_away():
             if isinstance(r, dict) and r.get("intent") in ("metis_summarize_text", "orpheus_log_words")
             and guard_unasked_intent(r["intent"], r.get("utterance") or r.get("text") or "") != r["intent"]]
     assert not lost
+
+
+@pytest.mark.parametrize("wrong", ["metis_summarize_text", "orpheus_log_words", "orpheus_speak_as", "take_note"])
+@pytest.mark.parametrize("text", ["say hello in five words", "say something kind in 10 words or less",
+                                  "in one sentence, why is the sky blue"])
+def test_a_length_alone_picks_no_ability(text, wrong):
+    """The model's choice varies from run to run, so it isn't asked at all."""
+    assert understand(text, wrong) == "chat"
+
+
+@pytest.mark.parametrize("text", ["in one sentence, what is on my calendar", "say this in five words: the hall is shut",
+                                  "in one sentence, why did that fail"])
+def test_requests_about_your_own_things_are_still_routed(text):
+    assert understand(text, "get_notes") != "chat"
