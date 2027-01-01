@@ -705,20 +705,24 @@ class Filter:
         self._stop = stop = threading.Event()
         pool, room, why = ThreadPoolExecutor(32, thread_name_prefix="dns"), threading.BoundedSemaphore(400), None
         for a in dict.fromkeys(addresses):
-            u, t = socket.socket(socket.AF_INET, socket.SOCK_DGRAM), socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            try:
-                if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):       # Windows: no other program may slip in on the same port
-                    for s in (u, t):
-                        s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-                else:
-                    t.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                u.bind((a, port))
-                t.bind((a, u.getsockname()[1]))
-                t.listen(64)
-            except OSError as exc:
-                why = exc
-                u.close()
-                t.close()
+            # A port picked for UDP may be reserved for others on TCP (Windows does this), so another is picked.
+            for _ in range(20 if port == 0 else 1):
+                u, t = socket.socket(socket.AF_INET, socket.SOCK_DGRAM), socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                try:
+                    if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):       # Windows: no other program may slip in on the same port
+                        for s in (u, t):
+                            s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+                    else:
+                        t.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                    u.bind((a, port))
+                    t.bind((a, u.getsockname()[1]))
+                    t.listen(64)
+                    break
+                except OSError as exc:
+                    why = exc
+                    u.close()
+                    t.close()
+            else:
                 continue
             self._socks += [u, t]
             self.where.append((a, u.getsockname()[1]))

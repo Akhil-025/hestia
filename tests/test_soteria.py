@@ -1146,3 +1146,23 @@ def test_today_shows_safety_devices_house_trip_and_work(soteria):
     T = lambda n, a, b, s="planned": {"name": n, "starts": a, "ends": b, "status": s}  # noqa: E731
     ui.charon = SimpleNamespace(store=SimpleNamespace(rows=lambda *a, **k: [T("Old", "2026-01-01", "2026-01-05"), T("Off", "2026-12-28", "", "cancelled"), T("Goa", "2027-01-05", "2027-01-09"), T("Someday", "", "")]))
     assert w._trip(ui, date(2026, 12, 26)) == {"name": "Goa", "days": 10, "ends": "2027-01-09"}
+
+
+def test_a_port_reserved_on_tcp_is_passed_over(filt, monkeypatch):
+    """Windows reserves some ports for TCP only; when the free UDP port is one, another is picked."""
+    tries = []
+
+    class Reserved(socket.socket):
+        def bind(self, address):
+            if self.type == socket.SOCK_STREAM:
+                tries.append(address)
+                if len(tries) == 1:
+                    raise PermissionError(10013, "reserved")
+            return super().bind(address)
+
+    monkeypatch.setattr(dns.socket, "socket", Reserved)
+    try:
+        where = filt.start(["127.0.0.1"], 0)
+        assert len(tries) == 2 and where == [("127.0.0.1", tries[1][1])]
+    finally:
+        filt.stop()
