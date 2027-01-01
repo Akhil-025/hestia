@@ -665,3 +665,21 @@ def test_app_files_fit_together(hub):
         assert (ROOT / i["src"].lstrip("/")).exists()
     assert c.get("/sw.js", environ_base=AWAY).status_code == 200 and b"def main" in c.get("/companion.py", environ_base=AWAY).data
     assert sqlite3.connect(hub.folder / "devices.db").execute("SELECT count(*) FROM devices").fetchone()[0] == 0
+
+
+def test_a_report_under_way_does_not_undo_an_allow(comp, monkeypatch):
+    """Readings take seconds; permissions changed meanwhile are the ones that get sent."""
+    from types import SimpleNamespace
+
+    saved = {"allowed": ["lock"]}
+    monkeypatch.setattr(comp, "load", lambda: dict(saved))
+
+    def slow(c):
+        readings = {"actions": sorted(c["allowed"])}
+        saved["allowed"] = ["lock", "security"]                  # you ran "allow security" just now
+        return readings
+
+    monkeypatch.setattr(comp, "facts", slow)
+    sent = []
+    comp.report(SimpleNamespace(json=lambda path, data: sent.append(data)), {})
+    assert sent == [{"actions": ["lock", "security"]}]

@@ -627,6 +627,23 @@ Write a line to the log.
 
 - `text` (`str`): The line.
 
+## report
+
+```python
+report(hub: 'Hub', c: dict) -> dict
+```
+
+Tell Hestia how this computer is.
+
+**Arguments**
+
+- `hub` (`Hub`): Where to.
+- `c` (`dict`): The settings to use when the saved ones can't be read.
+
+**Returns**
+
+- `dict`: The settings used.
+
 ## work
 
 ```python

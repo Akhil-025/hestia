@@ -954,6 +954,23 @@ def log(text: str) -> None:
         pass
 
 
+def report(hub: "Hub", c: dict) -> dict:
+    """Tell Hestia how this computer is.
+
+    Args:
+        hub (Hub): Where to.
+        c (dict): The settings to use when the saved ones can't be read.
+
+    Returns:
+        dict: The settings used.
+    """
+    now = load() or c
+    data = facts(now)
+    now = load() or now                                   # gathering takes seconds; "allow" may have run meanwhile
+    hub.json("/api/device/report", {**data, "actions": sorted(now.get("allowed", ALLOWED))})
+    return now
+
+
 def work(stop: "threading.Event | None" = None) -> int:
     """Stay connected: report, list files and carry out errands until stopped.
 
@@ -977,8 +994,7 @@ def work(stop: "threading.Event | None" = None) -> int:
         listed = -1e9
         while not stop.is_set():
             try:
-                now = load() or c
-                hub.json("/api/device/report", facts(now))
+                now = report(hub, c)
                 if now.get("folders") and time.monotonic() - listed > 1800:
                     send_list(hub, now)
                     listed = time.monotonic()
