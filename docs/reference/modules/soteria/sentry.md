@@ -84,6 +84,14 @@ close() -> None
 
 Close them all.
 
+## _locked
+
+```python
+_locked(f: Callable) -> Callable
+```
+
+Run a method of the papers while holding their lock.
+
 ## Papers
 
 ```python

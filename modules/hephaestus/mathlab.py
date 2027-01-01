@@ -10,6 +10,7 @@ functions and short names only.
 from __future__ import annotations
 
 import ast
+import operator
 import math
 import re
 from typing import Any, Callable
@@ -71,7 +72,44 @@ def check(text: str, functions: frozenset = frozenset()) -> ast.AST:
             raise ValueError("That power is too large")
         if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Pow) and isinstance(n.right, ast.BinOp) and isinstance(n.right.op, ast.Pow):
             raise ValueError("Towers of powers are too large")
+        if isinstance(n, ast.BinOp):
+            _number(n)
     return tree
+
+
+def _number(n: ast.AST) -> Any:
+    """The value of a part that holds only numbers, or None. A power with thousands of digits is refused before it is computed.
+
+    Args:
+        n (ast.AST): The node.
+
+    Returns:
+        Any: The number, or None when there is a name or a function in it.
+
+    Raises:
+        ValueError: When the number would be too large to work with.
+    """
+    if isinstance(n, ast.Constant):
+        return n.value
+    if isinstance(n, ast.UnaryOp):
+        v = _number(n.operand)
+        return None if v is None else -v if isinstance(n.op, ast.USub) else v
+    if not isinstance(n, ast.BinOp):
+        return None
+    a, b = _number(n.left), _number(n.right)
+    if isinstance(n.op, ast.Pow) and b is not None and abs(b) > 400:       # the same limit as for a power written as one number
+        raise ValueError("That power is too large")
+    if a is None or b is None:
+        return None
+    try:
+        if isinstance(n.op, ast.Pow) and abs(a) > 1 and abs(b) * math.log10(abs(a)) > 2000:
+            raise ValueError("That power is too large")
+        return {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
+                ast.Pow: operator.pow, ast.Mod: operator.mod}[type(n.op)](a, b)
+    except ZeroDivisionError:
+        return None
+    except OverflowError:
+        raise ValueError("That number is too large") from None
 
 
 def names(text: str) -> list[str]:

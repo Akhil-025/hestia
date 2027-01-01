@@ -45,6 +45,26 @@ Make sure that an expression is only mathematics.
 
 - `ValueError`: When it holds anything else.
 
+## _number
+
+```python
+_number(n: ast.AST) -> Any
+```
+
+The value of a part that holds only numbers, or None. A power with thousands of digits is refused before it is computed.
+
+**Arguments**
+
+- `n` (`ast.AST`): The node.
+
+**Returns**
+
+- `Any`: The number, or None when there is a name or a function in it.
+
+**Raises**
+
+- `ValueError`: When the number would be too large to work with.
+
 ## names
 
 ```python

@@ -1,7 +1,7 @@
 // Served as /sw.js, so it covers every page. It makes the app open without a connection, shows notifications while the
 // app is closed, and takes in what other apps share. Answers are always live; only today's overview, history and notes
 // are kept for reading offline, and signing out deletes them.
-const SHELL = 'hestia-shell-v19', DATA = 'hestia-data-v2';
+const SHELL = 'hestia-shell-v21', DATA = 'hestia-data-v2';
 const PAGES = ['/', '/chat', '/devices', '/home', '/tv', '/board', '/work', '/live', '/soteria', '/kitchen', '/apollo', '/party', '/studio', '/team', '/command', '/screen'];
 const READABLE = ['/api/dashboard/today', '/api/history', '/api/notes', '/api/stats'];
 

@@ -6,6 +6,7 @@ Drives the watcher via check_once() rather than starting the real
 background thread and sleeping — deterministic and fast, and it's exactly
 what the background loop calls on every tick anyway.
 """
+import itertools
 import os
 import sys
 import time
@@ -13,6 +14,9 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from core.hot_reload import FileWatcher
+
+
+_later = itertools.count(1)
 
 
 def touch(path, content="x"):
@@ -26,7 +30,7 @@ def touch(path, content="x"):
     # Some filesystems have 1s mtime resolution; force it forward so a
     # rapid write-then-check in a test can't land on the same mtime as
     # the watcher's initial snapshot.
-    new_time = time.time() + 1
+    new_time = time.time() + next(_later)          # two writes within one clock tick must still differ
     os.utime(path, (new_time, new_time))
 
 

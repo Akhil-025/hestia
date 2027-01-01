@@ -7,6 +7,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -250,31 +251,39 @@ def test_false_papers_notice_every_change(tmp_path):
     assert len(laid) == 3 and own.read_text(encoding="utf-8") == "mine" and p.look() == []
     os.utime(laid[0], (1, 1))
     assert p.look() == []
-    laid[0].write_bytes(os.urandom(5000))
+    with open(laid[0], "r+b") as fh:              # Windows won't truncate-open a hidden file
+        fh.write(os.urandom(5000))
     laid[1].rename(laid[1].with_suffix(".locked"))
     assert sorted(w for _, w in p.look()) == ["changed", "gone"]
     p.forget(x for x, _ in p.look())
     assert p.look() == [] and p.remove() == 1 and own.exists() and laid[0].exists()
 
 
-def test_a_program_that_encrypts_is_frozen(soteria):
+def test_a_program_that_encrypts_is_frozen(soteria, monkeypatch):
     """The busy writer is stopped when a paper changes, can go on, and is never ended without you.
 
     Args:
         soteria: The module.
+        monkeypatch: Pytest's monkeypatch.
     """
+    monkeypatch.setattr(soteria, "_nightwatch", lambda: None)      # its own looks would fall between the ones below
     soteria.post(["papers"], act=True)
     big = soteria.desk.parent / "big"
-    q = subprocess.Popen([sys.executable, "-c", f"import time\nf=open({str(big)!r},'wb')\nwhile 1:\n f.write(b'x'*300000); f.flush(); f.seek(0); time.sleep(0.01)"], start_new_session=True)
+    q = subprocess.Popen([getattr(sys, "_base_executable", sys.executable), "-c", f"import time\nf=open({str(big)!r},'wb')\nwhile 1:\n f.write(b'x'*300000); f.flush(); f.seek(0); time.sleep(0.01)"], start_new_session=True)
     try:
         import psutil
         me = psutil.Process(q.pid)
         soteria.writers.suspects = lambda least=0: [{"pid": q.pid, "name": "locker.exe", "path": "/tmp/locker.exe", "rate": 5e6, "made": me.create_time()}]
+        for _ in range(300):                                                # a busy computer is slow to start it
+            if big.exists() and big.stat().st_size:
+                break
+            time.sleep(0.1)
         soteria.writers.look()
         time.sleep(0.6)
         soteria.writers.look()
         assert soteria.writers.fast.get(q.pid, 0) > 1_000_000
-        next(soteria.desk.glob("*.docx")).write_bytes(b"encrypted")
+        with open(next(soteria.desk.glob("*.docx")), "r+b") as fh:
+            fh.write(b"encrypted")
         soteria.look_at_papers()
         assert me.status() == psutil.STATUS_STOPPED and soteria.said[-1][0] == "urgent" and "locker.exe" in soteria.said[-1][1]
         r = say(soteria, "let the frozen program go on")
@@ -855,3 +864,37 @@ def test_what_changes_is_told(soteria, monkeypatch):
     soteria.check_bubble()
     assert "time is over" in soteria.said[-1][1] and len(soteria.store.all("alarm")) == 5
     assert soteria.report(HERE)["id"] == HERE and safebox.places() is not None
+
+
+def test_the_papers_record_is_not_read_half_written(tmp_path, monkeypatch):
+    """The night watch rewrites the record while you dismiss the guard: every paper still goes."""
+    desk = tmp_path / "Documents"
+    desk.mkdir()
+    papers = sentry.Papers(tmp_path / "papers.json")
+    laid = papers.lay([desk])
+    emptied, go_on, real = threading.Event(), threading.Event(), Path.write_text
+
+    def slow(self, text, *a, **k):
+        if threading.current_thread().name == "night":
+            real(self, "", *a, **k)                                        # as writing does: emptied first, then filled
+            emptied.set()
+            go_on.wait(1.0)
+        return real(self, text, *a, **k)
+
+    monkeypatch.setattr(Path, "write_text", slow)
+    night = threading.Thread(target=papers.forget, args=([],), name="night")
+    night.start()
+    assert emptied.wait(5)
+    removed = papers.remove()
+    go_on.set()
+    night.join(5)
+    assert removed == len(laid) and not list(desk.iterdir())
+
+
+def test_a_late_look_lays_nothing_after_the_guard_is_dismissed(soteria):
+    """A round of the night watch already under way when you dismiss the guard leaves nothing behind."""
+    soteria.post(["papers"], act=True)
+    soteria._quiet_until = 1.0                                              # an earlier alarm has run out
+    soteria.dismiss(["papers"])
+    soteria.look_at_papers()
+    assert not list(soteria.desk.iterdir())

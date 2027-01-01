@@ -260,7 +260,7 @@ def pdf(blocks: list[tuple[str, Any]], title: str, path: Path, wide: bool = Fals
         w.end_page()
         n += 1
     w.close()
-    del story
+    del story, dev, w                   # on Windows the scratch file stays locked while any of these lives
     with fitz.open(raw) as d:
         if n > 1:
             for i, p in enumerate(d, 1):

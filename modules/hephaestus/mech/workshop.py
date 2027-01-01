@@ -902,7 +902,9 @@ class Workshop:
         tmp = None
         if path is None:
             if "Solving for" in text or "Checking geometry" in text:
-                tmp = Path(tempfile.mkstemp(suffix=".log")[1])
+                handle, name = tempfile.mkstemp(suffix=".log")
+                os.close(handle)                      # Windows can't delete a file that is still open
+                tmp = Path(name)
                 tmp.write_text(text, encoding="utf-8")
                 path = tmp
             else:

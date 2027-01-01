@@ -258,6 +258,18 @@ _RECENT_CONTEXT_TURNS = 5
 # HestiaBuilder
 # ---------------------------------------------------------------------------
 
+def _ip_location_wanted(config: dict) -> bool:
+    """Whether to guess the location from the internet address at startup (``mnemosyne.ip_location``).
+
+    Args:
+        config (dict): The settings.
+
+    Returns:
+        bool: True unless it was switched off.
+    """
+    return (config.get("mnemosyne") or {}).get("ip_location", True) is not False
+
+
 def _web_options(config: dict) -> dict:
     """The options of Prometheus. What an older configuration still has under ``hephaestus`` counts too.
 
@@ -1686,11 +1698,12 @@ class Hestia:
         # order). Backgrounded so a slow/unreachable IP-geolocation API
         # never delays CLI startup; it's a no-op once GPS/Telegram has
         # already provided a location.
-        threading.Thread(
-            target=self.mnemosyne.ensure_device_location_via_ip,
-            daemon=True,
-            name="IPLocationFallback",
-        ).start()
+        if _ip_location_wanted(self.config):
+            threading.Thread(
+                target=self.mnemosyne.ensure_device_location_via_ip,
+                daemon=True,
+                name="IPLocationFallback",
+            ).start()
 
         # Observability first: the routing log has to be ready before the
         # very first query, and Diagnostics is injected into CoreModule

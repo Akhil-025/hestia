@@ -620,6 +620,9 @@ athena:
 
 mnemosyne:
   enabled: true
+  # At startup, with no location from the browser or a phone, a rough one is looked up from your internet
+  # address (ip-api.com, over plain HTTP). Set to false to send nothing.
+  ip_location: true
 
   # Everything below is optional and OFF by default.
 

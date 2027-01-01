@@ -530,6 +530,8 @@ def test_companion_security_needs_permission_there(hub, server, comp, monkeypatc
 def test_companion_startup_files_are_well_formed(comp, monkeypatch):
     """Paths with spaces and ampersands survive on every system."""
     me = "/home/a b/R&D/hestia_companion.py"
+    monkeypatch.setattr(comp, "WINDOWS", False)       # otherwise a Windows host never gets past the first branch
+    monkeypatch.setattr(comp, "TERMUX", False)
     monkeypatch.setattr(comp, "MAC", True)
     xml.dom.minidom.parseString(comp.startup_text("/usr/bin/python3", me))
     monkeypatch.setattr(comp, "MAC", False)

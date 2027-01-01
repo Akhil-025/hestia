@@ -536,7 +536,7 @@ class ObsidianVault:
                 except (OSError, ValueError):
                     continue
                 found.append(p)
-        return sorted(found)
+        return sorted(found, key=lambda p: p.as_posix())      # the same order on every system; Windows would ignore case
 
     def _rel(self, path: Path) -> str:
         """Write a path relative to the folder with your notes.

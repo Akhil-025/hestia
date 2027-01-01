@@ -41,6 +41,12 @@ from modules.iris.db import IrisDB
 from modules.iris.iris_engine import IrisEngine
 
 
+@pytest.fixture(autouse=True)
+def _plenty_of_memory(monkeypatch):
+    """The models here are fakes, so how much memory this computer has free must not matter."""
+    monkeypatch.setattr("modules.iris.embeddings._MIN_FREE_GB_FOR_CLIP", 0.0)
+
+
 # ===========================================================================
 # Fakes / fixtures
 # ===========================================================================

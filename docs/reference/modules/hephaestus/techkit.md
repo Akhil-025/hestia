@@ -138,7 +138,7 @@ Write how the computer is doing.
 ## port_check
 
 ```python
-port_check(host: str, port: int, timeout: float=2.0) -> dict
+port_check(host: str, port: int, timeout: float=3.0) -> dict
 ```
 
 Find out whether a port is open, and which program uses it.
@@ -147,7 +147,7 @@ Find out whether a port is open, and which program uses it.
 
 - `host` (`str`): Host name or address.
 - `port` (`int`): TCP port.
-- `timeout` (`float`): Timeout in seconds. Defaults to ``2.0``.
+- `timeout` (`float`): Timeout in seconds. Defaults to ``3.0``: Windows takes about 2 to say "refused".
 
 **Returns**
 

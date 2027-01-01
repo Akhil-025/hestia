@@ -287,7 +287,8 @@ def add_to_snapshot(text: str, intent: str, module: str) -> str:
     """
     data = json.loads(text) if text.strip() else {}
     data[intent] = module
-    return json.dumps(dict(sorted(data.items())), indent=1, ensure_ascii=False) + "\n"
+    out = json.dumps(dict(sorted(data.items())), indent=1, ensure_ascii=False) + "\n"
+    return out.replace("\n", "\r\n") if "\r\n" in text else out          # keep the file's line endings
 
 
 def handler_stub(module: str, intent: str) -> str:

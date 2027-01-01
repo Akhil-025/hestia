@@ -989,6 +989,8 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
 
     # Matches the "Note saved: " prefix _take_note stores in hestia_response.
     _NOTE_PREFIX_RE = re.compile(r'^Note saved:\s*', re.IGNORECASE)
+    # Replies of a "take note" that saved nothing; such a turn is in the history but is no note.
+    _NOT_A_NOTE_RE = re.compile(r"^(?:Everything is stopped|I'm not changing anything|What would you like me to note)")
 
     def _get_notes(self, entities: dict | None = None) -> dict:
         """Read your notes, perhaps only those on a subject.
@@ -1013,7 +1015,8 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
         # to whatever happens to be in the most-recent 10 notes.
         pool_size = 200 if topic else 10
         rows = self._memory.db.get_by_intent("take_note", pool_size)
-        notes = [{"query": r["query"], "response": r["response"], "intent": r["intent"]} for r in rows]
+        notes = [{"query": r["query"], "response": r["response"], "intent": r["intent"]} for r in rows
+                 if not self._NOT_A_NOTE_RE.match(r["response"] or "")]
 
         if not notes:
             return {"response": "No notes saved yet.", "data": {}, "confidence": 0.9}

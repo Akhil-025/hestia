@@ -61,6 +61,22 @@ Spoken form of a duration: 30 -> "30 minutes", 90 -> "1 hour 30 minutes".
 
 - `str`: The formatted minutes.
 
+## _ip_location_wanted
+
+```python
+_ip_location_wanted(config: dict) -> bool
+```
+
+Whether to guess the location from the internet address at startup (``mnemosyne.ip_location``).
+
+**Arguments**
+
+- `config` (`dict`): The settings.
+
+**Returns**
+
+- `bool`: True unless it was switched off.
+
 ## _web_options
 
 ```python

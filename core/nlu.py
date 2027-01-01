@@ -30,7 +30,7 @@ from core.entity_coerce import coerce_entities
 from core.entity_specs import apply_spec
 from core.request_origin import as_typed
 from core.known_routes import asks_for_action, known_route
-from core.slot_extract import extract_slots, guard_write_intent, is_question
+from core.slot_extract import extract_slots, guard_unasked_intent, guard_write_intent, is_question
 from core.entity_ground import ground
 from core.route_guards import apply_guards
 import threading
@@ -968,6 +968,8 @@ class HestiaNLU:
             return result
         if words and text != words:
             result = {**result, "read_as": text}
+        if words and result.get("intent") != (allowed := guard_unasked_intent(str(result.get("intent") or ""), words)):
+            result = {**result, "intent": allowed, "entities": {}, "response": ""}
         held = stance.held_back(words, str(result.get("intent") or ""))
         if not held:
             return result
@@ -1044,6 +1046,9 @@ class HestiaNLU:
                     "response":"", "clarify":"Please repeat the amount and currency without commas.",
                     "confidence":0.97, "source":"clarify"}
         specific = (
+            # The health of a part of Hestia is her health report, not one of that part's own calculations.
+            (r"(?:check|show)(?: me)?(?: the)? (?:pluto|athena|iris|apollo|hermes|chronos|mnemosyne)(?: module)?(?:'s)? (?:health|status)(?: check)?|"
+             r"(?:pluto|athena|iris|apollo|hermes|chronos|mnemosyne) (?:module )?health check", "system_health"),
             (r"(?:write|prepare|draft)(?: me)? (?:a )?literature review (?:on|about|of) .+", "athena_literature_review"),
             (r"summari[sz]e this article(?: for me)?", "metis_summarize_text"),
             (r"(?:look up|search) sec(?: filings)? for (?:a company named )?.+", "pluto_company_lookup"),

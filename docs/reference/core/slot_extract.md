@@ -78,6 +78,23 @@ anything else.
 
 - `Optional[dict]`: The parsed slots.
 
+## guard_unasked_intent
+
+```python
+guard_unasked_intent(intent: str, text: str) -> str
+```
+
+Turn an ability nothing in the request asks for into ordinary conversation.
+
+**Arguments**
+
+- `intent` (`str`): What the request was taken to be about.
+- `text` (`str`): The request.
+
+**Returns**
+
+- `str`: ``chat``, or the intent as it was.
+
 ## guard_write_intent
 
 ```python

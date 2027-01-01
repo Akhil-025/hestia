@@ -182,7 +182,9 @@ class Fortress:
         if not hit:
             if self._quiet_until and now > self._quiet_until:
                 self._quiet_until = 0.0
-                self.papers.lay(self._desks())                                # new ones for those that were used up
+                with self.papers.lock:                                        # not after a dismissal that came meanwhile
+                    if self.setting("guard:papers"):                          # type: ignore[attr-defined]
+                        self.papers.lay(self._desks())                        # new ones for those that were used up
             return []
         self.papers.forget(p for p, _ in hit)
         first = not self._quiet_until

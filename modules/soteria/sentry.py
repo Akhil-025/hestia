@@ -22,6 +22,7 @@ import sys
 import threading
 import time
 from collections import deque
+from functools import wraps
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 
@@ -152,6 +153,16 @@ class Doors:
         self._socks, self.where = [], []
 
 
+def _locked(f: Callable) -> Callable:
+    """Run a method of the papers while holding their lock."""
+    @wraps(f)
+    def held(self: Any, *a: Any) -> Any:
+        """Hold the lock, then run it."""
+        with self.lock:
+            return f(self, *a)
+    return held
+
+
 class Papers:
     """Documents that nobody needs. When one changes, something is changing files that isn't you."""
 
@@ -162,6 +173,8 @@ class Papers:
             record (Any): A JSON file.
         """
         self._file = Path(record)
+        #: Held while the papers or their record change: the night watch and your own requests run at once.
+        self.lock = threading.RLock()
 
     def rows(self) -> dict[str, list]:
         """Where they lie.
@@ -176,6 +189,7 @@ class Papers:
         except (OSError, ValueError):
             return {}
 
+    @_locked
     def lay(self, folders: Iterable[Path]) -> list[str]:
         """Lay them out. A file of yours with the same name is never touched.
 
@@ -213,6 +227,7 @@ class Papers:
         self._file.parent.mkdir(parents=True, exist_ok=True)
         self._file.write_text(json.dumps(rows, indent=1), encoding="utf-8")
 
+    @_locked
     def look(self) -> list[tuple[str, str]]:
         """Which of them changed. Looking costs almost nothing: the content is only read when size or time differ.
 
@@ -237,6 +252,7 @@ class Papers:
             self._keep(rows)
         return [x for x in out if x[1]]
 
+    @_locked
     def forget(self, paths: Iterable[str]) -> None:
         """Leave some out of the record, after their alarm.
 
@@ -246,6 +262,7 @@ class Papers:
         gone = set(paths)
         self._keep({p: v for p, v in self.rows().items() if p not in gone})
 
+    @_locked
     def remove(self) -> int:
         """Take them away. One that was changed stays, for it may be evidence.
 

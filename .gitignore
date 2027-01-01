@@ -90,3 +90,7 @@ companion/android/build/
 # The voice model (206 MB, python -m core.kokoro_voice gets it) and the settings kept by scripts/fast_mode.py
 /models/
 /config/*.before-fast
+
+# Local audit notes, kept on this computer only
+docs/audit/
+PROGRESS.md

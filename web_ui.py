@@ -169,6 +169,20 @@ class HestiaWebUI:
                     return jsonify({"error": "Send a JSON object"}), 400
             return None
 
+        @self.app.after_request
+        def _unframed(response):
+            """Keep other sites from putting these pages in a frame, where a click could be borrowed.
+
+            Args:
+                response: What is about to be sent.
+
+            Returns:
+                The same, with the headers added unless the page set its own.
+            """
+            response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+            response.headers.setdefault("X-Content-Type-Options", "nosniff")
+            return response
+
         @self.app.errorhandler(TypeError)
         @self.app.errorhandler(AttributeError)
         def _wrong_kind(exc):

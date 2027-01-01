@@ -273,13 +273,13 @@ def format_status(info: dict) -> str:
 # Network: sites and ports
 # ---------------------------------------------------------------------------------------------------------------------
 
-def port_check(host: str, port: int, timeout: float = 2.0) -> dict:
+def port_check(host: str, port: int, timeout: float = 3.0) -> dict:
     """Find out whether a port is open, and which program uses it.
 
     Args:
         host (str): Host name or address.
         port (int): TCP port.
-        timeout (float): Timeout in seconds. Defaults to ``2.0``.
+        timeout (float): Timeout in seconds. Defaults to ``3.0``: Windows takes about 2 to say "refused".
 
     Returns:
         dict: A dictionary with ``host`` and ``port``.

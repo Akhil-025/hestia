@@ -242,6 +242,34 @@ WRITE_TO_READ = {
 }
 
 
+# What must be in a request before a model's choice of these is believed. A small model picks them on a number or a
+# phrase such as "in one sentence" or "in five words" alone.
+_ASKED_FOR = {
+    # Something to do with shortening, or something to shorten: "this ...", text after a colon, several lines.
+    "metis_summarize_text": re.compile(
+        r"summar|shorten|condense|tl\W?dr|\bgist\b|\bsum\b|recap|boil\b|key points|main points|short version|in brief|"
+        r"\b(?:this|these|that|following|it)\b|:|\n", re.I),
+    # Words you have written, not words Hestia should use.
+    "orpheus_log_words": re.compile(
+        r"\b(?:wr[io]t\w*|log\w*|add\w*|typed|drafted|finished|did|done|managed|count\w*|record\w*|track\w*)\b|"
+        r"^\W*\d[\d,]* (?:more )?words\b|\bwords (?:today|yesterday|so far|this \w+)\b", re.I),
+}
+
+
+def guard_unasked_intent(intent: str, text: str) -> str:
+    """Turn an ability nothing in the request asks for into ordinary conversation.
+
+    Args:
+        intent (str): What the request was taken to be about.
+        text (str): The request.
+
+    Returns:
+        str: ``chat``, or the intent as it was.
+    """
+    needed = _ASKED_FOR.get(intent)
+    return "chat" if needed and not needed.search(text or "") else intent
+
+
 def guard_write_intent(intent: str, text: str) -> str:
     """Return the intent to use: the read twin if a write intent was chosen
     for a question-form utterance, else *intent* unchanged.

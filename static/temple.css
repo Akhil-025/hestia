@@ -14,7 +14,7 @@ body>main button.main,body>main button.stop{font-weight:600}
 .meter,.meter i{border-radius:0!important}
 .mark{display:inline-block;width:38px;height:38px;padding:7px;background:var(--god);vertical-align:middle;margin-right:9px}
 .mark svg{display:block;width:100%;height:100%;fill:#14272d}
-@media(max-width:560px){body>main>header:first-child{min-height:72px;padding-block:8px}body>main>header h1{font-size:32px}}
+@media(max-width:560px){body>main>header:first-child{min-height:72px;padding-block:8px}body>main>header h1{font-size:32px}body>main>header:first-child:has(>.top):before{bottom:auto;top:0}body>main>header:first-child>.top{width:100%;justify-content:flex-start}}
 
 /* signing in */
 .sanctuary-login{background:var(--sea);justify-content:flex-start;align-items:flex-end;padding:0 0 0 max(24px,9vw)}
@@ -81,6 +81,7 @@ body .sidebar .brand-icon img{width:30px;filter:none}
 .main-wrap .send-btn{background:var(--on);color:var(--on-text);font:600 16px Mukta,sans-serif}
 .main-wrap .send-btn:hover{transform:none;opacity:1;text-decoration:underline}
 .main-wrap .empty-icon{display:none}
+.main-wrap .empty-text{opacity:1}
 .mobile-tabbar{background:var(--sea)!important;border-color:#4d7f8b!important}
 .mobile-tabbar :is(a,button){color:#cfe2da!important}
 .mobile-tabbar a.active{color:#fff!important;font-weight:600;text-decoration:underline;text-underline-offset:4px}
@@ -104,4 +105,4 @@ body>main>.empty,body>main .row{border-radius:0}
 .vc-overlay .vc-controls button.end{background:var(--fire);border-color:var(--fire);color:#14272d;font-weight:600}
 .main-wrap .bubble-row{width:100%}
 .main-wrap .bubble{max-width:min(68%,44em)}
-@media(max-width:560px){.main-wrap .bubble{max-width:80%}.main-wrap .speak-btn{flex:none}}
+@media(max-width:560px){.main-wrap .bubble-row{flex-wrap:wrap}.main-wrap .bubble{max-width:calc(100% - 40px)}.main-wrap .speak-btn{flex:0 0 100%;text-align:left;margin:0;padding-left:34px}}
