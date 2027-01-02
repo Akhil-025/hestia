@@ -100,7 +100,8 @@ class PrometheusEngine(BaseModule):
     SKILLS = "modules.prometheus.skills"
 
     name = "prometheus"
-    QUERIES = {"flight_status": "query_flight_status", "recipe_page": "query_recipe_page"}
+    QUERIES = {"flight_status": "query_flight_status", "recipe_page": "query_recipe_page", "web_results": "query_web_results",
+               "page_text": "query_page_text", "link_state": "query_link_state"}
 
     _INTENTS: frozenset[str] = frozenset({
         "browser_action", "search_web", "check_flight", "scrape_page", "watch_page", "list_watches", "stop_watching",
@@ -378,6 +379,67 @@ class PrometheusEngine(BaseModule):
             return _clarify("Which site should I check?")
         r = site.check(target)
         return _ok(site.format_check(r), data=r, confidence=0.9)
+
+    def query_web_results(self, params: dict) -> Optional[list]:
+        """Search results for another module that needs the web, such as Artemis for job openings.
+
+        Args:
+            params (dict): ``q``, ``n`` (up to 20, default 10), ``focus`` (``web`` or ``news``) and ``time`` (``d``, ``w``, ``m`` or ``y``).
+
+        Returns:
+            Optional[list]: ``title``, ``url``, ``snippet`` and ``date`` of each; None when nothing could be reached.
+        """
+        q = str(params.get("q") or "").strip()[:300]
+        if not q:
+            return []
+        try:
+            hits = self._get_nav().searcher.search(q, n=max(1, min(20, int(params.get("n") or 10))), focus=str(params.get("focus") or "web"), timelimit=params.get("time") or None)
+        except Exception:
+            logger.exception("web_results query failed.")
+            return None
+        return [{"title": h.title, "url": h.url, "snippet": h.snippet, "date": h.date} for h in hits]
+
+    def query_page_text(self, params: dict) -> dict:
+        """The readable text of a public page, for another module. Sentences that give orders to an assistant are taken out.
+
+        Args:
+            params (dict): ``url`` and ``most`` characters (default 12000).
+
+        Returns:
+            dict: ``title`` and ``text``; empty when it can't be read.
+        """
+        from modules.prometheus.market_skills import page
+        got = page(self, str(params.get("url") or ""))
+        return {"title": got.title, "text": got.text[:max(200, int(params.get("most") or 12000))]} if got else {}
+
+    def query_link_state(self, params: dict) -> dict:
+        """Whether some addresses open.
+
+        Args:
+            params (dict): ``urls``, up to 25.
+
+        Returns:
+            dict: Address to ``ok`` or a sentence that says what is wrong.
+        """
+        from modules.prometheus import web
+
+        def look(url: str) -> str:
+            """Open one address.
+
+            Args:
+                url (str): The address.
+
+            Returns:
+                str: ``ok`` or what is wrong.
+            """
+            try:
+                web.load(url, largest=2000, timeout=10)
+            except ValueError as exc:
+                return str(exc)
+            return "ok"
+        urls = [str(u) for u in (params.get("urls") or [])][:25]
+        with ThreadPoolExecutor(6) as pool:
+            return dict(zip(urls, pool.map(look, urls)))
 
     def query_recipe_page(self, params: dict) -> dict:
         """The recipe on a web page you name, for Demeter.

@@ -305,7 +305,7 @@ def _ear(languages, **heard):
     """
     from core.stt import HestiaSTT
     s = HestiaSTT.__new__(HestiaSTT)
-    s.languages, s.language, s.model = languages, "auto", MagicMock()
+    s.languages, s.language, s.model, s.samplerate = languages, "auto", MagicMock(), 16000
     s.model.detect_language.return_value = ("x", 0.5, list(heard.items()))
     s.model.transcribe.return_value = ([SimpleNamespace(text=" कल सुबह")], None)
     return s
@@ -318,6 +318,7 @@ def test_only_your_languages_are_heard():
     assert _ear(["en", "hi"], ur=0.6, en=0.3, hi=0.1)._spoken(a) == "hi"
     assert _ear([], en=1.0)._spoken(a) is None and _ear(["hi"])._spoken(a) == "hi"
     s = _ear(["en", "hi"], hi=0.9)
+    a[4000:12000] = np.sin(np.arange(8000) * 0.1) * 0.3             # silence alone isn't read at all
     assert s._transcribe(a) == "kal subah" and s.model.transcribe.call_args.kwargs["language"] == "hi"
 
 

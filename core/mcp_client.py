@@ -20,6 +20,7 @@ import os
 import queue
 import subprocess
 import threading
+import urllib.error
 import urllib.request
 from typing import Any, Callable, Optional
 
@@ -27,6 +28,8 @@ from core.untrusted import clean
 
 logger = logging.getLogger(__name__)
 VERSION = "2025-06-18"
+NEWEST = "2026-07-28"                                                  # has no handshake: every message says who asks
+_META = {"io.modelcontextprotocol/protocolVersion": NEWEST, "io.modelcontextprotocol/clientInfo": {"name": "Hestia", "version": "1"}, "io.modelcontextprotocol/clientCapabilities": {}}
 
 
 class MCPError(RuntimeError):
@@ -121,6 +124,10 @@ class _Web:
             MCPError: When it can't be reached.
         """
         head = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", "MCP-Protocol-Version": VERSION, **self._head, **({"Mcp-Session-Id": self._session} if self._session else {})}
+        p = msg.get("params") or {}
+        if "_meta" in p:
+            named = p.get("name") or p.get("uri")
+            head.update({"MCP-Protocol-Version": NEWEST, "Mcp-Method": msg["method"], **({"Mcp-Name": str(named)} if named else {})})
         try:
             with self._open(urllib.request.Request(self._url, json.dumps(msg).encode(), head), timeout=timeout) as r:
                 self._session = r.headers.get("Mcp-Session-Id") or self._session
@@ -135,6 +142,14 @@ class _Web:
                                 return got
                     raise MCPError("it closed without an answer")
                 return json.loads(r.read().decode())
+        except urllib.error.HTTPError as exc:                            # a refusal may carry its reason
+            try:
+                got = json.loads(exc.read().decode())
+            except (OSError, ValueError):
+                got = None
+            if isinstance(got, dict) and isinstance(got.get("error"), dict):
+                return got
+            raise MCPError(f"it refused ({exc.code})") from exc
         except (OSError, ValueError) as exc:
             raise MCPError(f"it can't be reached ({type(exc).__name__})") from exc
 
@@ -155,6 +170,7 @@ class MCP:
         self.servers, self._timeout = dict(servers or {}), timeout
         self._lines: dict[str, Any] = {}
         self._tools: dict[str, list[dict]] = {}
+        self._new: set[str] = set()                                     # servers that speak the newest version only
         self._n, self._lock = 0, threading.RLock()
 
     def _call(self, name: str, method: str, params: Optional[dict] = None) -> dict:
@@ -175,7 +191,7 @@ class MCP:
             line = self._lines.get(name) or self._connect(name)
             self._n += 1
             try:
-                got = line.send({"jsonrpc": "2.0", "id": self._n, "method": method, "params": params or {}}, self._timeout) or {}
+                got = line.send({"jsonrpc": "2.0", "id": self._n, "method": method, "params": {**(params or {}), **({"_meta": _META} if name in self._new else {})}}, self._timeout) or {}
             except MCPError:
                 self._lines.pop(name, None)
                 line.close()
@@ -206,8 +222,15 @@ class MCP:
         self._n += 1
         got = line.send({"jsonrpc": "2.0", "id": self._n, "method": "initialize", "params": {"protocolVersion": VERSION, "capabilities": {}, "clientInfo": {"name": "Hestia", "version": "1"}}}, self._timeout) or {}
         if got.get("error"):
-            raise MCPError(f"{name} refused the connection")
-        line.send({"jsonrpc": "2.0", "method": "notifications/initialized"}, self._timeout)
+            self._n += 1
+            got = line.send({"jsonrpc": "2.0", "id": self._n, "method": "server/discover", "params": {"_meta": _META}}, self._timeout) or {}
+            if NEWEST not in ((got.get("result") or {}).get("supportedVersions") or []):
+                line.close()
+                raise MCPError(f"{name} refused the connection")
+            self._new.add(name)
+        else:
+            self._new.discard(name)
+            line.send({"jsonrpc": "2.0", "method": "notifications/initialized"}, self._timeout)
         self._lines[name] = line
         return line
 

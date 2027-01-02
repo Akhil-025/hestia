@@ -5,8 +5,8 @@ hestia:
   how: >-
     Hestia is the assistant you talk to. Her part of the code keeps the conversation, the inbox, undoing, shortcuts, connected devices and long jobs. It also holds the orchestrator,
     through which every call to another module goes: it applies the safety rules, waits for your yes, and catches errors.
-  read: [orchestrator.py, core_module.py, platform_skills.py, device_skills.py]
-  try: ["what needs my attention", "undo that", "show my phone data", "what data do you store about me"]
+  read: [orchestrator.py, core_module.py, platform_skills.py, device_skills.py, desk_skills.py]
+  try: ["what needs my attention", "undo that", "show my phone data", "what data do you store about me", "what needs my decision today"]
 hecate:
   title: Hecate, who decides who answers
   how: >-
@@ -19,15 +19,15 @@ mnemosyne:
   title: Mnemosyne, who remembers
   how: >-
     Every fact you tell Hestia is kept with where it came from. Facts, talks and notes are linked into a web, so a question can follow connections instead of only matching words. Longer talks are summed up from time to time. When a new fact contradicts an old one, she asks. She also makes quizzes and study cards from what you learn.
-  read: [engine.py, db.py, memory_web.py, extensions.py]
-  try: ["remember that my bike needs service in March", "what connects to entropy", "quiz me on thermodynamics", "show my memory web"]
+  read: [engine.py, db.py, memory_web.py, extensions.py, tutor_skills.py]
+  try: ["remember that my bike needs service in March", "what connects to entropy", "quiz me on thermodynamics", "show my memory web", "today's lesson"]
 athena:
   title: Athena, the librarian
   how: >-
     Athena reads your documents, cuts them into passages and finds passages by words and by meaning at the same time. An answer is written only from the passages found, and each sentence is checked against its
     source. A second index, the scout, knows the files on all drives. She also finds papers and shows which of your documents cite each other.
-  read: [engine.py, services/query_service.py, local_rag.py, scout.py, grounded.py]
-  try: ["scan my whole laptop and drives for documents", "make a pdf report on heat transfer", "any new papers on my topics", "who cites attention is all you need"]
+  read: [engine.py, services/query_service.py, local_rag.py, scout.py, grounded.py, contract_skills.py]
+  try: ["scan my whole laptop and drives for documents", "make a pdf report on heat transfer", "any new papers on my topics", "who cites attention is all you need", "review the contract lease.pdf, I am the tenant"]
 iris:
   title: Iris, who sees
   how: >-
@@ -40,8 +40,8 @@ hermes:
   how: >-
     Hermes is the only one who touches Gmail, Google Calendar and Todoist. He reads and sorts mail, drafts answers, finds times for meetings and notices when nobody replied. Nothing is sent, booked or deleted
     without your yes, and a guard looks at each mail once more before it goes out.
-  read: [engine.py, workflows.py, guard.py]
-  try: ["what's on my calendar today", "sort my inbox", "who hasn't replied to me yet", "prepare me for my meeting with Priya"]
+  read: [engine.py, workflows.py, guard.py, promise_skills.py]
+  try: ["what's on my calendar today", "sort my inbox", "who hasn't replied to me yet", "prepare me for my meeting with Priya", "check my promise log"]
   needs: A free Google sign-in (docs/API_KEYS.md).
 chronos:
   title: Chronos, who keeps time
@@ -55,23 +55,23 @@ hephaestus:
   how: >-
     Calculations are written as small functions with named inputs in SI units; the same function shows the formula and the steps. From a sentence such as "a flange with six holes" he makes a 3D model, checks it for printing, prepares meshes and
     simulations, and starts programs such as FreeCAD if they are there. Code, machines and data analysis are his too.
-  read: [mech/core.py, mech/calcs_mech.py, mech/workshop.py, engine.py, science_skills.py]
-  try: ["make a drawing of bracket.stl", "enthalpy of steam at 200 C and 10 bar", "what engineering tools do you have", "review your code"]
+  read: [mech/core.py, mech/calcs_mech.py, mech/workshop.py, engine.py, science_skills.py, maker_skills.py]
+  try: ["make a drawing of bracket.stl", "enthalpy of steam at 200 C and 10 bar", "what engineering tools do you have", "review your code", "what moved in sales.csv"]
   note: Results are first estimates from textbook formulas and don't replace a proper check.
 prometheus:
   title: Prometheus, who brings the web
   how: >-
     Prometheus searches several services at once, reads the best pages, writes an answer and checks each statement against its source. He can use your own browser's tabs, watch pages and prices, follow feeds, and do tasks on websites
     step by step; anything final waits for your yes. Every address is checked before it is opened.
-  read: [engine.py, web.py, nav/answer.py, nav/agent.py, monitor.py]
-  try: ["summarise this page", "compare my open tabs", "headlines from every source about batteries", "follow news about solid-state batteries"]
+  read: [engine.py, web.py, nav/answer.py, nav/agent.py, monitor.py, market_skills.py]
+  try: ["summarise this page", "compare my open tabs", "headlines from every source about batteries", "follow news about solid-state batteries", "what changed at my competitors"]
 pluto:
   title: Pluto, who minds the money
   how: >-
     Expenses, bills, loans and investments are in one database. Around it are many small calculators: budgets, tax by the rules in config/india_rules.yaml, risk, forecasts, retirement. The figures come from formulas; the language
     model only explains them. Pluto never moves money.
-  read: [engine.py, db.py, personal_finance.py, wealth.py, risk.py]
-  try: ["log an expense of 500 rupees for groceries", "can I afford a 60000 phone", "show my money dashboard", "how much 80C room do I have left"]
+  read: [engine.py, db.py, personal_finance.py, wealth.py, risk.py, treasury_skills.py]
+  try: ["log an expense of 500 rupees for groceries", "can I afford a 60000 phone", "show my money dashboard", "how much 80C room do I have left", "13 week cash forecast"]
   note: General information, not financial advice.
 apollo:
   title: Apollo, who looks after your health
@@ -86,8 +86,8 @@ artemis:
   how: >-
     Habits, goals, tasks and focus sessions are kept in one file. Artemis counts streaks fairly (breaks and pauses are allowed), notices when a goal falls behind, plans projects by their critical path, and ticks habits
     off by herself when another module reports it, such as a workout from Apollo.
-  read: [tracker.py, engine.py, drift.py]
-  try: ["track a new habit called drink water", "what are my goals", "which habits will I miss", "how much have I focused this week"]
+  read: [tracker.py, engine.py, drift.py, career_skills.py]
+  try: ["track a new habit called drink water", "what are my goals", "which habits will I miss", "how much have I focused this week", "which skill should I prove next to become a design engineer in Pune"]
 dionysus:
   title: Dionysus, who makes it fun
   how: >-
@@ -100,21 +100,21 @@ ares:
   how: >-
     Ares lays out options, risks and plans. The language model finds the points, and arithmetic does the weighing: tables with weights, simulations, Bayes. He writes down what you decided and how sure you were, and asks later how it turned out, so he can tell
     you how good your judgement is.
-  read: [engine.py, matrix.py, simulate.py, journal.py]
-  try: ["how have my past decisions turned out", "what playbooks do I have", "remind me to revisit my job decision in 2 weeks", "rank my GATE options: M.Tech, PSU, private job"]
+  read: [engine.py, matrix.py, simulate.py, journal.py, verdict_skills.py]
+  try: ["how have my past decisions turned out", "what playbooks do I have", "remind me to revisit my job decision in 2 weeks", "rank my GATE options: M.Tech, PSU, private job", "which deals are going cold"]
 metis:
   title: Metis, who thinks before anyone writes
   how: >-
     One half finds ideas by real techniques, works out characters, figures and scripts. The other half looks after everyday writing: corrections, shortening, tone, your own style. Spelling of units and references is checked by rules, so those corrections are certain.
-  read: [engine.py, checks.py, muse_skills.py, document.py]
-  try: ["give me 5 ideas for a college tech fest", "synonyms for robust", "do a deep review of thesis.docx", "what's my writing style profile"]
+  read: [engine.py, checks.py, muse_skills.py, document.py, listen_skills.py]
+  try: ["give me 5 ideas for a college tech fest", "synonyms for robust", "do a deep review of thesis.docx", "what's my writing style profile", "analyse the customer feedback in reviews.csv"]
 orpheus:
   title: Orpheus, who makes things
   how: >-
     Orpheus writes poems and stories, and in the studio makes songs, pictures, films and audiobooks. Heavy work goes to free services and runs as a job, so the laptop stays usable. He also makes almost any kind of file, from slides to 3D models, and turns
     one kind into another.
-  read: [engine.py, studio.py, forge.py, voices.py, compose.py]
-  try: ["write me a poem about the ocean", "make a podcast about black holes", "make a music video about a lonely satellite", "what kinds of files can you make"]
+  read: [engine.py, studio.py, forge.py, voices.py, compose.py, content_skills.py]
+  try: ["write me a poem about the ocean", "make a podcast about black holes", "make a music video about a lonely satellite", "what kinds of files can you make", "make a week of posts from idea.m4a"]
   needs: The free Hugging Face key for singing and moving pictures (docs/API_KEYS.md).
 oracle:
   title: Oracle, who looks ahead

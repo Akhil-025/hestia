@@ -118,14 +118,17 @@ from modules.hestia import phone_data_skills  # noqa: E402
 
 SKILLS.items.update(phone_data_skills.SKILLS.items)
 
-from modules.hestia import api_skills, message_skills  # noqa: E402  (these files use the frame above)
+from modules.hestia import api_skills, hearing_skills, mcp_skills, message_skills  # noqa: E402  (these files use the frame above)
 
 SKILLS.items.update(api_skills.SKILLS.items)
+SKILLS.items.update(hearing_skills.SKILLS.items)
+SKILLS.items.update(mcp_skills.SKILLS.items)
 SKILLS.items.update(message_skills.SKILLS.items)
 
-from modules.hestia import confirm_skills, joint_skills, project_skills  # noqa: E402  (before the team, whose phrases are wider)
+from modules.hestia import confirm_skills, desk_skills, joint_skills, project_skills  # noqa: E402  (before the team, whose phrases are wider)
 
 SKILLS.items.update(confirm_skills.SKILLS.items)
+SKILLS.items.update(desk_skills.SKILLS.items)
 SKILLS.items.update(joint_skills.SKILLS.items)
 SKILLS.items.update(project_skills.SKILLS.items)
 

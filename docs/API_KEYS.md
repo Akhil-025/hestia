@@ -1,17 +1,17 @@
 # Services on the internet and their keys
 
-Hestia knows 157 services: 33 she had before and 124 new ones. 89 of them work right away. The others need a key, which is a kind of password a service gives you so that it can count your requests. All of them can be used for nothing; none of them wants a card or a subscription. (Zerodha is for you only if you have an account there anyway.)
+Hestia knows 158 services: 33 she had before and 125 new ones. 90 of them work right away. The others need a key, which is a kind of password a service gives you so that it can count your requests. All of them can be used for nothing; none of them wants a card or a subscription. (Zerodha is for you only if you have an account there anyway.)
 
 This file is written by `python scripts/api_keys.py guide` from `core/api_catalogue.py`; change it there.
 
 ## In ten minutes
 
 1. Open a terminal in Hestia's folder with its environment active, and run `pip install -r requirements.txt` once.
-2. Run `python scripts/api_keys.py setup`. It goes through the 12 most useful services: it shows the steps, opens the page if you like, takes the key and tries it. Enter skips one.
+2. Run `python scripts/api_keys.py setup`. It goes through the 14 most useful services: it shows the steps, opens the page if you like, takes the key and tries it. Enter skips one.
 3. Restart Hestia.
 4. Say "test my api keys". She tells you which ones work.
 
-You don't need them all. For most evenings these are enough: Groq, TinyFish, TMDB, OMDb, CricketData, Finnhub, VirusTotal.
+You don't need them all. For most evenings these are enough: Groq, Google Gemini, OpenRouter, TinyFish, TMDB, OMDb, CricketData.
 
 ## Everyday commands
 
@@ -70,7 +70,7 @@ models:
 | **Chronos** | Spaceflight News, Open-Meteo, MET Norway, WeatherAPI*, OpenWeather*, Visual Crossing*, Tomorrow.io*, World Air Quality Index*, USGS Earthquakes, GDACS, Launch Library, Where the ISS is at, N2YO*, NASA, NOAA Space Weather, holidays, Nager.Date, Wikipedia |
 | **Demeter** | Open Food Facts, TheMealDB and TheCocktailDB |
 | **Dionysus** | TMDB*, OMDb*, TVmaze, Deezer, Audius, Last.fm*, TheAudioDB, Radio Browser, Apple Podcasts, Open Library, Google Books, Jikan, RAWG*, CheapShark, GamerPower, Open Trivia, Jokes, facts, advice and quotes, CricketData*, football-data.org*, Jolpica F1, TheMealDB and TheCocktailDB |
-| **Hephaestus** | Hacker News, PubChem, Materials Project*, Wolfram Alpha*, Mouser*, GitHub, Stack Overflow, PyPI, npm, endoflife.date, OSV |
+| **Hephaestus** | Hacker News, PVGIS, PubChem, Materials Project*, Wolfram Alpha*, Mouser*, GitHub, Stack Overflow, PyPI, npm, endoflife.date, OSV |
 | **Hermes** | Google*, Todoist* |
 | **Hestia** | Ollama, Groq*, Google Gemini*, OpenRouter*, Mistral*, NVIDIA*, Cloudflare Workers AI*, SambaNova*, Cohere*, Hugging Face*, Telegram*, Notion*, ntfy*, Discord*, Slack* |
 | **Iris** | OpenStreetMap |
@@ -108,6 +108,7 @@ The other modules (Oracle, Tethys, Hecate) work on your laptop and need no servi
 | [Spaceflight News](https://api.spaceflightnewsapi.net/v4/docs/) | News about space | "space news" |
 | **Weather, sky and earth** | | |
 | [Open-Meteo](https://open-meteo.com) | Weather, air quality and where towns are | "will it rain tomorrow" |
+| [PVGIS](https://joint-research-centre.ec.europa.eu/photovoltaic-geographical-information-system-pvgis_en) | A typical year of sunshine anywhere, from the European Commission | "solar panel output in Pune 5 kW tilt 20" |
 | [MET Norway](https://api.met.no) | A second opinion on the weather | "do the forecasts agree for Pune tomorrow" |
 | [USGS Earthquakes](https://earthquake.usgs.gov/fdsnws/event/1/) | Earthquakes of the last days | "any earthquakes near Delhi" |
 | [GDACS](https://www.gdacs.org) | Cyclones, floods, earthquakes and volcanoes with a warning colour | "any disaster alerts" |
@@ -210,6 +211,7 @@ What each of them gets to see, and remarks:
 - **Hacker News** (Hephaestus, Prometheus): nothing about you. Checked: answered 27 Dec 2026.
 - **Spaceflight News** (Chronos): nothing about you. Checked: answered 27 Dec 2026.
 - **Open-Meteo** (Chronos, Charon, Aeolus, Apollo): the coordinates of the place. Limit: 10,000 requests a day.
+- **PVGIS** (Hephaestus): the coordinates of the place, to about 1 km. Limit: 30 requests a second.
 - **MET Norway** (Chronos): the coordinates of the place, to about 1 km.
 - **USGS Earthquakes** (Chronos): the coordinates of the place. Checked: answered 27 Dec 2026.
 - **GDACS** (Chronos): nothing about you.
@@ -341,7 +343,7 @@ Very fast answers from a large open model. Say "ask the cloud why bearings fail"
 4. Copy the key at once; it is shown only one time.
 5. Run `python scripts/api_keys.py set GROQ_API_KEY` and paste it.
 
-Used by Hestia and Orpheus. Free: about 1,000 questions a day, no card. It gets to see: only the question you send with "ask the cloud". Checked: terms read Dec 2026.
+Used by Hestia and Orpheus. Free: about 1,000 questions a day, no card. It gets to see: the question, with public facts that Hestia added with "ask the cloud". Checked: terms read Dec 2026.
 
 #### Google Gemini
 
@@ -353,7 +355,7 @@ Google's model with a large memory. Say "ask gemini to explain entropy".
 4. Copy the key. Don't switch on billing: without it you stay on the free tier.
 5. Run `python scripts/api_keys.py set GEMINI_API_KEY` and paste it.
 
-Used by Hestia and Orpheus. Free: a free daily amount that Google shows in AI Studio, no card. It gets to see: only the question you send; outside Europe Google may use free-tier questions to improve its products. Checked: terms read Dec 2026.
+Used by Hestia and Orpheus. Free: a free daily amount that Google shows in AI Studio, no card. It gets to see: the question, with public facts that Hestia added; outside Europe Google may use free-tier questions to improve its products. Checked: terms read Dec 2026.
 
 #### OpenRouter
 
@@ -365,7 +367,7 @@ Many free models behind one key. Say "ask the cloud to compare FEA solvers".
 4. Copy the key.
 5. Run `python scripts/api_keys.py set OPENROUTER_API_KEY` and paste it.
 
-Used by Hestia. Free: 50 questions a day, 20 a minute, no card. It gets to see: only the question you send; the rules depend on who runs the model. Checked: terms read Dec 2026.
+Used by Hestia. Free: 50 questions a day, 20 a minute, no card. It gets to see: the question, with public facts that Hestia added; the rules depend on who runs the model. Checked: terms read Dec 2026.
 
 #### Mistral
 
@@ -378,7 +380,7 @@ The larger sisters of your local Mistral. Say "ask mistral to check this argumen
 5. In the privacy settings, switch off training on your data.
 6. Run `python scripts/api_keys.py set MISTRAL_API_KEY` and paste it.
 
-Used by Hestia. Free: a monthly free amount, no card. It gets to see: only the question you send; used for training unless you switch that off. Checked: terms read Dec 2026.
+Used by Hestia. Free: a monthly free amount, no card. It gets to see: the question, with public facts that Hestia added; used for training unless you switch that off. Checked: terms read Dec 2026.
 
 #### NVIDIA
 
@@ -390,7 +392,7 @@ Large open models on NVIDIA's servers. Say "ask the cloud about turbulence model
 4. Copy the key; it starts with nvapi-.
 5. Run `python scripts/api_keys.py set NVIDIA_API_KEY` and paste it.
 
-Used by Hestia. Free: free within limits NVIDIA doesn't publish, no card. It gets to see: only the question you send. Checked: terms read Dec 2026.
+Used by Hestia. Free: free within limits NVIDIA doesn't publish, no card. It gets to see: the question, with public facts that Hestia added. Checked: terms read Dec 2026.
 
 #### Cloudflare Workers AI
 
@@ -402,7 +404,7 @@ Open models, not used for training. Say "ask the cloud to summarise Bernoulli".
 4. The account ID is on the Workers & Pages page, on the right.
 5. Run `python scripts/api_keys.py set CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID` and paste them one after the other.
 
-Used by Hestia and Orpheus. Free: 10,000 units a day, no card. It gets to see: only the question you send. Checked: terms read Dec 2026.
+Used by Hestia and Orpheus. Free: 10,000 units a day, no card. It gets to see: the question, with public facts that Hestia added. Checked: terms read Dec 2026.
 
 #### SambaNova
 
@@ -413,7 +415,7 @@ A spare for the others.
 3. Press Create API Key.
 4. Run `python scripts/api_keys.py set SAMBANOVA_API_KEY` and paste it.
 
-Used by Hestia. Free: 20 questions a day, no card. It gets to see: only the question you send. Checked: terms read Dec 2026.
+Used by Hestia. Free: 20 questions a day, no card. It gets to see: the question, with public facts that Hestia added. Checked: terms read Dec 2026.
 
 #### Cohere
 
@@ -424,7 +426,7 @@ Another spare.
 3. Copy it.
 4. Run `python scripts/api_keys.py set COHERE_API_KEY` and paste it.
 
-Used by Hestia. Free: 1,000 questions a month. It gets to see: only the question you send. Checked: terms read Dec 2026.
+Used by Hestia. Free: 1,000 questions a month. It gets to see: the question, with public facts that Hestia added. Checked: terms read Dec 2026.
 
 #### Hugging Face
 
@@ -436,7 +438,7 @@ Open models, and downloads that need an account.
 4. Copy the token.
 5. Run `python scripts/api_keys.py set HF_TOKEN` and paste it.
 
-Used by Hestia. Free: its language models are no longer free since late 2026; the token is worth having for songs and films (Hugging Face Spaces). It gets to see: only the question you send. Checked: terms read Dec 2026.
+Used by Hestia. Free: its language models are no longer free since late 2026; the token is worth having for songs and films (Hugging Face Spaces). It gets to see: the question, with public facts that Hestia added. Checked: terms read Dec 2026.
 
 ### Web search
 

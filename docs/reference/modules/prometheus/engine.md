@@ -241,6 +241,54 @@ Say whether a site can be reached and how fast it is.
 
 - `dict`: Response dict with the reply text under ``response``.
 
+### PrometheusEngine.query_web_results
+
+```python
+query_web_results(params: dict) -> Optional[list]
+```
+
+Search results for another module that needs the web, such as Artemis for job openings.
+
+**Arguments**
+
+- `params` (`dict`): ``q``, ``n`` (up to 20, default 10), ``focus`` (``web`` or ``news``) and ``time`` (``d``, ``w``, ``m`` or ``y``).
+
+**Returns**
+
+- `Optional[list]`: ``title``, ``url``, ``snippet`` and ``date`` of each; None when nothing could be reached.
+
+### PrometheusEngine.query_page_text
+
+```python
+query_page_text(params: dict) -> dict
+```
+
+The readable text of a public page, for another module. Sentences that give orders to an assistant are taken out.
+
+**Arguments**
+
+- `params` (`dict`): ``url`` and ``most`` characters (default 12000).
+
+**Returns**
+
+- `dict`: ``title`` and ``text``; empty when it can't be read.
+
+### PrometheusEngine.query_link_state
+
+```python
+query_link_state(params: dict) -> dict
+```
+
+Whether some addresses open.
+
+**Arguments**
+
+- `params` (`dict`): ``urls``, up to 25.
+
+**Returns**
+
+- `dict`: Address to ``ok`` or a sentence that says what is wrong.
+
 ### PrometheusEngine.query_recipe_page
 
 ```python

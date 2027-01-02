@@ -69,10 +69,12 @@ What runs in the background, and how to keep it in check. Everything here works 
 | The log | "Show me the audit log". Every change is a line that builds on the one before, so a changed or missing line is noticed (`data/ledger/`) |
 | Jobs | They go on after a restart without repeating finished steps, and wait while the computer is busy or on a low battery (`resources`) |
 | Workflows | Files in `workflows/`, made on `/work`. A workflow that changes something runs only after you approve it, and editing takes the approval away |
+| Routines | Twenty regular jobs in eleven modules; "show my routines" lists them. Switching one on writes a workflow that you approve with the same yes |
 | Passwords and keys | `python scripts/vault.py put NAME`, then write `vault:NAME` in the config instead of the value |
 | Encrypted backups | "Make an encrypted backup", or `backup.encrypted: true`. Write down `python scripts/backup.py phrase`; without it nobody can open them |
 | Models | `models` in the config: a small and a large local one, and one on the internet with a monthly limit. It is off, and private text is never sent to it |
 | Another computer's models | Run `python companion/hestia_companion.py allow models` there, let Ollama listen on your home network (`OLLAMA_HOST=0.0.0.0`), and name the computer in `devices.compute` |
+| AI apps that use Hestia | `mcp_server` in the config, `scripts/hestia_mcp.py`, and [MCP.md](MCP.md) |
 | Tools of other programs | `mcp.servers` in the config, for programs that speak the Model Context Protocol |
 | Code in the sandbox | On Linux it works as it is. On Windows install Docker Desktop, once `docker pull python:3.12-slim`, or set `sandbox.allow_weak: true` for code you trust |
 | Other languages | `stt.model_size: small` and `stt.language: hi` (or `mr`, or `auto`). Captions on `/live` have their own choice |
@@ -739,3 +741,28 @@ default with a logged warning. Price history is cached for an hour. Your own lim
 
 Days are placed in your own timezone. When the same day appears in two files (Takeout ships both an all-days CSV and
 per-day files), the larger figure is kept, and totals from different apps are kept apart rather than added together.
+
+## The light browser
+
+Hestia reads a web page in three steps: a plain request, then the light browser when the page needs JavaScript, then Chromium. The light one is
+[Obscura](https://github.com/h4ckf0r0day/obscura) (Apache-2.0), a separate program. Without it everything works as before.
+
+| | |
+|---|---|
+| Install | `python scripts/light_browser.py --install` (about 73 MB to download, 150 MB on the disk) |
+| Try | `python scripts/light_browser.py --test` |
+| Remove | `python scripts/light_browser.py --remove` |
+| Switch off | `browser: {light: false}` in the config |
+
+Measured on Linux against Chrome: 42 and 107 MB instead of 569 and 673 MB for two real pages (GitHub and PyPI), about 30 instead of 460 MB for small ones. It isn't always faster.
+
+What keeps it safe:
+
+- The installer takes one fixed version and compares its fingerprint (SHA-256) with the one in `core/light_browser.py`. A changed file isn't installed. Updates therefore come with a new Hestia, not by themselves.
+  The packages called "obscura" on npm and PyPI are other programs; don't install those.
+- It opens only http and https addresses, and none in your own network. It gets none of Hestia's keys, and ends after every page.
+- Text that a page hides is left out, because hidden text is where a page puts orders for an AI. White text on white, or text moved off the screen, is not noticed.
+- "Loading ...", robot checks and empty pages are never taken for content; Chromium reads those. A site that fails twice goes straight to Chromium for a day.
+- Its disguise mode ("stealth") isn't used. Sites that don't want programs may say no.
+
+Pages that Hestia watches for changes are always read in Chromium, because two browsers read a page a little differently and that would look like a change.

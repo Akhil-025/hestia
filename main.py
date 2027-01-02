@@ -602,28 +602,32 @@ class HestiaBuilder:
                         (self.config.get("hermes", {}) or {}).get("allow_mailbox_changes", False)
                     ),
                 )
-                agent.authenticate()
-                modules["google_agent"] = agent
+                modules["google_agent"] = agent                  # also when signed out: Hermes says so and can sign in again
+                agent.authenticate(interactive=False)            # waiting for a browser here would hold up everything else
                 logger.info("Google agent authenticated.")
-            except Exception:
-                logger.exception("Google agent failed to initialise; disabling.")
+            except Exception as exc:
+                logger.warning("Google isn't signed in: %s", exc)
 
         # `browser:` options. `enabled` and `headless` were documented in the
         # example config but never read; they are now. `--headed`
         # overrides headless from the command line.
         browser_cfg = self.config.get("browser", {}) or {}
         if browser_cfg.get("enabled", True):
+            idle = browser_cfg.get("idle_timeout_seconds", 300)                      # an open Chromium holds some hundred megabytes
             try:
+                from core.light_browser import LightBrowser
                 modules["browser_agent"] = HestiaBrowserAgent(
                     headless=bool(browser_cfg.get("headless", True)),
                     screenshot_dir=browser_cfg.get("screenshot_dir") or None,
                     slow_mo_ms=browser_cfg.get("slow_mo_ms", 0),
-                    idle_timeout_seconds=browser_cfg.get("idle_timeout_seconds", 0),
+                    idle_timeout_seconds=idle,
+                    light=LightBrowser() if browser_cfg.get("light", True) else None,
                     pool_size=browser_cfg.get("pool_size", 1),
                 )
                 if (_web_options(self.config).get("monitors") or {}).get("enabled", True):
                     modules["monitor_browser"] = HestiaBrowserAgent(
                         headless=True,
+                        idle_timeout_seconds=idle,                                  # no light browser here: two browsers read a page a little differently, and that would look like a change
                         screenshot_dir=browser_cfg.get("screenshot_dir") or None,
                     )
             except Exception:
@@ -797,7 +801,8 @@ class HestiaBuilder:
                     "todoist.enabled is true but no token is set (todoist.api_token "
                     "or TODOIST_API_TOKEN); Todoist intents will say it isn't connected."
                 )
-        if google_agent or todoist_agent is not None:
+        hermes_on = (self.config.get("hermes", {}) or {}).get("enabled", True)
+        if hermes_on:
             # Same config key ChronosEngine uses above — without this,
             # HermesEngine defaults to UTC and every created event lands
             # offset by the difference between UTC and the user's real
@@ -815,8 +820,11 @@ class HestiaBuilder:
                 provider=str(travel_cfg.get("provider", "flat")),
                 google_api_key=str(travel_cfg.get("google_api_key") or ""),
             )
+            from modules.hermes.connect import hub_from
+            owner = lambda: str(mnemosyne.db.get_fact("user_name") or "") if mnemosyne is not None else ""                 # noqa: E731
+            hub = hub_from(hermes_cfg, google_agent, hermes_tz, owner)
             hermes = HermesEngine(
-                google_agent,
+                hub,
                 timezone_name=hermes_tz,
                 llm=optional_modules.get("llm"),
                 contacts=hermes_cfg.get("contacts") or {},
@@ -831,9 +839,14 @@ class HestiaBuilder:
                 state_path=hermes_cfg.get("state_path", "data/hermes_state.json"),
                 store_path=hermes_cfg.get("store_path", "data/hermes/hermes.db"),
             )
+            hermes.owner = owner
             orchestrator.register(hermes)
+            from modules.hermes.mail_skills import start_watch
+            look_out = threading.Timer(90, start_watch, (hermes,))           # once everything runs, go on looking for mail you wanted to hear about
+            look_out.daemon = True
+            look_out.start()
         else:
-            self.unavailable.setdefault("hermes", "Your mail and calendar aren't connected, so I can't see or change them. docs/OPERATIONS.md shows how to connect Gmail and Google Calendar.")
+            self.unavailable.setdefault("hermes", "Mail and calendar are switched off in the config (hermes.enabled).")
 
         # Prometheus (the web) and Hephaestus (engineering). Every key is optional; see config/laptop_config.example.yaml.
         web_cfg = _web_options(self.config)
@@ -1235,6 +1248,10 @@ class HestiaBuilder:
         try:
             if not want("barge"):
                 raise _Skipped()
+            if calib and calib.get("echo_loud") and echo_reference is None and not barge_in_cfg.get("force", False):
+                logger.info("Talking over her is off: with this microphone she hears herself louder than you. "
+                            "Use a headset, or set barge_in.force to try it all the same.")
+                raise _Skipped()
             canceller = None
             if echo_reference is not None:
                 canceller = NLMSEchoCanceller(
@@ -1255,7 +1272,8 @@ class HestiaBuilder:
                 # always wins over the saved calibration. Raise it if she's
                 # interrupting herself; lower it (or use a headset, the
                 # real fix) if real interruptions go unnoticed.
-                min_rms=barge_in_cfg.get("min_rms", calib["min_rms"] if calib else 300.0),
+                # 300 is what the settings file came with, not a choice of yours; what was measured here is better.
+                min_rms=calib["min_rms"] if calib and float(barge_in_cfg.get("min_rms", 300.0)) == 300.0 else barge_in_cfg.get("min_rms", 300.0),
                 pre_roll_frames=barge_in_cfg.get("pre_roll_frames", 10),
                 post_trigger_silence_frames=barge_in_cfg.get(
                     "post_trigger_silence_frames", stt_cfg.get("silence_frames", 33) - 8
@@ -2113,6 +2131,24 @@ class Hestia:
                 """
                 return orch.call_module(module_for_intent(intent) or "core", strip_module_prefix(intent), entities, {} if orch._guest(request_user()) else {"origin": "agent"})
 
+            def lend(intent: str, text: str) -> str:
+                """Run one of Hestia's calculators or public look-ups for a language model on the internet (``core/aide.py``).
+
+                Args:
+                    intent (str): The ability, one of ``aide.TOOLS``.
+                    text (str): The request.
+
+                Returns:
+                    str: Its answer.
+                """
+                return str((call(intent, {"raw_query": text}) or {}).get("response") or "")
+
+            from core import aide
+            aide.run = lend
+            self._open_to_apps(call, orch)
+            if (prometheus := getattr(orch, "_modules", {}).get("prometheus")) is not None:
+                aide.web = lambda q, since: prometheus.query_web_results({"q": q, "n": 5, "time": since}) or []
+
             def think(prompt: str, private: bool, want_json: bool) -> str:
                 """Ask a language model: a free one on the internet when nothing in the prompt is yours, else the one on this computer.
 
@@ -2139,14 +2175,74 @@ class Hestia:
         except Exception:
             logger.warning("Hecate can't lead the team.", exc_info=True)
 
+    def _open_to_apps(self, call: Any, orch: Any) -> None:
+        """Let AI apps on this computer use Hestia over the Model Context Protocol (``mcp_server:`` in the config).
+
+        Args:
+            call (Any): Runs an ability under the rules for programs: its intent and details -> the response.
+            orch (Any): The orchestrator.
+        """
+        from core.mcp import service as services
+        cfg = self.config.get("mcp_server") or {}
+        services.service = None
+        if not cfg.get("enabled", True):
+            return
+
+        def route(text: str) -> Any:
+            """What a request means, by the same steps as your own words.
+
+            Args:
+                text (str): The request.
+
+            Returns:
+                Any: The intent with its details and how sure it is, or None when it is only a guess.
+            """
+            got = self.nlu.understand(text) or {}
+            return got if got.get("clarify") or got.get("confidence", 0) >= 0.6 else None
+        prometheus = getattr(orch, "_modules", {}).get("prometheus")
+        services.service = services.Service(run=call, web=None if prometheus is None else lambda q, since: prometheus.query_web_results({"q": q, "n": 6, "time": since}) or [], route=route, tell=lambda text: bus.emit("speak", {"text": text[:600]}), config=cfg,
+                                            ways=lambda intent: self.nlu._known.of(intent) if self.nlu._known is not None else [])
+
+    def _about_you(self) -> set:
+        """Everything Hestia knows by heart that would give you away, so that it never goes to a language model on the internet.
+
+        Returns:
+            set: Names, contacts, devices and remembered facts. Any fault is raised, because then nothing may go out.
+        """
+        from core.cloud_gate import phrases
+        from core.device_words import connected
+        db, facts, k = self.mnemosyne.db, [], 0
+        while rows := db.get_all_facts(limit=1000, offset=k):
+            facts += [(str(r["key"]), str(r["value"])) for r in rows]
+            k += len(rows)
+            if len(rows) < 1000:
+                break
+        names = [str(p.get("name") or "") for p in self.mnemosyne._knowledge_store().people()]
+        names += [d[0] for d in connected() if len(d[0]) > 4 and d[0].lower() not in ("laptop", "phone", "tablet", "desktop", "television", "computer")]
+        contacts = (self.config.get("hermes") or {}).get("contacts") or {}
+        return phrases(facts, [*names, *map(str, contacts), *(str(v) for v in contacts.values() if isinstance(v, str))])
+
+    def _names_you_use(self) -> dict:
+        """Names that the speech model on this computer should expect.
+
+        Returns:
+            dict: ``people`` (those you told her about, and contacts) and ``things`` (your devices).
+        """
+        from core.device_words import connected
+        contacts = (self.config.get("hermes") or {}).get("contacts") or {}
+        people = [str(p.get("name") or "") for p in self.mnemosyne._knowledge_store().people()]
+        return {"people": [*people, *map(str, contacts)], "things": [str(d[0]) for d in connected()]}
+
     def _attach_studio(self, p: Any) -> None:
         """Give Orpheus's studio the queue for the background, and both writers the model on this computer for when no free one answers.
 
         Args:
             p (Any): The platform.
         """
-        from core import creative
+        from core import cloud_gate, creative, hearing
         from core.ollama_client import generate
+        cloud_gate.known, _ = self._about_you, cloud_gate.refresh()
+        hearing.known = self._names_you_use
         creative.configure(self.config.get("creative"))
         o = self._ollama_cfg or {}
         creative.local = lambda prompt, want_json: generate(prompt, model=o.get("model", "mistral"), host=o.get("host", "127.0.0.1"), port=o.get("port", 11434), fmt="json" if want_json else None, timeout=300)
@@ -3860,6 +3956,10 @@ class Hestia:
                     self.tts.wait_until_done()
                     continue
 
+                if in_follow_up and not self._meant_for_me(text):
+                    logger.info("Heard, but not meant for me: %r", text[:80])
+                    continue                # people talking in the room: back to waiting for the wake word
+
                 if in_follow_up and _END_CONVERSATION_RE.match(text.strip()) and not self._has_pending_confirmation():
                     continue                # "thanks, that's all": the conversation is over
 
@@ -3889,6 +3989,27 @@ class Hestia:
         finally:
             vs.set_state(STATE_INACTIVE)
             self._shutdown()
+
+    def _meant_for_me(self, text: str) -> bool:
+        """Whether something heard after an answer, without "Hestia" first, was said to her.
+
+        Args:
+            text (str): What was heard.
+
+        Returns:
+            bool: True for a request, an answer to her question or a goodbye.
+        """
+        from core.everyday import certain, meant
+        t = text.strip()
+        if self._has_pending_confirmation() or str(getattr(self, "_last_spoken", "") or "").rstrip().endswith("?"):
+            return True
+        if _END_CONVERSATION_RE.match(t) or t.lower() in _EXIT_WORDS or meant(t) or certain(t) is not None:
+            return True
+        try:
+            return bool(self.nlu._knows(t))
+        except Exception:
+            logger.debug("Could not tell whether that was a known request.", exc_info=True)
+            return False
 
     def _identify_speaker(self) -> None:
         """Work out who just spoke. Does nothing unless

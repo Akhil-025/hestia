@@ -50,6 +50,7 @@ intents:
 - dionysus_karaoke
 - dionysus_less_like_this
 - dionysus_list_add
+- dionysus_listen
 - dionysus_marathon
 - dionysus_mark_seen
 - dionysus_more_like_this
@@ -104,6 +105,7 @@ autonomy_defaults:
   - dionysus_finish_item
   - dionysus_fun_diary
   - dionysus_less_like_this
+  - dionysus_listen
   - dionysus_mark_seen
   - dionysus_more_like_this
   - dionysus_party_checklist

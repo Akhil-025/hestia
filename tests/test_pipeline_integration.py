@@ -247,14 +247,14 @@ def test_the_platform_action_envelope_fails_closed_at_the_nlu_and_is_retried():
     test_hecate_routing_tiers.py; it only matters for callers that bypass the NLU's validation.).
     """
     p = Pipeline(I("PLATFORM_ACTION", {"action": "READ_EMAIL"}), I("read_email"))
-    assert p.ask("check my inbox") == "You have 2 emails."
+    assert p.ask("has new mail come in?") == "You have 2 emails."
     assert len(p.model.prompts) == 2 and "PLATFORM_ACTION" in p.model.prompts[1]
 
 
 def test_an_envelope_that_never_resolves_is_not_guessed_into_a_module():
     """Check that an envelope that never resolves is not guessed into a module."""
     p = Pipeline(I("PLATFORM_ACTION", {"action": "SEND_EMAIL"}))
-    p.ask("check my inbox")
+    p.ask("has new mail come in?")
     assert p.hermes.calls == []
 
 
@@ -296,14 +296,14 @@ def test_an_out_of_range_weight_asks_instead_of_storing():
 def test_an_unknown_intent_is_retried_with_a_correction_then_succeeds():
     """Check that an unknown intent is retried with a correction then succeeds."""
     p = Pipeline(I("make_it_so"), I("read_email"))
-    assert p.ask("any new mail?") == "You have 2 emails."
+    assert p.ask("has new mail come in?") == "You have 2 emails."
     assert len(p.model.prompts) == 2 and "make_it_so" in p.model.prompts[1]
 
 
 def test_unparseable_replies_are_retried_then_succeed():
     """Check that unparseable replies are retried then succeed."""
     p = Pipeline("not json at all", I("read_email"))
-    assert p.ask("any new mail?") == "You have 2 emails."
+    assert p.ask("has new mail come in?") == "You have 2 emails."
     assert len(p.model.prompts) == 2
 
 
@@ -319,7 +319,7 @@ def test_a_model_that_never_answers_properly_degrades_to_chat_not_an_exception()
 def test_a_provider_exception_is_survived():
     """Check that a provider exception is survived."""
     p = Pipeline(RuntimeError("backend down"), I("read_email"))
-    assert p.ask("any new mail?") == "You have 2 emails."
+    assert p.ask("has new mail come in?") == "You have 2 emails."
 
 
 # --------------------------------------------------------- Hecate decisions
@@ -346,7 +346,7 @@ def test_a_module_that_isnt_registered_does_not_crash_dispatch():
     p = Pipeline(I("read_email"))
     p.orch.unregister("hermes")
     p.orch.register(Recorder("core", {"chat", "read_email"}, "Handled by core."))
-    assert isinstance(p.ask("any new mail?"), str)
+    assert isinstance(p.ask("has new mail come in?"), str)
 
 
 # ---------------------------------------------------------------- resilience
@@ -356,7 +356,7 @@ def test_a_module_that_raises_gives_a_reply_not_an_exception():
     p = Pipeline(I("read_email"))
     p.hermes._raises = RuntimeError("gmail exploded")
     p.orch.register(Recorder("core", {"chat"}, "fallback"))
-    assert isinstance(p.ask("any new mail?"), str)
+    assert isinstance(p.ask("has new mail come in?"), str)
 
 
 def test_repeated_failures_trip_the_breaker_and_other_modules_keep_working():
@@ -365,7 +365,7 @@ def test_repeated_failures_trip_the_breaker_and_other_modules_keep_working():
     p.hermes._raises = RuntimeError("down")
     p.orch.register(Recorder("core", {"chat"}, "fallback"))
     for _ in range(6):
-        p.ask("any new mail?")
+        p.ask("has new mail come in?")
     p.model.replies = [I("apollo_log_weight", {"weight": "70", "unit": "kg"})]
     p.model.prompts.clear()
     assert "70" in p.ask("I weigh 70 kilos")
@@ -375,6 +375,6 @@ def test_repeated_failures_trip_the_breaker_and_other_modules_keep_working():
 def test_context_carries_recent_intents_between_turns():
     """Check that context carries recent intents between turns."""
     p = Pipeline(I("read_email"))
-    p.ask("any new mail?")
-    p.ask("any new mail?")
+    p.ask("has new mail come in?")
+    p.ask("has new mail come in?")
     assert p.orch._ctx.recent_intents[-2:] == ["read_email", "read_email"]

@@ -31,7 +31,7 @@ sys.path.insert(0, str(ROOT))
 WRITE_INTENTS = {"take_note", "learn_fact", "save_name", "remove_habit", "delete_notes",
                  "forget_fact", "add_habit", "pluto_log_expense", "set_reminder",
                  "add_goal", "remove_goal", "create_event", "send_email"}
-DETERMINISTIC_SOURCES = {"alias", "slots", "fast", "cache", "classifier_stage1", "specific", "skill", "example", "stance", "urgent"}
+DETERMINISTIC_SOURCES = {"alias", "slots", "fast", "cache", "classifier_stage1", "specific", "skill", "example", "stance", "urgent", "everyday"}
 
 
 def _pct(vals, p):

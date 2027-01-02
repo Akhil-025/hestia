@@ -56,7 +56,7 @@ def transfer(text: str) -> tuple[np.ndarray, np.ndarray]:
     """
     import sympy as sp
     s = sp.Symbol("s")
-    ex = lab.read(re.sub(r"(?<=[\d)])\s*s\b", "*s", text), variables=frozenset("s"))
+    ex = lab.read(re.sub(r"(?<![A-Za-z])s\s*\(", "s*(", re.sub(r"(?<=[\d)])\s*s\b", "*s", text)), variables=frozenset("s"))
     if ex.free_symbols - {s}:
         raise ValueError(f"What is {listed(sorted(map(str, ex.free_symbols - {s})))}? A transfer function has only s and numbers")
     n, d = sp.fraction(sp.together(ex))
@@ -223,7 +223,7 @@ def tune(num: np.ndarray, den: np.ndarray, kind: str = "pid") -> dict[str, Any]:
     return {"kp": kp, "ki": ki, "kd": kd, "tf": tf, "open": o, "closed": c}
 
 
-@SKILLS.add("hephaestus_control", r"(?:what is the |show the |plot the |)?(?P<a>step response|bode(?: plot)?|stability|poles|margins?|gain margin|phase margin)(?: of| for)? (?P<g>.*\bs\b.*|.*\ds.*|.*s\^.*)", r"(?:tune|design|find)(?: me)?(?: a| the)? (?P<k>pid|pi)(?: controller| gains| loop)? (?:for|of) (?P<g2>.*s.*)")
+@SKILLS.add("hephaestus_control", r"(?:(?:what(?:'s| is)|show|plot|draw|make|generate|create|give)(?: me)? )?(?:an? |the )?(?P<a>step response|bode(?: plot)?|stability|poles|margins?|gain margin|phase margin)(?: of| for)? (?P<g>.*\bs\b.*|.*\ds.*|.*s\^.*)", r"(?:tune|design|find)(?: me)?(?: a| the)? (?P<k>pid|pi)(?: controller| gains| loop)? (?:for|of) (?P<g2>.*s.*)")
 def control(engine: Any, text: str, m: dict) -> tuple[str, dict]:
     """Behaviour of a transfer function, or controller gains for it, with a picture.
 

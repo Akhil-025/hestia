@@ -278,3 +278,8 @@ SKILLS.items.update(api_skills.SKILLS.items)
 from modules.athena import teach_skills  # noqa: E402
 
 SKILLS.items.update(teach_skills.SKILLS.items)
+
+from modules.athena import contract_skills, zotero_skills  # noqa: E402  (these files use the frame above)
+
+SKILLS.items.update(contract_skills.SKILLS.items)
+SKILLS.items.update(zotero_skills.SKILLS.items)

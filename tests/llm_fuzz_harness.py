@@ -7,6 +7,7 @@ or logged with a traceback, is reported. Real HTTP is blocked, exactly as in con
 import sys, json, re, logging, inspect, tempfile, traceback, importlib, os, shutil
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT); sys.path.insert(0, os.path.join(_ROOT, 'tests'))
+sys.modules['tests'] = type(sys)('tests'); sys.modules['tests'].__path__ = [os.path.join(_ROOT, 'tests')]   # garmin-fit-sdk brings a folder of that name
 os.environ.setdefault("HESTIA_TEST", "1")
 # Engines open their databases at paths relative to the working folder (data/mnemosyne/mnemosyne.db, ...). Run in a
 # throwaway folder so fuzzing never writes into your real data/, with copies of the read-only config files only

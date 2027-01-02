@@ -76,11 +76,15 @@ class JournalMixin:
         Returns:
             dict: Response dict with the reply text under ``response``.
         """
+        if e.get("entry"):                                 # the answer to the question below: the fuller entry
+            from modules.ares.verdict_skills import SKILLS
+            return SKILLS.handle(self, "ares_decision_entry", {"raw_query": f"log a decision: {e['entry']}"})
         what = str(e.get("decision") or e.get("what") or "").strip()
         if not what:
-            return {"response": "What did you decide? For example: log decision: bought 50 HDFCBANK because the "
-                                "valuation is low, expect 15% in a year, review in 12 months.",
-                    "data": {}, "confidence": 0.5}
+            return {"response": "What did you decide? Tell me in one go what you chose, what you turned down, why, what you "
+                                "expect, by when, and how sure you are. For example: \"chose HDFCBANK over a fixed deposit "
+                                "because the valuation is low, expect 15% by 1 June, 70% sure, type money\".",
+                    "data": {"needs_clarification": True, "missing_slot": "entry"}, "confidence": 0.5}
         if len(what) > 300:
             return {"response": "Keep the decision under 300 characters.", "data": {}, "confidence": 0.4}
         months = _num(e, "review_months")

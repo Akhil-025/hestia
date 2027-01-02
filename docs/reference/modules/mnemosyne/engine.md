@@ -770,6 +770,22 @@ What Hestia remembers about a topic.
 
 - `str`: The recalled memories as text.
 
+### MnemosyneEngine.query_recent_talk
+
+```python
+query_recent_talk(params: dict) -> list[dict]
+```
+
+What was asked and answered lately, for Hestia's look at her own mistakes.
+
+**Arguments**
+
+- `params` (`dict`): ``days`` (1 to 31, default 7).
+
+**Returns**
+
+- `list[dict]`: ``query``, ``response``, ``intent`` and ``pushed_at``, oldest first.
+
 ### MnemosyneEngine.query_recent_notes
 
 ```python

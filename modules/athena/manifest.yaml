@@ -61,6 +61,7 @@ intents:
 - athena_check_updates
 - athena_citation_graph
 - athena_compare_documents
+- athena_contract_review
 - athena_datasets
 - athena_equation
 - athena_experiment_result
@@ -96,6 +97,7 @@ intents:
 - athena_venues
 - athena_verify_claim
 - athena_wikipedia
+- athena_zotero
 - watch_papers
 publishes:
 - document.ingested
@@ -126,6 +128,7 @@ autonomy_defaults:
   - athena_check_references
   - athena_check_updates
   - athena_compare_documents
+  - athena_contract_review
   - athena_datasets
   - athena_equation
   - athena_experiments
@@ -149,3 +152,4 @@ autonomy_defaults:
   - athena_venues
   - athena_verify_claim
   - athena_wikipedia
+  - athena_zotero

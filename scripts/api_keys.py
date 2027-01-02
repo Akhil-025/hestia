@@ -33,7 +33,7 @@ from core.api_catalogue import GROUPS, NOT_FREE, SERVICES, Service, owners  # no
 ENV = ROOT / ".env"
 GUIDE = ROOT / "docs" / "API_KEYS.md"
 #: The ones that bring most for five minutes of work, in this order.
-FIRST = ("groq", "tinyfish", "tmdb", "omdb", "cricketdata", "finnhub", "virustotal", "tomtom", "waqi", "nasa", "openalex", "wolfram")
+FIRST = ("groq", "gemini", "openrouter", "tinyfish", "tmdb", "omdb", "cricketdata", "finnhub", "virustotal", "tomtom", "waqi", "nasa", "openalex", "wolfram")
 
 
 #: Keys of services Hestia doesn't use any more.

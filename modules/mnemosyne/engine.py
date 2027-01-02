@@ -192,7 +192,7 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
     # Athena announces new papers and followed topics; Mnemosyne keeps the digest note and the interest.
     QUERIES = {"preference": "query_preference", "device_location": "query_device_location",
                "location_label": "query_location_label", "context_facts": "query_context_facts",
-               "recall": "query_recall", "recent_notes": "query_recent_notes", "allergies": "query_allergies", "diet": "query_diet", "last_answer": "query_last_answer", "study_topics": "query_study_topics"}
+               "recall": "query_recall", "recent_talk": "query_recent_talk", "recent_notes": "query_recent_notes", "allergies": "query_allergies", "diet": "query_diet", "last_answer": "query_last_answer", "study_topics": "query_study_topics"}
     EVENT_SUBSCRIPTIONS = {"paper.discovered": "on_papers_discovered", "topic.followed": "on_topic_followed",
                            "topic.unfollowed": "on_topic_unfollowed", "fact.observed": "on_fact_observed",
                            # The lifelog: what you did, as other modules report it (modules/mnemosyne/knowledge.py).
@@ -1322,6 +1322,27 @@ class MnemosyneEngine(KnowledgeMixin, NotesMixin, MnemosyneExtensionsMixin, Base
             str: The recalled memories as text.
         """
         return self.remember(str(params.get("query") or ""), n=int(params.get("n") or 5)) or ""
+
+    def query_recent_talk(self, params: dict) -> list[dict]:
+        """What was asked and answered lately, for Hestia's look at her own mistakes.
+
+        Args:
+            params (dict): ``days`` (1 to 31, default 7).
+
+        Returns:
+            list[dict]: ``query``, ``response``, ``intent`` and ``pushed_at``, oldest first.
+        """
+        from datetime import datetime, timedelta, timezone
+        since = datetime.now(timezone.utc) - timedelta(days=max(1, min(31, int(params.get("days") or 7))))
+        out = []
+        for r in self.db.get_recent_interactions(2000):
+            try:
+                at = datetime.fromisoformat(str(r.get("pushed_at")).replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if (at if at.tzinfo else at.replace(tzinfo=timezone.utc)) >= since:
+                out.append(r)
+        return out
 
     def query_recent_notes(self, params: dict) -> list[str]:
         """The latest notes the user took.

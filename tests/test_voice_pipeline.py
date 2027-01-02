@@ -582,6 +582,23 @@ class TestMicCalibration:
             "wake_sensitivity": rec.wake_sensitivity,
         }
 
+    def test_her_own_voice_louder_than_yours_switches_talking_over_her_off(self, tmp_path):
+        """The figures of a real laptop: voice 35, echo 618. An older file, without the new field, says the same.
+
+        Args:
+            tmp_path: Pytest fixture giving a temporary directory.
+        """
+        rec = mc.recommend_settings([9.0] * 90 + [19.0] * 10, [34.8] * 60, [618.0] * 50, device="M")
+        text = mc.format_report(rec)
+        assert rec.echo_loud and "switched off" in text and "Input volume" in text
+        p = tmp_path / "cal.json"
+        mc.save_calibration(rec, str(p))
+        import json
+        d = json.loads(p.read_text(encoding="utf-8"))
+        del d["echo_loud"]
+        p.write_text(json.dumps(d), encoding="utf-8")
+        assert mc.load_calibration(str(p))["echo_loud"] is True
+
     def test_load_ignores_calibration_from_other_device(self, tmp_path):
         """Check that it load ignores calibration from other device.
 
@@ -627,10 +644,9 @@ class TestMicCalibration:
             tts=tts, recorder=lambda secs: next(seq),
             say=said.append, wait=lambda _p: "", device="Fake Mic",
         )
-        tts.speak.assert_called_once()
-        tts.stop.assert_called_once()
+        assert [c[0] for c in tts.method_calls] == ["speak", "wait_until_done", "speak", "stop"], "her voice is loaded before it is measured"
         assert rec.echo_rms_p95 is not None and rec.device == "Fake Mic"
-        assert len(said) == 3
+        assert len(said) == 4
 
     def test_run_calibration_without_tts_skips_echo(self):
         """Check that it run calibration without tts skips echo."""

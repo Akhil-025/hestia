@@ -155,8 +155,11 @@ class ModelRouter:
             from core import free_models
             try:
                 started = time.monotonic()
+                from core.aide import wrong_sums
                 out, who = free_models.ask(prompt, most=max(256, c.tokens_out * 2), timeout=min(timeout, 45.0))
                 logger.info("%s answered in %.1f s.", who, time.monotonic() - started)
+                if bad := wrong_sums(out):
+                    out += "\n(Worked out again: " + "; ".join(f"{s} should be {r}" for s, r in bad[:5]) + ".)"
                 return out
             except ValueError as exc:
                 logger.info("No free model on the internet answered (%s); the local one does.", exc)
@@ -215,6 +218,12 @@ class ModelRouter:
             raise ValueError("models.cloud.url must be https")
         from core.redact import redact
         prompt = redact(prompt)
+        from core import cloud_gate
+        if cloud_gate.off():
+            raise ValueError("the cloud is switched off")
+        if what := cloud_gate.holds(prompt):
+            raise ValueError(f"not sent, because it holds {what}")
+        cloud_gate.note("the paid model", prompt)
         body: dict[str, Any] = {"model": self.model("cloud"), "max_tokens": max(256, most * 4), "messages": [{"role": "user", "content": prompt}]}
         head = {"x-api-key": key, "anthropic-version": "2023-06-01"} if style == "anthropic" else {"Authorization": f"Bearer {key}"}
         req = urllib.request.Request(url + ("/v1/messages" if style == "anthropic" else "/v1/chat/completions"), json.dumps(body).encode(), {"Content-Type": "application/json", **head})

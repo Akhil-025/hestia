@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 COOKIE = "hestia_device"
 #: Needs no key: nothing here says anything about you. Joining is limited by the hub.
-_OPEN = frozenset({"/join", "/tv", "/sw.js", "/manifest.webmanifest", "/companion.py", "/hestia.apk", "/api/devices/join", "/api/tv/begin", "/api/tv/finish"})
+_OPEN = frozenset({"/mcp", "/join", "/tv", "/sw.js", "/manifest.webmanifest", "/companion.py", "/hestia.apk", "/api/devices/join", "/api/tv/begin", "/api/tv/finish"})
 #: Errands that lose unsaved work or stop a computer; the page asks first and Hestia asks in chat.
 POWER = frozenset({"shutdown", "restart", "sleep"})
 

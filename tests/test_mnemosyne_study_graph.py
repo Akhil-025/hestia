@@ -169,9 +169,9 @@ def test_review_pushes_due_date_out_and_removes_from_due_list(store):
     today = date(2026, 10, 1)
     store.add_card("entropy", today=today)
     card = store.review("entropy", 4, today=today)
-    assert card["due_date"] == (today + timedelta(days=1)).isoformat()
+    assert card["due_date"] == (today + timedelta(days=2)).isoformat()
     assert store.due_cards(today) == []
-    assert len(store.due_cards(today + timedelta(days=1))) == 1
+    assert len(store.due_cards(today + timedelta(days=2))) == 1
 
 
 def test_lapse_increments_lapse_count_and_resets_reps(store):

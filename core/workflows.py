@@ -108,7 +108,7 @@ def _when(when: Any) -> list[str]:
     """
     if when is None:
         return []
-    if not isinstance(when, dict) or len({"at", "every", "event"} & set(when)) != 1 or set(when) - {"at", "every", "event", "days"}:
+    if not isinstance(when, dict) or len({"at", "every", "event"} & set(when)) != 1 or set(when) - {"at", "every", "event", "days", "dates"}:
         return ["when needs one of at, every and event"]
     if "at" in when and not re.fullmatch(r"(?:[01]?\d|2[0-3]):[0-5]\d", str(when["at"])):
         return ["when.at is a time in quotes, such as \"07:30\""]
@@ -116,6 +116,8 @@ def _when(when: Any) -> list[str]:
         return ["when.every is a time such as 30m, 2h or 1d, and at least 5m"]
     if any(str(d).lower()[:3] not in _DAYS for d in when.get("days") or []):
         return ["when.days holds mon, tue, wed, thu, fri, sat and sun"]
+    if not isinstance(when.get("dates", []), list) or any(not isinstance(d, int) or isinstance(d, bool) or not 1 <= d <= 31 for d in when.get("dates") or []):
+        return ["when.dates holds days of the month, such as [1, 15]"]
     return []
 
 
@@ -368,6 +370,8 @@ class Workflows:
             if row["problems"] or row["off"] or not when or "event" in when:
                 continue
             if when.get("days") and _DAYS[now.weekday()] not in [str(d).lower()[:3] for d in when["days"]]:
+                continue
+            if when.get("dates") and now.day not in when["dates"]:
                 continue
             last = float(st.get("fired") or 0)
             if "at" in when:

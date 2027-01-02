@@ -95,6 +95,7 @@ _SCHEMA: tuple[tuple[str, tuple[type, ...], bool], ...] = (
     ("browser.slow_mo_ms", (int, float), False),
     ("browser.screenshot_dir", (str,), False),
     ("browser.idle_timeout_seconds", (int, float), False),
+    ("browser.light", (bool,), False),
     ("browser.pool_size", (int, float), False),
     ("hephaestus", (dict,), False),
     ("prometheus", (dict,), False),
@@ -263,7 +264,7 @@ _KNOWN_TOP_LEVEL: frozenset[str] = frozenset({
     "classifier", "shadow", "processes", "security", "speaker_id",
     "conversation", "tethys", "charon", "aeolus", "soteria", "demeter", "agent", "team", "devices", "alexa",
     "hermes", "todoist", "ares", "metrics", "focus", "inbox", "undo", "self_improvement", "plans", "attention", "rules", "oracle",
-    "models", "policy", "jobs", "resources", "vault", "backup", "briefings", "telemetry", "mcp", "sandbox", "apis", "creative",
+    "models", "policy", "jobs", "resources", "vault", "backup", "briefings", "telemetry", "mcp", "mcp_server", "sandbox", "apis", "creative",
 })
 
 

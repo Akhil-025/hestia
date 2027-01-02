@@ -15,6 +15,8 @@ owns_nouns:
 - web_feed
 - learned_site
 - saved_page
+- competitor
+- sales_offer
 never_owns:
 - your library (Athena)
 - finance (Pluto)
@@ -43,8 +45,18 @@ queries_exposed:
 - name: flight_status
   description: What a web search says about a flight, for Charon's delay watch.
   version: 1
+- name: link_state
+  description: Whether some addresses open.
+  version: 1
+- name: page_text
+  description: The readable text of a public page, for another module. Sentences that give orders to an assistant
+    are taken out.
+  version: 1
 - name: recipe_page
   description: The recipe on a web page you name, for Demeter.
+  version: 1
+- name: web_results
+  description: Search results for another module that needs the web, such as Artemis for job openings.
   version: 1
 heartbeat_jobs:
 - name: feeds
@@ -75,6 +87,8 @@ intents:
 - prometheus_feed_news
 - prometheus_feed_stop
 - prometheus_fill_form
+- prometheus_find_leads
+- prometheus_headlines
 - prometheus_history_search
 - prometheus_link_expand
 - prometheus_list_watches
@@ -91,6 +105,8 @@ intents:
 - prometheus_price_history
 - prometheus_qr_code
 - prometheus_read_later
+- prometheus_rival_add
+- prometheus_rival_report
 - prometheus_saved_pages
 - prometheus_saved_read
 - prometheus_scrape_page
@@ -116,6 +132,7 @@ intents:
 - prometheus_watch_page
 - prometheus_web_agent
 - prometheus_web_tasks
+- prometheus_weigh_evidence
 publishes: []
 subscribes: []
 autonomy_defaults:
@@ -130,6 +147,7 @@ autonomy_defaults:
   - prometheus_domain_ideas
   - prometheus_fact_check
   - prometheus_feed_follow
+  - prometheus_find_leads
   - prometheus_link_expand
   - prometheus_opinions
   - prometheus_page_archive
@@ -138,6 +156,7 @@ autonomy_defaults:
   - prometheus_page_files
   - prometheus_page_past
   - prometheus_read_later
+  - prometheus_rival_report
   - prometheus_search_web
   - prometheus_shop_check
   - prometheus_site_audit
@@ -153,6 +172,7 @@ autonomy_defaults:
   - prometheus_video_summary
   - prometheus_video_worth
   - prometheus_web_agent
+  - prometheus_weigh_evidence
   L2 act and tell:
   - prometheus_browser_action
   - prometheus_browser_tabs
@@ -163,6 +183,7 @@ autonomy_defaults:
   - prometheus_make_website
   - prometheus_price_history
   - prometheus_qr_code
+  - prometheus_rival_add
   - prometheus_scrape_page
   - prometheus_task_cancel
   - prometheus_watch_page
@@ -171,6 +192,7 @@ autonomy_defaults:
   - prometheus_check_watches
   - prometheus_feed_list
   - prometheus_feed_news
+  - prometheus_headlines
   - prometheus_history_search
   - prometheus_list_watches
   - prometheus_news_sources

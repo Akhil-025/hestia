@@ -33,6 +33,8 @@ heartbeat_jobs: []
 health_checks: []
 intents:
 - tethys_app_time
+- tethys_battery
+- tethys_brightness
 - tethys_calc_edit
 - tethys_calc_undo
 - tethys_capabilities
@@ -47,11 +49,16 @@ intents:
 - tethys_history
 - tethys_inspect
 - tethys_make_folder
+- tethys_new_file
 - tethys_office_check
+- tethys_open_place
 - tethys_organise
 - tethys_organise_undo
+- tethys_phone_screen
+- tethys_playback
 - tethys_press
 - tethys_report
+- tethys_rest
 - tethys_restore
 - tethys_run_script
 - tethys_screen_do
@@ -59,9 +66,12 @@ intents:
 - tethys_screen_log
 - tethys_screen_mode
 - tethys_screen_stop
+- tethys_screenshot
 - tethys_scripts
 - tethys_snapshot
+- tethys_sound
 - tethys_undo
+- tethys_window
 - tethys_workspace_list
 - tethys_workspace_open
 - tethys_workspace_save
@@ -76,23 +86,33 @@ autonomy_defaults:
   - tethys_undo
   L2 act and tell:
   - tethys_app_time
+  - tethys_brightness
   - tethys_calc_edit
   - tethys_calc_undo
   - tethys_copies_aside
   - tethys_graphics_card
   - tethys_make_folder
+  - tethys_new_file
+  - tethys_open_place
   - tethys_organise
   - tethys_organise_undo
+  - tethys_phone_screen
+  - tethys_playback
   - tethys_press
+  - tethys_rest
   - tethys_screen_do
   - tethys_screen_learn
   - tethys_screen_mode
   - tethys_screen_stop
+  - tethys_screenshot
   - tethys_scripts
   - tethys_snapshot
+  - tethys_sound
+  - tethys_window
   - tethys_workspace_open
   - tethys_workspace_save
   L3 silent:
+  - tethys_battery
   - tethys_capabilities
   - tethys_compare
   - tethys_controls

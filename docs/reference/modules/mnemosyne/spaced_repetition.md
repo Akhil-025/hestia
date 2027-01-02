@@ -2,7 +2,8 @@
 
 [Source](../../../../modules/mnemosyne/spaced_repetition.py) · [Index](../../README.md)
 
-Spaced-repetition scheduling (SM-2) for facts tagged as study material.
+Spaced-repetition scheduling for facts tagged as study material. When a card comes back is decided by FSRS-6, a model of forgetting that
+was fitted on hundreds of millions of real reviews; SM-2, which did it before, still keeps the card's ease.
 
 Design
 ------
@@ -83,6 +84,75 @@ a harsh grade is corrected in front of the user rather than hidden.
 **Returns**
 
 - `int`: The number.
+
+## remembered
+
+```python
+remembered(stability: float, days: float) -> float
+```
+
+The chance of still knowing something.
+
+**Arguments**
+
+- `stability` (`float`): Days after which it is 90%.
+- `days` (`float`): Days since the last review.
+
+**Returns**
+
+- `float`: From 0 to 1.
+
+## _start
+
+```python
+_start(grade: int) -> float
+```
+
+How hard a card looks after its first review.
+
+**Arguments**
+
+- `grade` (`int`): 1 (forgotten) to 4 (easy).
+
+**Returns**
+
+- `float`: Not yet held between 1 and 10.
+
+## fsrs_update
+
+```python
+fsrs_update(stability: Optional[float], difficulty: Optional[float], days: int, quality: int) -> dict
+```
+
+Apply one review with FSRS-6.
+
+**Arguments**
+
+- `stability` (`Optional[float]`): Days after which the card is known with 90%; None before the first review.
+- `difficulty` (`Optional[float]`): From 1 to 10; None before the first review.
+- `days` (`int`): Days since the last review.
+- `quality` (`int`): How well you knew it, from 0 to 5: below 3 is forgotten, 3 was hard, 4 and 5 are good. A typed answer that fits word for word isn't called easy, since nobody asked.
+
+**Returns**
+
+- `dict`: ``stability``, ``difficulty`` and ``interval_days``.
+
+## from_sm2
+
+```python
+from_sm2(ease: float, interval_days: int) -> tuple[float, float]
+```
+
+A card that SM-2 has looked after, in the terms of FSRS: its interval is how long it holds, and its ease says how hard it is.
+
+**Arguments**
+
+- `ease` (`float`): 1.3 to about 3.
+- `interval_days` (`int`): The last interval.
+
+**Returns**
+
+- `tuple[float, float]`: Stability and difficulty.
 
 ## _today
 

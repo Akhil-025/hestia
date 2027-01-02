@@ -53,7 +53,7 @@ def _order(optional: dict):
     return list(result[0]._modules)
 
 
-MANDATORY = ["core", "mnemosyne", "chronos", "artemis", "prometheus", "hephaestus", "apollo", "ares", "orpheus", "metis", "dionysus", "pluto", "oracle", "tethys", "charon", "aeolus", "soteria", "demeter"]
+MANDATORY = ["core", "mnemosyne", "chronos", "artemis", "hermes", "prometheus", "hephaestus", "apollo", "ares", "orpheus", "metis", "dionysus", "pluto", "oracle", "tethys", "charon", "aeolus", "soteria", "demeter"]
 
 
 def test_mandatory_modules_register_in_priority_order():
@@ -86,7 +86,7 @@ def test_optional_modules_never_reorder_the_mandatory_ones(optional):
 
 def test_each_optional_module_appears_when_supplied_and_only_then():
     """Check that each optional module appears when supplied and only then."""
-    assert "hermes" not in _order({}) and "hermes" in _order({"google_agent": MagicMock()})
+    assert "hermes" in _order({}), "the calendar works without Google"
     assert "athena" not in _order({}) and "athena" in _order({"athena": _module_mock("athena")})
     assert "iris" not in _order({}) and "iris" in _order({"iris": _module_mock("iris")})
 

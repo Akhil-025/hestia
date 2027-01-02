@@ -25,6 +25,23 @@ What a mail wants.
 
 - `dict`: ``box`` (``fraud``, ``reply``, ``pay``, ``read`` or ``skip``), ``score`` and ``why``.
 
+## waiting
+
+```python
+waiting(google: Any, today: date) -> list[dict]
+```
+
+Unread mail that wants an answer or a payment.
+
+**Arguments**
+
+- `google` (`Any`): The Google connection.
+- `today` (`date`): The day that counts as today.
+
+**Returns**
+
+- `list[dict]`: ``who``, ``subject``, ``why``, ``kind``, ``text``, ``due`` and ``score``, the most pressing first.
+
 ## triage
 
 ```python

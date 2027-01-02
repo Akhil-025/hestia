@@ -3,7 +3,8 @@ core/creative.py
 
 Writing for Metis and Orpheus: a new text is asked from the free models on the internet first, so that the laptop stays free, and
 from the model on this computer when none answers. Only the task itself goes out ("a story about a lighthouse"); text of your own
-that is to be continued, judged or rewritten stays here unless ``creative.own_text`` is switched on.
+that is to be continued, judged or rewritten stays here unless ``creative.own_text`` is switched on, and so does a wish that says something
+about you (``core/cloud_gate.py``).
 """
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ import threading
 from typing import Any, Callable, Iterator, Optional
 
 from core import api_hub as hub
-from core import free_models
+from core import cloud_gate, free_models
 from core.llm_shape import fit, shape_of
 from core.redact import redact
 
@@ -23,6 +24,8 @@ _config: dict = {}
 _here = threading.local()
 #: The model on this computer: a prompt and whether JSON is wanted -> text. Set by main.
 local: Optional[Callable[[str, bool], str]] = None
+#: "For my mother": a wish that tells something about you is written on this computer.
+_MINE = re.compile(r"\b(?:my|mine|our)\b(?! (?:last|latest|own words))|\b(?:i am|i'm|i live|i work)\b", re.I)
 #: Sexual content and children don't go together, and nothing sexual is made at all.
 _NO = re.compile(r"\b(?:nudes?|naked|nudity|topless|porn\w*|nsfw|hentai|sexual|sexy|erotic\w*|undress\w*|lingerie|striptease|fetish)\b", re.I)
 _VOICE_OF = re.compile(r"\b(?:in the voice of|sung by|voice of|sounds? (?:exactly |just )?like|sing(?:s|ing)? like|voice like|clone)\s+(?P<who>(?:[A-Z][\w.'-]+)(?: [A-Z][\w.'-]+)*)")
@@ -74,7 +77,7 @@ def cloud_first() -> bool:
     Returns:
         bool: ``creative.cloud``, unless the text at hand is your own.
     """
-    return bool(setting("cloud", True)) and not getattr(_here, "own", False)
+    return bool(setting("cloud", True)) and not getattr(_here, "own", False) and not cloud_gate.off()
 
 
 class own_text:
@@ -138,6 +141,7 @@ def cloud(prompt: str, most: int = 2500) -> tuple[str, str]:
         except ValueError as exc:
             why = str(exc)
     try:
+        cloud_gate.note("pollinations", redact(prompt))
         out = _pollen(prompt)
         if out and not out.lstrip().startswith(("<!DOCTYPE", "<html", '{"error')):
             return out, "Pollinations"
@@ -160,7 +164,7 @@ def write(prompt: str, *, most: int = 2500, want_json: bool = False) -> tuple[st
     Raises:
         ValueError: When nobody could.
     """
-    if cloud_first():
+    if cloud_first() and not cloud_gate.holds(prompt) and not _MINE.search(prompt):
         try:
             return cloud(prompt, most)
         except ValueError as exc:

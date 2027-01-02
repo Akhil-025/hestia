@@ -34,6 +34,7 @@ intents:
 - orpheus_brainstorm
 - orpheus_can_make
 - orpheus_check_form
+- orpheus_content_week
 - orpheus_continue_writing
 - orpheus_continuity_check
 - orpheus_convert
@@ -77,6 +78,7 @@ autonomy_defaults:
   L2 act and tell:
   - orpheus_bible_add
   - orpheus_brainstorm
+  - orpheus_content_week
   - orpheus_continue_writing
   - orpheus_convert
   - orpheus_creative_prompt

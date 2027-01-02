@@ -11,7 +11,7 @@ from typing import Any
 
 from core import api_hub as hub
 from core.api_catalogue import GROUPS, SERVICES, owners
-from core.skills import Skills, listed, plural
+from core.skills import Skills, confirm, listed, plural
 
 SKILLS = Skills("hestia")
 
@@ -123,8 +123,8 @@ def api_test(core: Any, text: str, m: dict) -> tuple[str, dict]:
 
 
 @SKILLS.add("ask_free_model", r"ask (?:the )?(?P<w>cloud|internet model|big model|groq|gemini|openrouter|mistral|nvidia|cloudflare|sambanova|cohere|hugging ?face)(?: model| ai)?(?: (?:to|about|for|if|whether))?\s*[:,]? (?P<q>.+)")
-def ask_free_model(core: Any, text: str, m: dict) -> tuple[str, dict]:
-    """Put one question to a large free model on the internet. Only the question is sent.
+def ask_free_model(core: Any, text: str, m: dict) -> Any:
+    """Put one question to a large free model on the internet. Hestia adds what she can calculate or look up, and checks the answer.
 
     Say, for example: "ask the cloud why bearings fail".
 
@@ -134,15 +134,74 @@ def ask_free_model(core: Any, text: str, m: dict) -> tuple[str, dict]:
         m (dict): ``w`` is which, ``q`` the question.
 
     Returns:
-        tuple[str, dict]: The answer and who gave it.
+        Any: The answer and who gave it; first a question when it holds something of yours.
 
     Raises:
         ValueError: When there is no question.
     """
-    from core import free_models
-    said = re.sub(r"^ask (?:the )?(?:cloud|internet model|big model|groq|gemini|openrouter|mistral|nvidia|cloudflare|sambanova|cohere|hugging ?face)(?: model| ai)?\s*[:,]?\s*", "", text.strip(), flags=re.I)
+    from core import aide, cloud_gate, free_models
+    from core.redact import redact
+    from core.request_origin import request_user, turn
+    from modules.hestia.desk_skills import rules_for_chat
+    said = m["q"] if m.get("sure") else re.sub(r"^ask (?:the )?(?:cloud|internet model|big model|groq|gemini|openrouter|mistral|nvidia|cloudflare|sambanova|cohere|hugging ?face)(?: model| ai)?\s*[:,]?\s*", "", text.strip(), flags=re.I)
     if not (m.get("q") or said):
         raise ValueError("What should I ask it?")
     said = re.sub(r"^(?:to|about) ", lambda x: "" if x[0].lower().startswith("to") else "Tell me about ", said, flags=re.I)
-    out, who = free_models.ask(said + "\n\nAnswer in plain text without tables, in the language of the question.", only=free_models.named(m.get("w", "")))
-    return f"{out}\n(From {who}. Only your question was sent.)", {"model": who}
+    if not m.get("sure") and (why := cloud_gate.stays(said)) and re.search(r"holds|about you|close to you|private", why):
+        return confirm("ask_free_model", {"w": m.get("w", ""), "q": said}, f"That goes to a company on the internet, and {why}. I would send exactly this: \"{redact(said)}\".", "send that question to the cloud")
+    got = aide.answer(said, only=free_models.named(m.get("w", "")), agreed=bool(m.get("sure")), rules=rules_for_chat(), most=1500, timeout=45.0, turn=turn(), asker=str(request_user() or ""))
+    added = f" I added: {', '.join(got.helped)}." if got.helped else ""
+    return f"{got.text}\n(From {got.who}.{added} {'Only your question was sent.' if not got.facts else 'Your question and these public facts were sent, nothing about you.'})", {"model": got.who, "helped": got.helped}
+
+
+@SKILLS.add("cloud_switch", r"(?:switch|turn) (?:the )?cloud(?: (?:models?|ai))? (?P<s>on|off)", r"(?:switch|turn) (?P<s2>on|off) (?:the )?cloud(?: (?:models?|ai))?", r"(?P<stay>keep everything on (?:this|my) (?:laptop|computer))")
+def cloud_switch(core: Any, text: str, m: dict) -> tuple[str, dict]:
+    """Stop every use of language models on the internet at once, or allow it again.
+
+    Say, for example: "switch the cloud off".
+
+    Args:
+        core (Any): Hestia.
+        text (str): The request.
+        m (dict): ``s`` is on or off.
+
+    Returns:
+        tuple[str, dict]: How it is now.
+    """
+    from core import free_models
+    from core.book import book
+    stop = bool(m.get("stay")) or (m.get("s") or m.get("s2") or "").lower() == "off"
+    book("hestia").put("switch", "cloud", off=stop)
+    if stop:
+        return "The cloud is off. Every question and text is worked out on this computer now, which can be slower and simpler.", {"on": False}
+    have = [hub.service(n).name for n in free_models.available()][:3]
+    if not have:
+        return "The cloud is allowed, but no service has a key yet, so everything stays here. Say \"how do I get a key for Groq\".", {"on": True, "services": []}
+    own = "Questions about the world go there by themselves; what is about you stays here." if free_models.on() else "They are asked only when you say \"ask the cloud ...\", because models.free.enabled isn't on in the config."
+    return f"The cloud is on: {', then '.join(have)}. {own}", {"on": True, "services": have}
+
+
+@SKILLS.add("cloud_sent", r"what (?:did you|have you|has been|was) (?:send|sent) to the (?:cloud|internet models?)(?: (?:today|lately|so far))?", r"(?:show|list)(?: me)? what (?:went|goes) to the (?:cloud|internet models?)")
+def cloud_sent(core: Any, text: str, m: dict) -> tuple[str, dict]:
+    """The latest texts that went to language models on the internet, word for word.
+
+    Say, for example: "what did you send to the cloud".
+
+    Args:
+        core (Any): Hestia.
+        text (str): The request.
+        m (dict): Unused.
+
+    Returns:
+        tuple[str, dict]: Time, service and text of each.
+
+    Raises:
+        ValueError: When a guest asks, or a room full of people could hear it.
+    """
+    from core import cloud_gate
+    from modules.hestia.joint_skills import _mine
+    _mine()
+    rows = cloud_gate.sent(10)
+    if not rows:
+        return "Nothing has gone to a language model on the internet.", {"sent": []}
+    return "The latest, word for word:\n" + "\n".join(f"- {r['at']}, {r['to']}: \"{r['text'].partition(chr(10) + chr(10) + 'Answer in plain text')[0][:400]}\"" for r in rows) + "\nThe full list is in data/hecate/cloud_sent.jsonl.", {"sent": rows}

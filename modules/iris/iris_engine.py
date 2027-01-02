@@ -98,7 +98,8 @@ class IrisEngine(BaseModule):
     """Iris engine."""
     SKILLS = "modules.iris.skills"
     name = "iris"
-    QUERIES = {"export_review": "query_export_review", "media_index": "query_media_index", "image_text": "query_image_text"}
+    QUERIES = {"export_review": "query_export_review", "media_index": "query_media_index", "image_text": "query_image_text",
+               "recording_text": "query_recording_text"}
 
     def __init__(self, hestia_llm=None, embedder=None, vector_index=None,
                  face_service=None, detector=None, camera_factory=None):
@@ -484,6 +485,25 @@ class IrisEngine(BaseModule):
         vision = getattr(self.analyser, "vision_prompt", None) if self.analyser else None
         text, engine = ocr_mod.read_text(path, vision, getattr(self.config, "ocr_lang", "eng"))
         return {"text": text or "", "engine": engine or ""}
+
+    def query_recording_text(self, params: dict) -> dict:
+        """What is said in a recording, with times, for a module that works on the words.
+
+        Args:
+            params (dict): ``path`` of a sound or video file.
+
+        Returns:
+            dict: ``parts`` (``start`` in seconds and ``text``), or ``problem`` with a sentence.
+        """
+        from modules.iris.media_skills import FILM, SOUND, hear, sound
+        path = Path(str(params.get("path") or ""))
+        if not path.is_file() or path.suffix.lower() not in SOUND + FILM:
+            return {"problem": "That isn't a recording I can read"}
+        try:
+            parts = hear(sound(path), str(getattr(self.config, "transcribe_model", None) or "small"), None)
+        except ValueError as exc:
+            return {"problem": str(exc)}
+        return {"parts": [{"start": float(p["start"]), "text": str(p["text"]).strip()} for p in parts]} if parts else {"problem": "I hear no speech in that recording"}
 
     def query_media_index(self, params: dict) -> list[dict]:
         """Captioned photos, for other modules through the Query Port (the memory web).

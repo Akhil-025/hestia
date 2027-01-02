@@ -39,6 +39,9 @@ queries_exposed:
 - name: media_index
   description: Captioned photos, for other modules through the Query Port (the memory web).
   version: 1
+- name: recording_text
+  description: What is said in a recording, with times, for a module that works on the words.
+  version: 1
 heartbeat_jobs: []
 health_checks:
 - database opens

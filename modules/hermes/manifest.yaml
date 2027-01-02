@@ -11,10 +11,12 @@ owns_nouns:
 - connector_mapping
 - calendar_event
 - external_task
+- promise
 never_owns:
 - reminders (Chronos)
 - goals and local tasks (Artemis)
 tables:
+  agenda_events: calendar_event
   email_templates: email_template
   follow_ups: follow_up
 legacy_tables: {}
@@ -24,6 +26,18 @@ data_paths:
 - hermes_state.json
 - google_token.json
 queries_exposed:
+- name: mail_waiting
+  description: Unread mail that wants an answer or a payment, for the day's decisions.
+  version: 1
+- name: mail_with
+  description: Recent mail with one person or company, both ways, without the full text.
+  version: 1
+- name: open_tasks
+  description: Open Todoist tasks, for the day's decisions.
+  version: 1
+- name: promises_due
+  description: Promises from the log that are late or due soon.
+  version: 1
 - name: upcoming_events
   description: Calendar events in the next few days, for other modules through the Query Port.
   version: 1
@@ -41,16 +55,52 @@ intents:
 - draft_email
 - email_digest
 - find_meeting_slot
+- hermes_am_i_free
+- hermes_attachments
+- hermes_cancel_event
 - hermes_commitments
+- hermes_connection
+- hermes_contact
+- hermes_conversation
+- hermes_file_mail
+- hermes_find_mail
 - hermes_follow_up
+- hermes_forward
 - hermes_keep_touch
 - hermes_list_follow_ups
 - hermes_list_templates
+- hermes_mail_brief
+- hermes_mail_code
+- hermes_mail_dues
+- hermes_mail_files
+- hermes_mail_group
+- hermes_mail_rule
+- hermes_mail_summary
+- hermes_mail_task
+- hermes_mail_tickets
+- hermes_mail_to_event
 - hermes_meeting_brief
 - hermes_meeting_load
+- hermes_meetings_brief
+- hermes_move_event
+- hermes_newsletters
+- hermes_next_event
+- hermes_open_mail
+- hermes_outbox
+- hermes_parcels
+- hermes_promise_log
+- hermes_promise_set
+- hermes_remind_before
+- hermes_reply
 - hermes_save_template
+- hermes_send_file
+- hermes_send_later
+- hermes_snooze
 - hermes_triage
+- hermes_unsubscribe
 - hermes_use_template
+- hermes_watch_mail
+- hermes_write_mail
 - inbox_zero
 - list_events
 - read_email
@@ -62,6 +112,7 @@ intents:
 - todoist_prioritize
 - update_last_event
 publishes:
+- alert.raised
 - email.reply_overdue
 subscribes: []
 autonomy_defaults:
@@ -69,27 +120,63 @@ autonomy_defaults:
   - book_meeting_slot
   - create_event
   - delete_events
+  - hermes_forward
+  - hermes_reply
+  - hermes_send_file
+  - hermes_send_later
+  - hermes_unsubscribe
+  - hermes_write_mail
   - send_email
   - todoist_add_task
   - todoist_complete_task
   L2 act and tell:
   - draft_email
   - email_digest
+  - hermes_attachments
+  - hermes_cancel_event
+  - hermes_connection
+  - hermes_contact
+  - hermes_file_mail
   - hermes_follow_up
   - hermes_keep_touch
+  - hermes_mail_group
+  - hermes_mail_rule
+  - hermes_mail_task
+  - hermes_mail_to_event
   - hermes_meeting_load
+  - hermes_move_event
+  - hermes_outbox
+  - hermes_promise_log
+  - hermes_promise_set
+  - hermes_remind_before
   - hermes_save_template
+  - hermes_snooze
   - hermes_use_template
+  - hermes_watch_mail
   - inbox_zero
   - todoist_prioritize
   - update_last_event
   L3 silent:
   - check_schedule_gaps
   - find_meeting_slot
+  - hermes_am_i_free
   - hermes_commitments
+  - hermes_conversation
+  - hermes_find_mail
   - hermes_list_follow_ups
   - hermes_list_templates
+  - hermes_mail_brief
+  - hermes_mail_code
+  - hermes_mail_dues
+  - hermes_mail_files
+  - hermes_mail_summary
+  - hermes_mail_tickets
   - hermes_meeting_brief
+  - hermes_meetings_brief
+  - hermes_newsletters
+  - hermes_next_event
+  - hermes_open_mail
+  - hermes_parcels
   - hermes_triage
   - list_events
   - read_email

@@ -8,6 +8,7 @@ owns_nouns:
 - design
 - engineering_calc
 - machine_status
+- own_tool
 never_owns:
 - the live web (Prometheus)
 - your library (Athena)
@@ -35,6 +36,7 @@ intents:
 - hephaestus_check_units
 - hephaestus_circuit
 - hephaestus_code_review
+- hephaestus_combined_cycle
 - hephaestus_control
 - hephaestus_crystal
 - hephaestus_cycle
@@ -59,9 +61,13 @@ intents:
 - hephaestus_gear_train
 - hephaestus_github
 - hephaestus_heat_exchanger
+- hephaestus_impeller
 - hephaestus_large_files
 - hephaestus_linkage
 - hephaestus_machine_status
+- hephaestus_maker_build
+- hephaestus_maker_plan
+- hephaestus_maker_use
 - hephaestus_material_info
 - hephaestus_math
 - hephaestus_mesh_convergence
@@ -71,6 +77,7 @@ intents:
 - hephaestus_open_app
 - hephaestus_optimise
 - hephaestus_optimize_design
+- hephaestus_orc
 - hephaestus_package_version
 - hephaestus_pareto
 - hephaestus_part
@@ -83,21 +90,26 @@ intents:
 - hephaestus_repo_map
 - hephaestus_resistor
 - hephaestus_robot_arm
+- hephaestus_root_locus
 - hephaestus_run_code
 - hephaestus_run_simulation
 - hephaestus_sbom
+- hephaestus_sco2
 - hephaestus_sensitivity
 - hephaestus_serial
 - hephaestus_simulate
+- hephaestus_solar_year
 - hephaestus_stack_overflow
 - hephaestus_still_supported
 - hephaestus_substance
+- hephaestus_sum
 - hephaestus_summarize_repo
 - hephaestus_tech_news
 - hephaestus_topology
 - hephaestus_uncertainty
 - hephaestus_unit_convert
 - hephaestus_vibration
+- hephaestus_what_moved
 - hephaestus_wolfram
 publishes:
 - alert.raised
@@ -113,6 +125,9 @@ autonomy_defaults:
   - hephaestus_drawing
   - hephaestus_experiment_plan
   - hephaestus_fmea
+  - hephaestus_impeller
+  - hephaestus_maker_build
+  - hephaestus_maker_plan
   - hephaestus_mesh_part
   - hephaestus_open_app
   - hephaestus_pareto
@@ -123,12 +138,14 @@ autonomy_defaults:
   - hephaestus_sbom
   - hephaestus_serial
   - hephaestus_topology
+  - hephaestus_what_moved
   L3 silent:
   - hephaestus_battery_pack
   - hephaestus_cfd_check
   - hephaestus_check_units
   - hephaestus_circuit
   - hephaestus_code_review
+  - hephaestus_combined_cycle
   - hephaestus_control
   - hephaestus_crystal
   - hephaestus_cycle
@@ -152,6 +169,7 @@ autonomy_defaults:
   - hephaestus_large_files
   - hephaestus_linkage
   - hephaestus_machine_status
+  - hephaestus_maker_use
   - hephaestus_material_info
   - hephaestus_math
   - hephaestus_mesh_convergence
@@ -159,6 +177,7 @@ autonomy_defaults:
   - hephaestus_moist_air
   - hephaestus_optimise
   - hephaestus_optimize_design
+  - hephaestus_orc
   - hephaestus_package_version
   - hephaestus_part
   - hephaestus_port_check
@@ -168,11 +187,15 @@ autonomy_defaults:
   - hephaestus_repo_map
   - hephaestus_resistor
   - hephaestus_robot_arm
+  - hephaestus_root_locus
+  - hephaestus_sco2
   - hephaestus_sensitivity
   - hephaestus_simulate
+  - hephaestus_solar_year
   - hephaestus_stack_overflow
   - hephaestus_still_supported
   - hephaestus_substance
+  - hephaestus_sum
   - hephaestus_summarize_repo
   - hephaestus_tech_news
   - hephaestus_uncertainty

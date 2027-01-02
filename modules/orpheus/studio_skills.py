@@ -197,7 +197,7 @@ def make_music(orp: Any, text: str, m: dict) -> tuple[str, dict]:
 
 
 @SKILLS.add("orpheus_make_film", _MAKE + r"(?:an? |the )?(?P<a>(?:[\w-]+ ){0,7}?)(?P<k>film|movie|cartoon|reel|trailer|video story|story video|video)" + _OF, r"(?:turn|make) (?P<s>my (?:last |latest )?(?:script|screenplay|story)|the script .+?) into a (?:[\w-]+ ){0,3}(?:film|movie|video|cartoon)(?P<rest>.*)", r"film (?P<s2>my (?:last |latest )?(?:script|screenplay)|the script .+)",
-            check=lambda m: not re.search(r"\b(?:call|list|note|reminder|playlist|louder|resume|from my (?:photos|videos)|to (?:mp4|mp3|gif|text))\b", f"{m.get('a') or ''} {m.get('w') or ''}", re.I))
+            check=lambda m: not re.search(r"\b(?:recommend\w*|suggest\w*|call|list|note|reminder|playlist|louder|resume|from my (?:photos|videos)|to (?:mp4|mp3|gif|text))\b", f"{m.get('a') or ''} {m.get('w') or ''}", re.I))
 def make_film(orp: Any, text: str, m: dict) -> tuple[str, dict]:
     """A short film: story, voices, pictures, a few moving shots, music and subtitles.
 

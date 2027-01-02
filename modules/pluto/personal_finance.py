@@ -61,7 +61,7 @@ _MUTUAL_FUND_KEYWORDS: frozenset[str] = frozenset(
 )
 
 _CATEGORY_KEYWORDS: dict[str, list[str]] = {
-    "Food":          ["groceries", "food", "restaurant", "lunch", "dinner", "breakfast", "coffee", "cafe", "eat", "swiggy", "zomato", "snack"],
+    "Food":          ["groceries", "food", "restaurant", "lunch", "dinner", "breakfast", "coffee", "cafe", "eat", "swiggy", "zomato", "snack", "chai", "tea", "biryani", "milk", "vegetables", "fruit"],
     "Transport":     ["uber", "ola", "auto", "bus", "train", "metro", "petrol", "diesel", "fuel", "cab", "taxi", "flight", "parking"],
     "Shopping":      ["clothes", "amazon", "flipkart", "shirt", "shoes", "mall", "myntra"],
     "Health":        ["medicine", "doctor", "gym", "pharmacy", "hospital", "medical", "clinic"],
@@ -779,6 +779,12 @@ class PersonalFinanceManager:
         """
         if asset_type == "crypto":
             return self._fetch_crypto_price(name)
+        if asset_type == "mutual_fund":                            # Yahoo doesn't know Indian funds by name
+            from .fund_statement import latest_value
+            try:
+                return LivePriceResult(price=latest_value(name))
+            except (ValueError, KeyError, TypeError) as exc:
+                raise LivePriceFetchError(f"No value for the fund: {exc}") from exc
         else:
             return self._fetch_yahoo_price(name)
 

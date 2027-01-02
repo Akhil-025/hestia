@@ -24,7 +24,7 @@ from collections import OrderedDict, deque
 from datetime import date
 from pathlib import Path
 from typing import Any, Callable, Optional
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import requests
 
@@ -260,6 +260,8 @@ def get(name: str, url: str, params: Optional[dict] = None, *, ttl: float = 600,
     if not allowed(s, url):
         raise ValueError(f"{urlsplit(url).hostname} isn't an address of {s.name}")
     params = {k: v for k, v in (params or {}).items() if v is not None}
+    from core import cloud_gate
+    cloud_gate.guard(name, body, form, params, unquote(urlsplit(url).path))
     mark = json.dumps([name, url, params, body, form, kind], sort_keys=True, default=str)
     with _lock:
         hit = _cache.get(mark)

@@ -17,6 +17,8 @@ owns_nouns:
 - background_job
 - flashcard_package
 - working_record
+- house_rule
+- cloud_record
 never_owns:
 - any domain data (notes, profile and preferences belong to Mnemosyne)
 tables:
@@ -86,9 +88,14 @@ intents:
 - briefing
 - chat
 - clarify_intent
+- cloud_sent
+- cloud_switch
+- coach_review
+- coach_rules
 - conference
 - daily_score
 - data_inventory
+- day_desk
 - device_abilities
 - device_add
 - device_clipboard
@@ -116,6 +123,8 @@ intents:
 - get_user_info
 - hardware_check_set
 - hardware_checks
+- hear_taught
+- hear_teach
 - job_cancel
 - job_estimate
 - job_list
@@ -127,6 +136,12 @@ intents:
 - joint_study
 - joint_travel_check
 - learning_report
+- mcp_access
+- mcp_answer
+- mcp_apps
+- mcp_decide
+- mcp_given
+- mcp_waiting
 - model_ask
 - model_choice
 - modules_status
@@ -151,6 +166,8 @@ intents:
 - repair_propose
 - report_mistake
 - resource_status
+- routine_list
+- routine_set
 - rule_add
 - rule_delete
 - rule_list
@@ -180,6 +197,7 @@ intents:
 - watching_list
 - watching_stop
 - what_if
+- work_check
 - workflow_approve
 - workflow_delete
 - workflow_list
@@ -207,6 +225,8 @@ autonomy_defaults:
   - autonomy_reset
   - backup_encrypted
   - clarify_intent
+  - cloud_switch
+  - coach_rules
   - conference
   - daily_score
   - data_inventory
@@ -222,6 +242,7 @@ autonomy_defaults:
   - device_wake
   - forget_learned
   - hardware_check_set
+  - hear_teach
   - job_cancel
   - job_retry
   - job_start
@@ -230,6 +251,9 @@ autonomy_defaults:
   - joint_receipt
   - joint_study
   - joint_travel_check
+  - mcp_access
+  - mcp_answer
+  - mcp_decide
   - notion_pages
   - objective_add
   - opportunity_watch
@@ -245,6 +269,7 @@ autonomy_defaults:
   - pv_project_run
   - repair_apply
   - report_mistake
+  - routine_set
   - rule_add
   - rule_delete
   - safety_resume
@@ -280,6 +305,9 @@ autonomy_defaults:
   - autonomy_status
   - briefing
   - chat
+  - cloud_sent
+  - coach_review
+  - day_desk
   - device_abilities
   - device_dashboard
   - device_day
@@ -293,9 +321,13 @@ autonomy_defaults:
   - get_system_info
   - get_user_info
   - hardware_checks
+  - hear_taught
   - job_estimate
   - job_list
   - learning_report
+  - mcp_apps
+  - mcp_given
+  - mcp_waiting
   - model_choice
   - modules_status
   - plans_pending
@@ -303,6 +335,7 @@ autonomy_defaults:
   - pv_project_show
   - repair_propose
   - resource_status
+  - routine_list
   - rule_list
   - safety_log
   - safety_rules
@@ -316,5 +349,6 @@ autonomy_defaults:
   - vault_list
   - watching_list
   - what_if
+  - work_check
   - workflow_list
   - workflow_suggest

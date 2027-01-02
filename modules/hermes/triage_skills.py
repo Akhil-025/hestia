@@ -41,7 +41,8 @@ def sort_mail(sender: str, subject: str, body: str, sent: date, known: bool) -> 
     t = f"{subject} {body}"
     address = (re.search(r"<([^>]+)>", sender) or [None, sender])[1].lower()
     fake = next((b for b, d in _BRANDS.items() if re.search(rf"\b{b}\b", sender.split("<")[0], re.I) and d not in address), None)
-    bad = [w for w in (_FRAUD.search(t) and f"it says \"{_FRAUD.search(t)[0]}\"", fake and f"it calls itself {fake.title()} but comes from {address.split('@')[-1]}", suspicious(t) and "it tries to give an assistant orders") if w]           # type: ignore[index]
+    shown = fake.upper() if fake in ("sbi", "hdfc", "icici") else str(fake).title()
+    bad = [w for w in (_FRAUD.search(t) and f"it says \"{_FRAUD.search(t)[0]}\"", fake and f"it calls itself {shown} but comes from {address.split('@')[-1]}", suspicious(t) and "it tries to give an assistant orders") if w]           # type: ignore[index]
     if bad and not known and (fake or len(bad) > 1 or not re.search(r"\.(?:gov|nic|ac|edu)\.in$|bank", address)):
         return {"box": "fraud", "score": 5, "why": listed(bad)}
     asks = [p for p in promises(t, sent) if p["kind"] == "request"]
@@ -49,12 +50,35 @@ def sort_mail(sender: str, subject: str, body: str, sent: date, known: bool) -> 
     if _BILL.search(t) and re.search(r"\bdue\b|pay|overdue", t, re.I):
         return {"box": "pay", "score": 7 + bool(_URGENT.search(t)), "why": "something is to be paid"}
     if asks and not bulk:
-        return {"box": "reply", "score": 6 + 2 * bool(_URGENT.search(t)) + known, "why": asks[0]["text"][:110] + (f" (by {asks[0]['due']})" if asks[0]["due"] else "")}
+        return {"box": "reply", "score": 6 + 2 * bool(_URGENT.search(t)) + known, "why": asks[0]["text"][:110]}
     if "?" in t and known and not bulk:
         return {"box": "reply", "score": 5 + bool(_URGENT.search(t)), "why": "it holds a question"}
     if bulk:
         return {"box": "skip", "score": 1, "why": "newsletter or advertising"}
     return {"box": "read", "score": 3 + known + 2 * bool(_URGENT.search(t)), "why": "urgent" if _URGENT.search(t) else ""}
+
+
+def waiting(google: Any, today: date) -> list[dict]:
+    """Unread mail that wants an answer or a payment.
+
+    Args:
+        google (Any): The Google connection.
+        today (date): The day that counts as today.
+
+    Returns:
+        list[dict]: ``who``, ``subject``, ``why``, ``kind``, ``text``, ``due`` and ``score``, the most pressing first.
+    """
+    from modules.hermes.skills import _name, _sent, promises
+    wrote = {a.lower() for e in list(google.search_emails("in:sent newer_than:180d", max_results=50) or []) for a in re.findall(r"[\w.+-]+@[\w.-]+", str(getattr(e, "to", "") or ""))}
+    out = []
+    for e in list(google.search_emails("in:inbox is:unread newer_than:14d", max_results=40) or []):
+        address = (re.search(r"[\w.+-]+@[\w.-]+", e.sender) or [""])[0].lower()
+        sent = _sent(e.date) or today
+        r = sort_mail(e.sender, e.subject, e.snippet, sent, address in wrote)
+        if r["box"] in ("reply", "pay"):
+            due = next((p["due"] for p in promises(f"{e.subject}. {e.snippet}", sent) if p["due"]), "")
+            out.append({"who": _name(e.sender), "subject": e.subject, "why": r["why"], "kind": r["box"], "text": " ".join(e.snippet.split())[:400], "due": due, "score": r["score"]})
+    return sorted(out, key=lambda r: (-r["score"], r["due"] or "9999"))
 
 
 @SKILLS.add("hermes_triage", r"(?:triage|sort|prioriti[sz]e|go through|sift) (?:my |the )?(?:inbox|e?-?mails?|unread(?: e?-?mails?)?)", r"which (?:e?-?mails?) (?:need|require|want) (?:an? )?(?:answer|reply|my attention|attention)", r"what(?:'s| is) important in my (?:inbox|e?-?mails?)")

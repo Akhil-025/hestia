@@ -75,10 +75,10 @@ Say, for example: "test my api keys".
 ## ask_free_model
 
 ```python
-ask_free_model(core: Any, text: str, m: dict) -> tuple[str, dict]
+ask_free_model(core: Any, text: str, m: dict) -> Any
 ```
 
-Put one question to a large free model on the internet. Only the question is sent.
+Put one question to a large free model on the internet. Hestia adds what she can calculate or look up, and checks the answer.
 
 Say, for example: "ask the cloud why bearings fail".
 
@@ -90,8 +90,52 @@ Say, for example: "ask the cloud why bearings fail".
 
 **Returns**
 
-- `tuple[str, dict]`: The answer and who gave it.
+- `Any`: The answer and who gave it; first a question when it holds something of yours.
 
 **Raises**
 
 - `ValueError`: When there is no question.
+
+## cloud_switch
+
+```python
+cloud_switch(core: Any, text: str, m: dict) -> tuple[str, dict]
+```
+
+Stop every use of language models on the internet at once, or allow it again.
+
+Say, for example: "switch the cloud off".
+
+**Arguments**
+
+- `core` (`Any`): Hestia.
+- `text` (`str`): The request.
+- `m` (`dict`): ``s`` is on or off.
+
+**Returns**
+
+- `tuple[str, dict]`: How it is now.
+
+## cloud_sent
+
+```python
+cloud_sent(core: Any, text: str, m: dict) -> tuple[str, dict]
+```
+
+The latest texts that went to language models on the internet, word for word.
+
+Say, for example: "what did you send to the cloud".
+
+**Arguments**
+
+- `core` (`Any`): Hestia.
+- `text` (`str`): The request.
+- `m` (`dict`): Unused.
+
+**Returns**
+
+- `tuple[str, dict]`: Time, service and text of each.
+
+**Raises**
+
+- `ValueError`: When a guest asks, or a room full of people could hear it.

@@ -319,3 +319,8 @@ def game(ar: Any, text: str, m: dict) -> tuple[str, dict]:
     safe = int(np.argmax(a.min(axis=1)))
     lines.append(f"If you don't trust them to act sensibly, \"{mine[safe]}\" is the safest: at least {a[safe].min():g}.")
     return "\n".join(lines), {"stable": [[mine[i], theirs[j]] for i, j in pure], "mixed": [[[round(float(x), 3) for x in p], [round(float(x), 3) for x in q]] for p, q in mixed], "safest": mine[safe]}
+
+from modules.ares import criteria_skills, verdict_skills  # noqa: E402  (these files use the frame above)
+
+SKILLS.items.update(verdict_skills.SKILLS.items)
+SKILLS.items.update(criteria_skills.SKILLS.items)

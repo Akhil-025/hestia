@@ -855,6 +855,111 @@ joint_meals,
 hardware_checks,
 hardware_check_set,
 aeolus_tv,
+day_desk,
+work_check,
+coach_review,
+coach_rules,
+routine_list,
+routine_set,
+athena_contract_review,
+pluto_cash_forecast,
+pluto_receivable,
+artemis_career_gap,
+artemis_resume_set,
+hermes_meetings_brief,
+hermes_promise_log,
+hermes_promise_set,
+prometheus_find_leads,
+prometheus_rival_add,
+prometheus_rival_report,
+prometheus_weigh_evidence,
+ares_break_plan,
+ares_decision_entry,
+ares_look_back,
+ares_judgement,
+ares_deal_set,
+ares_deal_review,
+metis_feedback_themes,
+metis_process_guide,
+orpheus_content_week,
+hephaestus_maker_plan,
+hephaestus_maker_build,
+hephaestus_maker_use,
+hephaestus_what_moved,
+mnemosyne_course_start,
+mnemosyne_course_today,
+mnemosyne_course_answer,
+mnemosyne_course_review,
+cloud_switch,
+cloud_sent,
+hear_teach,
+hear_taught,
+tethys_sound,
+tethys_playback,
+tethys_brightness,
+tethys_window,
+tethys_open_place,
+tethys_screenshot,
+tethys_rest,
+artemis_todo_add,
+artemis_todo_show,
+artemis_todo_done,
+pluto_share_price,
+prometheus_headlines,
+dionysus_listen,
+hephaestus_sum,
+tethys_battery,
+tethys_new_file,
+mcp_access,
+mcp_apps,
+mcp_waiting,
+mcp_decide,
+mcp_answer,
+mcp_given,
+hermes_cancel_event,
+hermes_next_event,
+hermes_am_i_free,
+hermes_move_event,
+hermes_mail_to_event,
+hermes_open_mail,
+hermes_mail_summary,
+hermes_reply,
+hermes_forward,
+hermes_file_mail,
+hermes_attachments,
+hermes_mail_code,
+hermes_newsletters,
+hermes_unsubscribe,
+hermes_contact,
+hermes_watch_mail,
+hermes_connection,
+hermes_write_mail,
+hermes_find_mail,
+hermes_remind_before,
+hermes_send_later,
+hermes_outbox,
+hermes_snooze,
+hermes_mail_rule,
+hermes_mail_dues,
+hermes_parcels,
+hermes_mail_tickets,
+hermes_mail_files,
+hermes_conversation,
+hermes_mail_task,
+hermes_mail_group,
+hermes_send_file,
+hermes_mail_brief,
+hephaestus_orc,
+hephaestus_sco2,
+hephaestus_combined_cycle,
+hephaestus_root_locus,
+hephaestus_solar_year,
+ares_compare_criteria,
+pluto_fund_statement,
+tethys_phone_screen,
+apollo_import_workout,
+athena_zotero,
+hephaestus_impeller,
 
 ---
 
@@ -1148,6 +1253,12 @@ User: wikipedia Stirling engine
 
 User: make a teaching plan for thermodynamics
 {"intent": "athena_teaching_plan", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: review the contract lease.pdf, I am the tenant
+{"intent": "athena_contract_review", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: find membrane humidity in my zotero library
+{"intent": "athena_zotero", "entities": {}, "response": "On it.", "confidence": 0.92}
 
 ---
 
@@ -2678,6 +2789,27 @@ User: update my belief: I was 1% sure it is cracked; if it is, the test shows it
 User: game theory: I cut, they cut: 2, 2; I cut, they hold: 5, 1; I hold, they cut: 1, 5; I hold, they hold: 4, 4
 {"intent": "ares_game_theory", "entities": {}, "response": "Working through it.", "confidence": 0.92}
 
+User: break my plan: quit in March and sell sensor kits to colleges
+{"intent": "ares_break_plan", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: log a decision: chose the Pune offer over the masters because of the pay, 70% sure
+{"intent": "ares_decision_entry", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: look back at decision 12
+{"intent": "ares_look_back", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: how good is my judgement
+{"intent": "ares_judgement", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: deal with Acme Pumps: 4 lakh, problem: seals fail, next: 12 January
+{"intent": "ares_deal_set", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: which deals are going cold
+{"intent": "ares_deal_review", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: compare job offers: Pune: salary 12, commute 40; Chennai: salary 15, commute 90; weights: salary 3, commute 1
+{"intent": "ares_compare_criteria", "entities": {}, "response": "On it.", "confidence": 0.92}
+
 User: I need 3 lakh what should I sell with the least tax
 {"intent": "pluto_tax_aware_sell", "entities": {"amount": "3 lakh"}, "response": "On it.", "confidence": 0.92}
 
@@ -2869,6 +3001,9 @@ User: add skydiving to my bucket list
 
 User: my year in fun
 {"intent": "dionysus_fun_diary", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: play Kesariya on YouTube
+{"intent": "dionysus_listen", "entities": {}, "response": "On it.", "confidence": 0.92}
 
 ---
 
@@ -3298,7 +3433,7 @@ User: check my mail
 User: do I have any new emails
 {"intent": "read_email", "entities": {}, "response": "Checking your inbox.", "confidence": 0.95}
 
-User: send an email to John saying I'll be late
+User: email John and tell him I'll be late
 {"intent": "send_email", "entities": {"to": "John", "body": "I'll be late"}, "response": "Sending your email.", "confidence": 0.93}
 
 User: what's on my calendar today
@@ -3344,10 +3479,10 @@ User: draft an email to priya@example.com saying I can't make it, suggest Thursd
 User: write a reply thanking Sam for the report
 {"intent": "draft_email", "entities": {"to": "Sam", "instruction": "thank Sam for the report"}, "response": "Drafting that email.", "confidence": 0.9}
 
-User: find emails from Raj about the invoice
+User: dig out the emails from Raj about the invoice
 {"intent": "search_email", "entities": {"sender": "Raj", "subject": "invoice"}, "response": "Searching your email.", "confidence": 0.93}
 
-User: search my email for anything from the bank last week
+User: go through my email for anything from the bank last week
 {"intent": "search_email", "entities": {"sender": "bank", "date": "last week"}, "response": "Searching your email.", "confidence": 0.9}
 
 User: do I have any back to back meetings tomorrow
@@ -4627,6 +4762,9 @@ User: how is my health
 User: make a health report for my doctor
 {"intent": "apollo_health_report", "entities": {}, "response": "One moment.", "confidence": 0.92}
 
+User: import my run from morning.gpx
+{"intent": "apollo_import_workout", "entities": {}, "response": "On it.", "confidence": 0.92}
+
 User: how many steps did I take today
 {"intent": "device_day", "entities": {}, "response": "On it.", "confidence": 0.92}
 
@@ -4665,6 +4803,120 @@ User: who hasn't replied to me yet
 
 User: which replies am I still waiting for
 {"intent": "hermes_list_follow_ups", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: brief me on today's external meetings
+{"intent": "hermes_meetings_brief", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: check my promise log
+{"intent": "hermes_promise_log", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: promise 3 is done
+{"intent": "hermes_promise_set", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: cancel my meeting with Raj tomorrow
+{"intent": "hermes_cancel_event", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: when is my next meeting
+{"intent": "hermes_next_event", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: am I free tomorrow at 4
+{"intent": "hermes_am_i_free", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: move my dentist appointment to Friday at 5 pm
+{"intent": "hermes_move_event", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: add this to my calendar
+{"intent": "hermes_mail_to_event", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: read the latest email from Raj
+{"intent": "hermes_open_mail", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: summarise the latest email
+{"intent": "hermes_mail_summary", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: reply to the latest email from Raj saying I will be there at 5
+{"intent": "hermes_reply", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: forward the latest email from Raj to priya@example.com
+{"intent": "hermes_forward", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: archive the latest email from Flipkart
+{"intent": "hermes_file_mail", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: save the attachments from the latest email from Raj
+{"intent": "hermes_attachments", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what's the verification code
+{"intent": "hermes_mail_code", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: which newsletters do I get
+{"intent": "hermes_newsletters", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: unsubscribe from Flipkart
+{"intent": "hermes_unsubscribe", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: Priya's email is priya@example.com
+{"intent": "hermes_contact", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: tell me when Priya emails me
+{"intent": "hermes_watch_mail", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: is my email connected
+{"intent": "hermes_connection", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: send an email to Priya saying the drawings are ready
+{"intent": "hermes_write_mail", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: find emails from Raj about the stack
+{"intent": "hermes_find_mail", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: remind me 15 minutes before every meeting
+{"intent": "hermes_remind_before", "entities": {}, "response": "On it.", "confidence": 0.92}
+User: don't remind me before meetings
+{"intent": "hermes_remind_before", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: send it tomorrow at 9 am
+{"intent": "hermes_send_later", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: which mails are waiting to go out
+{"intent": "hermes_outbox", "entities": {}, "response": "On it.", "confidence": 0.92}
+User: don't send the mail to Raj
+{"intent": "hermes_outbox", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: remind me of this mail tomorrow at 9
+{"intent": "hermes_snooze", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: always archive mail from Flipkart
+{"intent": "hermes_mail_rule", "entities": {}, "response": "On it.", "confidence": 0.92}
+User: don't archive mail from Flipkart
+{"intent": "hermes_mail_rule", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: which bills came by mail
+{"intent": "hermes_mail_dues", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: where are my parcels
+{"intent": "hermes_parcels", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: any tickets in my mail
+{"intent": "hermes_mail_tickets", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: find the pdf Raj sent me
+{"intent": "hermes_mail_files", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: show my conversation with Raj
+{"intent": "hermes_conversation", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: turn this email into a task
+{"intent": "hermes_mail_task", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: my project group is Raj, Priya and Anil
+{"intent": "hermes_mail_group", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: email report.pdf to Priya
+{"intent": "hermes_send_file", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: give me my mail briefing
+{"intent": "hermes_mail_brief", "entities": {}, "response": "On it.", "confidence": 0.92}
 
 User: push to my phone: the print is done
 {"intent": "push_phone", "entities": {}, "response": "Pushing it.", "confidence": 0.92}
@@ -4786,6 +5038,39 @@ User: weibull of 120, 190, 230, 310, 400+ hours
 User: make an fmea for a pump with bearing, seal and motor
 {"intent": "hephaestus_fmea", "entities": {}, "response": "Thinking of what can fail.", "confidence": 0.92}
 
+User: build a tested tool that works out km per litre
+{"intent": "hephaestus_maker_plan", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: build the tool mileage
+{"intent": "hephaestus_maker_build", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: use the tool mileage: 300 km and 20 litres
+{"intent": "hephaestus_maker_use", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what moved in sales.csv
+{"intent": "hephaestus_what_moved", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what is 15 percent of 2400
+{"intent": "hephaestus_sum", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: orc for a 120 C heat source condensing at 35 C
+{"intent": "hephaestus_orc", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: sco2 brayton cycle 200 bar 700 C
+{"intent": "hephaestus_sco2", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: optimise a combined brayton sco2 orc cycle at 1200 C
+{"intent": "hephaestus_combined_cycle", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: root locus of 1/(s(s+2)(s+4))
+{"intent": "hephaestus_root_locus", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: solar panel output in Pune 5 kW tilt 20
+{"intent": "hephaestus_solar_year", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: design a pump impeller for 50 m3/h 20 m 2900 rpm
+{"intent": "hephaestus_impeller", "entities": {}, "response": "On it.", "confidence": 0.92}
+
 User: headlines from every source about batteries
 {"intent": "prometheus_news_sources", "entities": {}, "response": "Asking every paper.", "confidence": 0.92}
 
@@ -4891,6 +5176,21 @@ User: make a qr code for https://example.com
 User: make a website from notes.md
 {"intent": "prometheus_make_website", "entities": {}, "response": "Building it.", "confidence": 0.92}
 
+User: find leads for vibration sensors sold to pump makers
+{"intent": "prometheus_find_leads", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: watch the competitor Ravi Sensors: example.com
+{"intent": "prometheus_rival_add", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what changed at my competitors
+{"intent": "prometheus_rival_report", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: weigh the evidence: do heat pumps pay off in a mild climate
+{"intent": "prometheus_weigh_evidence", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what is the news in Mumbai
+{"intent": "prometheus_headlines", "entities": {}, "response": "On it.", "confidence": 0.92}
+
 User: based on my notes and my mood, what should I focus on today
 {"intent": "weekly_focus", "entities": {}, "response": "On it.", "confidence": 0.92}
 
@@ -4960,6 +5260,9 @@ User: what kinds of files can you make
 User: narrate: the sun rose slowly over the lake
 {"intent": "orpheus_narrate", "entities": {}, "response": "One moment.", "confidence": 0.92}
 
+User: make a week of posts from idea.m4a
+{"intent": "orpheus_content_week", "entities": {}, "response": "On it.", "confidence": 0.92}
+
 User: put team lunch on my calendar for Friday at 1 pm
 {"intent": "create_event", "entities": {"title": "team lunch", "time": "Friday at 1 pm"}, "response": "On it.", "confidence": 0.92}
 
@@ -5023,6 +5326,36 @@ User: check the last workbook change
 User: undo the last workbook change
 {"intent": "tethys_calc_undo", "entities": {}, "response": "On it.", "confidence": 0.92}
 
+User: set volume to 40
+{"intent": "tethys_sound", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: pause the music
+{"intent": "tethys_playback", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: set brightness to 60
+{"intent": "tethys_brightness", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: close calculator
+{"intent": "tethys_window", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: open my downloads folder
+{"intent": "tethys_open_place", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: take a screenshot
+{"intent": "tethys_screenshot", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: lock the laptop
+{"intent": "tethys_rest", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: how much battery is left
+{"intent": "tethys_battery", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: create a word file called family on the desktop
+{"intent": "tethys_new_file", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: mirror my phone screen
+{"intent": "tethys_phone_screen", "entities": {}, "response": "On it.", "confidence": 0.92}
+
 User: what is on my agenda today
 {"intent": "get_agenda", "entities": {"date": "today"}, "response": "On it.", "confidence": 0.92}
 
@@ -5032,8 +5365,35 @@ User: what is on my agenda tomorrow
 User: what did I get done today
 {"intent": "mnemosyne_lifelog", "entities": {"period": "today"}, "response": "On it.", "confidence": 0.92}
 
+User: start an evening course in CFD, project: flow over my car model
+{"intent": "mnemosyne_course_start", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: today's lesson
+{"intent": "mnemosyne_course_today", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: course answer: the pressure drops where the flow is fast
+{"intent": "mnemosyne_course_answer", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: how is my course going
+{"intent": "mnemosyne_course_review", "entities": {}, "response": "On it.", "confidence": 0.92}
+
 User: what should I do next
 {"intent": "artemis_next_actions", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: which skill should I prove next to become a design engineer in Pune
+{"intent": "artemis_career_gap", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: my resume is resume.pdf
+{"intent": "artemis_resume_set", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: add buy bolts to my to do list
+{"intent": "artemis_todo_add", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what's on my to do list
+{"intent": "artemis_todo_show", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: remove buy bolts from my to do list
+{"intent": "artemis_todo_done", "entities": {}, "response": "On it.", "confidence": 0.92}
 
 User: which bills are due this week
 {"intent": "pluto_list_bills", "entities": {}, "response": "On it.", "confidence": 0.92}
@@ -5058,6 +5418,18 @@ User: inflation in India
 
 User: mandi price of tomato in Maharashtra
 {"intent": "pluto_mandi_price", "entities": {}, "response": "Asking the markets.", "confidence": 0.92}
+
+User: 13 week cash forecast from statement.csv
+{"intent": "pluto_cash_forecast", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: add an unpaid invoice to Asha Engineering: 45000 due 20 January
+{"intent": "pluto_receivable", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what is the stock price of TCS today
+{"intent": "pluto_share_price", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: import my mutual fund statement
+{"intent": "pluto_fund_statement", "entities": {}, "response": "On it.", "confidence": 0.92}
 
 User: which of my goals are at risk
 {"intent": "get_at_risk_goals", "entities": {}, "response": "On it.", "confidence": 0.92}
@@ -5139,6 +5511,12 @@ User: explain this more simply: entropy measures how spread out energy is
 
 User: judge my answer: it always grows; question: what does entropy do in a closed system
 {"intent": "metis_judge_answer", "entities": {}, "response": "One moment.", "confidence": 0.92}
+
+User: analyse the customer feedback in reviews.csv
+{"intent": "metis_feedback_themes", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: write a procedure for the weekly report: I open the sales sheet, then I export it
+{"intent": "metis_process_guide", "entities": {}, "response": "On it.", "confidence": 0.92}
 
 User: remind me every monday at 9 to check the lab log
 {"intent": "set_reminder", "entities": {"task": "check the lab log"}, "response": "On it.", "confidence": 0.92}
@@ -5319,3 +5697,51 @@ User: show the hardware checklist
 
 User: check 9 works
 {"intent": "hardware_check_set", "entities": {"n": "9", "how": "works"}, "response": "On it.", "confidence": 0.92}
+
+User: what needs my decision today
+{"intent": "day_desk", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: check the finished work report.docx against data.pdf
+{"intent": "work_check", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what should you learn from my corrections
+{"intent": "coach_review", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: adopt rule 1
+{"intent": "coach_rules", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: show my routines
+{"intent": "routine_list", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: turn on the routine cash forecast at 7:30
+{"intent": "routine_set", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: switch the cloud off
+{"intent": "cloud_switch", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what did you send to the cloud
+{"intent": "cloud_sent", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: when you hear notion bad, I mean Notepad
+{"intent": "hear_teach", "entities": {"heard": "notion bad", "meant": "Notepad"}, "response": "On it.", "confidence": 0.92}
+
+User: what words do you correct
+{"intent": "hear_taught", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: let AI apps read my calendar
+{"intent": "mcp_access", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: which AI apps are connected
+{"intent": "mcp_apps", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: what are the AI apps waiting for
+{"intent": "mcp_waiting", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: approve request 3
+{"intent": "mcp_decide", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: answer request 4: the blue one
+{"intent": "mcp_answer", "entities": {}, "response": "On it.", "confidence": 0.92}
+
+User: show me what AI apps got
+{"intent": "mcp_given", "entities": {}, "response": "On it.", "confidence": 0.92}

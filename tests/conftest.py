@@ -29,6 +29,11 @@ from unittest.mock import MagicMock
 
 import pytest
 
+# Some packages (garmin-fit-sdk) bring a folder of their own called "tests"; here the name means this one.
+_here = types.ModuleType("tests")
+_here.__path__ = [os.path.dirname(os.path.abspath(__file__))]
+sys.modules["tests"] = _here
+
 
 def _install_fake_module(name: str, **attrs) -> types.ModuleType:
     """Create (or fetch) a fake module under `name`, set attrs, register it.

@@ -8,9 +8,12 @@ Recording stops by itself when you stop speaking. Nothing is sent to the interne
 import logging
 import threading
 import time
+from collections import deque
 import sys
 from typing import Any, Callable, Optional
 import numpy as np
+
+from core import hearing
 # Voice libraries are optional (text mode works without them): import them if they are there, and say clearly
 # what is missing only when this voice component is actually built. sounddevice raises OSError, not
 # ImportError, when the PortAudio library itself is missing.
@@ -116,8 +119,8 @@ def _resolve_device(device: str, compute_type: str) -> tuple[str, str]:
     return device, compute_type
 
 
-#: Names that Whisper seldom gets right by itself. It sees them before it listens.
-NAMES = "Hestia, open WhatsApp. Open Notepad. YouTube, Spotify, Calculator, Chrome, Telegram."
+#: How many pieces of 30 ms from before the first speech are kept.
+PRE_ROLL = 12
 
 
 def tidy(text: str) -> str:
@@ -304,8 +307,8 @@ class HestiaSTT:
         return " ".join(s.text.strip() for s in segments).strip()
 
     def transcribe_audio(self, audio: np.ndarray) -> str:
-        """Apply the configured noise filter and transcribe a pre-recorded
-        audio array (float32, normalized to [-1, 1]).
+        """Transcribe a pre-recorded audio array (float32, normalized to
+        [-1, 1]). The noise filter is used only when the first reading was unsure.
 
         Split out from listen_once() so callers that already have a full
         recorded utterance in hand — notably the voice loop's barge-in
@@ -324,7 +327,6 @@ class HestiaSTT:
         if audio is None or len(audio) == 0:
             return ""
         self._last_audio = audio
-        audio = self.noise_filter.filter(audio, self.samplerate)
         return self._transcribe(audio)
 
     def _record_until_silence(
@@ -347,6 +349,7 @@ class HestiaSTT:
             np.ndarray: The values, as an array.
         """
         frames = []
+        before: deque = deque(maxlen=PRE_ROLL)               # the sound just before you were noticed: a soft "h" or "s" is in it
         silence_counter = 0
         speech_started = False
         start_time = time.time()
@@ -374,6 +377,7 @@ class HestiaSTT:
                 with sd.InputStream(samplerate=self.samplerate, channels=1, dtype='int16') as stream:
                     while True:
                         data, _ = stream.read(chunk_size)
+                        now = time.time()
                         audio_bytes = data.tobytes()
 
                         is_speech = self.vad.is_speech(audio_bytes, self.samplerate)
@@ -382,12 +386,16 @@ class HestiaSTT:
                             if not speech_started:
                                 print("[Speech detected]")
                                 speech_started = True
+                                start_time = now             # the time you took to begin doesn't shorten what you may say
+                                frames.extend(before)
                             silence_counter = 0
                             frames.append(data)
                         else:
                             if speech_started:
                                 silence_counter += 1
                                 frames.append(data)
+                            else:
+                                before.append(data)
 
                         # Stop after `silence_frames` consecutive non-speech VAD
                         # frames (each frame is 30ms), i.e. ~silence_frames*30ms
@@ -396,11 +404,11 @@ class HestiaSTT:
                             print("[Silence detected → stopping]")
                             break
 
-                        if time.time() - start_time > max_duration:
+                        if now - start_time > max_duration:
                             print("[Timeout reached]")
                             break
 
-                        if start_timeout is not None and not speech_started and time.time() - start_time > start_timeout:
+                        if start_timeout is not None and not speech_started and now - start_time > start_timeout:
                             break
 
             except Exception as e:
@@ -456,14 +464,39 @@ class HestiaSTT:
                 audio = np.concatenate(snapshot).astype("float32") / 32768.0
                 if len(audio) < min_samples:
                     continue
-                text = self._transcribe(audio)
+                text = self._transcribe(audio, careful=False)
                 if text:
                     on_partial(text)
             except Exception:
                 continue
 
+    def _likely(self, audio: np.ndarray) -> list:
+        """Your languages, the likeliest first. Whisper alone takes Hindi for Urdu, or a short "yes" for Welsh.
+
+        Args:
+            audio (np.ndarray): Audio samples.
+
+        Returns:
+            list: Two codes when it could be either, otherwise one; empty lets the model decide.
+        """
+        mine = getattr(self, "languages", None)
+        if not mine:
+            return []
+        if len(mine) == 1:
+            return [mine[0]]
+        try:
+            _, _, every = self.model.detect_language(audio)
+            sure = dict(every)
+            # What sounds like Urdu to the model is Hindi here; the difference is only in the writing.
+            score = {x: sure.get(x, 0.0) + (sure.get("ur", 0.0) if x == "hi" and "ur" not in mine else 0.0) for x in mine}
+            first, second = sorted(mine, key=lambda x: -score[x])[:2]
+            return [first, second] if score[second] >= 0.35 * score[first] else [first]
+        except Exception:
+            logging.getLogger(__name__).debug("the language couldn't be told", exc_info=True)
+            return [mine[0]]
+
     def _spoken(self, audio: np.ndarray) -> Optional[str]:
-        """Which of your languages it is. Whisper alone takes Hindi for Urdu, or a short "yes" for Welsh.
+        """Which of your languages it is.
 
         Args:
             audio (np.ndarray): Audio samples.
@@ -471,41 +504,58 @@ class HestiaSTT:
         Returns:
             Optional[str]: The code; None lets the model decide.
         """
-        mine = getattr(self, "languages", None)
-        if not mine:
-            return None
-        if len(mine) == 1:
-            return mine[0]
-        try:
-            _, _, every = self.model.detect_language(audio)
-            sure = dict(every)
-            # What sounds like Urdu to the model is Hindi here; the difference is only in the writing.
-            return max(mine, key=lambda x: sure.get(x, 0.0) + (sure.get("ur", 0.0) if x == "hi" and "ur" not in mine else 0.0))
-        except Exception:
-            logging.getLogger(__name__).debug("the language couldn't be told", exc_info=True)
-            return mine[0]
+        return next(iter(self._likely(audio)), None)
 
-    def _transcribe(self, audio: np.ndarray) -> str:
-        """Transcribe audio array using Whisper.
+    def _read(self, audio: np.ndarray, language: Optional[str], beam: int = 3) -> tuple:
+        """One reading by the model.
 
         Args:
             audio (np.ndarray): Audio samples.
+            language (Optional[str]): The code; None lets the model decide.
+            beam (int): How many possibilities it follows at a time. Defaults to ``3``.
+
+        Returns:
+            tuple: The words, and how sure it was (None when it didn't say).
+        """
+        given = hearing.prompt(language)
+        segments, _ = self.model.transcribe(audio, language=language, beam_size=beam, initial_prompt=given,
+                                            condition_on_previous_text=False, temperature=0.0)
+        parts = hearing.spoken_parts(segments)
+        text = " ".join(s.text.strip() for s in parts).strip()
+        if hearing.echo(text, given) or hearing.looping(text):                                                              # it repeated the names because nobody spoke
+            return "", None
+        return text, hearing.sureness(parts)
+
+    def _transcribe(self, audio: np.ndarray, careful: bool = True) -> str:
+        """Transcribe audio array using Whisper. An unsure reading is tried again in another way, and the surer one counts.
+
+        Args:
+            audio (np.ndarray): Audio samples.
+            careful (bool): Whether to try again when unsure; captions while you speak don't. Defaults to ``True``.
 
         Returns:
             str: The text.
         """
         try:
-            language = self._spoken(audio) if self.language == "auto" else self.language
-            segments, _ = self.model.transcribe(
-                audio,
-                language=language,
-                beam_size=3,
-                initial_prompt=NAMES if language == "en" else None,
-            )
+            if hearing.faint(audio, self.samplerate):                                              # made louder, noise turns into invented words
+                print("Got: (nothing, the recording is only noise)")
+                return ""
+            audio = hearing.level(audio)
+            could = self._likely(audio) if self.language == "auto" else [self.language]
+            language = could[0] if could else None
+            text, sure = self._read(audio, language)
+            if careful and len(could) > 1 and text:                                                # English with an accent, or Hindi?
+                other, how = self._read(audio, could[1])
+                if other and sure is not None and how is not None and how > sure + 0.15:
+                    language, text, sure = could[1], other, how
+            if careful and text and sure is not None and sure < hearing.UNSURE:
+                cleaner = getattr(self, "noise_filter", None)
+                again = cleaner.filter(audio, self.samplerate) if cleaner is not None else audio     # only now: cleaning also takes parts of words away
+                other, how = self._read(again, language, beam=5)
+                if other and how is not None and how > sure:
+                    text, sure = other, how
             from core.devanagari import romanise
-            text = romanise(tidy(" ".join(s.text.strip() for s in segments)))
-            if len(text) > 12 and text.strip(" .").lower() in NAMES.lower():                # it repeated the names because nobody spoke
-                text = ""
+            text = hearing.correct(romanise(tidy(text)))
             print(f"Got: {text}")
             return text
         except Exception as e:

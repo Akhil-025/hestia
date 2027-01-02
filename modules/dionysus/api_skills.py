@@ -526,12 +526,26 @@ def _f1(text: str) -> tuple[str, dict]:
     Returns:
         tuple[str, dict]: The answer.
     """
-    base = "https://api.jolpi.ca/ergast/f1/current/"
+    def latest(what: str, limit: int) -> dict:
+        """From this season, or from the one before while nobody has raced yet.
+
+        Args:
+            what (str): The end of the address.
+            limit (int): How many rows.
+
+        Returns:
+            dict: The list with its first entry, or an empty one.
+        """
+        for season in ("current", str(datetime.now().year - 1)):
+            d = (hub.get("jolpica", f"https://api.jolpi.ca/ergast/f1/{season}/{what}.json", {"limit": limit}, ttl=3600) or {}).get("MRData") or {}
+            rows = (d.get("StandingsTable") or {}).get("StandingsLists") or (d.get("RaceTable") or {}).get("Races") or []
+            if rows:
+                return rows[0]
+        return {}
     if re.search(r"standing|table|points|championship|leading", text, re.I):
-        lists = hub.get("jolpica", base + "driverstandings.json", {"limit": 10}, ttl=3600)["MRData"]["StandingsTable"]["StandingsLists"]
-        if lists:
-            rows = [(s.get("position") or s.get("positionText"), f"{s['Driver']['givenName']} {s['Driver']['familyName']}", s["points"]) for s in lists[0]["DriverStandings"]]
-            return f"Formula 1 {lists[0]['season']} after {lists[0]['round']} races:\n" + "\n".join(f"{p}. {n}, {pts} points" for p, n, pts in rows), {"standings": rows}
+        if table := latest("driverstandings", 10):
+            rows = [(s.get("position") or s.get("positionText"), f"{s['Driver']['givenName']} {s['Driver']['familyName']}", s["points"]) for s in table["DriverStandings"]]
+            return f"Formula 1 {table['season']} after {table['round']} races:\n" + "\n".join(f"{p}. {n}, {pts} points" for p, n, pts in rows), {"standings": rows}
     if not re.search(r"last|result|won|winner", text, re.I):
         for season in ("current", str(datetime.now().year + 1)):
             races = (hub.get("jolpica", f"https://api.jolpi.ca/ergast/f1/{season}/races.json", {"limit": 40}, ttl=21600) or {"MRData": {"RaceTable": {"Races": []}}})["MRData"]["RaceTable"]["Races"]
@@ -543,7 +557,9 @@ def _f1(text: str) -> tuple[str, dict]:
         words = "The calendar of the next season isn't there yet. "
     else:
         words = ""
-    r = hub.get("jolpica", base + "last/results.json", {"limit": 5}, ttl=3600)["MRData"]["RaceTable"]["Races"][0]
+    r = latest("last/results", 5)
+    if not r:
+        raise ValueError(f"{words}I can't find a race result just now")
     rows = [(x["position"], f"{x['Driver']['givenName']} {x['Driver']['familyName']}", x["Constructor"]["name"]) for x in r["Results"]]
     return f"{words}Last race, the {r['raceName']} on {r['date']}:\n" + "\n".join(f"{p}. {n} ({c})" for p, n, c in rows), {"race": r["raceName"], "results": rows}
 

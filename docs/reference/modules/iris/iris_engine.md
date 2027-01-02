@@ -120,6 +120,22 @@ The text in an image, for other modules through the Query Port (Pluto reading a 
 - `Optional[dict]`: ``text`` and ``engine`` (``""`` when nothing could read it), or None when the file
   isn't there.
 
+### IrisEngine.query_recording_text
+
+```python
+query_recording_text(params: dict) -> dict
+```
+
+What is said in a recording, with times, for a module that works on the words.
+
+**Arguments**
+
+- `params` (`dict`): ``path`` of a sound or video file.
+
+**Returns**
+
+- `dict`: ``parts`` (``start`` in seconds and ``text``), or ``problem`` with a sentence.
+
 ### IrisEngine.query_media_index
 
 ```python

@@ -54,13 +54,27 @@ def asker() -> Optional[Asker]:
     return _asker.get()
 
 
+_count = 0
+
+
 def remember_typed(text: str) -> None:
     """Keep the request as it came in, for this request only.
 
     Args:
         text (str): What you typed or said.
     """
+    global _count
     _typed.set(text or "")
+    _count += 1
+
+
+def turn() -> int:
+    """How many requests came in since the start, from anybody. Two requests followed each other when their numbers do.
+
+    Returns:
+        int: The number of the present one.
+    """
+    return _count
 
 
 def as_typed(text: str) -> str:

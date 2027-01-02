@@ -2,6 +2,10 @@
 
 | You want to | Read |
 |---|---|
+| **Use Hestia from morning to night** | [EVERY-DAY](EVERY-DAY.md), one page |
+| Connect mail and calendar, and what to say | [EMAIL](EMAIL.md) |
+| Let Claude, Cursor and other AI apps use Hestia | [MCP](MCP.md) |
+| What was done with the list of 96 repositories | [REPOSITORIES](REPOSITORIES.md) |
 | Know what Hestia is and install her | [README](../README.md) |
 | Connect your phone, iPad, TV, other computers or an Echo | [DEVICES](DEVICES.md), step by step |
 | Get the free keys for services on the internet | [API_KEYS](API_KEYS.md), step by step |

@@ -38,9 +38,11 @@ pyserial                  # boards on USB: Arduino, ESP32 (Hephaestus)
 sympy                     # exact mathematics (Hephaestus)
 pint                      # checks units in equations
 CoolProp                  # properties of water, steam, air and refrigerants
+pvlib                     # a year of solar power (Hephaestus)
 matplotlib                # plots and figures
 openpyxl                  # spreadsheets (Metis, tables from pictures)
 pandas                    # tables of measurements and statements
+python-dateutil           # appointments that repeat (Hermes)
 scikit-learn              # which voice is who in a meeting
 psutil>=5.9               # how busy the computer is
 keyring                   # keeps the vault's key in Windows' own password store
@@ -111,6 +113,8 @@ polars>=0.19.12
 xgboost>=2.0.0
 lightgbm>=4.1.0           # modules/pluto/forecasting.py
 PyPortfolioOpt>=1.5.5     # modules/pluto/portfolio.py
+casparser>=1.5            # scripts/import_funds.py: the CAMS/KFintech statement
+garmin-fit-sdk            # workouts as FIT files (Apollo)
 vectorbt>=0.25.0          # modules/pluto/backtest.py
 plotly<6                  # vectorbt imports Scattermapbox, which Plotly 6 renamed
 langgraph>=0.0.10         # modules/pluto/agents.py

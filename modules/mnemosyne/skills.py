@@ -119,11 +119,11 @@ def plan_exam(mn: Any, text: str, m: dict) -> tuple[str, dict]:
     mine = [r for r in rows if not subject or subject in f"{r.get('subject') or ''} {r['fact_key']}".lower().replace("_", " ")]
     if not mine:
         have = sorted({r["subject"] for r in rows if r.get("subject")})
-        raise ValueError(f"You have no study cards about {subject or 'anything'}. " + (f"You have cards on {listed(have[:6])}" if have else "Add some first: \"add to my study material: entropy is a measure of disorder\""))
+        raise ValueError(f"You have no study cards about {subject or 'anything'}. " + (f"You have cards on {listed(have[:6])}" if have else "Add some first: \"add to my study material: entropy is a measure of disorder\"") + f". For study hours in your calendar, say \"plan my study week{' for ' + subject if subject else ''} with 10 hours\"")
     cards = []
     for r in mine:
         last = date.fromisoformat(r["last_reviewed"][:10]) if r.get("last_reviewed") else None
-        cards.append({"key": r["fact_key"], "stability": max(0.6, float(r.get("interval_days") or 0)) if last else 0.4, "age": (today - last).days if last else 6, "ease": min(3.0, max(1.3, float(r.get("ease") or 2.5)))})
+        cards.append({"key": r["fact_key"], "stability": max(0.6, float(r.get("stability") or r.get("interval_days") or 0)) if last else 0.4, "age": (today - last).days if last else 6, "ease": min(3.0, max(1.3, float(r.get("ease") or 2.5)))})
     per_day = max(5, math.ceil(len(cards) * 4 / days)) if days < 12 else max(5, math.ceil(len(cards) * 5 / days))
     p = exam_plan(cards, days, per_day)
     name = f"{subject} " if subject else ""
@@ -283,3 +283,7 @@ def knowledge_map(mn: Any, text: str, m: dict) -> tuple[str, dict]:
 from modules.mnemosyne import memory_skills  # noqa: E402  (these files use the frame above)
 
 SKILLS.items.update(memory_skills.SKILLS.items)
+
+from modules.mnemosyne import tutor_skills  # noqa: E402  (these files use the frame above)
+
+SKILLS.items.update(tutor_skills.SKILLS.items)

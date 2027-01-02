@@ -547,6 +547,8 @@ def learn_programs() -> None:
             names = {re.sub(r"\s+", " ", n).strip().lower() for n in hands().programs()}
             _installed.update(n for n in names if 1 < len(n) < 40)
             words.PROGRAMS.update(_installed)
+            from core import start_menu
+            start_menu.entries()                                   # so that "open" and a program's name is understood without the language model
         except Exception as exc:
             logger.info("The screen can't be used here: %s", exc)
     threading.Thread(target=go, daemon=True, name="hestia-programs").start()

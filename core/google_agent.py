@@ -16,8 +16,10 @@ Design notes
 from __future__ import annotations
 
 import base64
+import json
 import logging
 import os
+import re
 import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -89,6 +91,7 @@ class Email:
     sender: str
     snippet: str
     date: str
+    to: str = ""
 
     @classmethod
     def from_api(cls, msg_id: str, detail: dict[str, Any]) -> "Email":
@@ -111,6 +114,7 @@ class Email:
             sender=headers.get("From") or "Unknown",
             snippet=detail.get("snippet") or "",
             date=headers.get("Date") or "",
+            to=headers.get("To") or "",
         )
 
     def to_dict(self) -> dict[str, str]:
@@ -137,6 +141,7 @@ class CalendarEvent:
     end: str
     location: str
     description: str
+    attendees: tuple = ()          # (address, name, whether it is you)
 
     @classmethod
     def from_api(cls, raw: dict[str, Any]) -> "CalendarEvent":
@@ -157,6 +162,7 @@ class CalendarEvent:
             end=end.get("dateTime") or end.get("date") or "",
             location=raw.get("location") or "",
             description=raw.get("description") or "",
+            attendees=tuple((str(a.get("email") or ""), str(a.get("displayName") or ""), bool(a.get("self"))) for a in raw.get("attendees") or [] if not a.get("resource")),
         )
 
     def to_dict(self) -> dict[str, str]:
@@ -230,6 +236,11 @@ class HestiaGoogleAgent:
         self._credentials_path = Path(credentials_path).resolve()
         self._token_path = Path(token_path).resolve()
         self._timezone = timezone
+        #: Why the last call failed, in words for you; "" after one that worked. The lists below are empty either way, so whoever shows them
+        #: must look here before saying "no mail".
+        self.trouble: str = ""
+        if not self._allow_modify and GMAIL_MODIFY_SCOPE in _granted(self._token_path):
+            self._allow_modify, self._scopes = True, sorted(set(SCOPES) | {GMAIL_MODIFY_SCOPE})
         self._creds: Any = None          # google.oauth2.credentials.Credentials
         self._gmail: Any = None          # googleapiclient Resource
         self._calendar: Any = None       # googleapiclient Resource
@@ -238,12 +249,16 @@ class HestiaGoogleAgent:
     # Authentication
     # ------------------------------------------------------------------
 
-    def authenticate(self) -> None:
+    def authenticate(self, interactive: bool = True, allow_changes: Optional[bool] = None) -> None:
         """Run the OAuth2 flow if required, cache the token, and build API
         service clients.
 
         On first call (no cached token) this opens a browser window.
         Subsequent calls reuse or silently refresh the cached token.
+
+        Args:
+            interactive (bool): Whether the browser may be opened. Without it an ended sign-in raises at once. Defaults to ``True``.
+            allow_changes (Optional[bool]): Ask for the right to file mail, too. Optional; as set up.
 
         Raises:
             AuthenticationError: If authentication cannot be completed for any reason.
@@ -260,8 +275,10 @@ class HestiaGoogleAgent:
                 "Run: pip install google-api-python-client google-auth-oauthlib"
             ) from exc
 
+        if allow_changes:
+            self._allow_modify, self._scopes = True, sorted(set(SCOPES) | {GMAIL_MODIFY_SCOPE})
         creds = self._load_cached_token(Credentials)
-        creds = self._ensure_valid(creds, Request, InstalledAppFlow)
+        creds = self._ensure_valid(creds, Request, InstalledAppFlow) if interactive else self._without_browser(creds, Request)
         self._persist_token(creds)
         self._creds = creds
 
@@ -274,6 +291,53 @@ class HestiaGoogleAgent:
             ) from exc
 
         logger.info("Google API authentication successful.")
+
+    def _without_browser(self, creds: Any, Request: type) -> Any:
+        """Renew the sign-in if that works without you.
+
+        Args:
+            creds (Any): The stored sign-in.
+            Request (type): Google's class for renewing it.
+
+        Returns:
+            Any: A valid sign-in.
+
+        Raises:
+            AuthenticationError: When you have to sign in again.
+        """
+        if creds and creds.valid:
+            return creds
+        if creds and creds.expired and creds.refresh_token:
+            try:
+                creds.refresh(Request())
+                return creds
+            except Exception as exc:
+                self._note(exc)
+                raise AuthenticationError(self.trouble) from exc
+        self.trouble = "You haven't signed in to Google yet" if not self._token_path.exists() else "Your sign-in at Google has ended"
+        raise AuthenticationError(self.trouble)
+
+    def _note(self, exc: Exception) -> None:
+        """Keep why a call failed, in words for you. An ended sign-in also closes the connection.
+
+        Args:
+            exc (Exception): What happened.
+        """
+        t, kind = str(exc), type(exc).__name__
+        status = getattr(getattr(exc, "resp", None), "status", None)
+        if kind == "RefreshError" or "invalid_grant" in t or str(status) == "401":
+            self.trouble = "Your sign-in at Google has ended"
+            self._gmail = self._calendar = None
+        elif str(status) == "403" and "insufficient" in t.lower():
+            self.trouble = "Google hasn't given me the right for that"
+        elif str(status) == "403" and ("has not been used" in t or "disabled" in t):
+            self.trouble = "The Gmail or Calendar API is switched off in your Google Cloud project"
+        elif str(status) in ("403", "429") and re.search("rate|quota", t, re.I):
+            self.trouble = "Google says I asked too often. Try again in a minute"
+        elif kind in ("TransportError", "ServerNotFoundError", "gaierror", "TimeoutError", "ConnectionError", "timeout"):
+            self.trouble = "I can't reach Google right now. Is the laptop online?"
+        else:
+            self.trouble = f"Google didn't answer as it should ({status or kind})"
 
     def is_authenticated(self) -> bool:
         """Return ``True`` if both Gmail and Calendar clients are ready.
@@ -355,16 +419,18 @@ class HestiaGoogleAgent:
                         userId="me",
                         id=msg["id"],
                         format="metadata",
-                        metadataHeaders=["Subject", "From", "Date"],
+                        metadataHeaders=["Subject", "From", "To", "Date"],
                     )
                     .execute()
                 )
                 emails.append(Email.from_api(msg["id"], detail))
 
             logger.info("read_emails: fetched %d message(s).", len(emails))
+            self.trouble = ""
             return emails
 
-        except Exception:
+        except Exception as exc:
+            self._note(exc)
             logger.exception("read_emails failed.")
             return []
 
@@ -401,12 +467,66 @@ class HestiaGoogleAgent:
         """
         return self._modify_labels(message_ids, remove=["UNREAD"])
 
-    def _modify_labels(self, message_ids: list[str], *, remove: list[str]) -> int:
-        """Remove labels from messages, in groups, if you allowed changes to the mailbox.
+    def change(self, message_ids: list[str], what: str) -> int:
+        """Change mails. Nothing is ever deleted for good.
+
+        Args:
+            message_ids (list[str]): The mails.
+            what (str): ``read``, ``unread``, ``star``, ``archive`` or ``trash``.
+
+        Returns:
+            int: How many.
+        """
+        add, remove = {"read": ([], ["UNREAD"]), "unread": (["UNREAD"], []), "star": (["STARRED"], []), "archive": ([], ["INBOX"]), "trash": (["TRASH"], ["INBOX"])}[what]
+        return self._modify_labels(message_ids, remove=remove, add=add)
+
+    def message(self, message_id: str) -> tuple[bytes, str]:
+        """A whole mail as it was sent.
+
+        Args:
+            message_id (str): The mail.
+
+        Returns:
+            tuple[bytes, str]: The mail and its conversation; empty when it can't be read, with the reason in ``trouble``.
+        """
+        self._require_auth()
+        try:
+            got = self._gmail.users().messages().get(userId="me", id=message_id, format="raw").execute()
+            self.trouble = ""
+            raw = str(got.get("raw") or "")
+            return base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)), str(got.get("threadId") or "")
+        except Exception as exc:
+            self._note(exc)
+            logger.warning("message %r could not be read.", message_id, exc_info=True)
+            return b"", ""
+
+    def send_raw(self, raw: bytes, thread: str = "") -> bool:
+        """Send a finished mail.
+
+        Args:
+            raw (bytes): The mail.
+            thread (str): The conversation it belongs to. Defaults to ``''``.
+
+        Returns:
+            bool: Whether it went; the reason is in ``trouble``.
+        """
+        self._require_auth()
+        try:
+            self._gmail.users().messages().send(userId="me", body={"raw": base64.urlsafe_b64encode(raw).decode(), **({"threadId": thread} if thread else {})}).execute()
+            self.trouble = ""
+            return True
+        except Exception as exc:
+            self._note(exc)
+            logger.warning("A mail could not be sent.", exc_info=True)
+            return False
+
+    def _modify_labels(self, message_ids: list[str], *, remove: list[str], add: Optional[list[str]] = None) -> int:
+        """Change the labels of messages, in groups, if you allowed changes to the mailbox.
 
         Args:
             message_ids (list[str]): The marks of the mails.
             remove (list[str]): The labels to take away.
+            add (Optional[list[str]]): The labels to give. Optional.
 
         Returns:
             int: The number.
@@ -428,12 +548,13 @@ class HestiaGoogleAgent:
             for start in range(0, len(ids), 1000):
                 chunk = ids[start:start + 1000]
                 self._gmail.users().messages().batchModify(
-                    userId="me", body={"ids": chunk, "removeLabelIds": remove}
+                    userId="me", body={"ids": chunk, "removeLabelIds": remove, **({"addLabelIds": add} if add else {})}
                 ).execute()
                 done += len(chunk)
             logger.info("modify_labels: %d message(s), removed %s.", done, remove)
             return done
-        except Exception:
+        except Exception as exc:
+            self._note(exc)
             logger.exception("batchModify failed after %d message(s).", done)
             return done
 
@@ -467,7 +588,8 @@ class HestiaGoogleAgent:
             logger.info("send_email: message sent to %r.", to)
             return True
 
-        except Exception:
+        except Exception as exc:
+            self._note(exc)
             logger.exception("send_email to %r failed.", to)
             return False
 
@@ -513,9 +635,11 @@ class HestiaGoogleAgent:
 
             events = [CalendarEvent.from_api(e) for e in result.get("items") or []]
             logger.info("list_events: fetched %d event(s).", len(events))
+            self.trouble = ""
             return events
 
-        except Exception:
+        except Exception as exc:
+            self._note(exc)
             logger.exception("list_events failed.")
             return []
 
@@ -590,7 +714,8 @@ class HestiaGoogleAgent:
             )
             return True
 
-        except Exception:
+        except Exception as exc:
+            self._note(exc)
             logger.exception("create_event %r failed.", title)
             return False
 
@@ -629,8 +754,10 @@ class HestiaGoogleAgent:
                 )
                 .execute()
             )
+            self.trouble = ""
             return [CalendarEvent.from_api(e) for e in result.get("items") or []]
-        except Exception:
+        except Exception as exc:
+            self._note(exc)
             logger.exception("list_events_between failed.")
             return []
 
@@ -737,7 +864,8 @@ class HestiaGoogleAgent:
             ).execute()
             logger.info("delete_event: event %r deleted.", event_id)
             return True
-        except Exception:
+        except Exception as exc:
+            self._note(exc)
             logger.exception("delete_event %r failed.", event_id)
             return False
 
@@ -880,7 +1008,7 @@ class HestiaGoogleAgent:
         flow = InstalledAppFlow.from_client_secrets_file(
             str(self._credentials_path), self._scopes
         )
-        creds = flow.run_local_server(port=0)
+        creds = flow.run_local_server(port=0, timeout_seconds=300)          # closing the browser window must not hang Hestia for ever
         logger.info("OAuth2 authorisation completed.")
         return creds
 
@@ -922,6 +1050,22 @@ class HestiaGoogleAgent:
 # ---------------------------------------------------------------------------
 # Module-level pure helpers
 # ---------------------------------------------------------------------------
+
+def _granted(path: Path) -> list[str]:
+    """The rights that the stored sign-in has.
+
+    Args:
+        path (Path): Its file.
+
+    Returns:
+        list[str]: Google's names of them.
+    """
+    try:
+        got = json.loads(path.read_text(encoding="utf-8")).get("scopes") or []
+        return got.split() if isinstance(got, str) else list(got)
+    except (OSError, ValueError, AttributeError):
+        return []
+
 
 def _clamp(value: int, lo: int, hi: int) -> int:
     """Keep a number within limits.

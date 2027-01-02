@@ -10,7 +10,7 @@ const VoiceChat = (function () {
   const S = { on: false, state: 'idle', ctx: null, stream: null, node: null, src: null, analyser: null, caps: null,
     frames: [], preroll: [], speaking: false, speechMs: 0, silenceMs: 0, floor: 0.004, muted: false, ptt: false,
     pttDown: false, abort: null, playing: [], nextAt: 0, level: 0, outLevel: 0, turnId: 0, browserRec: null, raf: 0,
-    wake: false, awakeUntil: 0, asleep: false, checkId: 0, verdict: null, held: null, skip: false, lock: null, look: 0, sure: null, before: '', beforeTimer: 0 };
+    wake: false, awakeUntil: 0, asleep: false, checkId: 0, verdict: null, held: null, skip: false, lock: null, look: 0, sure: null, before: '', beforeTimer: 0, asked: false };
   const FRAME_MS = 20, START_MS = 120, END_MS = 750, LOOK_MS = [220, 440], SURE = [0.8, 0.6], PATIENT_MS = 1500, PREROLL_MS = 400, MAX_MS = 30000, MIN_SPEECH_MS = 280,
     CHECK_MS = 1700, AWAKE_MS = 8000;      // only this much is sent to find out whether you said "Hey Hestia"
 
@@ -197,6 +197,7 @@ const VoiceChat = (function () {
     S.before = '';
     if (!S.caps.tts) fd.append('speak', '0');
     if (wake) fd.append('wake', '1');
+    else if (audio && S.wake && !S.ptt && !S.asked) fd.append('open', '1');         // just after an answer: only what sounds like a request counts
     S.abort = new AbortController();
     let resp;
     try { resp = await fetch('/api/voice/converse', { method: 'POST', body: fd, headers: headers(), signal: S.abort.signal }); }
@@ -238,7 +239,7 @@ const VoiceChat = (function () {
           } else if (ev.t === 'audio') {
             await playWav(ev.wav, id);
           } else if (ev.t === 'done') {
-            reply = ev.text || reply;
+            reply = ev.text || reply; S.asked = /\?\s*$/.test(reply);
             if (!S.caps.tts) browserSpeak(reply, spokenUpTo, true);
             bubble = addBubble('', 'hestia', new Date()); setBubbleText(bubble, reply || '…');
           } else if (ev.t === 'error') { $('vc-her').textContent = ev.message; }

@@ -8,6 +8,8 @@ owns_nouns:
 - option
 - playbook
 - outcome
+- deal
+- plan_test
 never_owns:
 - executing the steps of a decision
 tables:
@@ -25,16 +27,23 @@ heartbeat_jobs: []
 health_checks: []
 intents:
 - ares_analyse_risk
+- ares_break_plan
 - ares_career_ranking
+- ares_compare_criteria
 - ares_competitive_analysis
 - ares_contingency_plan
+- ares_deal_review
+- ares_deal_set
+- ares_decision_entry
 - ares_decision_matrix
 - ares_decision_support
 - ares_decision_value
 - ares_delete_playbook
 - ares_game_theory
+- ares_judgement
 - ares_list_playbooks
 - ares_log_decision
+- ares_look_back
 - ares_outcome_stats
 - ares_pairwise_ranking
 - ares_premortem_analysis
@@ -61,9 +70,12 @@ autonomy_defaults:
   - ares_career_ranking
   - ares_competitive_analysis
   - ares_contingency_plan
+  - ares_deal_set
+  - ares_decision_entry
   - ares_decision_matrix
   - ares_decision_support
   - ares_log_decision
+  - ares_look_back
   - ares_premortem_analysis
   - ares_record_outcome
   - ares_run_playbook
@@ -74,8 +86,12 @@ autonomy_defaults:
   - ares_swot_analysis
   - ares_war_room_briefing
   L3 silent:
+  - ares_break_plan
+  - ares_compare_criteria
+  - ares_deal_review
   - ares_decision_value
   - ares_game_theory
+  - ares_judgement
   - ares_list_playbooks
   - ares_outcome_stats
   - ares_pairwise_ranking

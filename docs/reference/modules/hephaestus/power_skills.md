@@ -54,6 +54,28 @@ Temperatures in a request.
 
 - `list[float]`: In kelvin.
 
+## efficiency
+
+```python
+efficiency(text: str, part: str, default: float) -> float
+```
+
+The efficiency of a machine in a request: one named for that part, else one for all, never a temperature or a pressure ratio.
+
+**Arguments**
+
+- `text` (`str`): The request.
+- `part` (`str`): Regular expression for the part, such as ``turbine``.
+- `default` (`float`): What to take when none is given.
+
+**Returns**
+
+- `float`: From just above 0 to 1.
+
+**Raises**
+
+- `ValueError`: When it is above 100%.
+
 ## cycle
 
 ```python

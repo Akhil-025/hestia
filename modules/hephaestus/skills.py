@@ -672,7 +672,15 @@ from modules.hephaestus import api_skills  # noqa: E402  (these files use the fr
 
 SKILLS.items.update(api_skills.SKILLS.items)
 
-from modules.hephaestus import bench_skills, dynamics_skills, method_skills, power_skills  # noqa: E402  (these files use the frame above)
+from modules.hephaestus import bench_skills, dynamics_skills, impeller_skills, locus_skills, method_skills, plant_skills, power_skills, sun_skills  # noqa: E402  (these files use the frame above)
 
-for _more in (dynamics_skills, power_skills, bench_skills, method_skills):
+for _more in (impeller_skills, plant_skills, dynamics_skills, locus_skills, power_skills, sun_skills, bench_skills, method_skills):
     SKILLS.items.update(_more.SKILLS.items)
+
+from modules.hephaestus import maker_skills  # noqa: E402  (these files use the frame above)
+
+SKILLS.items.update(maker_skills.SKILLS.items)
+
+from modules.hephaestus import sum_skills  # noqa: E402  (these files use the frame above)
+
+SKILLS.items.update(sum_skills.SKILLS.items)

@@ -231,3 +231,7 @@ _ORDER = ("dionysus_game_move", "dionysus_party_game", "dionysus_party_room", "d
 _OLD = dict(SKILLS.items)
 SKILLS.items.clear()
 SKILLS.items.update({**{k: _NEW[k] for k in _ORDER}, **_OLD, **_NEW})
+
+from modules.dionysus import listen_skills  # noqa: E402  (last: "play ..." is the widest phrase)
+
+SKILLS.items.update(listen_skills.SKILLS.items)

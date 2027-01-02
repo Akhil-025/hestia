@@ -492,6 +492,24 @@ Say, for example: "how are you today" or "what is fft".
 
 - `dict`: Response dict with the reply text under ``response``.
 
+### CoreModule._from_outside
+
+```python
+_from_outside(query: str) -> tuple
+```
+
+A free model's answer to a question about the world, when you switched that on. Hestia prepares the question, lets the model use
+her calculators and searches, and checks the answer (``core/aide.py``). No memory, name or earlier talk goes out; only after an answer
+from there may a short question lean on it. Any doubt, limit or fault gives nothing, and the model on this computer answers as always.
+
+**Arguments**
+
+- `query` (`str`): Your words.
+
+**Returns**
+
+- `tuple`: The ``Aided`` answer or None, and what was found for the model on this computer when none outside answered.
+
 ### CoreModule.stream_chat
 
 ```python

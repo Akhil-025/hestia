@@ -934,6 +934,9 @@ class EverydayManager:
         total = _amt(entities, "amount", "total", "bill")
         names = _people(entities.get("people_names") or entities.get("with") or entities.get("names"))
         people = _num(entities, "people", "count", "ways")
+        if (total is None or people is None) and (m := re.search(r"([\d,]+(?:\.\d+)?)\s*(k)?\b.*?\b(?:between|among|amongst|by|across|into|with)\s+(\d{1,2})\b", str(entities.get("raw_query") or ""), re.I)):
+            total = total if total is not None else float(m[1].replace(",", "")) * (1000 if m[2] else 1)      # "split 12000 among 7 people" holds both
+            people = people if people is not None else float(m[3])
         if people is None and names:
             people = len(names) + 1                        # the named people plus you
         if total is None or people is None or people != int(people):

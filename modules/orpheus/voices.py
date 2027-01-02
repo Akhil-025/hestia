@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Optional
 
 from core import api_hub as hub
-from core import creative
+from core import cloud_gate, creative
 
 logger = logging.getLogger(__name__)
 
@@ -144,6 +144,7 @@ def _edge(text: str, a: Actor, lang: str, out: Path) -> str:
     except ImportError as exc:
         raise ValueError("The voices of Edge need one package: pip install edge-tts") from exc
     hub.need("edgevoices")
+    cloud_gate.guard("edgevoices", text)
     hub.spend("edgevoices")
     _, f, m = LANGUAGES[lang]
     voices = dict.fromkeys((a.english if a.english and lang == "english" else f if a.female else m, f if a.female else m, m if a.female else f))

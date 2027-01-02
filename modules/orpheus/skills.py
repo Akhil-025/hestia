@@ -297,6 +297,10 @@ from modules.orpheus import studio_skills  # noqa: E402  (it uses the frame abov
 
 SKILLS.items.update(studio_skills.SKILLS.items)
 
+from modules.orpheus import content_skills  # noqa: E402  (before the forge, whose phrases are wider)
+
+SKILLS.items.update(content_skills.SKILLS.items)
+
 from modules.orpheus import forge_skills  # noqa: E402  (last, because it takes whatever names a kind of file)
 
 SKILLS.items.update(forge_skills.SKILLS.items)

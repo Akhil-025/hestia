@@ -37,7 +37,7 @@ from core.workflows import Workflows
 logger = logging.getLogger(__name__)
 
 EVENING = {"What you did today": "what did I get done today", "Still open": "what are my overdue tasks", "Tomorrow": "what is on my agenda tomorrow", "Deadlines": "which of my goals are at risk", "Promises": "what did I promise people by email", "Weather tomorrow": "what is the weather tomorrow"}
-MORNING = {"Today": "what is on my agenda today", "Weather": "what is the weather today", "First": "what should I do next", "Bills": "which bills are due this week", "Promises": "what did I promise people by email", "How you are": "how ready am I today"}
+MORNING = {"Today": "what is on my agenda today", "Weather": "what is the weather today", "To do": "what's on my to do list", "First": "what should I do next", "Bills": "which bills are due this week", "Promises": "what did I promise people by email", "How you are": "how ready am I today"}
 
 
 class Platform:

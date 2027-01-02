@@ -773,7 +773,9 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
                 personal = mem.personal_context(query)
             except Exception:
                 logger.debug("personal_context failed", exc_info=True)
-        if not personal and not extra:
+        from modules.hestia.desk_skills import rules_for_chat
+        rules = rules_for_chat() if not is_guest() and not is_shared() else ""
+        if not personal and not extra and not rules:
             return f"You are Hestia. Answer concisely in 1-2 sentences. {_CHAT_LIMITS}\n\nQuestion: {query}"
         try:
             from datetime import datetime as _dt
@@ -784,6 +786,7 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
                 "Use the personal context below only when it is relevant to the question, naturally and without reciting "
                 "it. Never invent personal details; if asked about something you don't know about the user, say so.\n"
                 + _CHAT_LIMITS + "\n"
+                + (f"\nThe user agreed on these rules for your answers:\n{rules}\n" if rules else "")
                 + (f"\n{personal}\n" if personal else "")
                 + (f"\nRelevant context:\n{extra}\n" if extra else "")
                 + f"\nAnswer concisely in 1-3 sentences unless asked for more.\nUser: {query}\nHestia:")
@@ -799,8 +802,11 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
         Returns:
             dict: Response dict with the reply text under ``response``.
         """
+        said, facts = self._from_outside(query)
+        if said is not None:
+            return {"response": said.text, "data": {"model": said.who, "helped": said.helped}, "confidence": 0.75}
         try:
-            prompt = self._chat_prompt(query)
+            prompt = self._chat_prompt(query, facts)
             if self._llm_instance is not None:
                 text = self._llm_instance.generate(prompt)
             else:
@@ -844,6 +850,35 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
             logger.exception("CoreModule._chat() failed for query=%r", query[:80])
             return {"response": "I'm not sure about that.", "data": {}, "confidence": 0.3}
 
+    @staticmethod
+    def _from_outside(query: str) -> tuple:
+        """A free model's answer to a question about the world, when you switched that on. Hestia prepares the question, lets the model use
+        her calculators and searches, and checks the answer (``core/aide.py``). No memory, name or earlier talk goes out; only after an answer
+        from there may a short question lean on it. Any doubt, limit or fault gives nothing, and the model on this computer answers as always.
+
+        Args:
+            query (str): Your words.
+
+        Returns:
+            tuple: The ``Aided`` answer or None, and what was found for the model on this computer when none outside answered.
+        """
+        from core import aide, cloud_gate, free_models
+        from core.request_origin import as_typed, is_guest, is_shared, request_user, turn
+        try:
+            if not free_models.on():
+                return None, ""
+            asked, now, who = as_typed(query) or query, turn(), str(request_user() or "")
+            follow = aide.follows(asked, now, who) and aide.follows(query, now, who)
+            if not follow and (why := cloud_gate.stays(asked) or cloud_gate.stays(query)):
+                logger.info("Answered here, because %s.", why)
+                return None, ""
+            from modules.hestia.desk_skills import rules_for_chat
+            rules = "" if is_guest() or is_shared() else rules_for_chat()
+            return aide.answer(asked, style="Answer in plain text without tables and without LaTeX, in at most five sentences unless more is asked for, in the language of the question.", rules=rules, most=900, timeout=12.0, follow=follow, turn=now, asker=who), ""
+        except Exception as exc:
+            logger.info("No free model answered (%s); the one here does.", exc)
+            return None, str(getattr(exc, "facts", "") or "")
+
     def stream_chat(self, query: str, context_block: str = ""):
         """Generator counterpart to _chat(), used by the voice loop's
         streaming path (see HestiaOrchestrator.try_stream_chat and
@@ -883,6 +918,11 @@ class CoreModule(PlatformIntentsMixin, BaseModule):
         Yields:
             Each item in turn.
         """
+        if not context_block:
+            said, context_block = self._from_outside(query)
+            if said is not None:
+                yield said.text
+                return
         mem = getattr(self, "_memory", None)
         if mem is not None and hasattr(mem, "personal_context"):
             prompt = self._chat_prompt(query, context_block)

@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 from modules.hecate.intent_registry import ALL_INTENTS as _REGISTRY_INTENTS
 from core.intent_aliases import IntentAliasResolver
 from core.nlu_cache import NLUCache
+from core import everyday
 from core.politeness import bare, looser
 from core.entity_confidence import score_entities
 from core.entity_coerce import coerce_entities
@@ -962,6 +963,9 @@ class HestiaNLU:
         if kind in ("not", "past") and _ORDER.search(words) and not self._phrased_like(words, kind):
             return {**none, "clarify": stance.say(kind, words), "confidence": 0.97, "source": "stance"}
         if words and not (probe is not None and probe(words)):
+            sure = everyday.certain(words)
+            if sure is not None and sure["intent"] in self.valid_intents:
+                return {**none, "intent": sure["intent"], "confidence": 0.96, "source": "everyday", "read_as": sure["text"]}
             text = self._as_known(words)
         result = self._understand_impl(text, context)
         if not isinstance(result, dict) or result.get("source") == "pending_reply":
@@ -970,6 +974,11 @@ class HestiaNLU:
             result = {**result, "read_as": text}
         if words and result.get("intent") != (allowed := guard_unasked_intent(str(result.get("intent") or ""), words)):
             result = {**result, "intent": allowed, "entities": {}, "response": ""}
+        chosen = str(result.get("intent") or "")
+        if result.get("source") == "nlu" and chosen != "chat" and self._known is not None and chosen not in ("prometheus_ask_web", "prometheus_search_web") \
+                and not everyday.supported(f"{words} {self._speller.correct(words) if self._speller is not None and len(words) <= 400 else ''}", chosen, self._ways_to_ask(chosen)):
+            logger.info("Held back %s: nothing in %r speaks for it.", chosen, words[:80])
+            result = {**result, "intent": "chat", "entities": {}, "confidence": 0.5, "source": "unsupported"}
         held = stance.held_back(words, str(result.get("intent") or ""))
         if not held:
             return result
@@ -989,6 +998,8 @@ class HestiaNLU:
         """
         if self._from_examples(text):
             return text
+        if (daily := everyday.known_as(text)) is not None and self._knows(daily):
+            return daily
         shorter = looser(text)
         exact = next((r for r in shorter if self._from_examples(r)), None)
         if exact is None and self._speller is not None and len(text) <= 400:
@@ -996,6 +1007,17 @@ class HestiaNLU:
         if exact is not None:
             return exact
         return text if self._knows(text) else next((r for r in shorter if self._knows(r)), text)
+
+    def _ways_to_ask(self, intent: str) -> list[str]:
+        """How people ask for an ability: its examples and its other wordings.
+
+        Args:
+            intent (str): The ability.
+
+        Returns:
+            list[str]: The phrases.
+        """
+        return [str(e.get("utterance") or e.get("text") or "") for e in self._known.of(intent, 200)] + [p for p, i in self._aliases.phrases() if i == intent]
 
     def _knows(self, text: str) -> bool:
         """Whether a request is known word for word, without the classifier or the model.
@@ -1404,6 +1426,8 @@ class HestiaNLU:
         Returns:
             dict: The cleaned entities.
         """
+        # Some models fill "entities" with pieces of the format itself: {"": "..."} or {"}}} {": "} {"}. Those are no names.
+        entities = {k: v for k, v in entities.items() if isinstance(k, str) and re.fullmatch(r"_?[^\W\d_][\w .-]{0,40}", k)} if isinstance(entities, dict) else entities
         entities = coerce_entities(entities)
         entities, _missing = apply_spec(intent, entities)
         aliases = _ENTITY_ALIASES.get(intent)

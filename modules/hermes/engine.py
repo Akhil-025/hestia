@@ -46,6 +46,7 @@ from core.todoist_agent import (
     select_due,
 )
 from modules.base import BaseModule
+from modules.hermes.hub import is_hub
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +84,9 @@ _TODOIST_SPOKEN = 5
 _LOCAL_INTENTS: frozenset[str] = frozenset(
     {"save_template", "use_template", "list_templates", "follow_up", "list_follow_ups"}
 )
+
+#: These need a mailbox; the calendar works without one.
+_MAIL_INTENTS: frozenset[str] = frozenset({"read_email", "send_email", "email_digest", "draft_email", "search_email", "inbox_zero"})
 
 _TODOIST_INTENTS: frozenset[str] = frozenset(
     {"todoist_list_tasks", "todoist_add_task", "todoist_complete_task", "todoist_prioritize"}
@@ -125,7 +129,8 @@ class HermesEngine(BaseModule):
     SKILLS = "modules.hermes.skills"
 
     name = "hermes"
-    QUERIES = {"upcoming_events": "query_upcoming_events"}
+    QUERIES = {"upcoming_events": "query_upcoming_events", "mail_waiting": "query_mail_waiting", "open_tasks": "query_open_tasks",
+               "mail_with": "query_mail_with", "promises_due": "query_promises_due"}
 
     _INTENTS: frozenset[str] = frozenset(
         {
@@ -372,6 +377,8 @@ class HermesEngine(BaseModule):
                 "handle(%r): Google agent not ready.", intent
             )
             return _err(_NOT_CONNECTED)
+        elif self._INTENT_ALIASES.get(intent, intent) in _MAIL_INTENTS and not self.mail_ready():
+            return _err(self._google.why_not() + ".")
 
         try:
             return self._dispatch(intent, entities)
@@ -380,6 +387,72 @@ class HermesEngine(BaseModule):
                 "HermesEngine.handle() raised for intent=%s.", intent
             )
             return _err("Something went wrong in the communication module.")
+
+    def query_mail_waiting(self, params: dict) -> Optional[list]:
+        """Unread mail that wants an answer or a payment, for the day's decisions.
+
+        Args:
+            params (dict): ``most`` (default 12).
+
+        Returns:
+            Optional[list]: ``who``, ``subject``, ``why``, ``kind`` (``reply`` or ``pay``), ``text`` (the preview), ``due``
+                and ``score``, the most pressing first; None when Gmail isn't connected or can't be read.
+        """
+        if not self._is_ready():
+            return None
+        from modules.hermes.triage_skills import waiting
+        try:
+            return waiting(self._google, datetime.now(self._tz).date())[:max(1, int(params.get("most") or 12))]
+        except Exception:
+            logger.exception("mail_waiting query failed.")
+            return None
+
+    def query_open_tasks(self, params: dict) -> Optional[list]:
+        """Open Todoist tasks, for the day's decisions.
+
+        Args:
+            params (dict): Unused.
+
+        Returns:
+            Optional[list]: ``content``, ``due`` (ISO or "") and ``priority`` (4 is the most urgent); None when Todoist isn't
+                connected or can't be read.
+        """
+        if not self._todoist_ready():
+            return None
+        tasks = self._todoist_tasks()
+        return None if tasks is None else [{"content": t.content, "due": t.due_date.isoformat() if t.due_date else "", "priority": t.priority} for t in tasks]
+
+    def query_mail_with(self, params: dict) -> Optional[list]:
+        """Recent mail with one person or company, both ways, without the full text.
+
+        Args:
+            params (dict): ``who`` (a name, address or domain) and ``days`` (1 to 180, default 60).
+
+        Returns:
+            Optional[list]: ``day`` (ISO), ``mine`` (whether you wrote it), ``who``, ``subject`` and ``text`` (the preview),
+                newest first; None when Gmail isn't connected or can't be read.
+        """
+        who = re.sub(r"[^\w.@ &+-]", " ", str(params.get("who") or "")).strip()
+        if not who or not self._is_ready():
+            return None
+        from modules.hermes.promise_skills import between
+        try:
+            return between(self._google, who, max(1, min(180, int(params.get("days") or 60))))
+        except Exception:
+            logger.exception("mail_with query failed.")
+            return None
+
+    def query_promises_due(self, params: dict) -> list:
+        """Promises from the log that are late or due soon.
+
+        Args:
+            params (dict): ``days`` ahead (default 2).
+
+        Returns:
+            list: ``id``, ``by`` (``me`` or ``them``), ``who``, ``text`` and ``due`` of each.
+        """
+        from modules.hermes.promise_skills import pressing
+        return pressing(datetime.now(self._tz).date(), int(params.get("days") or 2))
 
     def query_upcoming_events(self, params: dict) -> Optional[list]:
         """Calendar events in the next few days, for other modules through the Query Port.
@@ -407,7 +480,7 @@ class HermesEngine(BaseModule):
             dict: A dictionary with ``hermes_connected`` and ``todoist_connected``.
         """
         return {
-            "hermes_connected": self._is_ready(),
+            "hermes_connected": self.mail_ready(),
             "todoist_connected": self._todoist_ready(),
         }
 
@@ -422,6 +495,15 @@ class HermesEngine(BaseModule):
             bool: True if the Google agent exists and is authenticated, otherwise False.
         """
         return bool(self._google and self._google.is_authenticated())
+
+    def mail_ready(self) -> bool:
+        """Whether a mailbox is connected.
+
+        Returns:
+            bool: True if so.
+        """
+        ready = getattr(self._google, "mail_ready", None)
+        return bool(ready()) if callable(ready) else self._is_ready()
 
     def _todoist_ready(self) -> bool:
         """Whether Todoist is connected.
@@ -665,6 +747,8 @@ class HermesEngine(BaseModule):
         Returns:
             int: How many were announced on this run.
         """
+        from .mail_skills import start_watch
+        start_watch(self)
         try:
             self._check_replies()
             rows = self._store.open_follow_ups()
@@ -760,9 +844,12 @@ class HermesEngine(BaseModule):
 
         try:
             emails = self._google.read_emails(max_results=count)
-        except Exception:
+        except Exception as exc:
             logger.exception("read_emails() failed.")
-            return _err("I couldn't fetch your emails right now.")
+            return _err(_why(exc, "I couldn't fetch your emails right now."))
+        if is_hub(self._google):
+            from .mail_skills import show_list
+            return show_list(self, emails, unread=True)
 
         summary = self._google.format_emails_for_tts(emails)
         logger.info("read_email: fetched %d email(s).", len(emails))
@@ -781,7 +868,7 @@ class HermesEngine(BaseModule):
         misheard recipient or body should never be enough to put a real
         message in someone's inbox.
 
-        Say, for example: "send an email to John saying I'll be late".
+        Say, for example: "email John and tell him I'll be late".
 
         Args:
             entities (dict): Entities the NLU extracted for this request.
@@ -837,7 +924,9 @@ class HermesEngine(BaseModule):
 
         try:
             success = self._google.send_email(to, subject, body)
-        except Exception:
+        except Exception as exc:
+            if type(exc).__name__ == "PostError":
+                return _err(_why(exc, ""))
             logger.exception("send_email() raised for to=%r.", to)
             return _unclear("I couldn't confirm that the email went. Check your Sent folder before sending it again.")
 
@@ -860,6 +949,9 @@ class HermesEngine(BaseModule):
             dict: Response dict with the reply text under ``response``.
         """
         days = _clamp_int(entities.get("days", _DEFAULT_DAYS_AHEAD), 1, _MAX_DAYS_AHEAD)
+        if is_hub(self._google):
+            from .day_skills import show_days
+            return show_days(self, entities)
 
         probe = " ".join(str(entities.get(k) or "") for k in ("date", "time", "day", "when", "raw_query")).lower()
         only_today = bool(re.search(r"\b(today|tonight|this evening|this morning)\b", probe)) \
@@ -901,6 +993,11 @@ class HermesEngine(BaseModule):
         Returns:
             dict: Response dict with the reply text under ``response``.
         """
+        if is_hub(getattr(self, "_google", None)) and not entities.get("_confirmed"):
+            from .day_skills import complete
+            entities = complete(self, entities)
+            if "response" in entities:                       # a question back to you
+                return entities
         title: str = (
             entities.get("task")
             or entities.get("title")
@@ -936,7 +1033,7 @@ class HermesEngine(BaseModule):
             logger.warning("_create_event: datetime parse failed: %s", exc)
             return _clarify(
                 "I couldn't understand that date/time. Could you say it "
-                "differently? (e.g. 'tomorrow at 3pm' or '2024-12-25 at 09:00')"
+                "differently, such as 'tomorrow at 3pm'?"
             )
 
         # Recurrence. An unreadable repeat rule is a question, never a
@@ -1003,13 +1100,15 @@ class HermesEngine(BaseModule):
             create_kwargs["end_dt"] = start_dt + timedelta(minutes=duration)
         if recurrence:
             create_kwargs["recurrence"] = recurrence
+        if entities.get("location") and is_hub(self._google):
+            create_kwargs["location"] = str(entities["location"])
 
         ids_before = self._event_ids_in_window(start_dt, duration)
         try:
             success = self._google.create_event(**create_kwargs)
-        except Exception:
+        except Exception as exc:
             logger.exception("create_event() raised for title=%r.", title)
-            return _err("I couldn't create that event due to an unexpected error.")
+            return _err(_why(exc, "I couldn't create that event due to an unexpected error."))
 
         if success:
             # %-d is glibc/macOS-only and raises ValueError on Windows
@@ -1031,7 +1130,7 @@ class HermesEngine(BaseModule):
             if verified is False:
                 logger.warning("create_event: %r not found after create.", title)
                 return _ok(
-                    f"I asked Google Calendar to add {title!r} for {readable}, "
+                    f"I asked your calendar to add {title!r} for {readable}, "
                     "but I couldn't find it when I checked afterwards. "
                     "Please look at your calendar before relying on it.",
                     confidence=0.5,
@@ -1074,6 +1173,9 @@ class HermesEngine(BaseModule):
             dict: Response dict with the reply text under ``response``.
         """
         target_date: Optional[date] = None
+        if is_hub(self._google):
+            from .day_skills import cancel
+            return cancel(self, entities)
 
         if "days" in entities:
             # Explicit multi-day window ("clear the next 3 days") — no
@@ -1087,7 +1189,7 @@ class HermesEngine(BaseModule):
                 logger.warning("_delete_events: date parse failed: %s", exc)
                 return _clarify(
                     "I couldn't understand that date. Could you say it "
-                    "differently? (e.g. 'today', 'tomorrow', or '2024-12-25')"
+                    "differently? (e.g. 'today', 'tomorrow', or '25 December')"
                 )
             today = datetime.now(self._tz).date()
             days = _clamp_int((target_date - today).days + 1, 1, _MAX_DAYS_AHEAD)
@@ -1146,6 +1248,9 @@ class HermesEngine(BaseModule):
         found = self._contacts.get(to.lower())
         if found and _EMAIL_RE.match(found):
             return found
+        from .mail_skills import address_of
+        if known := address_of(self, to):
+            return known
         # "email John Smith" where the contact is stored as "john"
         first = to.lower().split(" ")[0] if to else ""
         found = self._contacts.get(first)
@@ -1657,6 +1762,9 @@ class HermesEngine(BaseModule):
             dict: Response dict with the reply text under ``response``.
         """
         to = (entities.get("to") or "").strip()
+        if not to and re.match(r"\W*(?:write|draft|send|compose)?\s*(?:a |an )?(?:reply|answer|response)\b", str(entities.get("raw_query") or ""), re.I):
+            from .mail_skills import open_sender
+            to = open_sender()                                       # "write a reply" means the mail in front of you
         greet = (entities.get("_greet") or to or "").strip()
 
         if entities.get("_drafted") and entities.get("body"):
@@ -1752,7 +1860,7 @@ class HermesEngine(BaseModule):
     def _search_email(self, entities: dict) -> dict:
         """Search by sender / subject / date range, not just 'unread'.
 
-        Say, for example: "find emails from Raj about the invoice" or "search my email for anything
+        Say, for example: "dig out the emails from Raj about the invoice" or "go through my email for anything
         from the bank last week".
 
         Args:
@@ -1809,11 +1917,14 @@ class HermesEngine(BaseModule):
         query = " ".join(parts)
         try:
             emails = list(search(query, max_results=count) or [])
-        except Exception:
+        except Exception as exc:
             logger.exception("search_emails() failed.")
-            return _err("I couldn't search your emails right now.")
+            return _err(_why(exc, "I couldn't search your emails right now."))
 
         what = " ".join(desc)
+        if emails and is_hub(self._google):
+            from .mail_skills import show_list
+            return show_list(self, emails, head=f"I found {len(emails)} {'email' if len(emails) == 1 else 'emails'} {what}.")
         if not emails:
             return _ok(
                 f"I didn't find any emails {what}.",
@@ -2824,6 +2935,19 @@ def _ok(
         dict[str, Any]: Response dict with the reply text under ``response``.
     """
     return {"response": response, "data": data or {}, "confidence": confidence}
+
+
+def _why(exc: Exception, otherwise: str) -> str:
+    """The reason for a failure, when it was written for you.
+
+    Args:
+        exc (Exception): What happened.
+        otherwise (str): What to say when it wasn't.
+
+    Returns:
+        str: The sentence.
+    """
+    return str(exc).rstrip(".") + "." if type(exc).__name__ == "PostError" else otherwise
 
 
 def _err(response: str) -> dict[str, Any]:

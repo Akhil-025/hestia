@@ -254,3 +254,11 @@ def habit_forecast(ar: Any, text: str, m: dict) -> tuple[str, dict]:
 from modules.artemis import okr_skills  # noqa: E402  (these files use the frame above)
 
 SKILLS.items.update(okr_skills.SKILLS.items)
+
+from modules.artemis import career_skills  # noqa: E402  (these files use the frame above)
+
+SKILLS.items.update(career_skills.SKILLS.items)
+
+from modules.artemis import todo_skills  # noqa: E402  (these files use the frame above)
+
+SKILLS.items.update(todo_skills.SKILLS.items)

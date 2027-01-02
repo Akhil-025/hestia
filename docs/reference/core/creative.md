@@ -4,7 +4,8 @@
 
 Writing for Metis and Orpheus: a new text is asked from the free models on the internet first, so that the laptop stays free, and
 from the model on this computer when none answers. Only the task itself goes out ("a story about a lighthouse"); text of your own
-that is to be continued, judged or rewritten stays here unless ``creative.own_text`` is switched on.
+that is to be continued, judged or rewritten stays here unless ``creative.own_text`` is switched on, and so does a wish that says something
+about you (``core/cloud_gate.py``).
 
 ## configure
 

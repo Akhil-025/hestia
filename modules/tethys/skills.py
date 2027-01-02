@@ -265,7 +265,7 @@ def disk_forecast(te: Any, text: str, m: dict) -> tuple[str, dict]:
     return "\n".join(lines), {"drives": rows}
 
 
-from modules.tethys import app_time, file_skills, gpu_skills, hands_skills, office_skills  # noqa: E402  (these files use the frame above)
+from modules.tethys import app_time, basic_skills, file_skills, gpu_skills, hands_skills, office_skills, phone_screen  # noqa: E402  (these files use the frame above)
 
-for _more in (file_skills, app_time, gpu_skills, hands_skills, office_skills):
+for _more in (basic_skills, file_skills, app_time, gpu_skills, hands_skills, office_skills, phone_screen):
     SKILLS.items.update(_more.SKILLS.items)

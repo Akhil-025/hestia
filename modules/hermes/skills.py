@@ -14,8 +14,8 @@ from core.skills import Skills, listed, plural
 from core.skills import day as coming
 
 SKILLS = Skills("hermes")
-_PROMISE = re.compile(r"\b(?:I'?ll|I will|I'm going to|I can (?:send|share|have|get|do)|I (?:shall|promise to)|let me (?:check|get back|look|send|find)|we'?ll|we will)\b[^.!?\n]{4,160}", re.I)
-_ASK = re.compile(r"\b(?:can|could|would|will) you (?:please )?[^.!?\n]{4,160}\?|\bplease (?:send|share|confirm|review|let|find|provide|complete|fill|sign|submit|reply)\b[^.!?\n]{2,160}", re.I)
+_PROMISE = re.compile(r"\b(?:I'?ll|I will|I'm going to|I can (?:send|share|have|get|do)|I (?:shall|promise to)|let me (?:check|get back|look|send|find)|we'?ll|we will)\b(?:[^.!?\n]|\.(?=\d)){4,160}", re.I)
+_ASK = re.compile(r"\b(?:can|could|would|will) you (?:please )?(?:[^.!?\n]|\.(?=\d)){4,160}\?|\bplease (?:send|share|confirm|review|let|find|provide|complete|fill|sign|submit|reply|check|bring|call|let me know|fill in)\b(?:[^.!?\n]|\.(?=\d)){2,160}", re.I)
 _EMPTY = re.compile(r"\b(?:I'?ll|I will|we'?ll|we will) (?:be (?:there|happy|glad|in touch|out)|see you|miss|never|not|have to|need)", re.I)
 
 
@@ -33,6 +33,9 @@ def _need(he: Any) -> Any:
     """
     if not he._is_ready():
         raise ValueError("Google isn't connected, so I can't see your email and calendar")
+    from modules.hermes.hub import is_hub
+    if is_hub(he._google) and not he._google.mail_ready():
+        raise ValueError(he._google.why_not())
     return he._google
 
 
@@ -208,3 +211,14 @@ def meeting_brief(he: Any, text: str, m: dict) -> tuple[str, dict]:
 from modules.hermes import triage_skills  # noqa: E402  (these files use the frame above)
 
 SKILLS.items.update(triage_skills.SKILLS.items)
+
+from modules.hermes import promise_skills  # noqa: E402  (these files use the frame above)
+
+SKILLS.items.update(promise_skills.SKILLS.items)
+
+from modules.hermes import day_skills, finds_skills, later_skills, mail_skills  # noqa: E402  (these files use the frame above)
+
+SKILLS.items.update(day_skills.SKILLS.items)
+SKILLS.items.update(later_skills.SKILLS.items)
+SKILLS.items.update(finds_skills.SKILLS.items)
+SKILLS.items.update(mail_skills.SKILLS.items)

@@ -28,7 +28,9 @@ from core.party_web import register as register_party
 from core.studio_web import register as register_studio
 from core.team_web import register as register_team
 from core.command import register as register_command
+from core.mcp.http import register as register_mcp
 from core.request_origin import request_from, stream_from
+from core.everyday import certain, meant
 from core.wake_phrase import woke
 from core.web_auth import PasswordAuth, resolve_secret_key, safe_next
 from core.web_live import LiveHub
@@ -227,6 +229,7 @@ class HestiaWebUI:
         register_studio(self)
         register_team(self)
         register_command(self)
+        register_mcp(self)
 
     # ── Startup ─────────────────────────────────────────
 
@@ -1058,6 +1061,9 @@ class HestiaWebUI:
                 text = rest
                 if not text:
                     return Response(json.dumps({"t": "yes"}) + "\n", mimetype="application/x-ndjson")
+            # The page still listens for a moment after an answer: people talking in the room are not asking her anything.
+            if request.form.get("open") and heard_from_audio and not (getattr(self, "pending_fn", None) or (lambda: False))() and not meant(text) and certain(text) is None:
+                return Response(json.dumps({"t": "asleep"}) + "\n", mimetype="application/x-ndjson")
             cancel = threading.Event()
             page = self._page()
             hub = self.live_hub

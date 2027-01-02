@@ -1052,4 +1052,4 @@ def test_sentences_of_others_stay_with_them():
     """What sounds alike but belongs to another module isn't taken."""
     for t in ("play some music", "start a timer", "plan my week", "what's left to do today", "add milk to the list", "who is coming to the meeting", "split the bill between Riya and me", "how much protein is in 3 eggs", "how much rice do we have", "Riya paid 1200 for the cake", "how to make dal", "how do i make tea", "show my plan", "write an email", "make a playlist", "open the door", "close the game", "what should i give the baby for fever", "remind me about the party tomorrow", "toss the old files", "make 3 backups of the project", "choose a good laptop for me"):
         got = skills.classify(t)
-        assert not (got or "").startswith("dionysus_") or got in ("dionysus_songs",), (t, got)
+        assert not (got or "").startswith("dionysus_") or got in ("dionysus_songs", "dionysus_listen"), (t, got)

@@ -140,6 +140,22 @@ Initialise the ``MetisEngine``.
 - `export_dir` (`Optional[Path | str]`): Directory ``export_session`` writes into (default
   ``data/exports``).
 
+### MetisEngine.query_voice_profile
+
+```python
+query_voice_profile(params: dict) -> dict
+```
+
+How you write, as learned from your own texts, for a module that writes in your name.
+
+**Arguments**
+
+- `params` (`dict`): Unused.
+
+**Returns**
+
+- `dict`: ``guide`` (a passage for a prompt, "" when nothing was learned) and ``samples`` (how many texts it rests on).
+
 ### MetisEngine.query_film_script
 
 ```python

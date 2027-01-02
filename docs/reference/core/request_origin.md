@@ -46,6 +46,18 @@ Keep the request as it came in, for this request only.
 
 - `text` (`str`): What you typed or said.
 
+## turn
+
+```python
+turn() -> int
+```
+
+How many requests came in since the start, from anybody. Two requests followed each other when their numbers do.
+
+**Returns**
+
+- `int`: The number of the present one.
+
 ## as_typed
 
 ```python

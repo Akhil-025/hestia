@@ -152,6 +152,73 @@ or unauthenticated.  Never raises.
 
 - `dict`: Response dict with the reply text under ``response``.
 
+### HermesEngine.query_mail_waiting
+
+```python
+query_mail_waiting(params: dict) -> Optional[list]
+```
+
+Unread mail that wants an answer or a payment, for the day's decisions.
+
+**Arguments**
+
+- `params` (`dict`): ``most`` (default 12).
+
+**Returns**
+
+- `Optional[list]`: ``who``, ``subject``, ``why``, ``kind`` (``reply`` or ``pay``), ``text`` (the preview), ``due``
+  and ``score``, the most pressing first; None when Gmail isn't connected or can't be read.
+
+### HermesEngine.query_open_tasks
+
+```python
+query_open_tasks(params: dict) -> Optional[list]
+```
+
+Open Todoist tasks, for the day's decisions.
+
+**Arguments**
+
+- `params` (`dict`): Unused.
+
+**Returns**
+
+- `Optional[list]`: ``content``, ``due`` (ISO or "") and ``priority`` (4 is the most urgent); None when Todoist isn't
+  connected or can't be read.
+
+### HermesEngine.query_mail_with
+
+```python
+query_mail_with(params: dict) -> Optional[list]
+```
+
+Recent mail with one person or company, both ways, without the full text.
+
+**Arguments**
+
+- `params` (`dict`): ``who`` (a name, address or domain) and ``days`` (1 to 180, default 60).
+
+**Returns**
+
+- `Optional[list]`: ``day`` (ISO), ``mine`` (whether you wrote it), ``who``, ``subject`` and ``text`` (the preview),
+  newest first; None when Gmail isn't connected or can't be read.
+
+### HermesEngine.query_promises_due
+
+```python
+query_promises_due(params: dict) -> list
+```
+
+Promises from the log that are late or due soon.
+
+**Arguments**
+
+- `params` (`dict`): ``days`` ahead (default 2).
+
+**Returns**
+
+- `list`: ``id``, ``by`` (``me`` or ``them``), ``who``, ``text`` and ``due`` of each.
+
 ### HermesEngine.query_upcoming_events
 
 ```python
@@ -192,6 +259,18 @@ Return True when the Google agent exists and is authenticated.
 **Returns**
 
 - `bool`: True if the Google agent exists and is authenticated, otherwise False.
+
+### HermesEngine.mail_ready
+
+```python
+mail_ready() -> bool
+```
+
+Whether a mailbox is connected.
+
+**Returns**
+
+- `bool`: True if so.
 
 ### HermesEngine._todoist_ready
 
@@ -402,7 +481,7 @@ matters specifically because Hestia is voice-driven: a single
 misheard recipient or body should never be enough to put a real
 message in someone's inbox.
 
-Say, for example: "send an email to John saying I'll be late".
+Say, for example: "email John and tell him I'll be late".
 
 **Arguments**
 
@@ -827,7 +906,7 @@ _search_email(entities: dict) -> dict
 
 Search by sender / subject / date range, not just 'unread'.
 
-Say, for example: "find emails from Raj about the invoice" or "search my email for anything
+Say, for example: "dig out the emails from Raj about the invoice" or "go through my email for anything
 from the bank last week".
 
 **Arguments**
@@ -1349,6 +1428,23 @@ Build a normal answer.
 **Returns**
 
 - `dict[str, Any]`: Response dict with the reply text under ``response``.
+
+## _why
+
+```python
+_why(exc: Exception, otherwise: str) -> str
+```
+
+The reason for a failure, when it was written for you.
+
+**Arguments**
+
+- `exc` (`Exception`): What happened.
+- `otherwise` (`str`): What to say when it wasn't.
+
+**Returns**
+
+- `str`: The sentence.
 
 ## _err
 

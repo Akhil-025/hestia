@@ -161,7 +161,7 @@ Initialise the ``HestiaGoogleAgent``.
 ### HestiaGoogleAgent.authenticate
 
 ```python
-authenticate() -> None
+authenticate(interactive: bool=True, allow_changes: Optional[bool]=None) -> None
 ```
 
 Run the OAuth2 flow if required, cache the token, and build API
@@ -170,10 +170,48 @@ service clients.
 On first call (no cached token) this opens a browser window.
 Subsequent calls reuse or silently refresh the cached token.
 
+**Arguments**
+
+- `interactive` (`bool`): Whether the browser may be opened. Without it an ended sign-in raises at once. Defaults to ``True``.
+- `allow_changes` (`Optional[bool]`): Ask for the right to file mail, too. Optional; as set up.
+
 **Raises**
 
 - `AuthenticationError`: If authentication cannot be completed for any reason.
 - `GoogleAgentError`: If the API service clients cannot be built after auth.
+
+### HestiaGoogleAgent._without_browser
+
+```python
+_without_browser(creds: Any, Request: type) -> Any
+```
+
+Renew the sign-in if that works without you.
+
+**Arguments**
+
+- `creds` (`Any`): The stored sign-in.
+- `Request` (`type`): Google's class for renewing it.
+
+**Returns**
+
+- `Any`: A valid sign-in.
+
+**Raises**
+
+- `AuthenticationError`: When you have to sign in again.
+
+### HestiaGoogleAgent._note
+
+```python
+_note(exc: Exception) -> None
+```
+
+Keep why a call failed, in words for you. An ended sign-in also closes the connection.
+
+**Arguments**
+
+- `exc` (`Exception`): What happened.
 
 ### HestiaGoogleAgent.is_authenticated
 
@@ -290,18 +328,69 @@ Mark messages as read (remove the UNREAD label).
 
 - `int`: The number.
 
+### HestiaGoogleAgent.change
+
+```python
+change(message_ids: list[str], what: str) -> int
+```
+
+Change mails. Nothing is ever deleted for good.
+
+**Arguments**
+
+- `message_ids` (`list[str]`): The mails.
+- `what` (`str`): ``read``, ``unread``, ``star``, ``archive`` or ``trash``.
+
+**Returns**
+
+- `int`: How many.
+
+### HestiaGoogleAgent.message
+
+```python
+message(message_id: str) -> tuple[bytes, str]
+```
+
+A whole mail as it was sent.
+
+**Arguments**
+
+- `message_id` (`str`): The mail.
+
+**Returns**
+
+- `tuple[bytes, str]`: The mail and its conversation; empty when it can't be read, with the reason in ``trouble``.
+
+### HestiaGoogleAgent.send_raw
+
+```python
+send_raw(raw: bytes, thread: str='') -> bool
+```
+
+Send a finished mail.
+
+**Arguments**
+
+- `raw` (`bytes`): The mail.
+- `thread` (`str`): The conversation it belongs to. Defaults to ``''``.
+
+**Returns**
+
+- `bool`: Whether it went; the reason is in ``trouble``.
+
 ### HestiaGoogleAgent._modify_labels
 
 ```python
-_modify_labels(message_ids: list[str], *, remove: list[str]) -> int
+_modify_labels(message_ids: list[str], *, remove: list[str], add: Optional[list[str]]=None) -> int
 ```
 
-Remove labels from messages, in groups, if you allowed changes to the mailbox.
+Change the labels of messages, in groups, if you allowed changes to the mailbox.
 
 **Arguments**
 
 - `message_ids` (`list[str]`): The marks of the mails.
 - `remove` (`list[str]`): The labels to take away.
+- `add` (`Optional[list[str]]`): The labels to give. Optional.
 
 **Returns**
 
@@ -556,6 +645,22 @@ Atomically write the token JSON to disk with secure permissions.
 **Arguments**
 
 - `creds` (`Any`): Your sign-in at Google.
+
+## _granted
+
+```python
+_granted(path: Path) -> list[str]
+```
+
+The rights that the stored sign-in has.
+
+**Arguments**
+
+- `path` (`Path`): Its file.
+
+**Returns**
+
+- `list[str]`: Google's names of them.
 
 ## _clamp
 

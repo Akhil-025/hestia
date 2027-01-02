@@ -33,7 +33,7 @@ For each god: what is his or her business, how it works, what to say, and which 
 
 Hestia is the assistant you talk to. Her part of the code keeps the conversation, the inbox, undoing, shortcuts, connected devices and long jobs. It also holds the orchestrator, through which every call to another module goes: it applies the safety rules, waits for your yes, and catches errors.
 
-**Say, for example:** "what needs my attention" · "undo that" · "show my phone data" · "what data do you store about me"
+**Say, for example:** "what needs my attention" · "undo that" · "show my phone data" · "what data do you store about me" · "what needs my decision today"
 
 | Read first | What it is for |
 |---|---|
@@ -41,6 +41,7 @@ Hestia is the assistant you talk to. Her part of the code keeps the conversation
 | [`modules/hestia/core_module.py`](reference/modules/hestia/core_module.md) | The abilities that belong to Hestia herself. |
 | [`modules/hestia/platform_skills.py`](reference/modules/hestia/platform_skills.md) | Words for what runs underneath: long goals and jobs, things to keep an eye on, workflows, the emergency stop and the log of consequences, model choice and cost, tools from other programs, backups, briefings and repairs. |
 | [`modules/hestia/device_skills.py`](reference/modules/hestia/device_skills.md) | Your other devices in words: what they report, sending things between them, and errands for a computer that runs the companion. |
+| [`modules/hestia/desk_skills.py`](reference/modules/hestia/desk_skills.md) | What Hestia does herself at the desk: the few things today that only you can decide; a last check of finished work, which trusts nobody's word; a look at her own mistakes that turns repeated corrections into rules; and the regular jobs that go with all of it. |
 
 - Not its business: any domain data (notes, profile and preferences belong to Mnemosyne)
 - Keeps in `data/`: `inbox.db`, `metrics/`, `logs/`, `hecate/plans.db`, `hecate/jobs.db`, `hecate/book.db`, `ledger/`, `vault/`, `devices/`, `hecate/autonomy.json`
@@ -66,7 +67,7 @@ Hecate stands at the crossroads. For one request she names the module, from the 
 
 Every fact you tell Hestia is kept with where it came from. Facts, talks and notes are linked into a web, so a question can follow connections instead of only matching words. Longer talks are summed up from time to time. When a new fact contradicts an old one, she asks. She also makes quizzes and study cards from what you learn.
 
-**Say, for example:** "remember that my bike needs service in March" · "what connects to entropy" · "quiz me on thermodynamics" · "show my memory web"
+**Say, for example:** "remember that my bike needs service in March" · "what connects to entropy" · "quiz me on thermodynamics" · "show my memory web" · "today's lesson"
 
 | Read first | What it is for |
 |---|---|
@@ -74,10 +75,11 @@ Every fact you tell Hestia is kept with where it came from. Facts, talks and not
 | [`modules/mnemosyne/db.py`](reference/modules/mnemosyne/db.md) | SQLite3 wrapper for Mnemosyne database. |
 | [`modules/mnemosyne/memory_web.py`](reference/modules/mnemosyne/memory_web.md) | Mnemosyne's memory web: everything Hestia remembers, connected the way a mind connects things. |
 | [`modules/mnemosyne/extensions.py`](reference/modules/mnemosyne/extensions.md) | The user-facing half of the extended Mnemosyne features, kept out of engine.py (already ~1200 lines) as a mixin that ``MnemosyneEngine`` inherits |
+| [`modules/mnemosyne/tutor_skills.py`](reference/modules/mnemosyne/tutor_skills.md) | Four weeks of evening lessons of about 20 minutes. |
 
 - Not its business: document contents (Athena); goals (Artemis); reminders (Chronos); paper discovery (Athena)
 - Keeps in `data/`: `hestia.db`, `chroma/`
-- Others may ask: `allergies`, `context_facts`, `device_location`, `diet`, `last_answer`, `location_label`, `preference`, `recall`, `recent_notes`, `study_topics`
+- Others may ask: `allergies`, `context_facts`, `device_location`, `diet`, `last_answer`, `location_label`, `preference`, `recall`, `recent_notes`, `recent_talk`, `study_topics`
 - Tells others: `location.changed`
 - Listens to: `fact.observed`, `paper.discovered`, `topic.followed`, `topic.unfollowed`
 
@@ -85,7 +87,7 @@ Every fact you tell Hestia is kept with where it came from. Facts, talks and not
 
 Athena reads your documents, cuts them into passages and finds passages by words and by meaning at the same time. An answer is written only from the passages found, and each sentence is checked against its source. A second index, the scout, knows the files on all drives. She also finds papers and shows which of your documents cite each other.
 
-**Say, for example:** "scan my whole laptop and drives for documents" · "make a pdf report on heat transfer" · "any new papers on my topics" · "who cites attention is all you need"
+**Say, for example:** "scan my whole laptop and drives for documents" · "make a pdf report on heat transfer" · "any new papers on my topics" · "who cites attention is all you need" · "review the contract lease.pdf, I am the tenant"
 
 | Read first | What it is for |
 |---|---|
@@ -94,6 +96,7 @@ Athena reads your documents, cuts them into passages and finds passages by words
 | [`modules/athena/local_rag.py`](reference/modules/athena/local_rag.md) | Hybrid retrieval engine: dense embeddings (ChromaDB) + sparse BM25. |
 | [`modules/athena/scout.py`](reference/modules/athena/scout.md) | Athena Scout: index every document on the laptop and on any connected drive, so Hestia can answer from files you have forgotten you have. |
 | [`modules/athena/grounded.py`](reference/modules/athena/grounded.md) | Grounded answers from your documents. |
+| [`modules/athena/contract_skills.py`](reference/modules/athena/contract_skills.md) | A contract read from your side: what you give and get, the clauses that carry the most risk with their exact words, what a normal contract would have and this one hasn't, and what to ask a lawyer. |
 
 - Not its business: web pages not yet ingested (Prometheus); learning state (Mnemosyne); writing (Metis)
 - Keeps in `data/`: `athena/`
@@ -115,14 +118,14 @@ Iris takes in photos and videos, describes them with a vision model on this comp
 
 - Not its business: what content means for money, engineering or health
 - Keeps in `data/`: `iris/`
-- Others may ask: `export_review`, `image_text`, `media_index`
+- Others may ask: `export_review`, `image_text`, `media_index`, `recording_text`
 - Tells others: `food.detected`, `part.detected`, `receipt.detected`
 
 ## Hermes, the messenger
 
 Hermes is the only one who touches Gmail, Google Calendar and Todoist. He reads and sorts mail, drafts answers, finds times for meetings and notices when nobody replied. Nothing is sent, booked or deleted without your yes, and a guard looks at each mail once more before it goes out.
 
-**Say, for example:** "what's on my calendar today" · "sort my inbox" · "who hasn't replied to me yet" · "prepare me for my meeting with Priya"
+**Say, for example:** "what's on my calendar today" · "sort my inbox" · "who hasn't replied to me yet" · "prepare me for my meeting with Priya" · "check my promise log"
 
 **Needs:** A free Google sign-in (docs/API_KEYS.md).
 
@@ -131,11 +134,12 @@ Hermes is the only one who touches Gmail, Google Calendar and Todoist. He reads 
 | [`modules/hermes/engine.py`](reference/modules/hermes/engine.md) | HermesEngine: Gmail and Google Calendar integration module. |
 | [`modules/hermes/workflows.py`](reference/modules/hermes/workflows.md) | email templates, follow-ups and meeting load |
 | [`modules/hermes/guard.py`](reference/modules/hermes/guard.md) | The send guard. |
+| [`modules/hermes/promise_skills.py`](reference/modules/hermes/promise_skills.md) | The log of promises, yours and other people's, kept from email and notes; and a brief before each meeting with somebody from outside. |
 
 - Not its business: reminders (Chronos); goals and local tasks (Artemis)
 - Keeps in `data/`: `hermes/`, `hermes_state.json`, `google_token.json`
-- Others may ask: `upcoming_events`
-- Tells others: `email.reply_overdue`
+- Others may ask: `mail_waiting`, `mail_with`, `open_tasks`, `promises_due`, `upcoming_events`
+- Tells others: `alert.raised`, `email.reply_overdue`
 
 ## Chronos, who keeps time
 
@@ -160,7 +164,7 @@ Reminders are kept in a small database and looked at every 30 seconds, so they w
 
 Calculations are written as small functions with named inputs in SI units; the same function shows the formula and the steps. From a sentence such as "a flange with six holes" he makes a 3D model, checks it for printing, prepares meshes and simulations, and starts programs such as FreeCAD if they are there. Code, machines and data analysis are his too.
 
-**Say, for example:** "make a drawing of bracket.stl" · "enthalpy of steam at 200 C and 10 bar" · "what engineering tools do you have" · "review your code"
+**Say, for example:** "make a drawing of bracket.stl" · "enthalpy of steam at 200 C and 10 bar" · "what engineering tools do you have" · "review your code" · "what moved in sales.csv"
 
 **Keep in mind:** Results are first estimates from textbook formulas and don't replace a proper check.
 
@@ -171,6 +175,7 @@ Calculations are written as small functions with named inputs in SI units; the s
 | [`modules/hephaestus/mech/workshop.py`](reference/modules/hephaestus/mech/workshop.md) | The workshop: turns a Hestia request into an engineering result. |
 | [`modules/hephaestus/engine.py`](reference/modules/hephaestus/engine.md) | HephaestusEngine: engineering and technology. |
 | [`modules/hephaestus/science_skills.py`](reference/modules/hephaestus/science_skills.md) | Mathematics, fluids, units, data, plots and checks of simulations, in words. |
+| [`modules/hephaestus/maker_skills.py`](reference/modules/hephaestus/maker_skills.md) | Two jobs for the workshop. |
 
 - Not its business: the live web (Prometheus); your library (Athena); changing Windows (Tethys)
 - Keeps in `data/`: `hephaestus/`
@@ -181,7 +186,7 @@ Calculations are written as small functions with named inputs in SI units; the s
 
 Prometheus searches several services at once, reads the best pages, writes an answer and checks each statement against its source. He can use your own browser's tabs, watch pages and prices, follow feeds, and do tasks on websites step by step; anything final waits for your yes. Every address is checked before it is opened.
 
-**Say, for example:** "summarise this page" · "compare my open tabs" · "headlines from every source about batteries" · "follow news about solid-state batteries"
+**Say, for example:** "summarise this page" · "compare my open tabs" · "headlines from every source about batteries" · "follow news about solid-state batteries" · "what changed at my competitors"
 
 | Read first | What it is for |
 |---|---|
@@ -190,16 +195,17 @@ Prometheus searches several services at once, reads the best pages, writes an an
 | [`modules/prometheus/nav/answer.py`](reference/modules/prometheus/nav/answer.md) | The answer engine: search -> read -> rank -> write -> verify. |
 | [`modules/prometheus/nav/agent.py`](reference/modules/prometheus/nav/agent.md) | The web agent: does multi-step tasks in a real browser - search several sites, compare, fill forms, add to cart, look things up behind your logins (when connected to your own browser) - by observing the page and choosing one action at a time with the local model. |
 | [`modules/prometheus/monitor.py`](reference/modules/prometheus/monitor.md) | Page monitors for Hephaestus (scheduled checks, change detection). |
+| [`modules/prometheus/market_skills.py`](reference/modules/prometheus/market_skills.md) | Markets, seen from the outside: companies that show a reason to buy this week, what changed at your competitors, and a hard question weighed from both sides. |
 
 - Not its business: your library (Athena); finance (Pluto); whether a link or file is dangerous (Soteria); engineering (Hephaestus)
 - Keeps in `data/`: `prometheus.db`, `prometheus_forms.json`, `prometheus/`, `web_pages.db`, `web_tasks.db`, `web_agent_policy.json`, `research/`
-- Others may ask: `flight_status`, `recipe_page`
+- Others may ask: `flight_status`, `link_state`, `page_text`, `recipe_page`, `web_results`
 
 ## Pluto, who minds the money
 
 Expenses, bills, loans and investments are in one database. Around it are many small calculators: budgets, tax by the rules in config/india_rules.yaml, risk, forecasts, retirement. The figures come from formulas; the language model only explains them. Pluto never moves money.
 
-**Say, for example:** "log an expense of 500 rupees for groceries" · "can I afford a 60000 phone" · "show my money dashboard" · "how much 80C room do I have left"
+**Say, for example:** "log an expense of 500 rupees for groceries" · "can I afford a 60000 phone" · "show my money dashboard" · "how much 80C room do I have left" · "13 week cash forecast"
 
 **Keep in mind:** General information, not financial advice.
 
@@ -210,6 +216,7 @@ Expenses, bills, loans and investments are in one database. Around it are many s
 | [`modules/pluto/personal_finance.py`](reference/modules/pluto/personal_finance.md) | Personal finance manager with improved error handling, caching, and LLM client. |
 | [`modules/pluto/wealth.py`](reference/modules/pluto/wealth.md) | Second batch of planning tools, building on ``fpwm.py``. |
 | [`modules/pluto/risk.py`](reference/modules/pluto/risk.md) | Pluto Risk: an Aladdin-style risk view of your own portfolio |
+| [`modules/pluto/treasury_skills.py`](reference/modules/pluto/treasury_skills.md) | Thirteen weeks of money in and out, once as expected and once with your largest customer a month late, and the unpaid invoices it needs for that. |
 
 - Not its business: reading receipt images (Iris); goals (Artemis); decisions (Ares)
 - Keeps in `data/`: `pluto/`, `pluto.db`
@@ -243,13 +250,14 @@ Apollo keeps sleep, moods, training, food and measurements, compares them with y
 
 Habits, goals, tasks and focus sessions are kept in one file. Artemis counts streaks fairly (breaks and pauses are allowed), notices when a goal falls behind, plans projects by their critical path, and ticks habits off by herself when another module reports it, such as a workout from Apollo.
 
-**Say, for example:** "track a new habit called drink water" · "what are my goals" · "which habits will I miss" · "how much have I focused this week"
+**Say, for example:** "track a new habit called drink water" · "what are my goals" · "which habits will I miss" · "how much have I focused this week" · "which skill should I prove next to become a design engineer in Pune"
 
 | Read first | What it is for |
 |---|---|
 | [`modules/artemis/tracker.py`](reference/modules/artemis/tracker.md) | Persistent tracker for habits and goals. |
 | [`modules/artemis/engine.py`](reference/modules/artemis/engine.md) | ArtemisEngine: JSON-backed habit and goal tracker, plus AI-generated motivation and productivity coaching. |
 | [`modules/artemis/drift.py`](reference/modules/artemis/drift.md) | Is a goal on track? |
+| [`modules/artemis/career_skills.py`](reference/modules/artemis/career_skills.md) | The one skill to prove next for the job you want: real openings are counted, compared with what your resume shows, and the gap that opens the most doors becomes a project for two weekends. |
 
 - Not its business: money targets (Pluto); health targets (Apollo)
 - Keeps in `data/`: `artemis/`
@@ -280,7 +288,7 @@ He recommends films, music and books that fit your taste and learns from what yo
 
 Ares lays out options, risks and plans. The language model finds the points, and arithmetic does the weighing: tables with weights, simulations, Bayes. He writes down what you decided and how sure you were, and asks later how it turned out, so he can tell you how good your judgement is.
 
-**Say, for example:** "how have my past decisions turned out" · "what playbooks do I have" · "remind me to revisit my job decision in 2 weeks" · "rank my GATE options: M.Tech, PSU, private job"
+**Say, for example:** "how have my past decisions turned out" · "what playbooks do I have" · "remind me to revisit my job decision in 2 weeks" · "rank my GATE options: M.Tech, PSU, private job" · "which deals are going cold"
 
 | Read first | What it is for |
 |---|---|
@@ -288,6 +296,7 @@ Ares lays out options, risks and plans. The language model finds the points, and
 | [`modules/ares/matrix.py`](reference/modules/ares/matrix.md) | a weighted decision matrix with "what would change the answer" |
 | [`modules/ares/simulate.py`](reference/modules/ares/simulate.md) | Lightweight Monte Carlo for numeric decisions. |
 | [`modules/ares/journal.py`](reference/modules/ares/journal.md) | The decision journal for decisions you log by hand: what you decided, why, what you expect, and when to look back. |
+| [`modules/ares/verdict_skills.py`](reference/modules/ares/verdict_skills.md) | Ares on plans, past choices and deals: attacking a plan until its weakest assumption shows, with a cheap test decided beforehand; a fuller entry in the decision journal, looked back on after 90 days; how sure you were against how often you were right; and open deals judged by what the buyer did, not by how hopeful your notes sound. |
 
 - Not its business: executing the steps of a decision
 - Keeps in `data/`: `ares.db`
@@ -298,7 +307,7 @@ Ares lays out options, risks and plans. The language model finds the points, and
 
 One half finds ideas by real techniques, works out characters, figures and scripts. The other half looks after everyday writing: corrections, shortening, tone, your own style. Spelling of units and references is checked by rules, so those corrections are certain.
 
-**Say, for example:** "give me 5 ideas for a college tech fest" · "synonyms for robust" · "do a deep review of thesis.docx" · "what's my writing style profile"
+**Say, for example:** "give me 5 ideas for a college tech fest" · "synonyms for robust" · "do a deep review of thesis.docx" · "what's my writing style profile" · "analyse the customer feedback in reviews.csv"
 
 | Read first | What it is for |
 |---|---|
@@ -306,17 +315,18 @@ One half finds ideas by real techniques, works out characters, figures and scrip
 | [`modules/metis/checks.py`](reference/modules/metis/checks.md) | Metis' deterministic checks: technical and academic writing (units, acronyms, figure/table/equation and citation references, numbers, style), British/American spelling, and word-level diffs of an edit. |
 | [`modules/metis/muse_skills.py`](reference/modules/metis/muse_skills.md) | Metis as the mind behind the works: ideas by real techniques instead of a plain list, concepts, characters, series, scripts and storyboards that Orpheus can film, and names, hooks and slogans. |
 | [`modules/metis/document.py`](reference/modules/metis/document.md) | Proofread a whole document file: Word (.docx), Markdown, plain text, or LaTeX (text paragraphs only). |
+| [`modules/metis/listen_skills.py`](reference/modules/metis/listen_skills.md) | Texts that other people or your own notes hold: what customers complain about most, in their words, and a task you did once turned into steps for somebody on their first day. |
 
 - Not its business: finished fiction and verse, sound and pictures (Orpheus); email threads (Hermes); reference records (Athena)
 - Keeps in `data/`: `metis/`
-- Others may ask: `film_script`
+- Others may ask: `film_script`, `voice_profile`
 - Tells others: `fact.observed`
 
 ## Orpheus, who makes things
 
 Orpheus writes poems and stories, and in the studio makes songs, pictures, films and audiobooks. Heavy work goes to free services and runs as a job, so the laptop stays usable. He also makes almost any kind of file, from slides to 3D models, and turns one kind into another.
 
-**Say, for example:** "write me a poem about the ocean" · "make a podcast about black holes" · "make a music video about a lonely satellite" · "what kinds of files can you make"
+**Say, for example:** "write me a poem about the ocean" · "make a podcast about black holes" · "make a music video about a lonely satellite" · "what kinds of files can you make" · "make a week of posts from idea.m4a"
 
 **Needs:** The free Hugging Face key for singing and moving pictures (docs/API_KEYS.md).
 
@@ -327,6 +337,7 @@ Orpheus writes poems and stories, and in the studio makes songs, pictures, films
 | [`modules/orpheus/forge.py`](reference/modules/orpheus/forge.md) | "Make me anything": finds out what kind of thing a wish means and in which formats, has its content written, and builds the file. |
 | [`modules/orpheus/voices.py`](reference/modules/orpheus/voices.md) | A company of actors: characters from a giant to a small girl, in more than twenty languages. |
 | [`modules/orpheus/compose.py`](reference/modules/orpheus/compose.md) | A small band without the internet: chords, bass, drums and a melody, worked out from the kind of music and the mood and played by this program itself. |
+| [`modules/orpheus/content_skills.py`](reference/modules/orpheus/content_skills.md) | A week of posts out of one voice note: the strongest passages with their times, turned into pieces that sound like you and hold nothing you didn't say. |
 
 - Not its business: utility prose (Metis)
 - Keeps in `data/`: `orpheus/`

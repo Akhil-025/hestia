@@ -1104,3 +1104,28 @@ def test_restaurant_reply_has_no_estimate_footer_when_nothing_to_estimate(tmp_pa
     engine, _ = make_engine(tmp_path, browser=FakeBrowser("A | B"))
     out = engine.handle("find_restaurant", {"cuisine": "thai"}, {})
     assert "not quoted prices" not in out["response"]
+
+
+def test_events_in_another_city_are_not_looked_for_in_mumbai(tmp_path):
+    """Check that the city you name is the one that is searched.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
+    browser = FakeBrowser("Something")
+    engine, _ = make_engine(tmp_path, browser=browser)
+    engine.handle("find_events", {"raw_query": "any events in london this weekend"}, {})
+    assert browser.queries[0] == "events in London"
+
+
+def test_a_failed_web_search_for_events_is_said_and_does_not_crash(tmp_path):
+    """Check that a search that breaks gives a plain answer.
+
+    Args:
+        tmp_path: Pytest fixture giving a temporary directory.
+    """
+    browser = MagicMock()
+    browser.search_web.side_effect = OSError("no connection")
+    engine, _ = make_engine(tmp_path, browser=browser)
+    answer = engine.handle("find_events", {"raw_query": "any events in london this weekend"}, {})
+    assert "can't search the web right now" in answer["response"]

@@ -716,7 +716,7 @@ def plot(engine: Any, text: str, m: dict) -> tuple[str, dict]:
     return f"Here is {listed(fs)} for {x} from {b[x][0]:g} to {b[x][1]:g}: {p}", {"file": p}
 
 
-@SKILLS.add("hephaestus_analyse_data", r"(?!.*\bvibrations?\b)(?:analy[sz]e|describe|summari[sz]e|look at) (?:the )?(?:data|measurements|experiment(?:al data)?|results|columns?)? ?(?:in |from |of )?.*\.(?:csv|xlsx|xls|dat|tsv)\b.*", r"(?:fit|regress|correlate) .*\.(?:csv|xlsx|xls|dat|tsv|txt)\b.*", r"(?:are|is) .+ (?:significantly )?different (?:from|between) .*\.(?:csv|xlsx|xls|dat|tsv)\b.*", r"(?:find )?outliers in .*\.(?:csv|xlsx|xls|dat|tsv|txt)\b.*")
+@SKILLS.add("hephaestus_analyse_data", r"(?!.*\b(?:vibrations?|customers?|feedback|reviews|complaints|tickets)\b)(?:analy[sz]e|describe|summari[sz]e|look at) (?:the )?(?:data|measurements|experiment(?:al data)?|results|columns?)? ?(?:in |from |of )?.*\.(?:csv|xlsx|xls|dat|tsv)\b.*", r"(?:fit|regress|correlate) .*\.(?:csv|xlsx|xls|dat|tsv|txt)\b.*", r"(?:are|is) .+ (?:significantly )?different (?:from|between) .*\.(?:csv|xlsx|xls|dat|tsv)\b.*", r"(?:find )?outliers in .*\.(?:csv|xlsx|xls|dat|tsv|txt)\b.*")
 def analyse_data(engine: Any, text: str, m: dict) -> tuple[str, dict]:
     """Describe measurements, find outliers, fit a line or curve, or compare two columns.
 

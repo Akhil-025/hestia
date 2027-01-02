@@ -240,3 +240,12 @@ SKILLS.items.update(money_skills.SKILLS.items)
 from modules.pluto import api_skills  # noqa: E402  (these files use the frame above)
 
 SKILLS.items.update(api_skills.SKILLS.items)
+
+from modules.pluto import treasury_skills  # noqa: E402  (these files use the frame above)
+
+SKILLS.items.update(treasury_skills.SKILLS.items)
+
+from modules.pluto import quote_skills, statement_skills  # noqa: E402  (these files use the frame above)
+
+SKILLS.items.update(quote_skills.SKILLS.items)
+SKILLS.items.update(statement_skills.SKILLS.items)

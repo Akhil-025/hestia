@@ -91,7 +91,7 @@ Playwright-powered browser automation with voice confirmation before acting.
 ### HestiaBrowserAgent.__init__
 
 ```python
-__init__(confirm_fn: Callable[[str], bool]=None, headless: bool=True, *, screenshot_dir: Optional[str]=None, slow_mo_ms: int=0, idle_timeout_seconds: float=0.0, pool_size: int=1, clock: Callable[[], float]=time.monotonic)
+__init__(confirm_fn: Callable[[str], bool]=None, headless: bool=True, *, screenshot_dir: Optional[str]=None, slow_mo_ms: int=0, idle_timeout_seconds: float=0.0, pool_size: int=1, light: Any=None, clock: Callable[[], float]=time.monotonic)
 ```
 
 Initialise the ``HestiaBrowserAgent``.
@@ -114,8 +114,7 @@ Initialise the ``HestiaBrowserAgent``.
 - `idle_timeout_seconds`: Close the browser(s) after this long without
   use and relaunch on the next request.
   0 = keep them open until close(). Checked on the next
-  call and by close_if_idle(); there is no background
-  thread.
+  call and once a minute while a browser is open.
 - `pool_size`: Most browsers to keep open at once,
   clamped to 1-8. Default 1 = one reused browser, exactly
   as before. With more than one, a request goes to the
@@ -125,6 +124,7 @@ Initialise the ``HestiaBrowserAgent``.
   browser for sequential work. Each browser has its own
   context, so cookies are shared per browser, not across
   the pool.
+- `light` (`Any`): A ``core.light_browser.LightBrowser`` that reads pages first; Chromium takes what it can't. Optional.
 - `clock` (`Callable[[], float]`): Clock function returning the current time. Defaults to
   ``time.monotonic``.
 
@@ -222,6 +222,14 @@ pool just reuses an open browser.
 
 - `Optional[_Slot]`: The browser window. None if ``ImportError`` is caught.
 
+### HestiaBrowserAgent._watch_idle
+
+```python
+_watch_idle() -> None
+```
+
+Look once a minute whether the browser can be closed, for as long as one is open.
+
 ### HestiaBrowserAgent._idle_expired
 
 ```python
@@ -271,6 +279,35 @@ Returns True if they were closed. Safe to call from a periodic job.
 **Returns**
 
 - `bool`: True if that was done, otherwise False.
+
+### HestiaBrowserAgent.run_background_jobs
+
+```python
+run_background_jobs() -> int
+```
+
+Close the browser once it has been idle; ``_watch_idle`` calls this.
+
+**Returns**
+
+- `int`: 1 when it was closed.
+
+### HestiaBrowserAgent._light_text
+
+```python
+_light_text(url: str, max_chars: int) -> Optional[str]
+```
+
+A page's text from the light browser.
+
+**Arguments**
+
+- `url` (`str`): The page.
+- `max_chars` (`int`): How many characters at most.
+
+**Returns**
+
+- `Optional[str]`: The text, or None when Chromium should read it.
 
 ### HestiaBrowserAgent.pool_stats
 
@@ -532,6 +569,22 @@ success, ``"unavailable"`` when no browser could be opened, or
 get_page_text(url: str) -> str
 ```
 
+A page's first 500 visible characters, from the light browser when it can.
+
+**Arguments**
+
+- `url` (`str`): URL to fetch or open.
+
+**Returns**
+
+- `str`: The visible text, or a sentence why there is none.
+
+### HestiaBrowserAgent._chromium_page_text
+
+```python
+_chromium_page_text(url: str) -> str
+```
+
 Fetch a page and return visible text content (first 500 chars).
 Read-only — no confirmation needed.
 
@@ -547,6 +600,24 @@ Read-only — no confirmation needed.
 
 ```python
 fetch_text(url: str, max_chars: int=20000, wait_ms: int=1500) -> Optional[str]
+```
+
+A page's visible text, from the light browser when it can. Several pages can be read at once that way.
+
+**Arguments**
+
+- `url` (`str`): URL to fetch or open.
+- `max_chars` (`int`): How many characters to give at most. Defaults to ``20000``.
+- `wait_ms` (`int`): How long Chromium waits for the page, in milliseconds. Defaults to ``1500``.
+
+**Returns**
+
+- `Optional[str]`: The text; None on any failure.
+
+### HestiaBrowserAgent._chromium_text
+
+```python
+_chromium_text(url: str, max_chars: int=20000, wait_ms: int=1500) -> Optional[str]
 ```
 
 Fetch a page's visible text, up to *max_chars* (default 20,000).
@@ -570,6 +641,25 @@ must never be mistaken for the page having changed.
 
 ```python
 fetch_elements(url: str, selector: str, max_items: int=50, wait_ms: int=1500) -> Optional[list[str]]
+```
+
+The visible text of the elements that fit a CSS selector, from the light browser when it finds some.
+
+**Arguments**
+
+- `url` (`str`): URL to fetch or open.
+- `selector` (`str`): Which elements to read.
+- `max_items` (`int`): How many to give at most. Defaults to ``50``.
+- `wait_ms` (`int`): How long Chromium waits for the page, in milliseconds. Defaults to ``1500``.
+
+**Returns**
+
+- `Optional[list[str]]`: The texts; None when the page couldn't be loaded, empty when nothing fits.
+
+### HestiaBrowserAgent._chromium_elements
+
+```python
+_chromium_elements(url: str, selector: str, max_items: int=50, wait_ms: int=1500) -> Optional[list[str]]
 ```
 
 Return the visible text of every element matching CSS *selector*

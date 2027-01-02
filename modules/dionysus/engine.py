@@ -171,6 +171,9 @@ def _not_found(text: str) -> str:
     return "I can't reach the internet right now, so I couldn't search. Try again when you're online." if offline() else text
 
 
+_MUMBAI = frozenset("bandra|powai|andheri|juhu|worli|dadar|colaba|kurla|goregaon|malad|borivali|kandivali|lower parel|parel|khar|santacruz|vile parle|versova|chembur|ghatkopar|mulund|vikhroli|fort|churchgate|byculla|sion|matunga|mahim|bkc|jogeshwari|dahisar|wadala".split("|"))
+
+
 class DionysusEngine(BaseModule):
     """Dionysus engine."""
     SKILLS = "modules.dionysus.skills"
@@ -1264,13 +1267,15 @@ class DionysusEngine(BaseModule):
             }
 
         area = (entities.get("area") or entities.get("location") or "").strip()
+        said = re.search(r"\bin (?!the\b|this\b|next\b|my\b)([a-z][a-z .]{2,30}?)(?: (?:this|next|on|tonight|today|tomorrow)\b.*)?[?.! ]*$", str(entities.get("raw_query") or ""), re.I)
+        area = area or (said[1].strip().title() if said else "")
         area = self._resolve_area(area)
         when = (entities.get("date") or entities.get("time") or "").strip()
         category = (entities.get("category") or entities.get("genre")
                     or entities.get("topic") or "").strip()
 
         parts = [category, "events in", area]
-        if "mumbai" not in area.lower():
+        if area.lower() in _MUMBAI:                                            # the name of a quarter alone finds other cities' events
             parts.append("Mumbai")
         if when:
             parts.append(when)
@@ -1281,7 +1286,11 @@ class DionysusEngine(BaseModule):
 
         found: list[str] = []
         for query in (base, f"{base} BookMyShow Insider"):
-            raw = self._browser.search_web(query)
+            try:
+                raw = self._browser.search_web(query)
+            except Exception:
+                log.warning("The search for events failed.", exc_info=True)
+                return {"response": "I can't search the web right now, so I can't look for events.", "data": {"query": base, "events": []}, "confidence": 0.3}
             if not raw or str(raw).startswith("No results"):
                 continue
             for item in str(raw).split(" | "):

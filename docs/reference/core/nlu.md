@@ -538,6 +538,22 @@ A request in the words that Hestia knows it by: without "yaar" and "for me", and
 
 - `str`: The known wording, or the text as it is.
 
+### HestiaNLU._ways_to_ask
+
+```python
+_ways_to_ask(intent: str) -> list[str]
+```
+
+How people ask for an ability: its examples and its other wordings.
+
+**Arguments**
+
+- `intent` (`str`): The ability.
+
+**Returns**
+
+- `list[str]`: The phrases.
+
 ### HestiaNLU._knows
 
 ```python

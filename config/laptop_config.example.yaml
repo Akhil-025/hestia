@@ -16,8 +16,11 @@ browser:
   # because a screenshot can capture personal pages; the newest 20 are kept.
   # screenshot_dir: "data/browser_failures"
   # Close the browser after this many idle seconds (it relaunches on demand).
-  # 0 keeps it open until Hestia exits.
-  idle_timeout_seconds: 0
+  # An open Chromium holds some hundred megabytes. 0 keeps it open until Hestia exits.
+  idle_timeout_seconds: 300
+  # Read pages with the light browser first, if it is installed
+  # (python scripts/light_browser.py --install). Chromium takes what it can't read.
+  light: true
   # Most browsers kept open at once (1-8). 1 = one reused browser. Higher only
   # helps when several page tasks run at the same time; each is a full Chromium.
   pool_size: 1
@@ -166,8 +169,11 @@ google:
   credentials_path: "config/google_credentials.json"
   token_path: "data/google_token.json"
 
-# Hermes (Gmail + Calendar) — every key is optional
+# Hermes (mail and calendar) — every key is optional. Mailboxes and calendar links are added with
+# python scripts/connect_mail.py and kept in the vault, not here. docs/EMAIL.md compares the ways.
 hermes:
+  enabled: true
+  agenda_path: "data/hermes/agenda.db"   # your own calendar, which works without Google
   # "email John" resolves to an address without you saying it. Names are
   # matched case-insensitively; anything not listed is asked for.
   contacts: {}
@@ -215,7 +221,8 @@ database:
 
 # STT (Whisper via faster-whisper)
 stt:
-  model_size: "base.en"       # "small.en" understands names much better; it needs about 1 GB of video memory
+  model_size: "base.en"       # "small.en" understands names much better; it needs about 1 GB of video memory. "large-v3-turbo" is
+  #                           # better again and needs about 1.6 GB: python scripts/hearing_check.py compares them with your voice
   # "auto" picks cuda if a usable GPU is detected, else cpu. "cuda" now
   # also degrades to cpu automatically (with a printed warning) instead of
   # crashing on machines without an NVIDIA GPU — see core/stt.py's
@@ -225,7 +232,7 @@ stt:
   device: "auto"
   compute_type: "float16"
   samplerate: 16000
-  noise_filter: true
+  noise_filter: true          # used only when the first reading was unsure; cleaning every sentence made words harder to understand
   # language: "en"          # what you speak: en, hi, mr, ... or auto. Other languages than English need a model
   #                         # whose name doesn't end in .en, such as "small"
   # languages: [en, hi]     # with language "auto": only these are considered. Hindi is written in Latin letters, as you type it
@@ -857,7 +864,8 @@ devices:
 #     dollars_per_million_out: 15
 #     dollars_per_month: 5
 #   free:                       # free models on the internet (docs/API_KEYS.md); "ask the cloud ..." works without this
-#     enabled: false            # true: hard questions that hold nothing about you go there by themselves
+#     enabled: false            # true: questions about the world go there by themselves; what is about you stays (core/cloud_gate.py)
+#     order: [groq, gemini, openrouter]       # who is asked first; the next one takes over at a limit or a fault
 #     models: {groq: "openai/gpt-oss-120b"}   # other model names, when a service changes its own
 
 # Services on the internet. Their keys are in .env: python scripts/api_keys.py setup
@@ -913,6 +921,14 @@ telemetry:
 # mcp:
 #   servers:
 #     files: {command: ["npx", "-y", "@modelcontextprotocol/server-filesystem", "C:/Notes"], tools: [read_file, list_directory]}
+
+# The other way round: AI apps on this computer (Claude, Cursor and others) use Hestia. Connect one with
+# python scripts/hestia_mcp.py --setup claude. They get calculators and public facts. Your own things stay closed until you open them here or
+# by saying "let AI apps read my calendar".
+mcp_server:
+  enabled: true
+  read: {}                      # such as {chronos: masked, pluto: sealed}: masked = readable with names hidden, sealed = only calculate with it
+  change: []                    # such as [chronos, artemis]: an app may ask for a change there, and each one waits for your yes
 
 # Charon keeps your trips, bookings, travel papers and trip budgets. It never books or pays.
 charon:

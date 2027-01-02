@@ -32,6 +32,8 @@ def _wanted(m: dict) -> bool:
     Returns:
         bool: True if so.
     """
+    if re.fullmatch(r"(?:a |an )?(?:new |blank |empty )*(?:word|excel|powerpoint|text|notepad) (?:file|document|doc|sheet|workbook|spreadsheet|presentation) (?:called|named|titled) [^,:]{1,60}", (m.get("w") or "").strip(), re.I) and not re.search(r"\b(?:about|with|that|containing|explaining|for)\b", m["w"], re.I):
+        return False                                        # an empty file with a name: Tethys makes it
     v, w = (m.get("v") or "make").lower(), m.get("w") or ""
     first = w.partition("\n")[0]
     if re.search(r"\b(?:about|on|of|for|from|with|that)$", first.strip(), re.I) or _MINE.search(first) or re.search(r"\bitinerary\b|\blaptop report\b|\bpdf report\b", first, re.I) and not re.search(r"\bas (?:an? )?\w+", first):

@@ -28,6 +28,9 @@ queries_exposed:
 - name: film_script
   description: A saved script in the form that Orpheus films; the newest without a name.
   version: 1
+- name: voice_profile
+  description: How you write, as learned from your own texts, for a module that writes in your name.
+  version: 1
 heartbeat_jobs: []
 health_checks: []
 intents:
@@ -50,6 +53,7 @@ intents:
 - metis_expand_text
 - metis_explain_again
 - metis_export_session
+- metis_feedback_themes
 - metis_free_photo
 - metis_generate_citation
 - metis_generate_outline
@@ -63,6 +67,7 @@ intents:
 - metis_make_spreadsheet
 - metis_other_words
 - metis_polish_text
+- metis_process_guide
 - metis_project_log
 - metis_project_start
 - metis_project_status
@@ -106,6 +111,7 @@ autonomy_defaults:
   - metis_make_file
   - metis_make_spreadsheet
   - metis_polish_text
+  - metis_process_guide
   - metis_project_log
   - metis_project_start
   - metis_proofread_file
@@ -126,6 +132,7 @@ autonomy_defaults:
   - metis_deep_review
   - metis_define_word
   - metis_explain_again
+  - metis_feedback_themes
   - metis_free_photo
   - metis_ideas
   - metis_judge_answer

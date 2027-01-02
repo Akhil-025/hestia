@@ -148,8 +148,8 @@ class TestListenOnce:
         monkeypatch.setattr(stt, "_record_until_silence", lambda max_duration, on_partial=None: None)
         assert stt.listen_once() == ""
 
-    def test_pipes_recording_through_noise_filter_then_transcribe(self, monkeypatch, tmp_path):
-        """Check that pipes recording through noise filter then transcribe.
+    def test_the_recording_is_read_as_it_was_spoken(self, monkeypatch, tmp_path):
+        """Check that the first reading gets the sound itself, not a filtered one.
 
         Args:
             monkeypatch: Pytest fixture for patching attributes and environment variables.
@@ -168,11 +168,9 @@ class TestListenOnce:
         result = stt.listen_once(max_duration=7)
 
         assert result == "hello world"
-        filter_args, _ = filter_mock.call_args
-        np.testing.assert_array_equal(filter_args[0], raw_audio)
-        assert filter_args[1] == stt.samplerate
+        filter_mock.assert_not_called()
         transcribe_args, _ = transcribe_mock.call_args
-        np.testing.assert_array_equal(transcribe_args[0], filtered_audio)
+        np.testing.assert_array_equal(transcribe_args[0], raw_audio)
 
 
 # ---------------------------------------------------------------------------
@@ -274,16 +272,16 @@ class TestRecordUntilSilence:
             tmp_path: Pytest fixture giving a temporary directory.
         """
         stt, _ = _make_stt(monkeypatch, tmp_path, silence_frames=1)
-        # Leading silence should not be recorded or count toward stopping;
-        # only after speech starts does silence get appended/counted.
+        # Leading silence doesn't count toward stopping, but the last moments of
+        # it are kept, because the first sound of a word is often taken for silence.
         is_speech_sequence = [False, False, True, False, False]
         chunks = [(self._chunk(), flag) for flag in is_speech_sequence]
         monkeypatch.setattr(stt_module.sd, "InputStream", lambda **kw: _FakeInputStream(chunks))
         stt.vad.is_speech.side_effect = is_speech_sequence
 
         audio = stt._record_until_silence(max_duration=10)
-        # frames appended: 1 speech + 2 silence = 3 chunks of 480 samples
-        assert len(audio) == 480 * 3
+        # 2 from before + 1 speech + 2 silence = 5 chunks of 480 samples
+        assert len(audio) == 480 * 5
 
     def test_stops_on_timeout_when_no_silence_threshold_reached(self, monkeypatch, tmp_path):
         """Check that it stops on timeout when no silence threshold reached.
@@ -403,8 +401,8 @@ class TestTranscribe:
 
 class TestTranscribeAudio:
     """Tests for transcribe audio."""
-    def test_pipes_audio_through_noise_filter_then_transcribe(self, monkeypatch, tmp_path):
-        """Check that pipes audio through noise filter then transcribe.
+    def test_the_sound_is_read_as_it_was_spoken(self, monkeypatch, tmp_path):
+        """Check that the noise filter isn't used before the first reading.
 
         Args:
             monkeypatch: Pytest fixture for patching attributes and environment variables.
@@ -422,9 +420,9 @@ class TestTranscribeAudio:
         result = stt.transcribe_audio(raw_audio)
 
         assert result == "hello world"
-        filter_mock.assert_called_once()
+        filter_mock.assert_not_called()
         transcribe_args, _ = transcribe_mock.call_args
-        np.testing.assert_array_equal(transcribe_args[0], filtered_audio)
+        np.testing.assert_array_equal(transcribe_args[0], raw_audio)
 
     def test_returns_empty_string_for_none(self, monkeypatch, tmp_path):
         """Check that it returns empty string for none.

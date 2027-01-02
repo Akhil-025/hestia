@@ -9,6 +9,7 @@ from core.nlu import HestiaNLU
 def understand(text, model_says):
     nlu = HestiaNLU(model="none", prompt_mode="retrieval", max_attempts=1, classifier_first_threshold=1.1)
     reply = json.dumps({"intent": model_says, "entities": {}, "confidence": 0.95, "response": ""})
+    nlu._health_check = lambda *a: True                       # Ollama needn't run for this
     nlu._call_ollama_provider = lambda provider, prompt: reply
     return nlu.understand(text)["intent"]
 

@@ -18,6 +18,7 @@ owns_nouns:
 - quiz
 - person_profile
 - lifelog_entry
+- evening_course
 never_owns:
 - document contents (Athena)
 - goals (Artemis)
@@ -85,6 +86,9 @@ queries_exposed:
 - name: recent_notes
   description: The latest notes the user took.
   version: 1
+- name: recent_talk
+  description: What was asked and answered lately, for Hestia's look at her own mistakes.
+  version: 1
 - name: study_topics
   description: The topics of a subject you gave a syllabus for, with how well you know each.
   version: 1
@@ -106,6 +110,10 @@ intents:
 - graph_connections
 - learn_fact
 - mnemosyne_contradictions
+- mnemosyne_course_answer
+- mnemosyne_course_review
+- mnemosyne_course_start
+- mnemosyne_course_today
 - mnemosyne_exam_answers
 - mnemosyne_exam_plan
 - mnemosyne_exam_questions
@@ -154,6 +162,10 @@ autonomy_defaults:
   - export_memory
   - graph_connections
   - learn_fact
+  - mnemosyne_course_answer
+  - mnemosyne_course_review
+  - mnemosyne_course_start
+  - mnemosyne_course_today
   - mnemosyne_exam_questions
   - mnemosyne_memory_web
   - mnemosyne_person_note

@@ -10,6 +10,7 @@ owns_nouns:
 - task
 - focus_session
 - badge
+- job_profile
 never_owns:
 - money targets (Pluto)
 - health targets (Apollo)
@@ -36,6 +37,7 @@ intents:
 - add_goal
 - add_goal_from_template
 - add_habit
+- artemis_career_gap
 - artemis_goal_drift
 - artemis_habit_forecast
 - artemis_next_actions
@@ -43,7 +45,11 @@ intents:
 - artemis_okr_show
 - artemis_okr_update
 - artemis_project_plan
+- artemis_resume_set
 - artemis_streak_break_reflection
+- artemis_todo_add
+- artemis_todo_done
+- artemis_todo_show
 - complete_habit
 - complete_milestone
 - decompose_goal
@@ -87,7 +93,10 @@ autonomy_defaults:
   - artemis_okr_set
   - artemis_okr_update
   - artemis_project_plan
+  - artemis_resume_set
   - artemis_streak_break_reflection
+  - artemis_todo_add
+  - artemis_todo_done
   - complete_habit
   - complete_milestone
   - decompose_goal
@@ -100,10 +109,12 @@ autonomy_defaults:
   - update_goal
   - weekly_habit_review
   L3 silent:
+  - artemis_career_gap
   - artemis_goal_drift
   - artemis_habit_forecast
   - artemis_next_actions
   - artemis_okr_show
+  - artemis_todo_show
   - focus_stats
   - get_at_risk_goals
   - get_goals

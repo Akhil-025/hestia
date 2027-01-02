@@ -410,7 +410,7 @@ def test_a_model_timeout_is_not_answered_with_a_made_up_result(monkeypatch):
     n = nlu.HestiaNLU()
     n._health_check = lambda: True
     n._call_llm = lambda prompt: None
-    r = n.understand("open the invoice folder on my desktop", [])
+    r = n.understand("email the invoice to the landlord", [])
     assert "haven't done that" in r["clarify"]
     assert asks_for_action("find the screenshot") and not asks_for_action("how are you feeling")
     assert not n.understand("i feel great about it all", []).get("clarify")

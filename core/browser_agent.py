@@ -13,7 +13,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
-from typing import Optional, Callable
+from typing import Any, Optional, Callable
 
 logger = logging.getLogger(__name__)
 
@@ -211,6 +211,7 @@ class HestiaBrowserAgent:
         slow_mo_ms: int = 0,
         idle_timeout_seconds: float = 0.0,
         pool_size: int = 1,
+        light: Any = None,
         clock: Callable[[], float] = time.monotonic,
     ):
         """Initialise the ``HestiaBrowserAgent``.
@@ -232,8 +233,7 @@ class HestiaBrowserAgent:
             idle_timeout_seconds: Close the browser(s) after this long without
                         use and relaunch on the next request.
                         0 = keep them open until close(). Checked on the next
-                        call and by close_if_idle(); there is no background
-                        thread.
+                        call and once a minute while a browser is open.
             pool_size: Most browsers to keep open at once,
                         clamped to 1-8. Default 1 = one reused browser, exactly
                         as before. With more than one, a request goes to the
@@ -243,10 +243,12 @@ class HestiaBrowserAgent:
                         browser for sequential work. Each browser has its own
                         context, so cookies are shared per browser, not across
                         the pool.
+            light (Any): A ``core.light_browser.LightBrowser`` that reads pages first; Chromium takes what it can't. Optional.
             clock (Callable[[], float]): Clock function returning the current time. Defaults to
                 ``time.monotonic``.
         """
         self.confirm_fn = confirm_fn
+        self.light = light
         self.headless = headless
         self.screenshot_dir = screenshot_dir
         self.slow_mo_ms = max(0, int(slow_mo_ms or 0))
@@ -266,6 +268,7 @@ class HestiaBrowserAgent:
         self._slots: list[_Slot] = []
         self._last_used = self._clock()
         self._lock = threading.Lock()
+        self._closer: Optional[threading.Thread] = None
         self._worker: Optional[ThreadPoolExecutor] = None           # made on first use; see _in_browser_thread
         self._worker_lock = threading.Lock()
         self._thread_id = 0
@@ -400,7 +403,24 @@ class HestiaBrowserAgent:
             raise
         slot = _Slot(browser)
         self._slots.append(slot)
+        self._watch_idle()
         return slot
+
+    def _watch_idle(self) -> None:
+        """Look once a minute whether the browser can be closed, for as long as one is open."""
+        if not self.idle_timeout_seconds or (self._closer is not None and self._closer.is_alive()):
+            return
+
+        def look() -> None:
+            """Wait, look, and end with the last browser."""
+            while self._slots:
+                time.sleep(min(60.0, max(1.0, self.idle_timeout_seconds / 2)))
+                try:
+                    self.run_background_jobs()
+                except Exception:
+                    logger.debug("the idle browser couldn't be closed", exc_info=True)
+        self._closer = threading.Thread(target=look, name="browser-closer", daemon=True)
+        self._closer.start()
 
     def _idle_expired(self) -> bool:
         """Whether nobody has used the browser for longer than the allowed idle time.
@@ -454,8 +474,37 @@ class HestiaBrowserAgent:
         with self._lock:
             if self._slots and self._idle_expired():
                 self._close_locked()
+                logger.info("The browser was idle, so it was closed and its memory is free.")
                 return True
         return False
+
+    def run_background_jobs(self) -> int:
+        """Close the browser once it has been idle; ``_watch_idle`` calls this.
+
+        Returns:
+            int: 1 when it was closed.
+        """
+        if not self._slots or not self._idle_expired() or any(s.live_pages() for s in list(self._slots)):       # nothing to do: don't wait behind a page that is being read
+            return 0
+        return int(self.close_if_idle())
+
+    def _light_text(self, url: str, max_chars: int) -> Optional[str]:
+        """A page's text from the light browser.
+
+        Args:
+            url (str): The page.
+            max_chars (int): How many characters at most.
+
+        Returns:
+            Optional[str]: The text, or None when Chromium should read it.
+        """
+        if self.light is None:
+            return None
+        try:
+            return self.light.text(url if url.startswith("http") else "https://" + url, max_chars)
+        except Exception:
+            logger.warning("The light browser stumbled; Chromium reads the page.", exc_info=True)
+            return None
 
     def pool_stats(self) -> dict:
         """Snapshot for diagnostics: configured size, browsers open, pages in use.
@@ -976,8 +1025,19 @@ class HestiaBrowserAgent:
                 logging.getLogger(__name__).debug("ignored error in _load_text", exc_info=True)
             return None, "failed"
 
-    @_in_browser_thread
     def get_page_text(self, url: str) -> str:
+        """A page's first 500 visible characters, from the light browser when it can.
+
+        Args:
+            url (str): URL to fetch or open.
+
+        Returns:
+            str: The visible text, or a sentence why there is none.
+        """
+        return self._light_text(url, 500) or self._chromium_page_text(url)
+
+    @_in_browser_thread
+    def _chromium_page_text(self, url: str) -> str:
         """Fetch a page and return visible text content (first 500 chars).
         Read-only — no confirmation needed.
 
@@ -994,8 +1054,21 @@ class HestiaBrowserAgent:
             return "I couldn't read that page."
         return text or "Page loaded but no readable content found."
 
-    @_in_browser_thread
     def fetch_text(self, url: str, max_chars: int = 20000, wait_ms: int = 1500) -> Optional[str]:
+        """A page's visible text, from the light browser when it can. Several pages can be read at once that way.
+
+        Args:
+            url (str): URL to fetch or open.
+            max_chars (int): How many characters to give at most. Defaults to ``20000``.
+            wait_ms (int): How long Chromium waits for the page, in milliseconds. Defaults to ``1500``.
+
+        Returns:
+            Optional[str]: The text; None on any failure.
+        """
+        return self._light_text(url, max(100, min(int(max_chars), 100_000))) or self._chromium_text(url, max_chars, wait_ms)
+
+    @_in_browser_thread
+    def _chromium_text(self, url: str, max_chars: int = 20000, wait_ms: int = 1500) -> Optional[str]:
         """Fetch a page's visible text, up to *max_chars* (default 20,000).
 
         Unlike get_page_text() this returns ``None`` on any failure — browser
@@ -1017,8 +1090,28 @@ class HestiaBrowserAgent:
             return None
         return text
 
+    def fetch_elements(self, url: str, selector: str, max_items: int = 50, wait_ms: int = 1500) -> Optional[list[str]]:
+        """The visible text of the elements that fit a CSS selector, from the light browser when it finds some.
+
+        Args:
+            url (str): URL to fetch or open.
+            selector (str): Which elements to read.
+            max_items (int): How many to give at most. Defaults to ``50``.
+            wait_ms (int): How long Chromium waits for the page, in milliseconds. Defaults to ``1500``.
+
+        Returns:
+            Optional[list[str]]: The texts; None when the page couldn't be loaded, empty when nothing fits.
+        """
+        if self.light is not None:
+            try:
+                if rows := self.light.elements(url if url.startswith("http") else "https://" + url, selector, max_items):
+                    return rows
+            except Exception:
+                logger.warning("The light browser stumbled; Chromium reads the page.", exc_info=True)
+        return self._chromium_elements(url, selector, max_items, wait_ms)
+
     @_in_browser_thread
-    def fetch_elements(
+    def _chromium_elements(
         self, url: str, selector: str, max_items: int = 50, wait_ms: int = 1500
     ) -> Optional[list[str]]:
         """Return the visible text of every element matching CSS *selector*

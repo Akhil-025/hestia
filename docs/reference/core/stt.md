@@ -227,8 +227,8 @@ Speech to text in one language, for captions; nothing is printed or kept.
 transcribe_audio(audio: np.ndarray) -> str
 ```
 
-Apply the configured noise filter and transcribe a pre-recorded
-audio array (float32, normalized to [-1, 1]).
+Transcribe a pre-recorded audio array (float32, normalized to
+[-1, 1]). The noise filter is used only when the first reading was unsure.
 
 Split out from listen_once() so callers that already have a full
 recorded utterance in hand — notably the voice loop's barge-in
@@ -297,13 +297,29 @@ error here is skipped and does not affect the real recording.
 - `on_partial` (`Callable[[str], None]`): Gets the words that were understood so far.
 - `interval` (`float`): How many seconds between two looks. Defaults to ``1.2``.
 
+### HestiaSTT._likely
+
+```python
+_likely(audio: np.ndarray) -> list
+```
+
+Your languages, the likeliest first. Whisper alone takes Hindi for Urdu, or a short "yes" for Welsh.
+
+**Arguments**
+
+- `audio` (`np.ndarray`): Audio samples.
+
+**Returns**
+
+- `list`: Two codes when it could be either, otherwise one; empty lets the model decide.
+
 ### HestiaSTT._spoken
 
 ```python
 _spoken(audio: np.ndarray) -> Optional[str]
 ```
 
-Which of your languages it is. Whisper alone takes Hindi for Urdu, or a short "yes" for Welsh.
+Which of your languages it is.
 
 **Arguments**
 
@@ -313,17 +329,36 @@ Which of your languages it is. Whisper alone takes Hindi for Urdu, or a short "y
 
 - `Optional[str]`: The code; None lets the model decide.
 
-### HestiaSTT._transcribe
+### HestiaSTT._read
 
 ```python
-_transcribe(audio: np.ndarray) -> str
+_read(audio: np.ndarray, language: Optional[str], beam: int=3) -> tuple
 ```
 
-Transcribe audio array using Whisper.
+One reading by the model.
 
 **Arguments**
 
 - `audio` (`np.ndarray`): Audio samples.
+- `language` (`Optional[str]`): The code; None lets the model decide.
+- `beam` (`int`): How many possibilities it follows at a time. Defaults to ``3``.
+
+**Returns**
+
+- `tuple`: The words, and how sure it was (None when it didn't say).
+
+### HestiaSTT._transcribe
+
+```python
+_transcribe(audio: np.ndarray, careful: bool=True) -> str
+```
+
+Transcribe audio array using Whisper. An unsure reading is tried again in another way, and the surer one counts.
+
+**Arguments**
+
+- `audio` (`np.ndarray`): Audio samples.
+- `careful` (`bool`): Whether to try again when unsure; captions while you speak don't. Defaults to ``True``.
 
 **Returns**
 

@@ -281,3 +281,7 @@ SKILLS.items.update(muse_skills.SKILLS.items)
 from modules.metis import tutor_skills  # noqa: E402
 
 SKILLS.items.update(tutor_skills.SKILLS.items)
+
+from modules.metis import listen_skills  # noqa: E402  (these files use the frame above)
+
+SKILLS.items.update(listen_skills.SKILLS.items)

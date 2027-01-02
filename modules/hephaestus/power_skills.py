@@ -62,6 +62,33 @@ def _deg(text: str) -> list[float]:
     return [float(a) + (0 if u in "Kk" else 273.15) for a, u in re.findall(rf"({_NUM})\s*(?:°\s*|deg(?:rees)?\s*)?(C|K)\b", text)]
 
 
+def efficiency(text: str, part: str, default: float) -> float:
+    """The efficiency of a machine in a request: one named for that part, else one for all, never a temperature or a pressure ratio.
+
+    Args:
+        text (str): The request.
+        part (str): Regular expression for the part, such as ``turbine``.
+        default (float): What to take when none is given.
+
+    Returns:
+        float: From just above 0 to 1.
+
+    Raises:
+        ValueError: When it is above 100%.
+    """
+    word = r"(?:isentropic )?(?:efficiency|eta)"
+    share = r"(?<![\d.])(0?\.\d+|1(?:\.0+)?|\d+(?:\.\d+)?\s*%)(?![\d.])"
+    m = (re.search(rf"\b(?:{part})s?(?:'s)? {word}\s*(?:of|is|=|:|at)?\s*({_NUM})\s*(%?)", text, re.I) or re.search(rf"\b(?:{part})s?\s*(?:of|is|=|:|at)?\s*{share}", text, re.I) or re.search(rf"{share}\s*(?:efficient )?(?:{part})\b", text, re.I)
+         or re.search(rf"(?<!turbine )(?<!expander )(?<!pump )(?<!compressor )(?<!isentropic )\b{word}\s*(?:of|is|=|:|at)?\s*({_NUM})\s*(%?)", text, re.I))
+    if not m:
+        return default
+    v = float(m[1].rstrip("% "))
+    v = v / 100 if v > 1 or "%" in m[0] else v
+    if not 0 < v <= 1:
+        raise ValueError("An efficiency is between 0 and 100%")
+    return v
+
+
 @SKILLS.add("hephaestus_cycle", r"(?:analy[sz]e |calculate |what is the efficiency of |efficiency of )?(?:a |an |the )?(?P<k>rankine|steam|brayton|gas turbine|joule|otto|diesel|refrigeration|vapou?r[- ]compression|heat pump)(?: power)? (?:cycle|engine|plant)?\s*(?P<w>.*\d.*)")
 def cycle(engine: Any, text: str, m: dict) -> tuple[str, dict]:
     """Work, heat and efficiency of a power or refrigeration cycle.
@@ -80,7 +107,7 @@ def cycle(engine: Any, text: str, m: dict) -> tuple[str, dict]:
         ValueError: When a value is missing or impossible.
     """
     k = (m.get("k") or "").lower()
-    eff = lambda *w: (lambda v: (v / 100 if v > 1 else v))(named(text, *w, default=0) or named(text, "efficiency", "eta", default=0) or 1.0)
+    eff = lambda part: efficiency(text, part, 1.0)
     kj = lambda x: f"{x / 1000:.5g} kJ/kg"
     if k in ("rankine", "steam"):
         P = _props()
@@ -90,7 +117,7 @@ def cycle(engine: Any, text: str, m: dict) -> tuple[str, dict]:
         hi, lo, t3 = max(ps), pc[0] if pc else min(ps), max(ts)
         if t3 < P("T", "P", hi, "Q", 1, "Water") - 0.01 if hi < 22.06e6 else False:
             raise ValueError(f"At {hi / 1e5:g} bar water only boils at {P('T', 'P', hi, 'Q', 1, 'Water') - 273.15:.0f} °C; the steam must be hotter")
-        et, ep = eff("turbine(?: efficiency)?"), eff("pump(?: efficiency)?")
+        et, ep = eff("turbine"), eff("pump")
         h1, v1 = P("H", "P", lo, "Q", 0, "Water"), 1 / P("D", "P", lo, "Q", 0, "Water")
         s1 = P("S", "P", lo, "Q", 0, "Water")
         wp = (P("H", "P", hi, "S", s1, "Water") - h1) / ep
@@ -118,7 +145,7 @@ def cycle(engine: Any, text: str, m: dict) -> tuple[str, dict]:
         if not r or not ts:
             raise ValueError("Give pressure ratio and turbine inlet temperature: \"brayton cycle pressure ratio 12 at 1200 C\"")
         t3, t1 = max(ts), min(ts) if len(ts) > 1 else 288.15
-        ec, et = eff("compressor(?: efficiency)?"), eff("turbine(?: efficiency)?")
+        ec, et = eff("compressor"), eff("turbine")
         p1 = 101325.0
         h1, s1 = P("H", "P", p1, "T", t1, "Air"), P("S", "P", p1, "T", t1, "Air")
         h2 = h1 + (P("H", "P", p1 * r, "S", s1, "Air") - h1) / ec
@@ -156,7 +183,7 @@ def cycle(engine: Any, text: str, m: dict) -> tuple[str, dict]:
     ts = _deg(text)
     if len(ts) < 2:
         raise ValueError("Give evaporating and condensing temperature: \"refrigeration cycle R134a evaporator -10 C condenser 40 C\"")
-    te, tc, ec = min(ts), max(ts), eff("compressor(?: efficiency)?")
+    te, tc, ec = min(ts), max(ts), eff("compressor")
     if tc >= P("Tcrit", gas):
         raise ValueError(f"{gas} can't condense at {tc - 273.15:.0f} °C; its critical point is {P('Tcrit', gas) - 273.15:.0f} °C")
     pe, pc_ = P("P", "T", te, "Q", 1, gas), P("P", "T", tc, "Q", 0, gas)

@@ -592,9 +592,9 @@ def test_phrases_for_devices_do_not_take_other_modules_words(hub):
     hub.report(d, {"companion": True})
     hub.add("TV", "tv", "tv")
     assert skills.classify("lock my desktop") == "device_control" and skills.classify("lock the study desktop") == "device_control"
-    assert skills.classify("lock my laptop") is None and skills.classify("lock my computer") is None        # the computer Hestia runs on
+    assert skills.classify("lock my laptop") == skills.classify("lock my computer") == "tethys_rest"        # the computer Hestia runs on
     assert skills.classify("turn off the tv") is None and skills.classify("show my agenda on the tv") == "device_show"
-    for t in ("find my keys", "send an email to Priya", "find photos on my birthday", "where is my order", "remove milk"):
+    for t in ("find my keys", "send an email to Priya", "find photos on my birthday", "remove milk"):
         assert skills.classify(t) is None, t
     assert skills.classify("open chrome on my desktop") == "tethys_screen_do"                                # since Hestia can work on its screen
 

@@ -19,6 +19,7 @@ owns_nouns:
 - price_alert
 - finance_setting
 - savings_target
+- receivable
 never_owns:
 - reading receipt images (Iris)
 - goals (Artemis)
@@ -97,6 +98,7 @@ intents:
 - pluto_capital_gains_other
 - pluto_capital_gains_tax
 - pluto_cash_flow
+- pluto_cash_forecast
 - pluto_cointegration_check
 - pluto_company
 - pluto_company_lookup
@@ -138,6 +140,7 @@ intents:
 - pluto_fire_number
 - pluto_forecast_spending
 - pluto_fund_nav
+- pluto_fund_statement
 - pluto_get_budget_summary
 - pluto_gold_rate
 - pluto_gratuity
@@ -174,6 +177,7 @@ intents:
 - pluto_rate_shock
 - pluto_real_return
 - pluto_rebalance_portfolio
+- pluto_receivable
 - pluto_reconcile
 - pluto_recovery_time
 - pluto_recurring_expenses
@@ -205,6 +209,7 @@ intents:
 - pluto_set_risk_limits
 - pluto_set_target_allocation
 - pluto_settle_iou
+- pluto_share_price
 - pluto_sip_vs_lumpsum
 - pluto_spending_report
 - pluto_split_bill
@@ -263,6 +268,7 @@ autonomy_defaults:
   - pluto_log_expense
   - pluto_log_receipt
   - pluto_rebalance_portfolio
+  - pluto_receivable
   - pluto_reconcile
   - pluto_recurring_expenses
   - pluto_risk_profile
@@ -300,6 +306,7 @@ autonomy_defaults:
   - pluto_capital_gains_other
   - pluto_capital_gains_tax
   - pluto_cash_flow
+  - pluto_cash_forecast
   - pluto_cointegration_check
   - pluto_company
   - pluto_company_lookup
@@ -335,6 +342,7 @@ autonomy_defaults:
   - pluto_fire_number
   - pluto_forecast_spending
   - pluto_fund_nav
+  - pluto_fund_statement
   - pluto_get_budget_summary
   - pluto_gold_rate
   - pluto_gratuity
@@ -381,6 +389,7 @@ autonomy_defaults:
   - pluto_safe_to_spend
   - pluto_safe_withdrawal
   - pluto_sensitivity_analysis
+  - pluto_share_price
   - pluto_sip_vs_lumpsum
   - pluto_spending_report
   - pluto_split_savings

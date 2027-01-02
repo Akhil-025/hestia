@@ -524,6 +524,14 @@ examples:
   intent: athena_teaching_plan
   entities: {}
   section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: review the contract lease.pdf, I am the tenant
+  intent: athena_contract_review
+  entities: {}
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
+- utterance: find membrane humidity in my zotero library
+  intent: athena_zotero
+  entities: {}
+  section: ATHENA (DOCUMENT / RESEARCH SEARCH)
 - utterance: 'learn this fact: my sister''s name is Priya'
   intent: learn_fact
   entities:
@@ -2816,6 +2824,35 @@ examples:
   intent: ares_game_theory
   entities: {}
   section: PLUTO (FINANCE)
+- utterance: 'break my plan: quit in March and sell sensor kits to colleges'
+  intent: ares_break_plan
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: 'log a decision: chose the Pune offer over the masters because of the pay, 70% sure'
+  intent: ares_decision_entry
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: look back at decision 12
+  intent: ares_look_back
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: how good is my judgement
+  intent: ares_judgement
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: 'deal with Acme Pumps: 4 lakh, problem: seals fail, next: 12 January'
+  intent: ares_deal_set
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: which deals are going cold
+  intent: ares_deal_review
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: 'compare job offers: Pune: salary 12, commute 40; Chennai: salary 15, commute 90; weights:
+    salary 3, commute 1'
+  intent: ares_compare_criteria
+  entities: {}
+  section: PLUTO (FINANCE)
 - utterance: I need 3 lakh what should I sell with the least tax
   intent: pluto_tax_aware_sell
   entities:
@@ -3065,6 +3102,10 @@ examples:
   section: PLUTO (FINANCE)
 - utterance: my year in fun
   intent: dionysus_fun_diary
+  entities: {}
+  section: PLUTO (FINANCE)
+- utterance: play Kesariya on YouTube
+  intent: dionysus_listen
   entities: {}
   section: PLUTO (FINANCE)
 - utterance: go to youtube.com
@@ -3648,7 +3689,7 @@ examples:
   intent: read_email
   entities: {}
   section: HERMES (GMAIL / CALENDAR)
-- utterance: send an email to John saying I'll be late
+- utterance: email John and tell him I'll be late
   intent: send_email
   entities:
     to: John
@@ -3729,13 +3770,13 @@ examples:
     to: Sam
     instruction: thank Sam for the report
   section: HERMES (GMAIL / CALENDAR)
-- utterance: find emails from Raj about the invoice
+- utterance: dig out the emails from Raj about the invoice
   intent: search_email
   entities:
     sender: Raj
     subject: invoice
   section: HERMES (GMAIL / CALENDAR)
-- utterance: search my email for anything from the bank last week
+- utterance: go through my email for anything from the bank last week
   intent: search_email
   entities:
     sender: bank
@@ -5120,6 +5161,10 @@ examples:
   intent: apollo_health_report
   entities: {}
   section: FROM A REAL SESSION
+- utterance: import my run from morning.gpx
+  intent: apollo_import_workout
+  entities: {}
+  section: FROM A REAL SESSION
 - utterance: how many steps did I take today
   intent: device_day
   entities: {}
@@ -5176,6 +5221,162 @@ examples:
   section: FROM A REAL SESSION
 - utterance: which replies am I still waiting for
   intent: hermes_list_follow_ups
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: brief me on today's external meetings
+  intent: hermes_meetings_brief
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: check my promise log
+  intent: hermes_promise_log
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: promise 3 is done
+  intent: hermes_promise_set
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: cancel my meeting with Raj tomorrow
+  intent: hermes_cancel_event
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: when is my next meeting
+  intent: hermes_next_event
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: am I free tomorrow at 4
+  intent: hermes_am_i_free
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: move my dentist appointment to Friday at 5 pm
+  intent: hermes_move_event
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: add this to my calendar
+  intent: hermes_mail_to_event
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: read the latest email from Raj
+  intent: hermes_open_mail
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: summarise the latest email
+  intent: hermes_mail_summary
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: reply to the latest email from Raj saying I will be there at 5
+  intent: hermes_reply
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: forward the latest email from Raj to priya@example.com
+  intent: hermes_forward
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: archive the latest email from Flipkart
+  intent: hermes_file_mail
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: save the attachments from the latest email from Raj
+  intent: hermes_attachments
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what's the verification code
+  intent: hermes_mail_code
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: which newsletters do I get
+  intent: hermes_newsletters
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: unsubscribe from Flipkart
+  intent: hermes_unsubscribe
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: Priya's email is priya@example.com
+  intent: hermes_contact
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: tell me when Priya emails me
+  intent: hermes_watch_mail
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: is my email connected
+  intent: hermes_connection
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: send an email to Priya saying the drawings are ready
+  intent: hermes_write_mail
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: find emails from Raj about the stack
+  intent: hermes_find_mail
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: remind me 15 minutes before every meeting
+  intent: hermes_remind_before
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: don't remind me before meetings
+  intent: hermes_remind_before
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: send it tomorrow at 9 am
+  intent: hermes_send_later
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: which mails are waiting to go out
+  intent: hermes_outbox
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: don't send the mail to Raj
+  intent: hermes_outbox
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: remind me of this mail tomorrow at 9
+  intent: hermes_snooze
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: always archive mail from Flipkart
+  intent: hermes_mail_rule
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: don't archive mail from Flipkart
+  intent: hermes_mail_rule
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: which bills came by mail
+  intent: hermes_mail_dues
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: where are my parcels
+  intent: hermes_parcels
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: any tickets in my mail
+  intent: hermes_mail_tickets
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: find the pdf Raj sent me
+  intent: hermes_mail_files
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: show my conversation with Raj
+  intent: hermes_conversation
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: turn this email into a task
+  intent: hermes_mail_task
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: my project group is Raj, Priya and Anil
+  intent: hermes_mail_group
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: email report.pdf to Priya
+  intent: hermes_send_file
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: give me my mail briefing
+  intent: hermes_mail_brief
   entities: {}
   section: FROM A REAL SESSION
 - utterance: 'push to my phone: the print is done'
@@ -5344,6 +5545,50 @@ examples:
   intent: hephaestus_fmea
   entities: {}
   section: FROM A REAL SESSION
+- utterance: build a tested tool that works out km per litre
+  intent: hephaestus_maker_plan
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: build the tool mileage
+  intent: hephaestus_maker_build
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: 'use the tool mileage: 300 km and 20 litres'
+  intent: hephaestus_maker_use
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what moved in sales.csv
+  intent: hephaestus_what_moved
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what is 15 percent of 2400
+  intent: hephaestus_sum
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: orc for a 120 C heat source condensing at 35 C
+  intent: hephaestus_orc
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: sco2 brayton cycle 200 bar 700 C
+  intent: hephaestus_sco2
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: optimise a combined brayton sco2 orc cycle at 1200 C
+  intent: hephaestus_combined_cycle
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: root locus of 1/(s(s+2)(s+4))
+  intent: hephaestus_root_locus
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: solar panel output in Pune 5 kW tilt 20
+  intent: hephaestus_solar_year
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: design a pump impeller for 50 m3/h 20 m 2900 rpm
+  intent: hephaestus_impeller
+  entities: {}
+  section: FROM A REAL SESSION
 - utterance: headlines from every source about batteries
   intent: prometheus_news_sources
   entities: {}
@@ -5484,6 +5729,26 @@ examples:
   intent: prometheus_make_website
   entities: {}
   section: FROM A REAL SESSION
+- utterance: find leads for vibration sensors sold to pump makers
+  intent: prometheus_find_leads
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: 'watch the competitor Ravi Sensors: example.com'
+  intent: prometheus_rival_add
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what changed at my competitors
+  intent: prometheus_rival_report
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: 'weigh the evidence: do heat pumps pay off in a mild climate'
+  intent: prometheus_weigh_evidence
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what is the news in Mumbai
+  intent: prometheus_headlines
+  entities: {}
+  section: FROM A REAL SESSION
 - utterance: based on my notes and my mood, what should I focus on today
   intent: weekly_focus
   entities: {}
@@ -5576,6 +5841,10 @@ examples:
   intent: orpheus_narrate
   entities: {}
   section: FROM A REAL SESSION
+- utterance: make a week of posts from idea.m4a
+  intent: orpheus_content_week
+  entities: {}
+  section: FROM A REAL SESSION
 - utterance: put team lunch on my calendar for Friday at 1 pm
   intent: create_event
   entities:
@@ -5666,6 +5935,46 @@ examples:
   intent: tethys_calc_undo
   entities: {}
   section: FROM A REAL SESSION
+- utterance: set volume to 40
+  intent: tethys_sound
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: pause the music
+  intent: tethys_playback
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: set brightness to 60
+  intent: tethys_brightness
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: close calculator
+  intent: tethys_window
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: open my downloads folder
+  intent: tethys_open_place
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: take a screenshot
+  intent: tethys_screenshot
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: lock the laptop
+  intent: tethys_rest
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: how much battery is left
+  intent: tethys_battery
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: create a word file called family on the desktop
+  intent: tethys_new_file
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: mirror my phone screen
+  intent: tethys_phone_screen
+  entities: {}
+  section: FROM A REAL SESSION
 - utterance: what is on my agenda today
   intent: get_agenda
   entities:
@@ -5681,8 +5990,44 @@ examples:
   entities:
     period: today
   section: FROM A REAL SESSION
+- utterance: 'start an evening course in CFD, project: flow over my car model'
+  intent: mnemosyne_course_start
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: today's lesson
+  intent: mnemosyne_course_today
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: 'course answer: the pressure drops where the flow is fast'
+  intent: mnemosyne_course_answer
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: how is my course going
+  intent: mnemosyne_course_review
+  entities: {}
+  section: FROM A REAL SESSION
 - utterance: what should I do next
   intent: artemis_next_actions
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: which skill should I prove next to become a design engineer in Pune
+  intent: artemis_career_gap
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: my resume is resume.pdf
+  intent: artemis_resume_set
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: add buy bolts to my to do list
+  intent: artemis_todo_add
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what's on my to do list
+  intent: artemis_todo_show
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: remove buy bolts from my to do list
+  intent: artemis_todo_done
   entities: {}
   section: FROM A REAL SESSION
 - utterance: which bills are due this week
@@ -5715,6 +6060,22 @@ examples:
   section: FROM A REAL SESSION
 - utterance: mandi price of tomato in Maharashtra
   intent: pluto_mandi_price
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: 13 week cash forecast from statement.csv
+  intent: pluto_cash_forecast
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: 'add an unpaid invoice to Asha Engineering: 45000 due 20 January'
+  intent: pluto_receivable
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what is the stock price of TCS today
+  intent: pluto_share_price
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: import my mutual fund statement
+  intent: pluto_fund_statement
   entities: {}
   section: FROM A REAL SESSION
 - utterance: which of my goals are at risk
@@ -5828,6 +6189,14 @@ examples:
   section: FROM A REAL SESSION
 - utterance: 'judge my answer: it always grows; question: what does entropy do in a closed system'
   intent: metis_judge_answer
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: analyse the customer feedback in reviews.csv
+  intent: metis_feedback_themes
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: 'write a procedure for the weekly report: I open the sales sheet, then I export it'
+  intent: metis_process_guide
   entities: {}
   section: FROM A REAL SESSION
 - utterance: remind me every monday at 9 to check the lab log
@@ -6084,4 +6453,70 @@ examples:
   entities:
     n: '9'
     how: works
+  section: FROM A REAL SESSION
+- utterance: what needs my decision today
+  intent: day_desk
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: check the finished work report.docx against data.pdf
+  intent: work_check
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what should you learn from my corrections
+  intent: coach_review
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: adopt rule 1
+  intent: coach_rules
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: show my routines
+  intent: routine_list
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: turn on the routine cash forecast at 7:30
+  intent: routine_set
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: switch the cloud off
+  intent: cloud_switch
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what did you send to the cloud
+  intent: cloud_sent
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: when you hear notion bad, I mean Notepad
+  intent: hear_teach
+  entities:
+    heard: notion bad
+    meant: Notepad
+  section: FROM A REAL SESSION
+- utterance: what words do you correct
+  intent: hear_taught
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: let AI apps read my calendar
+  intent: mcp_access
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: which AI apps are connected
+  intent: mcp_apps
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: what are the AI apps waiting for
+  intent: mcp_waiting
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: approve request 3
+  intent: mcp_decide
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: 'answer request 4: the blue one'
+  intent: mcp_answer
+  entities: {}
+  section: FROM A REAL SESSION
+- utterance: show me what AI apps got
+  intent: mcp_given
+  entities: {}
   section: FROM A REAL SESSION

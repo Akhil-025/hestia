@@ -235,11 +235,11 @@ from modules.apollo import table_skills  # noqa: E402  (these files use the fram
 
 SKILLS.items.update(table_skills.SKILLS.items)
 
-from modules.apollo import aid_skills, drug_skills, fit_skills, lab_skills, life_skills, mind_skills, vital_skills  # noqa: E402  (these files use the frame above)
+from modules.apollo import aid_skills, drug_skills, fit_skills, lab_skills, life_skills, mind_skills, track_skills, vital_skills  # noqa: E402  (these files use the frame above)
 
 # What can't wait comes first, then the figures of the body, so that "my blood sugar level" isn't taken for a laboratory test.
 _FIRST = {k: v for s in (aid_skills, vital_skills) for k, v in s.SKILLS.items.items()}
-_LATER = {k: v for s in (lab_skills, drug_skills, mind_skills, fit_skills, life_skills) for k, v in s.SKILLS.items.items()}
+_LATER = {k: v for s in (track_skills, lab_skills, drug_skills, mind_skills, fit_skills, life_skills) for k, v in s.SKILLS.items.items()}
 _OLD = dict(SKILLS.items)
 SKILLS.items.clear()
 SKILLS.items.update({**{k: _FIRST[k] for k in ("apollo_support",)}, **{k: _LATER[k] for k in ("apollo_mind_answer",)}, **_FIRST, **_OLD, **_LATER})

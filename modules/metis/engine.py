@@ -499,7 +499,7 @@ class MetisEngine(BaseModule):
 
     name = "metis"
 
-    QUERIES = {"film_script": "query_film_script"}
+    QUERIES = {"film_script": "query_film_script", "voice_profile": "query_voice_profile"}
 
     _INTENTS: frozenset[str] = frozenset(
         {
@@ -574,6 +574,23 @@ class MetisEngine(BaseModule):
     # ------------------------------------------------------------------
     # BaseModule interface
     # ------------------------------------------------------------------
+
+    def query_voice_profile(self, params: dict) -> dict:
+        """How you write, as learned from your own texts, for a module that writes in your name.
+
+        Args:
+            params (dict): Unused.
+
+        Returns:
+            dict: ``guide`` (a passage for a prompt, "" when nothing was learned) and ``samples`` (how many texts it rests on).
+        """
+        profile = self._load_profile()
+        try:
+            count = len(self.db.get_style_samples()) if profile else 0
+        except Exception:
+            logger.debug("counting style samples failed", exc_info=True)
+            count = 0
+        return {"guide": _style_clause(profile).strip() if profile else "", "samples": count}
 
     def query_film_script(self, params: dict) -> Optional[dict]:
         """A saved script in the form that can be filmed.

@@ -265,6 +265,10 @@ INTENT_MODULE_MAP: dict[str, str] = {
     "mnemosyne_study_next": "mnemosyne",
     "mnemosyne_exam_questions": "mnemosyne",
     "mnemosyne_exam_answers": "mnemosyne",
+    "mnemosyne_course_start": "mnemosyne",
+    "mnemosyne_course_today": "mnemosyne",
+    "mnemosyne_course_answer": "mnemosyne",
+    "mnemosyne_course_review": "mnemosyne",
 
     # --- Chronos (time / date / weather / reminders) ---
     "get_time": "chronos",
@@ -339,6 +343,42 @@ INTENT_MODULE_MAP: dict[str, str] = {
     "hermes_meeting_brief": "hermes",
     "hermes_triage": "hermes",
     "hermes_keep_touch": "hermes",
+    "hermes_meetings_brief": "hermes",
+    "hermes_promise_log": "hermes",
+    "hermes_promise_set": "hermes",
+    "hermes_cancel_event": "hermes",
+    "hermes_next_event": "hermes",
+    "hermes_am_i_free": "hermes",
+    "hermes_move_event": "hermes",
+    "hermes_mail_to_event": "hermes",
+    "hermes_open_mail": "hermes",
+    "hermes_mail_summary": "hermes",
+    "hermes_reply": "hermes",
+    "hermes_forward": "hermes",
+    "hermes_file_mail": "hermes",
+    "hermes_attachments": "hermes",
+    "hermes_mail_code": "hermes",
+    "hermes_newsletters": "hermes",
+    "hermes_unsubscribe": "hermes",
+    "hermes_contact": "hermes",
+    "hermes_watch_mail": "hermes",
+    "hermes_connection": "hermes",
+    "hermes_write_mail": "hermes",
+    "hermes_find_mail": "hermes",
+    "hermes_remind_before": "hermes",
+    "hermes_send_later": "hermes",
+    "hermes_outbox": "hermes",
+    "hermes_snooze": "hermes",
+    "hermes_mail_rule": "hermes",
+    "hermes_mail_dues": "hermes",
+    "hermes_parcels": "hermes",
+    "hermes_mail_tickets": "hermes",
+    "hermes_mail_files": "hermes",
+    "hermes_conversation": "hermes",
+    "hermes_mail_task": "hermes",
+    "hermes_mail_group": "hermes",
+    "hermes_send_file": "hermes",
+    "hermes_mail_brief": "hermes",
     "push_phone": "core",
     "post_channel": "core",
     "notion_pages": "core",
@@ -362,6 +402,22 @@ INTENT_MODULE_MAP: dict[str, str] = {
     "joint_meals": "core",
     "hardware_checks": "core",
     "hardware_check_set": "core",
+    "day_desk": "core",
+    "work_check": "core",
+    "coach_review": "core",
+    "coach_rules": "core",
+    "routine_list": "core",
+    "routine_set": "core",
+    "cloud_switch": "core",
+    "cloud_sent": "core",
+    "hear_teach": "core",
+    "hear_taught": "core",
+    "mcp_access": "core",
+    "mcp_apps": "core",
+    "mcp_waiting": "core",
+    "mcp_decide": "core",
+    "mcp_answer": "core",
+    "mcp_given": "core",
 
     # --- Athena (document / RAG search) ---
     "athena_search": "athena",
@@ -412,6 +468,8 @@ INTENT_MODULE_MAP: dict[str, str] = {
     "athena_datasets": "athena",
     "athena_wikipedia": "athena",
     "athena_teaching_plan": "athena",
+    "athena_contract_review": "athena",
+    "athena_zotero": "athena",
 
     # --- Iris (media search & ingestion) ---
     "iris_search": "iris",
@@ -487,6 +545,11 @@ INTENT_MODULE_MAP: dict[str, str] = {
     "artemis_okr_set": "artemis",
     "artemis_okr_update": "artemis",
     "artemis_okr_show": "artemis",
+    "artemis_career_gap": "artemis",
+    "artemis_resume_set": "artemis",
+    "artemis_todo_add": "artemis",
+    "artemis_todo_show": "artemis",
+    "artemis_todo_done": "artemis",
 
     # --- Ares (strategic/analytical) ---
     "ares_analyse_risk": "ares",
@@ -601,6 +664,7 @@ INTENT_MODULE_MAP: dict[str, str] = {
     "apollo_nutrient_gaps": "apollo",
     "apollo_health_check": "apollo",
     "apollo_health_report": "apollo",
+    "apollo_import_workout": "apollo",
 
     # --- Tethys (looking after this laptop) ---
     "tethys_inspect": "tethys",
@@ -633,6 +697,16 @@ INTENT_MODULE_MAP: dict[str, str] = {
     "tethys_app_time": "tethys",
     "tethys_make_folder": "tethys",
     "tethys_graphics_card": "tethys",
+    "tethys_sound": "tethys",
+    "tethys_playback": "tethys",
+    "tethys_brightness": "tethys",
+    "tethys_window": "tethys",
+    "tethys_open_place": "tethys",
+    "tethys_screenshot": "tethys",
+    "tethys_rest": "tethys",
+    "tethys_battery": "tethys",
+    "tethys_new_file": "tethys",
+    "tethys_phone_screen": "tethys",
 
     # --- Charon (travel) ---
     "charon_trip": "charon",
@@ -808,6 +882,7 @@ INTENT_MODULE_MAP: dict[str, str] = {
     "orpheus_convert": "orpheus",
     "orpheus_can_make": "orpheus",
     "orpheus_narrate": "orpheus",
+    "orpheus_content_week": "orpheus",
 
     # --- Metis (writing assistance & editing) ---
     "metis_correct_text": "metis",
@@ -862,6 +937,8 @@ INTENT_MODULE_MAP: dict[str, str] = {
     "metis_slogans": "metis",
     "metis_explain_again": "metis",
     "metis_judge_answer": "metis",
+    "metis_feedback_themes": "metis",
+    "metis_process_guide": "metis",
 
     # --- Dionysus (entertainment/leisure) ---
     "dionysus_recommend_movie": "dionysus",
@@ -926,6 +1003,7 @@ INTENT_MODULE_MAP: dict[str, str] = {
     "dionysus_scavenger_hunt": "dionysus",
     "dionysus_bucket_list": "dionysus",
     "dionysus_fun_diary": "dionysus",
+    "dionysus_listen": "dionysus",
 
     # --- Pluto (personal finance) ---
     "pluto_log_expense": "pluto",
@@ -1085,6 +1163,13 @@ INTENT_MODULE_MAP: dict[str, str] = {
     "ares_pairwise_ranking": "ares",
     "ares_update_belief": "ares",
     "ares_game_theory": "ares",
+    "ares_break_plan": "ares",
+    "ares_decision_entry": "ares",
+    "ares_look_back": "ares",
+    "ares_judgement": "ares",
+    "ares_deal_set": "ares",
+    "ares_deal_review": "ares",
+    "ares_compare_criteria": "ares",
     "pluto_tax_aware_sell": "pluto",
     "pluto_reverse_stress_test": "pluto",
     "pluto_recovery_time": "pluto",
@@ -1103,6 +1188,10 @@ INTENT_MODULE_MAP: dict[str, str] = {
     "pluto_bank_branch": "pluto",
     "pluto_country_figures": "pluto",
     "pluto_mandi_price": "pluto",
+    "pluto_cash_forecast": "pluto",
+    "pluto_receivable": "pluto",
+    "pluto_share_price": "pluto",
+    "pluto_fund_statement": "pluto",
 
     # --- Hephaestus (browser automation) ---
     "prometheus_browser_action": "prometheus",
@@ -1205,6 +1294,17 @@ INTENT_MODULE_MAP: dict[str, str] = {
     "hephaestus_doe_effects": "hephaestus",
     "hephaestus_reliability": "hephaestus",
     "hephaestus_fmea": "hephaestus",
+    "hephaestus_maker_plan": "hephaestus",
+    "hephaestus_maker_build": "hephaestus",
+    "hephaestus_maker_use": "hephaestus",
+    "hephaestus_what_moved": "hephaestus",
+    "hephaestus_sum": "hephaestus",
+    "hephaestus_orc": "hephaestus",
+    "hephaestus_sco2": "hephaestus",
+    "hephaestus_combined_cycle": "hephaestus",
+    "hephaestus_root_locus": "hephaestus",
+    "hephaestus_solar_year": "hephaestus",
+    "hephaestus_impeller": "hephaestus",
     "prometheus_news_sources": "prometheus",
     "prometheus_feed_follow": "prometheus",
     "prometheus_feed_news": "prometheus",
@@ -1240,6 +1340,11 @@ INTENT_MODULE_MAP: dict[str, str] = {
     "prometheus_small_web": "prometheus",
     "prometheus_qr_code": "prometheus",
     "prometheus_make_website": "prometheus",
+    "prometheus_find_leads": "prometheus",
+    "prometheus_rival_add": "prometheus",
+    "prometheus_rival_report": "prometheus",
+    "prometheus_weigh_evidence": "prometheus",
+    "prometheus_headlines": "prometheus",
 }
 
 # Every canonical intent name. This is what core/nlu.py uses both as the
@@ -1271,7 +1376,7 @@ ALL_INTENTS: frozenset[str] = frozenset(INTENT_MODULE_MAP)
 # Bump REGISTRY_VERSION in the same commit that edits INTENT_MODULE_MAP.
 # tests/test_registry_contract.py asserts the version is well-formed and
 # that the fingerprint is stable across imports.
-REGISTRY_VERSION: str = "3.553.0"
+REGISTRY_VERSION: str = "3.658.0"
 
 
 def registry_fingerprint() -> str:
@@ -1584,6 +1689,21 @@ _RISK_OVERRIDES: dict[str, str] = {
     "aeolus_energy_saver": READ,
     "chronos_plan_week": WRITE, "hephaestus_topology": WRITE, "pluto_cash_flow": READ, "artemis_project_plan": WRITE,
     "oracle_experiment": WRITE,
+    # Regular jobs, each in the module whose subject it is; Hestia's own are in modules/hestia/desk_skills.py. Whatever keeps notes of its own is WRITE.
+    "day_desk": READ, "work_check": READ, "coach_review": READ, "coach_rules": WRITE,
+    "routine_list": READ, "routine_set": WRITE, "athena_contract_review": READ, "pluto_cash_forecast": READ,
+    "pluto_receivable": WRITE, "artemis_career_gap": READ, "artemis_resume_set": WRITE, "hermes_meetings_brief": READ,
+    "hermes_promise_log": WRITE, "hermes_promise_set": WRITE, "prometheus_find_leads": EXTERNAL, "prometheus_rival_add": WRITE,
+    "prometheus_rival_report": EXTERNAL, "prometheus_weigh_evidence": EXTERNAL, "ares_break_plan": READ, "ares_decision_entry": WRITE,
+    "ares_look_back": WRITE, "ares_judgement": READ, "ares_deal_set": WRITE, "ares_deal_review": READ,
+    "metis_feedback_themes": READ, "metis_process_guide": WRITE, "orpheus_content_week": WRITE, "hephaestus_maker_plan": WRITE,
+    "hephaestus_maker_build": WRITE, "hephaestus_maker_use": READ, "hephaestus_what_moved": WRITE, "mnemosyne_course_start": WRITE,
+    "mnemosyne_course_today": WRITE, "mnemosyne_course_answer": WRITE, "mnemosyne_course_review": WRITE,
+    "cloud_switch": WRITE, "cloud_sent": READ, "hear_teach": WRITE, "hear_taught": READ, "tethys_sound": WRITE, "tethys_playback": WRITE, "tethys_brightness": WRITE, "tethys_window": WRITE,
+    "tethys_open_place": WRITE, "tethys_screenshot": WRITE, "tethys_rest": WRITE, "artemis_todo_add": WRITE, "artemis_todo_show": READ, "artemis_todo_done": WRITE,
+    "pluto_share_price": READ, "prometheus_headlines": READ, "dionysus_listen": WRITE, "hermes_next_event": READ, "hermes_am_i_free": READ, "hermes_open_mail": READ, "hermes_mail_summary": READ, "hermes_mail_code": READ, "hermes_newsletters": READ, "hermes_find_mail": READ, "hermes_contact": WRITE, "hermes_watch_mail": WRITE, "hermes_attachments": WRITE, "hermes_file_mail": WRITE, "hermes_connection": WRITE, "hermes_mail_to_event": WRITE, "hermes_move_event": WRITE, "hermes_cancel_event": WRITE, "hermes_reply": EXTERNAL, "hermes_forward": EXTERNAL, "hermes_write_mail": EXTERNAL, "hermes_unsubscribe": EXTERNAL, "hermes_mail_dues": READ, "hermes_parcels": READ, "hermes_mail_tickets": READ, "hermes_mail_files": READ, "hermes_conversation": READ, "hermes_mail_brief": READ, "hermes_remind_before": WRITE, "hermes_outbox": WRITE, "hermes_snooze": WRITE, "hermes_mail_rule": WRITE, "hermes_mail_group": WRITE, "hermes_mail_task": WRITE, "hermes_send_later": EXTERNAL, "hermes_send_file": EXTERNAL, "hephaestus_orc": READ, "hephaestus_impeller": WRITE, "hephaestus_sco2": READ, "hephaestus_combined_cycle": READ, "hephaestus_root_locus": READ, "hephaestus_solar_year": READ, "ares_compare_criteria": READ, "pluto_fund_statement": READ,
+    "tethys_phone_screen": WRITE, "apollo_import_workout": WRITE, "athena_zotero": READ,
+    "mcp_access": WRITE, "mcp_apps": READ, "mcp_waiting": READ, "mcp_decide": WRITE, "mcp_answer": WRITE, "mcp_given": READ, "hephaestus_sum": READ, "tethys_battery": READ, "tethys_new_file": WRITE,
     "take_note": WRITE, "learn_fact": WRITE, "save_name": WRITE,
     "set_reminder": WRITE, "add_habit": WRITE, "add_goal": WRITE,
     "pluto_log_expense": WRITE,

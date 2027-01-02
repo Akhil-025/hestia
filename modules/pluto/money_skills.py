@@ -327,7 +327,7 @@ def dashboard(pl: Any, text: str, m: dict) -> tuple[str, dict]:
     prev = (first - timedelta(days=1)).replace(day=1)
     before = [r for r in logged(pl, prev, first - timedelta(days=1)) if r["day"].day <= today.day]
     income, saved, loans, bills = ev._setting("monthly_income"), ev._setting("liquid_savings"), db.get_loans(), db.get_bills()
-    if not now and not income and not loans and not bills and saved is None:
+    if not now and not income and not loans and not bills and saved is None and not logged(pl, today - timedelta(days=400), today):      # on the 1st this month is still empty
         raise ValueError("I know nothing about your money yet. Start with \"my monthly income is 85000\" or \"spent 250 on lunch\"")
     spent, past = sum(r["amount"] for r in now), sum(r["amount"] for r in before)
     by: dict[str, float] = defaultdict(float)

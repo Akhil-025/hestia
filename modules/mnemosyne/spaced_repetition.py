@@ -1,7 +1,8 @@
 """
 modules/mnemosyne/spaced_repetition.py
 
-Spaced-repetition scheduling (SM-2) for facts tagged as study material.
+Spaced-repetition scheduling for facts tagged as study material. When a card comes back is decided by FSRS-6, a model of forgetting that
+was fitted on hundreds of millions of real reviews; SM-2, which did it before, still keeps the card's ease.
 
 
 Design
@@ -23,6 +24,7 @@ makes the due-today logic testable without patching the clock.
 """
 from __future__ import annotations
 
+import math
 import sqlite3
 import threading
 from datetime import date, timedelta
@@ -36,6 +38,13 @@ _MIN_EASE = 1.3
 _FIRST_INTERVAL_DAYS = 1
 _SECOND_INTERVAL_DAYS = 6
 _PASS_QUALITY = 3          # quality >= 3 is a successful recall
+
+# FSRS-6 with its default parameters (open-spaced-repetition, MIT). Reviews are counted in whole days.
+_W = (0.212, 1.2931, 2.3065, 8.2956, 6.4133, 0.8334, 3.0194, 0.001, 1.8722, 0.1666, 0.796, 1.4835, 0.0614, 0.2629, 1.6483, 0.6014, 1.8729, 0.5425, 0.0912, 0.0658, 0.1542)
+_DECAY = -_W[20]
+_FACTOR = 0.9 ** (1 / _DECAY) - 1
+KEEP = 0.9                                                         # the chance of still knowing a card on the day it comes back
+_LONGEST = 36500
 
 # Replies that mean "I don't know" — graded as a lapse without pretending the
 # text was an attempt at the answer.
@@ -158,6 +167,76 @@ def grade_recall(answer: str, expected: str) -> int:
     return 1
 
 
+def remembered(stability: float, days: float) -> float:
+    """The chance of still knowing something.
+
+    Args:
+        stability (float): Days after which it is 90%.
+        days (float): Days since the last review.
+
+    Returns:
+        float: From 0 to 1.
+    """
+    return (1 + _FACTOR * max(0.0, days) / max(0.001, stability)) ** _DECAY
+
+
+def _start(grade: int) -> float:
+    """How hard a card looks after its first review.
+
+    Args:
+        grade (int): 1 (forgotten) to 4 (easy).
+
+    Returns:
+        float: Not yet held between 1 and 10.
+    """
+    return _W[4] - math.exp(_W[5] * (grade - 1)) + 1
+
+
+def fsrs_update(stability: Optional[float], difficulty: Optional[float], days: int, quality: int) -> dict:
+    """Apply one review with FSRS-6.
+
+    Args:
+        stability (Optional[float]): Days after which the card is known with 90%; None before the first review.
+        difficulty (Optional[float]): From 1 to 10; None before the first review.
+        days (int): Days since the last review.
+        quality (int): How well you knew it, from 0 to 5: below 3 is forgotten, 3 was hard, 4 and 5 are good. A typed answer that fits word for word isn't called easy, since nobody asked.
+
+    Returns:
+        dict: ``stability``, ``difficulty`` and ``interval_days``.
+    """
+    g = 1 if quality < _PASS_QUALITY else 2 if quality == _PASS_QUALITY else 3
+    hold = lambda x: min(10.0, max(1.0, x))
+    if stability is None or difficulty is None:
+        s, d = _W[g - 1], hold(_start(g))
+    else:
+        known = remembered(stability, days)
+        if days < 1:
+            grow = math.exp(_W[17] * (g - 3 + _W[18])) * stability ** -_W[19]
+            s = stability * (max(grow, 1.0) if g > 1 else grow)
+        elif g == 1:
+            s = min(_W[11] * difficulty ** -_W[12] * ((stability + 1) ** _W[13] - 1) * math.exp((1 - known) * _W[14]), stability / math.exp(_W[17] * _W[18]))
+        else:
+            s = stability * (1 + math.exp(_W[8]) * (11 - difficulty) * stability ** -_W[9] * (math.exp((1 - known) * _W[10]) - 1) * (_W[15] if g == 2 else 1))
+        d = hold(_W[7] * _start(4) + (1 - _W[7]) * (difficulty - _W[6] * (g - 3) * (10 - difficulty) / 9))
+    s = max(0.001, s)
+    return {"stability": s, "difficulty": d, "interval_days": min(_LONGEST, max(1, round(s / _FACTOR * (KEEP ** (1 / _DECAY) - 1))))}
+
+
+def from_sm2(ease: float, interval_days: int) -> tuple[float, float]:
+    """A card that SM-2 has looked after, in the terms of FSRS: its interval is how long it holds, and its ease says how hard it is.
+
+    Args:
+        ease (float): 1.3 to about 3.
+        interval_days (int): The last interval.
+
+    Returns:
+        tuple[float, float]: Stability and difficulty.
+    """
+    s = max(0.1, float(interval_days or 1))
+    d = 11 - (float(ease or _INITIAL_EASE) - 1) / (math.exp(_W[8]) * s ** -_W[9] * (math.exp((1 - KEEP) * _W[10]) - 1))
+    return s, min(10.0, max(1.0, d))
+
+
 def _today(today: Optional[date]) -> date:
     """Today, unless a test sets another day.
 
@@ -201,6 +280,10 @@ class StudyStore:
         self._conn.row_factory = sqlite3.Row
         with self._conn:
             self._conn.executescript(_SCHEMA)
+            have = {r[1] for r in self._conn.execute("PRAGMA table_info(study_cards)")}
+            for name in ("stability", "difficulty"):               # cards made before FSRS don't have them; they are worked out at their next review
+                if name not in have:
+                    self._conn.execute(f"ALTER TABLE study_cards ADD COLUMN {name} REAL")
 
     # -- tagging ---------------------------------------------------------
 
@@ -328,19 +411,24 @@ class StudyStore:
         result = sm2_update(
             card["ease"], card["interval_days"], card["reps"], quality
         )
-        due = day + timedelta(days=result["interval_days"])
+        stable, hard = card.get("stability"), card.get("difficulty")
+        if stable is None and card.get("last_reviewed") and card["interval_days"]:
+            stable, hard = from_sm2(card["ease"], card["interval_days"])
+        since = (day - date.fromisoformat(card["last_reviewed"][:10])).days if card.get("last_reviewed") else 0
+        memory = fsrs_update(stable, hard, max(0, since), max(0, min(5, int(quality))))
+        due = day + timedelta(days=memory["interval_days"])
         with self._lock, self._conn:
             self._conn.execute(
                 """
                 UPDATE study_cards
                 SET ease = ?, interval_days = ?, reps = ?, lapses = lapses + ?,
-                    due_date = ?, last_reviewed = ?
+                    due_date = ?, last_reviewed = ?, stability = ?, difficulty = ?
                 WHERE fact_key = ?
                 """,
                 (
-                    result["ease"], result["interval_days"], result["reps"],
+                    result["ease"], memory["interval_days"], result["reps"],
                     1 if result["lapsed"] else 0,
-                    due.isoformat(), day.isoformat(), fact_key,
+                    due.isoformat(), day.isoformat(), memory["stability"], memory["difficulty"], fact_key,
                 ),
             )
         return self.get_card(fact_key)

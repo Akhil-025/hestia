@@ -50,6 +50,8 @@ SAMPLERATE = 16000
 # int16-scale RMS bounds for the recommended barge-in floor.
 MIN_RMS_FLOOR = 100.0
 MIN_RMS_CEILING = 3000.0
+# A voice below this (of 32768) reaches the computer much too softly.
+SOFT_VOICE = 120.0
 # Headroom multipliers over the measured noise / echo levels.
 NOISE_HEADROOM = 2.0
 ECHO_HEADROOM = 1.25
@@ -70,6 +72,7 @@ class CalibrationResult:
     min_rms: float = 300.0
     vad_aggressiveness: int = 2
     wake_sensitivity: str = "normal"
+    echo_loud: bool = False
     notes: list = field(default_factory=list)
 
     def suggested(self) -> dict:
@@ -179,6 +182,11 @@ def recommend_settings(
     if echo_rms:
         echo_p95 = _pct(echo_rms, 95)
         result.echo_rms_p95 = round(echo_p95, 1)
+        if echo_p95 < max(noise_p95, 40.0):
+            notes.append(
+                "I didn't hear Hestia's voice at all. That is right with a headset. With loudspeakers turn the sound up and "
+                "run this again; until then she may interrupt herself."
+            )
         candidates.append(echo_p95 * ECHO_HEADROOM)
     min_rms = max(MIN_RMS_FLOOR, *candidates)
 
@@ -192,6 +200,13 @@ def recommend_settings(
         else:
             result.speech_rms_p25 = round(speech_p25, 1)
             ceiling = speech_p25 * SPEECH_CEILING_FRACTION
+            result.echo_loud = result.echo_rms_p95 is not None and result.echo_rms_p95 >= speech_p25
+            if speech_p25 < SOFT_VOICE:
+                notes.append(
+                    "Your voice barely reached the microphone. If you did speak in step 2, raise the input volume (Windows: Settings, "
+                    "System, Sound, your microphone, Input volume), switch off noise cancelling for the microphone in the "
+                    "computer maker's own app, and run this again."
+                )
             if min_rms > ceiling:
                 notes.append(
                     "Room noise / Hestia's own echo is nearly as loud as your "
@@ -281,10 +296,13 @@ def load_calibration(
     if device and saved_device and saved_device != device:
         return None
     try:
+        voice, echo = data.get("speech_rms_p25"), data.get("echo_rms_p95")       # older files have no "echo_loud"
+        loud = bool(data.get("echo_loud")) or bool(voice and echo and float(echo) >= float(voice))
         return {
             "min_rms": float(data["min_rms"]),
             "vad_aggressiveness": int(data["vad_aggressiveness"]),
             "wake_sensitivity": str(data.get("wake_sensitivity", "normal")),
+            **({"echo_loud": True} if loud else {}),
         }
     except (KeyError, TypeError, ValueError):
         return None
@@ -316,6 +334,9 @@ def format_report(result: CalibrationResult) -> str:
         "  wake_word:",
         f"    sensitivity: {result.wake_sensitivity}",
     ]
+    if result.echo_loud:
+        lines.append("  note: Hestia hears herself louder than you, so talking over her is switched off with this microphone. "
+                     "With a headset it works; calibrate again when you plug one in.")
     for note in result.notes:
         lines.append(f"  note: {note}")
     return "\n".join(lines)
@@ -399,6 +420,9 @@ def run_calibration(
         say("Step 3/3 — Hestia will speak while the mic listens (stay quiet).")
         wait("Press Enter to start the speaker test: ")
         try:
+            say("She says it once to warm up, and once for the test.")
+            tts.speak(echo_phrase)
+            tts.wait_until_done()                                  # the first time her voice has to load, which takes longer than the recording
             tts.speak(echo_phrase)
             echo = recorder(echo_seconds)
         finally:

@@ -588,6 +588,43 @@ Let Hecate lead the modules as one team (``team:`` in the config).
 - `p` (`Any`): The platform.
 - `core_module` (`Any`): Hestia's core module, which gets the words for it.
 
+### Hestia._open_to_apps
+
+```python
+_open_to_apps(call: Any, orch: Any) -> None
+```
+
+Let AI apps on this computer use Hestia over the Model Context Protocol (``mcp_server:`` in the config).
+
+**Arguments**
+
+- `call` (`Any`): Runs an ability under the rules for programs: its intent and details -> the response.
+- `orch` (`Any`): The orchestrator.
+
+### Hestia._about_you
+
+```python
+_about_you() -> set
+```
+
+Everything Hestia knows by heart that would give you away, so that it never goes to a language model on the internet.
+
+**Returns**
+
+- `set`: Names, contacts, devices and remembered facts. Any fault is raised, because then nothing may go out.
+
+### Hestia._names_you_use
+
+```python
+_names_you_use() -> dict
+```
+
+Names that the speech model on this computer should expect.
+
+**Returns**
+
+- `dict`: ``people`` (those you told her about, and contacts) and ``things`` (your devices).
+
 ### Hestia._attach_studio
 
 ```python
@@ -1293,6 +1330,22 @@ closed, losing whatever the user said in that gap. Falling back
 to stt.listen_once() (skip_wake_word) only happens if barge-in
 fired but for some reason didn't end up with usable audio (e.g.
 it hit max_capture_seconds with nothing but noise).
+
+### Hestia._meant_for_me
+
+```python
+_meant_for_me(text: str) -> bool
+```
+
+Whether something heard after an answer, without "Hestia" first, was said to her.
+
+**Arguments**
+
+- `text` (`str`): What was heard.
+
+**Returns**
+
+- `bool`: True for a request, an answer to her question or a goodbye.
 
 ### Hestia._identify_speaker
 

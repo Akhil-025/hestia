@@ -460,6 +460,10 @@ class HephaestusEngine(BaseModule):
             return self._open_site(url)
 
         target = self._app_map.get(app_name.strip().lower())
+        if not target and not re.search(r"\b(?:and|then)\b", app_name):
+            from core import start_menu                             # anything that is installed, also from the Store
+            if begun := start_menu.start(re.sub(r"^(?:the|my)\s+|\s+(?:app|application|program)$", "", app_name.strip(" .!?'\"`"), flags=re.I)):
+                return _ok(f"Opening {begun}.", data={"app": begun}, confidence=0.9)
         if not target:
             logger.warning("_open_app: unknown application %r.", app_name)
             return _err(
